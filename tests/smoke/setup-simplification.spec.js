@@ -26,6 +26,82 @@ async function save(page) {
   await expect(page.locator('#settings-dirty-status')).toBeHidden();
 }
 
+test('first edit of inferred care guidance and a migrated numeric target survives a fresh read', async ({ page, request }) => {
+  seedTrendsWorkspace();
+  const original = JSON.parse(fs.readFileSync(getOldFile(), 'utf8'));
+  delete original.care_profiles;
+  original.residents[0].care_profile_id = 'primary-care';
+  original.care_sheet = 'Old guidance';
+  original.environment_targets = { temperature_day: { min_c: '20.38', max_c: '28.71' } };
+  original.context_epoch = contextEpoch(original);
+  fs.writeFileSync(getOldFile(), JSON.stringify(original));
+  await page.route('**/api/sensors/**', route => route.fulfill({ json: { probes: [], channels: [] } }));
+  const settings = `/?terrarium=${oldId}&tab=tab-settings&settings=`;
+  await page.goto(`${settings}residents-care&section=settings-care-profiles-section`, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+  const sheet = page.locator('[data-care-profile-field="care_sheet"]');
+  await expect(sheet).toHaveValue('Old guidance');
+  await sheet.fill('Edited guidance');
+  await save(page);
+  const updated = await saved(request, oldId);
+  expect(updated.care_profiles).toMatchObject([{ id: 'primary-care', species: original.residents[0].species, care_sheet: 'Edited guidance' }]);
+  expect(updated.care_sheet).toBe('Edited guidance');
+  await page.goto(`${settings}environmental-setup&section=settings-environment-targets`, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+  await expect(page.locator('#target-temp-day-max')).toHaveValue('28.7');
+  await page.locator('#target-temp-day-min').fill('21');
+  await save(page);
+  const fresh = await saved(request, oldId);
+  expect(fresh.environment_targets.temperature_day).toMatchObject({ min_c: 21, max_c: 28.71 });
+  expect(fresh.care_profiles).toEqual(updated.care_profiles);
+});
+
+test('delayed Settings receipt protects submitted dimensions and unlocks the next draft', async ({ page, request }) => {
+  seedTrendsWorkspace();
+  await page.goto(`/?terrarium=${oldId}&tab=tab-settings&settings=environmental-setup&section=settings-hardware-section`, { waitUntil: 'networkidle' });
+  const dimensions = page.locator('#enc-dim');
+  const button = page.locator('#btn-save-baseline');
+  await expect(button).toBeEnabled();
+  await dimensions.fill('Before');
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/baseline?*', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    await hold;
+    await route.fulfill({ response });
+  });
+  await button.click();
+  try {
+    await expect.poll(async () => (await saved(request, oldId)).enclosure.dimensions).toBe('Before');
+    await dimensions.focus();
+    await page.keyboard.type('Newer edit');
+    await page.keyboard.insertText('Pasted edit');
+    await expect(dimensions).not.toBeFocused();
+    await expect(dimensions).toHaveValue('Before');
+    await expect(page.locator('#settings-dirty-status')).toContainText('Updating enclosure settings');
+    await expect(page.locator('#settings-subpage-chip-setup-hardware')).toBeEnabled();
+    await page.locator('.tab-btn[data-tab="tab-overview"]').click();
+    await expect(page.locator('#toast-container')).toContainText('Wait for the enclosure settings update');
+    await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    await expect(page.locator('.tab-btn[data-tab="tab-settings"]')).toHaveAttribute('aria-current', 'page');
+  } finally { release(); }
+  await expect(button).toBeEnabled();
+  await expect(page.locator('#settings-dirty-status')).toBeHidden();
+  await dimensions.fill('Second draft');
+  await expect(page.locator('#settings-dirty-status')).toBeVisible();
+  await save(page);
+  expect((await saved(request, oldId)).enclosure.dimensions).toBe('Second draft');
+  await page.route('**/api/baseline?*', route => route.fulfill({ status: 400, json: {
+    code: 'BASELINE_TARGET_INVALID', field: 'environment_targets.temperature_day.min_c', error: 'Check the minimum.'
+  } }));
+  await dimensions.fill('Keep on refusal');
+  await button.click();
+  await expect(page.locator('#target-temp-day-min')).toBeFocused();
+  await expect(dimensions).toHaveValue('Keep on refusal');
+  await expect(page.locator('#settings-dirty-status')).toContainText('Unsaved changes');
+});
+
 for (const width of [320, 1280]) {
   test(`EX05 composed persistence, restored inventory and setup at ${width}px`, async ({ page, request }, info) => {
     test.setTimeout(120_000);
@@ -120,7 +196,10 @@ for (const width of [320, 1280]) {
     const backup = await request.get('/api/backup/export');
     expect(backup.ok()).toBe(true);
     const archive = await backup.body();
-    const changed = await request.post(`/api/baseline?terrarium=${oldId}`, { data: { bioactive: true } });
+    const url = `/api/baseline?terrarium=${oldId}`;
+    const read = await request.get(url);
+    expect(read.ok()).toBe(true);
+    const changed = await request.post(url, { headers: { 'X-Baseline-Revision': read.headers()['x-baseline-revision'] }, data: { bioactive: true } });
     expect(changed.ok()).toBe(true);
     await page.getByRole('button', { name: 'Data & Support', exact: true }).click();
     await expect(page.locator('#restore-mode')).toBeVisible();

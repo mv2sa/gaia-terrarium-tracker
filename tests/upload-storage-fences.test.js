@@ -3,6 +3,7 @@
 const { fs, path, testDir, defaultTPaths, cleanTestDir, writeTinyJpeg, mounted, uploadDeps,
   createUploadsRouter } = require('./routes-uploads-images-harness');
 const { createUploadsService } = require('../lib/services/uploads');
+const { createResidentUploadArtifact } = require('../lib/upload-analysis');
 const { createWorkspaceUploadQuota } = require('../lib/workspace-upload-quota');
 const { directorySizeBytes, assertWorkspaceGeneration, touchWorkspaceActivity } = require('../lib/demo-workspace');
 const { createBackupArchive, includeNotesRelativePath } = require('../lib/backup-export');
@@ -68,6 +69,41 @@ test.each(['symlink', 'file'])('does not follow or replace a .cache %s', mode =>
   expect(fs.readFileSync(original, 'utf8')).toBe('original');
   if (mode === 'file') expect(fs.readFileSync(cache, 'utf8')).toBe('unrelated');
   else expect(fs.readlinkSync(cache)).toBe(elsewhere);
+});
+
+test.each([false, true])('a trusted symlinked notes root supports uploads and resident artifacts (photos exist: %s)', async existing => {
+  const notesRoot = path.join(testDir, 'linked-notes');
+  fs.symlinkSync(notesDir, notesRoot);
+  const tPaths = { ...defaultTPaths, notesDir: path.join(notesRoot, 'primary'), photosDir: path.join(notesRoot, 'primary', 'photos') };
+  if (!existing) fs.rmSync(photosDir, { recursive: true });
+  const deps = uploadDeps({ notesDir: notesRoot, moveUploadWithoutOverwrite: undefined });
+  const result = await mounted(createUploadsRouter(deps), { tPaths }).post('/api/upload').send({});
+  expect(result.status).toBe(200);
+  expect(fs.readFileSync(path.join(photosDir, result.body.filename))).toEqual(fs.readFileSync(source));
+  const create = createResidentUploadArtifact({ fs, path, notesDir: notesRoot, getLocalDateStr: () => '2026-06-18',
+    moveUploadWithoutOverwrite: createUploadsService({ fs, path }).moveUploadWithoutOverwrite });
+  const second = create({ tPaths, residentPhotoPath: source });
+  expect(second.filename).not.toBe(result.body.filename);
+  expect(fs.readFileSync(second.path)).toEqual(fs.readFileSync(source));
+  expect(fs.existsSync(cache)).toBe(false);
+});
+
+test.each(['primary', 'primary/photos'])('an enclosure or photo redirect below a trusted notes link is refused: %s', async relative => {
+  const notesRoot = path.join(testDir, 'linked-notes');
+  const other = path.join(testDir, 'other');
+  fs.mkdirSync(other);
+  fs.symlinkSync(notesDir, notesRoot);
+  const redirect = path.join(notesDir, relative);
+  fs.renameSync(redirect, `${redirect}-old`);
+  fs.symlinkSync(other, redirect);
+  const tPaths = { ...defaultTPaths, notesDir: path.join(notesRoot, 'primary'), photosDir: path.join(notesRoot, 'primary', 'photos') };
+  const deps = uploadDeps({ notesDir: notesRoot, moveUploadWithoutOverwrite: undefined });
+  const result = await mounted(createUploadsRouter(deps), { tPaths }).post('/api/upload').send({});
+  expect(result.status).toBe(500);
+  expect(result.body.code).toBe('UPLOAD_NOT_STORED');
+  const create = createResidentUploadArtifact({ fs, path, notesDir: notesRoot, moveUploadWithoutOverwrite: jest.fn() });
+  expect(() => create({ tPaths, residentPhotoPath: source })).toThrow('Unsafe photo directory');
+  expect(fs.readdirSync(other)).toEqual([]);
 });
 
 test('a missing photo directory is not created through a symlinked parent', async () => {

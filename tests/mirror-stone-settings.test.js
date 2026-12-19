@@ -15,7 +15,8 @@ const { createAtomicBaselinePersistence } = require('../lib/occupancy-persistenc
 const { canonicalizeBaselineSchedules, formatScheduleEntry } = require('../lib/environment-events');
 const { emptyAuthority } = require('../lib/residentless-creation');
 const { contextEpoch } = require('../lib/occupancy-authority');
-const { readLegacySettings } = require('../lib/baseline-settings');
+const { readLegacySettings, assertReadableLegacyUpdate } = require('../lib/baseline-settings');
+const { baselineRevision } = require('./helpers/baseline-revision');
 
 let paths;
 beforeEach(() => {
@@ -28,6 +29,7 @@ afterEach(() => fs.rmSync(paths.notesDir, { recursive: true, force: true }));
 
 const revision = 'X-Baseline-Revision';
 const url = '/api/baseline?terrarium=test-habitat';
+const update = async (http, data) => http.post(url).set(revision, await baselineRevision(http, url)).send(data);
 const saved = () => JSON.parse(fs.readFileSync(paths.baselineJsonFile));
 const care = createCareService();
 function setup(current, io = fs) {
@@ -80,6 +82,61 @@ function aliasFixture(current, kind) {
 }
 
 describe.each([true, false])('baseline mutation (current=%s)', current => {
+  test.each([null, [], 1, 'invalid'])('rejects an invalid schedule collection %j without making Settings unreadable', async schedules => {
+    const original = seed(current);
+    const { http, alias } = setup(current);
+    const result = await update(http, { schedules });
+    expect(result.status).toBe(400);
+    expect(result.body.code).toBe('BASELINE_SCHEDULES_INVALID');
+    expect(saved()).toEqual(original);
+    expect(alias).not.toHaveBeenCalled();
+    expect((await http.get(url)).status).toBe(200);
+  });
+
+  test('copies alias-only guidance verbatim and refuses to lose distinct primary guidance', async () => {
+    const original = aliasFixture(current, 'linked');
+    original.care_sheet = '    Indented Markdown\n\n  final line  \n';
+    const { http, alias } = setup(current);
+    const move = { residents: [{ id: 'r', active: true, care_profile_id: 'other' }] };
+    const write = () => {
+      if (current) original.context_epoch = contextEpoch(original);
+      fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(original));
+    };
+    write();
+    expect((await update(http, move)).status).toBe(200);
+    expect(saved().care_profiles[1].care_sheet).toBe(original.care_sheet);
+    original.care_profiles[1].care_sheet = 'Different instructions';
+    write();
+    const result = await update(http, move);
+    expect(result.status).toBe(409);
+    expect(result.body.reason).toBe('care_sheet_divergence');
+    expect(saved()).toEqual(original);
+    expect(alias).toHaveBeenCalledTimes(1);
+  });
+
+  test('a versioned primary alias edit updates its row and preserves the other residents', async () => {
+    const initial = aliasFixture(current, 'linked');
+    const other = { id: 'other', active: false, name: 'Former', species: 'Synthetic', extension: { keep: true } };
+    initial.residents.push(other);
+    if (current) {
+      initial.periods.push({ resident_id: other.id, start_at: '2018-01-01T00:00:00.000Z', end_at: '2019-01-01T00:00:00.000Z', primary: true });
+      initial.context_epoch = contextEpoch(initial);
+    }
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+    const { http, alias } = setup(current);
+    const read = await http.get(url);
+    const rev = read.headers['x-baseline-revision'];
+    const wrong = await http.post(url).set(revision, rev).send({ resident: { id: other.id, name: 'Wrong' } });
+    expect(wrong.status).toBe(409);
+    expect(saved()).toEqual(initial);
+    expect(alias).not.toHaveBeenCalled();
+    const result = await http.post(url).set(revision, rev).send({ resident: { id: 'r', name: 'New name' } });
+    expect(result.status).toBe(200);
+    expect(saved().residents).toEqual([{ ...initial.residents[0], name: 'New name' }, other]);
+    const fresh = await http.get(url);
+    expect((current ? fresh.body.data : fresh.body).resident.name).toBe('New name');
+  });
+
   test('detaching from a historical link with no stored profiles keeps the only sheet', async () => {
     const initial = aliasFixture(current, 'linked');
     delete initial.care_profiles;
@@ -198,16 +255,21 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     const { http } = setup(current);
     const read = await http.get(url);
     const result = await http.post(url).set(revision, read.headers['x-baseline-revision']).send({
-      care_profiles: [{ id: 'care-a', care_sheet: 'Updated' }], care_sheet: 'Updated'
+      care_profiles: [{ id: 'care-a', care_sheet: 'Updated' }]
     });
     expect(result.status).toBe(200);
     const expected = [profiles[0], { ...profiles[1], care_sheet: 'Updated' }];
     expect(saved().care_profiles).toEqual(expected);
+    expect(saved().care_sheet).toBe('Updated');
     const reload = await http.get(url);
     for (const value of [current ? result.body.data : result.body.baseline, current ? reload.body.data : reload.body]) {
       expect(value.care_profiles).toMatchObject(expected);
       expect(value.care_sheet).toBe('Updated');
     }
+    const cleared = await http.post(url).set(revision, reload.headers['x-baseline-revision']).send({ care_profiles: [{ id: 'care-a', care_sheet: '' }] });
+    expect(cleared.status).toBe(200);
+    expect(saved().care_sheet).toBe('');
+    expect(saved().care_profiles).toEqual([profiles[0], { ...profiles[1], care_sheet: '' }]);
   });
 
   test.each(['', 'first'])('changing the primary assignment to %p never copies alias guidance between profiles', async link => {
@@ -290,11 +352,23 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     expect((await other.get(url)).headers['x-baseline-revision']).toBe(response.headers['x-baseline-revision']);
   });
 
-  test('browser saves require a revision; partial API clients still work', async () => {
+  test('every update needs the saved revision, even a full roster from a non-browser client', async () => {
     seed(current);
-    const { http } = setup(current);
-    expect((await http.post(url).set('Sec-Fetch-Mode', 'cors').send({ bioactive: true })).status).toBe(428);
-    expect((await http.post(url).send({ bioactive: true })).status).toBe(200);
+    const { http, alias } = setup(current);
+    const initial = await http.get(url);
+    const bytes = fs.readFileSync(paths.baselineJsonFile);
+    const full = { ...(current ? initial.body.data : initial.body), bioactive: true };
+    for (const [headers, body] of [[{}, { bioactive: true }], [{}, full], [{ [revision]: '' }, full],
+      [{ 'Sec-Fetch-Mode': 'cors' }, full], [{ Origin: 'https://keeper.invalid' }, full]]) {
+      const result = await http.post(url).set(headers).send(body);
+      expect(result.status).toBe(428);
+      expect(result.body.code).toBe('BASELINE_REVISION_REQUIRED');
+    }
+    expect(fs.readFileSync(paths.baselineJsonFile)).toEqual(bytes);
+    expect(fs.existsSync(paths.baselineFile)).toBe(false);
+    expect(alias).not.toHaveBeenCalled();
+    expect((await http.post(url).set(revision, initial.headers['x-baseline-revision']).send({ bioactive: true })).status).toBe(200);
+    expect(saved().bioactive).toBe(true);
   });
 
   test.each(['{', 'null', '[]', '{}', '{"residents":[null]}', '{"resident":{"id":"r"},"care_profiles":[null]}',
@@ -305,7 +379,7 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     } } : fs);
     if (bad !== 'missing') fs.writeFileSync(paths.baselineJsonFile, bad);
     expect((await http.get(url)).status).toBe(503);
-    const response = await http.post(url).send({ enclosure: { door: 'Hinged' } });
+    const response = await http.post(url).set(revision, 'a'.repeat(64)).send({ enclosure: { door: 'Hinged' } });
     expect(response.status).toBe(503);
     if (bad !== 'missing') expect(fs.readFileSync(paths.baselineJsonFile, 'utf8')).toBe(bad);
     else expect(fs.existsSync(paths.baselineJsonFile)).toBe(false);
@@ -323,7 +397,7 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     seed(current);
     const { http, alias } = setup(current);
     const before = fs.readFileSync(paths.baselineJsonFile);
-    const response = await http.post(url).send({ environment_targets: { [name]: range } });
+    const response = await update(http, { environment_targets: { [name]: range } });
     expect(response.status).toBe(400);
     expect(response.body.field).toContain(`environment_targets.${name}.`);
     expect(fs.readFileSync(paths.baselineJsonFile)).toEqual(before);
@@ -334,11 +408,11 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     const initial = seed(current);
     const { http } = setup(current);
     for (const range of [{ min_c: '0', max_c: 0 }, { min_c: null, max_c: '' }]) {
-      expect((await http.post(url).send({ environment_targets: { temperature_day: range } })).status).toBe(200);
+      expect((await update(http, { environment_targets: { temperature_day: range } })).status).toBe(200);
       expect(saved().environment_targets).toMatchObject({ temperature_day: { min_c: range.min_c === null ? null : 0,
         max_c: range.min_c === null ? null : 0, extension: 1 }, humidity_day: initial.environment_targets.humidity_day });
     }
-    expect((await http.post(url).send({ environment_targets: null })).status).toBe(200);
+    expect((await update(http, { environment_targets: null })).status).toBe(200);
     expect(saved().environment_targets.humidity_day).toEqual({ min_pct: null, max_pct: null });
   });
 
@@ -346,7 +420,7 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     const initial = seed(current);
     const { http } = setup(current);
     const humidity = { min_pct: 0, max_pct: 70 };
-    const post = data => http.post(url).send(data);
+    const post = data => update(http, data);
     expect((await post({ environment_targets: [] })).status).toBe(400);
     expect((await post({ schedules: { ventilation: { airflow: 'East' } }, environment_targets: { humidity } })).status).toBe(200);
     expect(saved().schedules).toEqual({ ...initial.schedules, ventilation: { ...initial.schedules.ventilation, airflow: 'East' } });
@@ -362,17 +436,29 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
   });
 });
 
+test('a readable canonical document is not a valid replacement for a legacy record', () => {
+  const authority = seed(true);
+  const read = readLegacySettings(fs, paths.baselineJsonFile);
+  expect(read).toEqual(authority);
+  expect(() => assertReadableLegacyUpdate(read)).toThrow(expect.objectContaining({ code: 'BASELINE_TOPOLOGY_CONFLICT' }));
+  const legacy = seed(false);
+  expect(() => assertReadableLegacyUpdate(legacy)).not.toThrow();
+  expect(() => assertReadableLegacyUpdate({ ...legacy, schedules: null })).toThrow(expect.objectContaining({ reason: 'invalid_baseline' }));
+});
+
 test('the flat API reads canonical storage without downgrading it or accepting stale topology', async () => {
   const original = seed(true);
   const { http } = setup(false);
   const read = await http.get(url);
   expect(read.body).toMatchObject({ context_epoch: original.context_epoch, residents: [], resident: null });
+  expect((await http.post(url).send({ residents: [], bioactive: true })).status).toBe(428);
+  expect(saved()).toEqual(original);
   const write = await http.post(url).set(revision, original.context_epoch).send({ enclosure: { door: 'Hinged' } });
   expect(write.status).toBe(200);
   expect(write.body.baseline.context_epoch).toBe(contextEpoch(saved()));
   expect(saved()).toMatchObject({ schema_version: original.schema_version, periods: original.periods, enclosure: { door: 'Hinged' } });
   expect((await http.post(url).set(revision, original.context_epoch).send({ soil: { leaf_litter: 'Stale' } })).status).toBe(409);
-  expect((await http.post(url).send({ periods: [{ resident_id: 'other' }] })).status).toBe(409);
+  expect((await http.post(url).set(revision, write.headers['x-baseline-revision']).send({ periods: [{ resident_id: 'other' }] })).status).toBe(409);
   expect(saved().soil).toEqual(original.soil);
 });
 
@@ -407,7 +493,7 @@ test.each(['singleton', 'roster', 'roster with alias'].flatMap(shape => ['', 'ne
     }
   });
 
-test.each([[false, false], [true, false], [true, true]])('a legacy profile humidity edit preserves precise and incomplete raw sibling ranges (versioned=%s, full projection=%s)', async (versioned, full) => {
+test.each([false, true])('a legacy profile humidity edit preserves precise and incomplete raw sibling ranges (full projection=%s)', async full => {
   const resident = { id: 'r', active: true, species: 'Synthetic', care_profile_id: 'p' };
   const targets = { temperature_day: { min_c: 20.387, max_c: 25.609, extra: { nested: true } },
     temperature_night: { min_c: 16.783, source: 'historic' }, humidity_day: { min_pct: 50, max_pct: 70, retain: [1] },
@@ -418,12 +504,13 @@ test.each([[false, false], [true, false], [true, true]])('a legacy profile humid
   const read = await http.get(url);
   const humidity = { min_pct: 55, max_pct: 75 };
   const edited = { ...(full ? read.body.care_profiles[0].environment_targets : {}), humidity_day: humidity };
-  const post = http.post(url);
-  if (versioned) post.set(revision, read.headers['x-baseline-revision']);
-  const result = await post.send({ care_profiles: [{ id: 'p', environment_targets: edited }] });
+  const payload = { care_profiles: [{ id: 'p', environment_targets: edited }] };
+  expect((await http.post(url).send(payload)).status).toBe(428);
+  expect(saved().care_profiles).toEqual([profile]);
+  const result = await http.post(url).set(revision, read.headers['x-baseline-revision']).send(payload);
   expect(result.status).toBe(200);
   const expected = { ...profile, environment_targets: { ...targets, humidity_day: { ...targets.humidity_day, ...humidity } } };
-  expect(saved().care_profiles).toEqual([versioned ? expected : expect.objectContaining(expected)]);
+  expect(saved().care_profiles).toEqual([expected]);
   expect(saved().care_profiles[0].environment_targets).toEqual(expected.environment_targets);
   expect((await setup(false).http.get(url)).body.care_profiles[0].environment_targets.humidity_day).toMatchObject(humidity);
 });
@@ -439,6 +526,15 @@ test('legacy saves reject malformed UTF-8 inside an otherwise valid string, even
   expect(alias).not.toHaveBeenCalled();
   fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({ resident: { name: '\uFFFD' } }));
   expect(readLegacySettings(fs, paths.baselineJsonFile).resident.name).toBe('\uFFFD');
+});
+
+test('only the first of two competing explicit legacy seeds can publish', async () => {
+  const { http, alias } = setup(false);
+  const names = ['First', 'Second'];
+  const responses = await Promise.all(names.map(name => http.post(url).send({ resident: { name, species: 'Synthetic' } })));
+  expect(responses.map(response => response.status).sort()).toEqual([200, 428]);
+  expect(saved().resident.name).toBe(names[responses.findIndex(response => response.status === 200)]);
+  expect(alias).toHaveBeenCalledTimes(1);
 });
 
 test('legacy explicit creation and supported pre-roster reads are distinct from failed saves', async () => {
@@ -548,15 +644,36 @@ test.each(['main_lights', 'uvb_lights'])('legacy %s keeps exact IDs and metadata
   }
 });
 
+test('an unsupported primary-only switch cannot put the alias and stored roster out of sync', async () => {
+  const original = aliasFixture(false, 'linked');
+  original.residents.push({ id: 'second', species: 'Another', name: 'Second', active: true });
+  fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(original));
+  const { http, alias } = setup(false);
+  const result = await update(http, { primary_resident_id: 'second' });
+  expect(result.status).toBe(409);
+  expect(result.body.code).toBe('BASELINE_TOPOLOGY_CONFLICT');
+  const orphan = await update(http, { residents: [original.residents[1]] });
+  expect(orphan.status).toBe(409);
+  expect(orphan.body.reason).toBe('invalid_baseline');
+  expect(alias).not.toHaveBeenCalled();
+  expect(saved()).toEqual(original);
+  const fresh = await http.get(url);
+  expect(fresh.status).toBe(200);
+  expect(fresh.body.resident.id).toBe('r');
+});
+
 test('a duplicate lighting identity cannot overwrite either source record', async () => {
   const initial = seed(false);
   initial.schedules.main_lights.push({ ...initial.schedules.main_lights[0], extra: 'different' });
   const bytes = JSON.stringify(initial);
   fs.writeFileSync(paths.baselineJsonFile, bytes);
   const { http, alias } = setup(false);
-  expect((await http.get(url)).status).toBe(503);
+  const read = await http.get(url);
+  expect(read.status).toBe(409);
+  expect(read.body).toMatchObject({ code: 'BASELINE_SCHEDULE_AMBIGUOUS', error: expect.stringMatching(/schedule/i) });
   const write = await http.post(url).set(revision, contextEpoch(initial)).send({ schedules: { main_lights: [] } });
-  expect(write.status).toBe(503);
+  expect(write.status).toBe(409);
+  expect(write.body).toEqual(read.body);
   expect(fs.readFileSync(paths.baselineJsonFile, 'utf8')).toBe(bytes);
   expect(alias).not.toHaveBeenCalled();
 });
@@ -570,7 +687,7 @@ describe.each(['main_lights', 'uvb_lights'])('legacy paired %s', key => {
     data.schedules[key] = group(original);
     fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(data));
     const { http } = setup(false);
-    const submit = entries => http.post(url).send({ schedules: { [key]: group(entries) } });
+    const submit = entries => update(http, { schedules: { [key]: group(entries) } });
     expect((await submit([...original].reverse())).status).toBe(200);
     expect(rows(saved())).toEqual(original);
     expect((await submit([original[0], original[0]])).status).toBe(409);

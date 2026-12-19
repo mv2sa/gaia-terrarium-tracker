@@ -54,6 +54,65 @@ async function load(data, version = revision) {
 }
 
 describe('Settings save contract', () => {
+  it('holds the submitted editor through response parsing without offering to discard a sent save', async () => {
+    const mock = await load(empty);
+    const form = field('baseline-form');
+    field('enc-dim').value = 'Before';
+    ctx.deps.showConfirmDialog = vi.fn(async () => true);
+    let release;
+    const body = new Promise(resolve => { release = resolve; });
+    const json = vi.fn(() => body);
+    mock.mockResolvedValue({ ...response(null, next), json });
+    const saving = baseline.saveBaseline();
+    await vi.waitFor(() => expect(json).toHaveBeenCalledOnce());
+    expect(form.inert).toBe(true);
+    expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+    expect(await settings.confirmDiscardSettingsChanges({ reason: 'switch terrariums' })).toBe(false);
+    expect(ctx.deps.showConfirmDialog).not.toHaveBeenCalled();
+    expect(await settings.confirmDiscardSettingsChanges({ dirtyKeys: ['sensorAssignment'] })).toBe(true);
+    settings.activateSettingsSubPage('residents-care');
+    expect(form.inert).toBe(true);
+    release({ ok: true, baseline: { ...empty, enclosure: { dimensions: 'Before' } } });
+    await saving;
+    expect(form.inert).toBeFalsy();
+    expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(false);
+    expect(field('enc-dim').disabled).toBe(true);
+    settings.activateSettingsSubPage('environmental-setup');
+    expect(field('enc-dim').disabled).toBe(false);
+    field('enc-dim').value = 'Second draft';
+    expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+  });
+
+  it('restores the editor on failure and protects the retry while reconciling the first write', async () => {
+    const mock = await load(empty);
+    field('soil-litter').value = 'Maple';
+    const form = field('baseline-form');
+    mock.mockRejectedValueOnce(new Error('lost acknowledgement'));
+    await baseline.saveBaseline();
+    expect(form.inert).toBeFalsy();
+    expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+    mock.mockResolvedValueOnce(response({ ...empty, soil: { leaf_litter: 'Maple' } }, next));
+    const retry = baseline.saveBaseline();
+    expect(form.inert).toBe(true);
+    await retry;
+    expect(form.inert).toBeFalsy();
+    expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(false);
+    expect(mock.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['POST', 'GET']);
+  });
+
+  it('releasing an overlapping baseline lock cannot unlock a newer operation or a pre-existing lock', () => {
+    const form = field('baseline-form');
+    for (const initial of [false, true]) {
+      form.inert = initial;
+      const releaseFirst = settings.lockBaselineForm(form);
+      const releaseSecond = settings.lockBaselineForm(form);
+      releaseFirst();
+      expect(form.inert).toBe(true);
+      releaseSecond();
+      expect(form.inert).toBe(initial);
+    }
+  });
+
   it.each([false, true])('checks legacy UVB/ventilation labels, row identity and timing on recovery=%s', recovery => {
     const a = { id: 'one', start_time: '15:00', end_time: '17:00', label: '', action: 'ON', chart_visible: false };
     const b = { ...a, id: 'two', label: 'Morning', start_time: '07:00', end_time: '08:00' };
@@ -100,6 +159,37 @@ describe('Settings save contract', () => {
     expect(JSON.parse(mock.mock.calls[0][1].body)).toEqual({ care_profiles: [{ id: 'care-a', common_name: 'Second' }] });
     expect(ctx.deps.showToast).toHaveBeenCalledWith(expect.any(String), 'success');
     expect(appState.currentBaseline.care_profiles).toEqual(stored);
+  });
+
+  it('sends the full identity when an inferred care profile is edited for the first time', async () => {
+    let profile = { id: 'inferred', species: 'Synthetic', care_sheet: 'Original', source: 'keeper' };
+    ctx.deps.collectCareProfilesForBaseline = () => [profile];
+    const mock = await load(envelope({ care_sheet: 'Original' }, revision));
+    profile = { ...profile, care_sheet: 'Edited' };
+    mock.mockResolvedValue(response({ ok: true, ...envelope({ care_profiles: [profile], care_sheet: 'Edited' }, next) }, next));
+    await baseline.saveBaseline();
+    expect(JSON.parse(mock.mock.calls[0][1].body).care_profiles).toEqual([profile]);
+    expect(ctx.deps.showToast).toHaveBeenCalledWith(expect.any(String), 'success');
+  });
+
+  it('reports conflicting schedule IDs at load and refuses the save without entering uncertain recovery', async () => {
+    const conflict = { ok: false, status: 409, json: async () => ({ code: 'BASELINE_SCHEDULE_AMBIGUOUS' }) };
+    const mock = vi.fn().mockResolvedValue(conflict);
+    vi.stubGlobal('fetch', mock);
+    await baseline.loadBaseline();
+    const notice = field('baseline-schedule-error');
+    expect(notice.textContent).toMatch(/schedule.*IDs/i);
+    expect(notice.textContent).not.toContain('Residents & Care');
+    expect(notice.querySelector('button').textContent).toContain('Retry');
+    const save = await load(empty);
+    expect(field('baseline-schedule-error')).toBeNull();
+    field('soil-litter').value = 'Maple';
+    save.mockResolvedValue(conflict);
+    await baseline.saveBaseline();
+    expect(ctx.deps.showToast).toHaveBeenCalledWith(expect.stringMatching(/schedule.*IDs/i), 'error');
+    expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+    await baseline.saveBaseline();
+    expect(save.mock.calls.map(([, options]) => options.method)).toEqual(['POST', 'POST']);
   });
 
   it.each([false, true])('confirms sorted legacy lighting with inferred labels (recovery=%s)', async recovery => {
@@ -178,6 +268,7 @@ describe('Settings save contract', () => {
 
   it.each([
     ['legacy_lighting_transitions', 'lighting schedule'],
+    ['care_sheet_divergence', 'different guidance'],
     ['care_sheet_owner', 'care sheet']
   ])('explains a %s refusal without losing this draft or blaming the roster', async (reason, subject) => {
     const mock = await load(empty);
@@ -293,10 +384,10 @@ describe('Settings save contract', () => {
     expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
   });
 
-  it.each(['c', 'f'])('sends just intentional changes, including raw precision in %s', async unit => {
+  it.each([['c', 28.71], ['f', 28.71], ['c', '28.71'], ['f', '28.71']])('sends just intentional changes, including raw precision in %s for %j', async (unit, max) => {
     ctx.deps.temperatureUnit = () => unit;
     ctx.deps.convertTempC = c => unit === 'f' && c != null ? c * 1.8 + 32 : c;
-    const original = { ...empty, environment_targets: { source: 'llm_generated', temperature_day: { min_c: 20.38, max_c: 28.71 } },
+    const original = { ...empty, environment_targets: { source: 'llm_generated', temperature_day: { min_c: 20.38, max_c: max } },
       enclosure: { door: 'Sliding', custom: 'kept' }, soil: { leaf_litter: 'Oak', deep_soil: '  soil  ' },
       schedules: { main_lights: [{ id: 'custom', chart_visible: false, label: 'Day', start_time: '08:00', end_time: '20:00' }],
         mist_king: [{ start_time: '08:00', duration_minutes: 0.25, desc: 'Mist' }] }, hardware: [{ id: 'hidden' }] };
@@ -315,6 +406,7 @@ describe('Settings save contract', () => {
     await baseline.saveBaseline();
     expect(mock.mock.calls[1][1].headers['X-Baseline-Revision']).toBe(next);
     expect(JSON.parse(mock.mock.calls[1][1].body).environment_targets.temperature_day).toEqual({ min_c: 20, max_c: 28.71 });
+    expect(ctx.deps.showToast).toHaveBeenLastCalledWith(expect.any(String), 'success');
   });
 
   it('clears absent data on a successful switch and binds the draft to the loaded revision', async () => {

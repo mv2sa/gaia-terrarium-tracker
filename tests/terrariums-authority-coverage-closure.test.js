@@ -108,6 +108,19 @@ test('occupied creation seeds and migrates on ENOENT, propagating reads and writ
   expect(failed.status).toBe(500); expect(writeError.registry().terrariums).toEqual([]);
 });
 
+test.each(['Main_Tank', 'tank--a'])('reattachment keeps the original safe registry ID %s in both baseline modes', async id => {
+  for (const baseline_migration of [false, true]) {
+    const readFileSync = jest.fn(() => JSON.stringify({ resident: { id: 'r', name: 'Keeper', species: 'Synthetic' } }));
+    const env = deps({ evergreenCutover: { baseline_migration }, fs: { existsSync: () => true, readFileSync },
+      findPreservedTerrariumByName: () => ({ id, name: 'Restored', species: 'Synthetic' }) });
+    const result = await createTerrariumsService(env).createTerrarium({ name: 'Restored' });
+    expect(result).toMatchObject({ status: 201, body: { created: id, restoredData: true } });
+    expect(env.registry().terrariums[0].id).toBe(id);
+    expect(readFileSync.mock.calls.map(([file]) => file)).toEqual(Array(2).fill(`/notes/${id}/enclosure_baseline.json`));
+    expect(env.writeBaselineFiles).toHaveBeenCalledTimes(Number(baseline_migration));
+  }
+});
+
 test('occupied creation restores manifest identity when request identity is omitted', async () => {
   const write = jest.fn();
   const restored = deps({

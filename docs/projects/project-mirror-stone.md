@@ -39,6 +39,24 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   failure before publication. A late hardware preview could still enter an unrelated save; the
   additional regression now posts just the changed leaf litter. See `tests/mirror-stone-settings.test.js`,
   `tests/frontend/bioactive-settings.vitest.js` and `tests/smoke/hardware-cards.spec.js`.
+- **MS-01 · Owner decision on PR #87.** All updates to an existing baseline require the revision
+  from the client's own read. Older integrations must adopt the [same protocol](../features/form-submission-safety.md).
+  Both API modes and canonical storage behind the flat API refused unversioned updates. Two competing
+  initial seeds returned 200 and 428 with one alias publication. A versioned primary alias edit
+  updates its roster row and preserves its siblings; a mismatched resident ID is a conflict.
+- **MS-03 · Settings portion brought forward from D.** The delayed-save reproduction accepted
+  further typing after the write reached disk. The shared editor now stays locked through receipt
+  parsing and retry reconciliation. A browser check confirms the submitted dimensions, blocks
+  further input and discard navigation until acknowledgement, saves the next draft and focuses a
+  rejected field without clearing the draft. See `tests/smoke/setup-simplification.spec.js` and
+  `tests/frontend/bioactive-settings.vitest.js`. The Caretaker Log and wider navigation cases remain
+  with D.
+- **PR #87 review.** Reassignment and direct detach preserve indentation and refuse divergent
+  guidance. Invalid schedules and inconsistent primary aliases are rejected before publication.
+  A browser saved an inferred profile and a range with a migrated numeric string, then verified
+  both on fresh reads. Temperature Unit and Overview Reading check unconfirmed writes against the
+  same enclosure before retry. Reattaching a preserved ID keeps case and punctuation. Both photo
+  paths allow a configured notes-root link while refusing redirected enclosure and photo directories.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After
@@ -55,8 +73,8 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   100% and 200% text, the long filename wrapped without clipping the list or covering it with a toast.
 - **Handoffs:** the form now advances its roster comparison point on a committed lifecycle change.
   L owns the open-dialog scope fence and must preserve that handoff. H owns explicit review
-  of intentional schedule conversions. MS-03 still reproduces when typing during an accepted save;
-  D owns preserving those edits. W1 is not a release of the remaining workflows.
+  of intentional schedule conversions. The delayed Settings write from MS-03 is covered above;
+  D owns the remaining draft cases. W1 is not a release of the remaining workflows.
 
 ### W1 · Blue Whale static evidence · 2026-12-18
 

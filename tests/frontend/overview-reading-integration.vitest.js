@@ -103,7 +103,7 @@ it('actual Temperature Unit save revokes reading authority but failed and succes
   expect(settings.isSettingsFormDirty('overviewReading')).toBe(true);
   const generation = ctx.state.settingsFormGeneration;
   fetch.mockImplementation(async (url, options) => {
-    if (options?.method === 'POST') return response({ temperatureUnit: 'f', overviewSensor: { mode: 'named', selectedProbe: null, meanProbes: [] } });
+    if (options?.method === 'POST') return response({ ...ctx.state.currentConfig, ...JSON.parse(options.body) });
     return response(url.includes('latest') ? { probe_series: [{ name: 'Top', recorded_label: 'top' }] } : { temperatureUnit: 'f', overviewSensor: { mode: 'named', selectedProbe: null, meanProbes: [] } });
   });
   document.getElementById('temperature-unit').value = 'f';

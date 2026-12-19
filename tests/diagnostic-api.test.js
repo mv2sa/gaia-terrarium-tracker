@@ -216,7 +216,8 @@ describe('Context dump live telemetry', () => {
       plants: { ground: ['Pilea', 'Peperomia'] },
       cleanup_crew: { isopods: [] }
     };
-    const save = await request(app).post('/api/baseline').query({ terrarium: 'primary' }).send(after);
+    const read = await request(app).get('/api/baseline').query({ terrarium: 'primary' }).expect(200);
+    const save = await request(app).post('/api/baseline').query({ terrarium: 'primary' }).set('X-Baseline-Revision', read.headers['x-baseline-revision']).send(after);
     expect(save.status).toBe(200);
 
     const saved = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
@@ -252,7 +253,8 @@ describe('Context dump live telemetry', () => {
       plants: { ground: [...before.plants.ground].reverse() },
       cleanup_crew: { isopods: [...before.cleanup_crew.isopods].reverse() }
     };
-    const save = await request(app).post('/api/baseline').query({ terrarium: 'primary' }).send(after);
+    const read = await request(app).get('/api/baseline').query({ terrarium: 'primary' }).expect(200);
+    const save = await request(app).post('/api/baseline').query({ terrarium: 'primary' }).set('X-Baseline-Revision', read.headers['x-baseline-revision']).send(after);
     expect(save.status).toBe(200);
 
     const saved = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));

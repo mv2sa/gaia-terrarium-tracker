@@ -14,7 +14,8 @@ measurements. Never redistribute records by matching names.
 
 Changing the primary resident's assignment derives the legacy care-sheet alias from the selected
 profile. Choosing None clears that alias. If the alias holds the only copy, keep it with its former
-profile before changing the link. Refuse an ambiguous transfer instead of guessing. A legacy import
+profile verbatim before changing the link. If the alias and its profile have different nonblank
+guidance, refuse both reassignment and detach until the Owner reconciles them. A legacy import
 with a roster and a sheet but no profile collection can still seed a matching shared profile.
 
 During occupied setup, Create waits for the current care-sheet file to finish loading. A new file,
@@ -69,20 +70,35 @@ replacement. Explicit supported clearing remains distinct from omission. Fresh e
 continues to use its existing empty scaffold; that scaffold is not an implicit reset command for an
 existing baseline. Invalid requests cannot replace the roster or clear unrelated fields.
 
-The browser retains `X-Baseline-Revision` with the loaded form and compares edits to the original
-rendered values. A save carries that revision and only intentional changes. The server compares the
-revision under the mutation lock; stale edits return 409. Browser requests missing the revision
-return 428. An unreadable baseline is unavailable, never an empty draft. Keep edits on an incomplete
-success response; check the same enclosure before retrying an uncertain write. Configuration writes
-use durable atomic replacement; a failure after rename reports `CONFIG_SAVE_UNCONFIRMED`.
+Every client updating an existing baseline must read `GET /api/baseline` for that enclosure and
+send its `X-Baseline-Revision` response header unchanged on `POST /api/baseline`. Send only the
+intended edits. A missing revision returns 428 `BASELINE_REVISION_REQUIRED`; the server compares
+the revision under the mutation lock and returns 409 for a stale edit. Read the current record and
+review differences before trying again. Never retry an old full form with a new revision. Only an
+explicit legacy initial roster can seed an absent record without a revision. A concurrent seed
+cannot overwrite the winner. An unreadable baseline is unavailable, never an empty draft.
+Keep edits on an incomplete success response; check the same enclosure before retrying an uncertain
+write. A failure after configuration file replacement reports `CONFIG_SAVE_UNCONFIRMED`.
+Temperature Unit and Overview Reading check that enclosure without using cached data. A matching
+read confirms visibility only, not durability. If the read differs, keep the draft for review;
+if the check fails, both editors wait for a valid read before another write.
 
-Versioned care-profile edits identify the profile and changed fields only. Omitting a profile does
-not delete it. Preserve stored sibling records, structured notes and nested target extensions. Track
+While a baseline save or retry is awaiting a receipt, lock the shared enclosure editor across
+Settings pages. Keep its dirty state and announce the pending update outside the lock. A sent
+change cannot be discarded by switching terrariums or tabs. Release the editor before focusing a
+server-rejected field, preserve existing control restrictions and leave unrelated drafts alone.
+
+Versioned edits send only the ID and changed fields of an existing profile. An inferred profile
+needs its full identity on first save. Omitting a profile does not delete it. Preserve stored
+sibling records, structured notes and nested target extensions. Track
 legacy lighting rows by their original IDs through sorting and pairing. Preserve separate ON, OFF
 and intensity steps when editing an independent interval. Refuse edits that would discard hidden
 steps, keeping the draft available. A save or recovery receipt may reorder lights or supply the
 deterministic label for a blank input, but must confirm the submitted identity, timing, visibility
 and explicit labels.
+
+Schedules must be objects. A read or save with ambiguous saved row identities returns 409
+`BASELINE_SCHEDULE_AMBIGUOUS`. Have the Owner check the saved schedule IDs before retrying.
 
 ## Numeric target values
 

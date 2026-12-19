@@ -64,14 +64,17 @@ function changedResidents(saved, before, draft) {
   });
 }
 
-function changedProfiles(before, draft) {
+function changedProfiles(saved, before, draft) {
+  const stored = new Set(saved?.map(profile => profile.id));
   const rendered = new Map(before.map(profile => [profile.id, profile]));
   const fields = ['species', 'common_name', 'source', 'care_sheet', 'research_provenance'];
   return draft.flatMap(profile => {
     const prior = rendered.get(profile.id);
     if (!prior) return [profile];
     const edits = fields.filter(key => Object.hasOwn(profile, key) && !same(prior[key], profile[key]));
-    return edits.length ? [{ id: profile.id, ...Object.fromEntries(edits.map(key => [key, profile[key]])) }] : [];
+    if (!edits.length) return [];
+    if (!stored.has(profile.id)) return [profile];
+    return [{ id: profile.id, ...Object.fromEntries(edits.map(key => [key, profile[key]])) }];
   });
 }
 
@@ -103,7 +106,7 @@ export function baselinePatch({ saved, before }, draft, initialHardware) {
   }
   if (patch.residents) patch.residents = changedResidents(saved.residents, before.residents, draft.residents);
   if (patch.care_profiles) {
-    patch.care_profiles = changedProfiles(before.care_profiles, draft.care_profiles);
+    patch.care_profiles = changedProfiles(saved.care_profiles, before.care_profiles, draft.care_profiles);
     if (!patch.care_profiles.length) delete patch.care_profiles;
   }
   // The primary alias is derived from the ordered roster. Never post a second, possibly

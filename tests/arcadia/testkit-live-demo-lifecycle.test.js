@@ -151,6 +151,7 @@ describe('Arcadia test kit: live demo lifecycle over real HTTP', () => {
     expect(baselineResponse.status).toBe(200);
     const baselineSave = await request(harness.app)
       .post('/api/baseline?terrarium=primary')
+      .set('X-Baseline-Revision', baselineResponse.headers['x-baseline-revision'])
       .set('Cookie', session.cookie)
       .send(baselineResponse.body);
     expect(baselineSave.status).toBe(200);

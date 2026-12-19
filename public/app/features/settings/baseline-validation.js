@@ -11,6 +11,8 @@ import {
   settingsSubPageIdForSection
 } from './state.js';
 import { appState } from '../../app-state.js';
+import { classifyResidentContext, residentContextErrorCopy } from '../../domain/resident-context.js';
+import { conflictingSave, targetErrorField } from './baseline-patch.js';
 import { isHardwareCardsModeActive, validateHardwareCardsDom } from './hardware-cards.js';
 
 const BASELINE_SCHEDULE_VALIDATION = [
@@ -226,6 +228,35 @@ export function focusBaselineField(field) {
   if (pageId && section) activateSettingsSubPage(pageId, { sectionId: section.id, focusPanel: false, syncUrl: true });
   if (section) openSettingsSection(section.id);
   focusSettingsElement(field);
+}
+
+export const scheduleConflict = 'Ask the Owner to check the saved schedule for duplicate or missing row IDs, then retry.';
+const topologyMessages = new Map([
+  ['legacy_lighting_transitions', 'Nothing saved. This edit could erase older lighting schedule entries. Undo the lighting change before saving other edits.'],
+  ['care_sheet_owner', 'Nothing saved. Gaia can’t tell which profile owns the saved care sheet. Check the original profile before changing the assignment.'],
+  ['care_sheet_divergence', 'Nothing saved. The original profile and the enclosure have different guidance. Review both care sheets before changing the assignment.']
+]);
+
+export function rejectBaselineSave(body) {
+  const context = classifyResidentContext(body);
+  if (context?.outcome === 'unavailable' || context?.outcome === 'ambiguous') throw new Error(residentContextErrorCopy(context).message);
+  if (body?.code === 'BASELINE_EPOCH_CONFLICT') throw new Error(conflictingSave);
+  const message = body?.code === 'BASELINE_SCHEDULE_AMBIGUOUS' ? scheduleConflict
+    : body?.code === 'BASELINE_TOPOLOGY_CONFLICT' && topologyMessages.get(body.reason);
+  if (message) {
+    announceBaselineError(message);
+    throw new Error(message);
+  }
+  if (body?.outcome === 'conflict') throw new Error('This roster no longer matches the server’s record. Reload Settings and try again.');
+  if (body?.code === 'BASELINE_TARGET_INVALID') {
+    const field = targetErrorField(body.field);
+    if (field) {
+      applyFieldValidity(field, body.error);
+      announceBaselineError(body.error);
+      focusBaselineField(field);
+    }
+  }
+  throw new Error(body?.error || 'Failed to save baseline');
 }
 
 export function clearBaselineValidationError() {

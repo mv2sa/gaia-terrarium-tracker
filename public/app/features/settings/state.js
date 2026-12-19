@@ -33,6 +33,30 @@ export function registerDirtySnapshotProvider(key, providerFn) {
   dirtySnapshotProviders[key] = typeof providerFn === 'function' ? providerFn : null;
 }
 
+const baselineLocks = new WeakMap();
+
+function baselineUpdatePending() {
+  return baselineLocks.has(settingsDirtyContainer('enclosureBaseline')) && hasPendingSettingsWrite();
+}
+
+// Profile actions and the shared Settings save can both replace this editor. Lock the
+// subtree, including newly rendered controls, without changing any field's disabled state.
+export function lockBaselineForm(form) {
+  const lock = baselineLocks.get(form) || { count: 0, inert: form.inert };
+  lock.count += 1;
+  baselineLocks.set(form, lock);
+  form.inert = true;
+  updateSettingsDirtyIndicator();
+  return () => {
+    lock.count -= 1;
+    if (!lock.count) {
+      form.inert = lock.inert;
+      baselineLocks.delete(form);
+      updateSettingsDirtyIndicator();
+    }
+  };
+}
+
 const settingsInvalidationHooks = new Set();
 
 export function registerSettingsInvalidationHook(hookFn) {
@@ -169,6 +193,10 @@ export function settingsBlockDetails(keys = Object.keys(SETTINGS_DIRTY_CONTAINER
 
 export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true } = {}) {
   const keys = Array.isArray(dirtyKeys) && dirtyKeys.length ? dirtyKeys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS);
+  if (keys.includes('enclosureBaseline') && baselineUpdatePending()) {
+    call('showToast', 'Wait for the enclosure settings update to finish before leaving.', 'info');
+    return false;
+  }
   const activeDirtyKeys = keys.filter(isSettingsFormDirty);
   if (!activeDirtyKeys.length) return true;
   if (appState.settingsDiscardConfirmInFlight) return false;
@@ -234,11 +262,14 @@ export function settingsSubPageById(id) {
 export function updateSettingsDirtyIndicator() {
   const status = document.getElementById('settings-dirty-status');
   if (!status) return;
-  const labels = dirtySettingsLabels();
-  status.hidden = labels.length === 0;
-  status.textContent = labels.length
-    ? `Unsaved changes in ${labels.join(', ')}. Save before leaving or switching Settings pages.`
-    : '';
+  const pending = baselineUpdatePending();
+  const keys = Object.keys(SETTINGS_DIRTY_CONTAINER_IDS).filter(key => !pending || key !== 'enclosureBaseline');
+  const labels = dirtySettingsLabels(keys);
+  status.hidden = !pending && !labels.length;
+  status.textContent = [
+    pending && 'Updating enclosure settings…',
+    labels.length > 0 && `Unsaved changes in ${labels.join(', ')}. Save before leaving or switching Settings pages.`
+  ].filter(Boolean).join(' ');
 }
 
 export async function confirmSettingsSubPageSwitch(nextLabel) {

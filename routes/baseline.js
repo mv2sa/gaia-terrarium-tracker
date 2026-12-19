@@ -5,10 +5,12 @@ const { randomUUID } = require('crypto');
 const { withFileMutationLock } = require('../lib/fs-mutation-lock');
 const { bioactiveState } = require('../lib/bioactive');
 const { contextEpoch } = require('../lib/occupancy-authority');
-const { checkBaselineRevision, readLegacySettings } = require('../lib/baseline-settings');
+const { checkBaselineRevision, readLegacySettings, assertReadableLegacyUpdate } = require('../lib/baseline-settings');
 const { ARCADIA_DEMO_ACTIVE } = require('../lib/middleware/arcadia-scope-policy');
 
 const REVISION = 'X-Baseline-Revision';
+const revisionRequired = { code: 'BASELINE_REVISION_REQUIRED', error: 'Read the saved settings and send X-Baseline-Revision before updating.' };
+const scheduleConflict = { code: 'BASELINE_SCHEDULE_AMBIGUOUS', error: 'Check the saved schedule for duplicate or missing row IDs before retrying.' };
 
 function createBaselineRouter(deps) {
   const {
@@ -120,6 +122,7 @@ function createBaselineRouter(deps) {
       res.setHeader(REVISION, nullableEnabled ? value.data.context_epoch ?? contextEpoch(value.data) : contextEpoch(value));
       return res.json(body);
     } catch (err) {
+      if (err?.code === scheduleConflict.code) return res.status(409).json(scheduleConflict);
       if (err?.code === 'RESIDENT_CONTEXT_AMBIGUOUS') return res.status(503).json({ outcome: 'ambiguous', data: null, code: err.code, reason: err.reason });
       if (err?.code === 'RESIDENT_CONTEXT_UNAVAILABLE') return res.status(503).json({ outcome: 'unavailable', data: null, code: err.code, reason: err.reason });
       logger.error('Error fetching baseline:', err);
@@ -132,8 +135,11 @@ function createBaselineRouter(deps) {
     // Only a legacy caller explicitly supplying the initial roster can seed an absent file.
     const creation = !versioned && (Array.isArray(data.residents) || (data.resident && typeof data.resident === 'object' && !Array.isArray(data.resident)));
     const previous = readLegacySettings(fs, req.tPaths.baselineJsonFile, { creation });
+    // Only ENOENT under the mutation lock admits a seed. A competing creator or a
+    // canonical file behind the flat API must never supply the caller's revision.
+    if (previous && !versioned) throw Object.assign(new Error(revisionRequired.error), { code: revisionRequired.code });
     if (previous?.schema_version !== undefined) {
-      const merged = await authorityMutation(req, data, revision ?? previous.context_epoch);
+      const merged = await authorityMutation(req, data, revision);
       return { ...merged, envelope: merged.envelope.data };
     }
     checkBaselineRevision(previous, revision);
@@ -142,6 +148,7 @@ function createBaselineRouter(deps) {
     const priorWire = previous && legacyWire(previous);
     const prepared = data.residents || data.resident ? preserveResidentScoreProvenance(candidate, priorWire, versioned) : candidate;
     const authority = attachEnclosureChangeLog(prepared, previous, new Date().toISOString());
+    if (versioned) assertReadableLegacyUpdate(authority);
     const envelope = versioned ? legacyWire(authority) : authority;
     return { authority, envelope, primary: envelope.resident };
   }
@@ -162,9 +169,7 @@ function createBaselineRouter(deps) {
     }
     if (!bioactiveState(data).valid) return res.status(400).json({ error: 'Bioactive must be a boolean.', code: 'BASELINE_BIOACTIVE_INVALID' });
     const revision = req.get(REVISION);
-    if (!revision && (req.get('Sec-Fetch-Mode') || req.get('Origin'))) {
-      return res.status(428).json({ code: 'BASELINE_REVISION_REQUIRED', error: 'Reload saved settings before editing.' });
-    }
+    if (!revision && (nullableEnabled || revision === '' || req.get('Sec-Fetch-Mode') || req.get('Origin'))) return res.status(428).json(revisionRequired);
     data = assignNewFanIds(req, data);
 
     try {
@@ -194,6 +199,8 @@ function createBaselineRouter(deps) {
         return res.status(status).json({ error: 'Smart plug synchronization does not permit this baseline change.', code: err.code });
       }
       if (lifecycleFailure(res, err)) return;
+      if (err?.code === revisionRequired.code) return res.status(428).json(revisionRequired);
+      if (err?.code === scheduleConflict.code) return res.status(409).json(scheduleConflict);
       if (err?.code === 'BASELINE_EPOCH_CONFLICT') return res.status(409).json({ outcome: 'conflict', code: err.code, data: null });
       if (err?.code === 'BASELINE_TOPOLOGY_CONFLICT') return res.status(409).json({ outcome: 'conflict', data: null, code: err.code, reason: err.reason });
       if (err?.code === 'RESIDENT_CONTEXT_AMBIGUOUS') return res.status(503).json({ outcome: 'ambiguous', data: null, code: err.code, reason: err.reason });

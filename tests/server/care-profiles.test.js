@@ -13,8 +13,9 @@ describe('manual care profiles', () => {
   const schedules = { ventilation: { timer: [] }, fogger: [], mist_king: [] };
   const baselineFile = path.join(primaryDir, 'enclosure_baseline.json');
   const markdownFile = path.join(primaryDir, 'enclosure_baseline.txt');
-  const save = data => request(app).post('/api/baseline?terrarium=primary').send(data);
   const load = () => request(app).get('/api/baseline?terrarium=primary');
+  const revision = async () => (await load().expect(200)).headers['x-baseline-revision'];
+  const save = async data => request(app).post('/api/baseline?terrarium=primary').set('X-Baseline-Revision', await revision()).send(data);
 
   function sourceSnapshot() {
     const files = [];
@@ -42,6 +43,7 @@ describe('manual care profiles', () => {
     const wire = JSON.stringify(payload);
     expect(Buffer.byteLength(wire)).toBe(limit + delta);
     const response = await request(app).post('/API/BASELINE/?terrarium=primary')
+      .set('X-Baseline-Revision', await revision())
       .set('Content-Type', 'application/json').send(wire);
     expect(response.status).toBe(200);
     const saved = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
@@ -320,7 +322,8 @@ describe('manual care profiles', () => {
     const persisted = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
 
     expect(response.status).toBe(200);
-    expect(persisted.care_profiles).toEqual([]);
+    expect(persisted).toEqual({ ...legacy, bioactive: false, enclosure_change_log: [] });
+    expect((await load()).body.care_profiles).toEqual([]);
     expect(persisted.resident).toMatchObject({ id: 'picasso', species: '', care_profile_id: 'historical-profile' });
   });
   test('round-trips an incomplete legacy resident without materializing a blank care profile', async () => {

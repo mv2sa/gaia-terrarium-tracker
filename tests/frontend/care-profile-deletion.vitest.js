@@ -90,6 +90,13 @@ it('deletes last profile without resurrecting a fallback card; legacy requests o
   expect(document.getElementById('care-profiles').textContent).toBe('No saved profiles.');
 });
 
+it('explains why detach cannot remove a distinct copy of the primary guidance', async () => {
+  ctx.deps.fetch.mockResolvedValueOnce(reply({ code: 'CARE_PROFILE_GUIDANCE_CONFLICT' }, 409));
+  await run(ctx, control('shared', 'detach', 'active'));
+  expect(card('shared').querySelector('[role="alert"]').textContent).toContain('different guidance');
+  expect(ctx.deps.fetch).toHaveBeenCalledOnce();
+});
+
 it.each([401, 409, 500])('keeps %s errors visible and requires canonical reload before a fresh confirmed retry', async status => {
   ctx.deps.fetch.mockResolvedValueOnce(reply({ code: status === 409 ? 'CARE_PROFILE_IN_USE' : 'ERROR' }, status));
   await run(ctx, control('unused', 'delete'));

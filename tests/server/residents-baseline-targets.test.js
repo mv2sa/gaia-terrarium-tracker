@@ -23,6 +23,7 @@ const {
   childProcess,
   installServerTestHooks
 } = require('./helpers');
+const { baselineRevision } = require('../helpers/baseline-revision');
 
 describe('Gaia Terrarium Tracker Test Suite', () => {
   const primaryDir = path.join(process.env.NOTES_DIR, 'primary');
@@ -36,11 +37,11 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
   installServerTestHooks({ primaryDir, photosDir, secondaryPhotosDir, obsDir, secondaryObsDir, stagingDir });
 
   describe('Multi-Terrarium Support', () => {
+    const url = '/api/baseline?terrarium=primary';
+    const save = async data => request(app).post(url).set('X-Baseline-Revision', await baselineRevision(request(app), url)).send(data);
     it('should save up to five active residents while preserving the primary resident alias', async () => {
       const longIdentityNotes = `Bright dorsal markings ${'x'.repeat(1200)}`;
-      const saveResponse = await request(app)
-        .post('/api/baseline?terrarium=primary')
-        .send({
+      const saveResponse = await save({
           residents: [
             {
               id: 'picasso',
@@ -94,9 +95,7 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
     });
 
     it('should reject more than five active residents', async () => {
-      const saveResponse = await request(app)
-        .post('/api/baseline?terrarium=primary')
-        .send({
+      const saveResponse = await save({
           residents: [
             { id: 'one', species: 'Species', active: true },
             { id: 'two', species: 'Species', active: true },
@@ -113,9 +112,8 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
     });
 
     it('should clear stale legacy registry resident name when the primary resident name is blank', async () => {
-      const saveResponse = await request(app)
-        .post('/api/baseline?terrarium=primary')
-        .send({
+      fs.writeFileSync(path.join(primaryDir, 'enclosure_baseline.json'), JSON.stringify({ resident: { id: 'primary-resident', name: 'Old', species: 'Example species' } }));
+      const saveResponse = await save({
           resident: { id: 'primary-resident', name: '', species: 'Example species', active: true },
           schedules: { ventilation: { timer: [] }, fogger: [], mist_king: [] }
         });
@@ -162,9 +160,7 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
         }
       };
 
-      const saveResponse = await request(app)
-        .post('/api/baseline?terrarium=primary')
-        .send(baselinePayload);
+      const saveResponse = await save(baselinePayload);
 
       expect(saveResponse.status).toBe(200);
 
@@ -182,9 +178,7 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
     });
 
     it('should persist camera placement as first-class baseline context', async () => {
-      const saveResponse = await request(app)
-        .post('/api/baseline?terrarium=primary')
-        .send({
+      const saveResponse = await save({
           resident: { name: 'Picasso', species: 'Correlophus ciliatus', gender: 'unknown_unsexed', gender_confirmed: false, diet: [] },
           enclosure: {
             dimensions: '30x30x38 PVC',
@@ -207,9 +201,7 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       fs.writeFileSync(baselinePath, JSON.stringify({ resident: null, residents: [], primary_resident_id: null,
         environment_targets: { humidity_day: day, humidity_night: night } }));
       const prior = fs.readFileSync(baselinePath);
-      const saveResponse = await request(app)
-        .post('/api/baseline?terrarium=primary')
-        .send({
+      const saveResponse = await save({
           environment_targets: {
             humidity_day: { min_pct: 55, max_pct: 75 },
             humidity_night: { min_pct: 60, max_pct: 130 }

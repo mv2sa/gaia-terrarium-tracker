@@ -255,12 +255,12 @@ test('final branch closure covers absent body, lifecycle acceptance errors, and 
   const lifecycleError = Object.assign(new Error('pending'), { code: 'LIFECYCLE_REPAIR_PENDING' });
   const failing = baselineDeps({ capabilities: { nullable_wire_contract: true }, baselineService: { assertRepairClear: async () => { throw lifecycleError; } } });
   expect((await client(createBaselineRouter(failing)).post('/api/baseline/reconciliation/accept').send({ parameter: 'x', acceptance_key: 'k' })).status).toBe(404);
-  expect((await client(createBaselineRouter(failing)).post('/api/baseline').send({ residents: [], primary_resident_id: null })).status).toBe(409);
+  expect((await client(createBaselineRouter(failing)).post('/api/baseline').set('X-Baseline-Revision', 'a'.repeat(64)).send({ residents: [], primary_resident_id: null })).status).toBe(409);
   const saveFailure = baselineDeps({ capabilities: { nullable_wire_contract: true }, baselineService: {
     assertRepairClear: async () => {},
     mergeAuthority: () => { throw Object.assign(new Error('pending'), { code: 'LIFECYCLE_REPAIR_PENDING' }); }
   } });
-  expect((await client(createBaselineRouter(saveFailure)).post('/api/baseline').send({ residents: [], primary_resident_id: null })).status).toBe(409);
+  expect((await client(createBaselineRouter(saveFailure)).post('/api/baseline').set('X-Baseline-Revision', 'a'.repeat(64)).send({ residents: [], primary_resident_id: null })).status).toBe(409);
 
   const published = [];
   const mutateRegistryDurably = jest.fn(async mutator => {

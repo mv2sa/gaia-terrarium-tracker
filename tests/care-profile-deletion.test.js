@@ -175,7 +175,7 @@ test.each([false, true])('primary detach preserves alias-only guidance in the re
   const result = await mutate(service, 'detach', 'active', { confirmed: true, profile_id: 'Shared_42', ...(authority ? { context_epoch: data.context_epoch } : {}) });
   expect(result).toMatchObject({ profile_removed: false, remaining_reference_count: 1 });
   const next = read();
-  expect(next.care_profiles[0]).toEqual({ ...data.care_profiles[0], care_sheet: 'Shared keeper-authored care instructions', source: 'keeper' });
+  expect(next.care_profiles[0]).toEqual({ ...data.care_profiles[0], care_sheet: data.care_sheet, source: 'keeper' });
   expect(next.care_profiles[1]).toEqual(data.care_profiles[1]);
   expect(next.residents[1]).toEqual(data.residents[1]);
   expect(next.care_sheet).toBe('');
@@ -188,10 +188,14 @@ test.each(['imported', 'keeper'])('alias guidance preserves existing profile sou
   expect(read().care_profiles[0]).toMatchObject({ care_sheet: 'keeper sheet', source });
 });
 
-test('an existing profile sheet is not overwritten by a divergent legacy alias', async () => {
-  const data = baseline(); data.care_sheet = 'different alias'; write(data);
-  await mutate(make(), 'detach', 'active', { confirmed: true, profile_id: 'Shared_42' });
-  expect(read().care_profiles).toEqual(data.care_profiles);
+test.each([false, true])('divergent primary guidance blocks detach without losing either sheet, authority=%s', async authority => {
+  const data = baseline(authority);
+  data.care_sheet = 'different alias';
+  if (authority) data.context_epoch = contextEpoch(data);
+  write(data);
+  await expect(mutate(make(), 'detach', 'active', { confirmed: true, profile_id: 'Shared_42', ...(authority ? { context_epoch: data.context_epoch } : {}) }))
+    .rejects.toMatchObject({ status: 409, code: 'CARE_PROFILE_GUIDANCE_CONFLICT' });
+  expect(read()).toEqual(data);
 });
 
 test('legacy profile normalization still supports a resident without a species', () => {

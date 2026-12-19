@@ -3,7 +3,7 @@ import { appState } from '../../app-state.js';
 import * as environmentTargets from '../../domain/environment-targets.js';
 import * as scheduleTime from '../../domain/schedule-time.js';
 import { inventoryDraft, populateInventoryGroup, soilFields, crewFields, plantFields } from './inventory-editor.js';
-import { baselinePatch, loadedRevision, rememberScheduleRow, savedSettings, revisionHeader, unknownSave, conflictingSave, targetErrorField } from './baseline-patch.js';
+import { baselinePatch, loadedRevision, rememberScheduleRow, savedSettings, revisionHeader, unknownSave, conflictingSave } from './baseline-patch.js';
 import { classifyResidentContext, residentContextErrorCopy } from '../../domain/resident-context.js';
 import {
   applyFieldValidity
@@ -14,6 +14,7 @@ import {
   captureSettingsContext,
   finishSettingsWrite,
   hasPendingSettingsWrite,
+  lockBaselineForm,
   markSettingsFormClean,
   reapplyBaselinePanelControlState,
   refreshSettingsFormsForTerrarium,
@@ -29,6 +30,8 @@ import {
   validateBaselineScheduleRows,
   baselineScheduleIssues,
   baselineFieldIssues,
+  rejectBaselineSave,
+  scheduleConflict,
   announceBaselineError,
   focusBaselineField
 } from './baseline-validation.js';
@@ -106,6 +109,7 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     invalidateBaskingProbesDiscovery();
     appState.currentBaseline = null;
     appState.baselineFormTerrarium = null;
+    document.getElementById('baseline-schedule-error')?.remove();
     clearBaselineValidationError();
     setBaselineFormSaveReady(false);
     syncSmartPlugSync(activeCtx);
@@ -121,6 +125,14 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     const body = await resp.json().catch(() => null);
     if (!settingsContextIsCurrent(ctx)) return;
     if (hasPendingSettingsWrite(terrariumId)) return;
+    if (body?.code === 'BASELINE_SCHEDULE_AMBIGUOUS') {
+      const notice = document.createElement('div');
+      notice.id = 'baseline-schedule-error';
+      notice.innerHTML = renderErrorState({ icon: '⚠️', title: 'Schedule entries could not be matched', message: scheduleConflict,
+        retry: { label: 'Retry', onClick: 'loadBaseline()' } });
+      document.getElementById('baseline-form')?.prepend(notice);
+      return;
+    }
     const classified = classifyResidentContext(body);
     if (classified?.outcome === 'unavailable' || classified?.outcome === 'ambiguous') {
       renderBaselineContextError(classified);
@@ -212,7 +224,9 @@ export function formatTargetInputValue(value) {
 function readTemperature(input, unit) {
   if (!input || input.value === '') return null;
   const displayed = displayedTemperatures.get(input);
-  return displayed?.text === input.value ? displayed.celsius : temperatureDisplayValueToC(input.value, unit);
+  if (displayed?.text !== input.value) return temperatureDisplayValueToC(input.value, unit);
+  const raw = displayed.celsius;
+  return typeof raw === 'string' && raw.trim() && Number.isFinite(Number(raw)) ? Number(raw) : raw;
 }
 
 function displayTemperature(input, celsius, value) {
@@ -626,34 +640,6 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
 
 export { validateBaselineFormFields, validateBaselineScheduleRows };
 
-function rejectSave(body) {
-  const context = classifyResidentContext(body);
-  if (context?.outcome === 'unavailable' || context?.outcome === 'ambiguous') throw new Error(residentContextErrorCopy(context).message);
-  if (body?.code === 'BASELINE_EPOCH_CONFLICT') throw new Error(conflictingSave);
-  if (body?.code === 'BASELINE_TOPOLOGY_CONFLICT') {
-    let message;
-    if (body.reason === 'legacy_lighting_transitions') {
-      message = 'Nothing saved. This edit could erase older lighting schedule entries. Undo the lighting change before saving other edits.';
-    } else if (body.reason === 'care_sheet_owner') {
-      message = 'Nothing saved. Gaia can’t tell which profile owns the saved care sheet. Check the original profile before changing the assignment.';
-    }
-    if (message) {
-      announceBaselineError(message);
-      throw new Error(message);
-    }
-  }
-  if (body?.outcome === 'conflict') throw new Error('This roster no longer matches the server’s record. Reload Settings and try again.');
-  if (body?.code === 'BASELINE_TARGET_INVALID') {
-    const field = targetErrorField(body.field);
-    if (field) {
-      applyFieldValidity(field, body.error);
-      announceBaselineError(body.error);
-      focusBaselineField(field);
-    }
-  }
-  throw new Error(body?.error || 'Failed to save baseline');
-}
-
 async function submitChanges(url, loaded, patch, ctx) {
   if (loaded.uncertain) {
     const read = await fetch(url, { cache: 'no-store' }).catch(() => null);
@@ -670,7 +656,7 @@ async function submitChanges(url, loaded, patch, ctx) {
   const body = await resp?.json().catch(() => null);
   if (resp && !resp.ok && settingsContextIsCurrent(ctx)) {
     if (resp.status < 500) loaded.uncertain = null;
-    rejectSave(body);
+    return { rejected: true, body };
   }
   const receipt = resp && savedSettings(resp, body, loaded, patch);
   if (!receipt) throw new Error(unknownSave);
@@ -735,8 +721,12 @@ export async function saveBaseline() {
   btnSave.textContent = 'Saving...';
 
   try {
-    const receipt = await submitChanges(apiPathForTerrarium('/api/baseline', saveTerrarium), loaded, patch, saveCtx);
+    const url = apiPathForTerrarium('/api/baseline', saveTerrarium);
+    // Release before handling a refusal so its invalid field can receive focus.
+    const unlock = lockBaselineForm(form);
+    const receipt = await submitChanges(url, loaded, patch, saveCtx).finally(unlock);
     if (settingsContextIsCurrent(saveCtx)) {
+      if (receipt.rejected) rejectBaselineSave(receipt.body);
       publishSave(receipt, saveTerrarium);
       savedCurrentBaseline = true;
     } else if (appState.activeTerrarium === saveTerrarium) refreshAfterStaleWrite = true;

@@ -32,7 +32,8 @@ describe('production authority care provenance', () => {
     fs.writeFileSync(file, JSON.stringify(authority));
   }
   const load = () => request(app).get('/api/baseline?terrarium=primary');
-  const save = body => request(app).post('/api/baseline?terrarium=primary').send(body);
+  const save = async body => request(app).post('/api/baseline?terrarium=primary')
+    .set('X-Baseline-Revision', (await load()).headers['x-baseline-revision']).send(body);
 
   test.each([true, false])('authority Save detaches edits with metadata supplied=%s', async supplied => {
     seed();

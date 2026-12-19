@@ -2,7 +2,7 @@
 
 const express = require('express');
 const { createUploadsService } = require('../lib/services/uploads');
-const { resolveUploadTerrariumScope } = require('../lib/resolve-upload-terrarium-scope');
+const { resolveUploadTerrariumScope, ensureUploadDirectory } = require('../lib/resolve-upload-terrarium-scope');
 
 function createUploadsRouter(deps) {
   const router = (deps.createRouter || express.Router)();
@@ -34,7 +34,6 @@ function createUploadsRouter(deps) {
     let imagePath = req.file.path;
     const takenDate = await resolveUploadTakenDate({ filePath: imagePath, lastModifiedMs: req.body?.lastModified, demo: req.tPaths.demo === true });
     const filename = `uploaded_${takenDate.toISOString().replace(/[:.]/g, '-')}.jpg`;
-    const targetDir = req.tPaths.photosDir;
     let staged, published;
     let publicationPossible = false;
     function publishUpload(approved, verifyGeneration) {
@@ -44,22 +43,13 @@ function createUploadsRouter(deps) {
       catch (err) { logger.error('[upload] Failed to set utimes on file:', err); }
       return published;
     }
-    function ensureTarget() {
-      if (fs.existsSync(targetDir)) return;
-      let ancestor = path.dirname(path.resolve(targetDir));
-      while (ancestor !== path.dirname(ancestor) && !fs.lstatSync(ancestor, { throwIfNoEntry: false })) {
-        ancestor = path.dirname(ancestor);
-      }
-      if (fs.realpathSync(ancestor) !== ancestor) throw new Error('Unsafe photo directory');
-      fs.mkdirSync(targetDir, { recursive: true });
-    }
     try {
       // A replaceable workspace must not be recreated before its lifecycle fence.
       const workspace = req.tPaths.demo && req.tPaths.workspaceRoot;
-      if (!workspace) ensureTarget();
+      const preparedDir = workspace ? null : ensureUploadDirectory(req.tPaths, deps);
       const approved = await commitWorkspaceUpload({ tPaths: req.tPaths, stagedPath: imagePath,
         commitUpload: () => {
-          if (workspace) ensureTarget();
+          const targetDir = preparedDir || ensureUploadDirectory(req.tPaths, deps);
           publicationPossible = true;
           staged = moveUploadWithoutOverwrite(sourcePath, targetDir, filename, {
             deferPublication: true, cleanupSource, ownsSource: req.ownsTempUpload

@@ -4,10 +4,12 @@ const express = require('express');
 const request = require('supertest');
 const { createBaselineRouter } = require('../routes/baseline');
 const { canonicalizeBaselineSchedules } = require('../lib/environment-events');
+const { contextEpoch } = require('../lib/occupancy-authority');
 
 function setup({ nullable = false, demo = false, blocked = false, enabled = true, markdownFailure = false } = {}) {
   let held = false;
   let written;
+  const original = { resident: null, residents: [], primary_resident_id: null, soil: { leaf_litter: 'Oak' } };
   const alias = jest.fn();
   const hook = jest.fn(async (input, commit) => {
     expect(held).toBe(true);
@@ -21,7 +23,7 @@ function setup({ nullable = false, demo = false, blocked = false, enabled = true
     fs: { existsSync: () => false, mkdirSync: jest.fn(), readFileSync(file) {
       expect(held).toBe(true);
       expect(file).toBe('/baseline');
-      return JSON.stringify({ resident: null, residents: [], primary_resident_id: null, soil: { leaf_litter: 'Oak' } });
+      return JSON.stringify(original);
     } }, canonicalizeBaselineSchedules,
     normalizeBaselineResidents: x => x, sanitizeEnvironmentTargets: x => x,
     normalizeBaselineEnclosure: x => x, attachEnclosureChangeLog: x => x,
@@ -36,13 +38,14 @@ function setup({ nullable = false, demo = false, blocked = false, enabled = true
     smartPlugSync: { mutateBaseline: hook }, authorizeSmartPlugOwner: () => true,
     smartPlugTimingIdsEnabled: () => enabled
   }));
-  return { client: request(app), hook, alias, getWritten: () => written };
+  const save = data => request(app).post('/api/baseline').set('X-Baseline-Revision', contextEpoch(original)).send(data);
+  return { save, hook, alias, getWritten: () => written };
 }
 const body = { schedules: { ventilation: { timer: [{ id: 'saved-id', start_time: '09:00' }, { start_time: '10:00' }] } } };
 
 test.each([false, true])('guards canonical candidate and issues only missing fan IDs (nullable=%s)', async nullable => {
   const t = setup({ nullable });
-  const response = await t.client.post('/api/baseline').send(body);
+  const response = await t.save(body);
   expect(response.status).toBe(200);
   const input = t.hook.mock.calls[0][0];
   expect(input).toMatchObject({ terrariumId: 'babylon', owner: true });
@@ -54,7 +57,7 @@ test.each([false, true])('guards canonical candidate and issues only missing fan
 
 test.each([false, true])('refusal leaves writes and alias untouched (nullable=%s)', async nullable => {
   const t = setup({ nullable, blocked: true });
-  const response = await t.client.post('/api/baseline').send(body);
+  const response = await t.save(body);
   expect(response.status).toBe(409);
   expect(JSON.stringify(response.body)).not.toContain('/secret');
   expect(t.getWritten()).toBeUndefined();
@@ -63,16 +66,16 @@ test.each([false, true])('refusal leaves writes and alias untouched (nullable=%s
 
 test('ordinary and demo edits retain legacy IDs and demo bypasses guard', async () => {
   const t = setup({ enabled: false });
-  expect((await t.client.post('/api/baseline').send(body)).status).toBe(200);
+  expect((await t.save(body)).status).toBe(200);
   expect(t.getWritten().schedules.ventilation.timer[1].id).not.toMatch(/^[0-9a-f-]{36}$/);
   const demo = setup({ demo: true });
-  expect((await demo.client.post('/api/baseline').send(body)).status).toBe(200);
+  expect((await demo.save(body)).status).toBe(200);
   expect(demo.hook).not.toHaveBeenCalled();
 });
 
 test.each([false, true])('seals after authoritative JSON even when markdown fails (nullable=%s)', async nullable => {
   const t = setup({ nullable, markdownFailure: true });
-  const response = await t.client.post('/api/baseline').send(body);
+  const response = await t.save(body);
   expect(response.status).toBe(200);
   expect(response.body.baseline_markdown_status).toBe('regeneration_required');
   expect(t.alias).toHaveBeenCalled();
@@ -81,7 +84,7 @@ test.each([false, true])('seals after authoritative JSON even when markdown fail
 test('nullable mode passes the exact persisted authority, including OFF end_time, to the guard', async () => {
   const t = setup({ nullable: true });
   const candidate = { schedules: { main_lights: [{ action: 'OFF', start_time: '08:00', end_time: '09:00' }] } };
-  expect((await t.client.post('/api/baseline').send(candidate)).status).toBe(200);
+  expect((await t.save(candidate)).status).toBe(200);
   expect(t.hook.mock.calls[0][0].baseline).toEqual(t.getWritten());
   expect(t.getWritten().schedules.main_lights[0]).toMatchObject(candidate.schedules.main_lights[0]);
 });

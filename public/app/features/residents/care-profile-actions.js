@@ -2,21 +2,8 @@ import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
 import { loadedRevision } from '../settings/baseline-patch.js';
 import {
   isSettingsFormDirty, hasPendingSettingsWrite, beginSettingsWrite, finishSettingsWrite,
-  captureSettingsContext, settingsContextIsCurrent, markSettingsFormClean, snapshotFormFields
+  captureSettingsContext, settingsContextIsCurrent, markSettingsFormClean, snapshotFormFields, lockBaselineForm
 } from '../settings/state.js';
-
-const formLocks = new WeakMap();
-
-function lockForm(form) {
-  const lock = formLocks.get(form) || { count: 0, inert: form.inert };
-  lock.count += 1;
-  formLocks.set(form, lock);
-  form.inert = true;
-  return () => {
-    lock.count -= 1;
-    if (!lock.count) { form.inert = lock.inert; formLocks.delete(form); }
-  };
-}
 
 export function profileResidents(baseline, profileId) {
   const residents = [...(baseline.residents || [])];
@@ -66,6 +53,7 @@ function ready(ctx, card, refresh) {
 }
 
 function errorCopy(response, result) {
+  if (result.code === 'CARE_PROFILE_GUIDANCE_CONFLICT') return 'The profile and the enclosure have different guidance. Review both care sheets before detaching.';
   if (result.code === 'CARE_PROFILE_IN_USE') return 'This profile is assigned to an active or retired resident. Reload saved profiles to review its assignments.';
   if (response.status === 401 || response.status === 403) return 'Your session or permissions do not allow this change. Sign in with the required access and try again.';
   if (response.status === 409) return 'These settings changed elsewhere. Reload saved profiles and review the latest assignments before trying again.';
@@ -97,7 +85,7 @@ async function reloadProfiles(ctx, request, profileId, discardDraft) {
 async function reloadReturnedEnclosure(ctx, terrarium) {
   if (ctx.state.activeTerrarium !== terrarium || hasPendingSettingsWrite(terrarium)) return;
   const request = captureSettingsContext(['terrarium']);
-  const unlock = lockForm(ctx.deps.document.getElementById('baseline-form'));
+  const unlock = lockBaselineForm(ctx.deps.document.getElementById('baseline-form'));
   try {
     if (ctx.state.currentConfigTerrarium !== terrarium && !isSettingsFormDirty('systemEngine')) await ctx.actions.fetchConfig();
     if (!settingsContextIsCurrent(request) || hasPendingSettingsWrite(terrarium)) return;
@@ -124,7 +112,7 @@ async function performAction(ctx, card, captured, action, endpoint, body, discar
   beginSettingsWrite(captured.terrarium);
   const request = captureSettingsContext(['terrarium']);
   const form = ctx.deps.document.getElementById('baseline-form');
-  const unlock = lockForm(form);
+  const unlock = lockBaselineForm(form);
   card.setAttribute('aria-busy', 'true');
   let committed = false;
   let focusTarget;
@@ -135,7 +123,7 @@ async function performAction(ctx, card, captured, action, endpoint, body, discar
       });
       const result = await response.json().catch(() => ({}));
       if (!settingsContextIsCurrent(request)) return;
-      if (!response.ok || result.ok !== true) throw new Error(errorCopy(response, result));
+      if (!response.ok || result.ok !== true) throw Object.assign(new Error(errorCopy(response, result)), { displayable: true });
       committed = true;
     }
     focusTarget = await reloadProfiles(ctx, request, card.dataset.careProfileId, discardDraft);
@@ -150,7 +138,7 @@ async function performAction(ctx, card, captured, action, endpoint, body, discar
       card.closest('#care-profiles').dataset.reloadRequired = 'true';
       const text = committed ? 'The change was saved, but profiles could not be reloaded. Reload before making another change.'
         : action === 'refresh' ? 'Saved profiles could not be reloaded. Try again.'
-          : error.message.startsWith('This') || error.message.startsWith('These') || error.message.startsWith('Your') || error.message.startsWith('The change') ? error.message
+          : error.displayable ? error.message
             : 'The result could not be confirmed. Reload saved profiles before trying again.';
       message(card, text, true);
     }
