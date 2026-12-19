@@ -80,13 +80,27 @@ Use the repository contracts in [`AGENTS.md`](../../AGENTS.md) and task-specific
 [`docs/README.md`](../README.md). Verify changed behavior with the narrowest meaningful existing
 check, then broaden only when risk or integration requires it.
 
+### PR size soft limit (4,000 lines)
+
+- Keep each PR at or under **4,000 changed lines** (`additions + deletions`, including tests;
+  lockfiles and generated/vendored artifacts `public/index.html`, `public/index.css`, and
+  `public/vendor/` excluded). Decompose larger features or project waves into independently
+  reviewable, shippable PR slices **during planning** before coding starts.
+- Treat `> 4,000`-line PRs as rare exceptions reserved for changes that genuinely cannot be split
+  safely (for example, an atomic schema/protocol cutover or indivisible removal of a coupled
+  subsystem). State the split rationale in the plan and the PR's `## Size exception` section.
+- `pr-intake.yml` applies the advisory `needs:split` label and breakdown comment on non-draft PRs
+  over 4,000 lines (never blocks merge). Agents must not remove `needs:split` without explicit
+  maintainer confirmation.
+
 ### Pre-PR deep review & fix-round sibling sweep
 
 - **Milestone PRs (`>1,500` LOC or safety-critical changes):** Before opening or pushing a PR for
-  review, run **both** `@reviewer` and `@security-reviewer` (or parallel per-module review fan-out
-  across disjoint modules on `4k+` LOC diffs), applying `.github/skills/code-review/SKILL.md` and
-  all matching `.github/instructions/*.instructions.md`. Optionally run the local `copilot` CLI
-  `/review` pass documented in [`docs/agent/gate-ladder.md`](gate-ladder.md) before pushing.
+  review, run **both** `@reviewer` and `@security-reviewer` (using parallel per-module review
+  fan-out across disjoint modules on rare `> 4,000`-line exception diffs), applying
+  `.github/skills/code-review/SKILL.md` and all matching `.github/instructions/*.instructions.md`.
+  Optionally run the local `copilot` CLI `/review` pass documented in
+  [`docs/agent/gate-ladder.md`](gate-ladder.md) before pushing.
 - **Fix-round sibling sweep (keep milestone PRs intact):** When addressing review findings, classify
   each defect by bug class (e.g., abort/EOF guard, pre-serialization redaction, flag parsing,
   restore-verifier parity), grep/audit every sibling path in the PR diff before editing, trace

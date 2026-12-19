@@ -137,15 +137,18 @@ behavior the tests must prove — not the percentage they must reach.
 Pass PR Markdown through `gh pr create --body-file <file>`. A shell-interpolated `--body` argument
 can execute backticks and expand the description into command output.
 
-Before pushing or opening a PR, inspect `git diff origin/master...HEAD --stat` and
-`git diff origin/master...HEAD`, not only `git status` or the latest commit. This cumulative review
-must catch accidental tracked-fixture or generated-artifact changes introduced by test cleanup.
+Before pushing or opening a PR, inspect `git diff origin/master...HEAD --stat`,
+`git diff origin/master...HEAD`, and `node scripts/check-pr-size.js`, not only `git status` or the
+latest commit. This cumulative review must catch accidental tracked-fixture or generated-artifact
+changes introduced by test cleanup and warn early if the branch exceeds the 4,000-line PR soft
+limit.
 
 ## Pre-PR deep review, sibling sweeps, and Copilot review-effort cost guard
 
 For milestone PRs (`>1,500` LOC) or safety-critical diffs, run both `@reviewer` and
-`@security-reviewer` locally (using parallel per-module fan-out on `4k+` LOC milestones) and
-optionally run a local Copilot CLI pre-push pass when `/usr/local/bin/copilot` is installed:
+`@security-reviewer` locally (using parallel per-module fan-out on rare `> 4,000`-line size
+exception PRs) and optionally run a local Copilot CLI pre-push pass when `/usr/local/bin/copilot`
+is installed:
 
 ```sh
 copilot -p '/review the changes on this branch compared to origin/master. Apply .github/instructions/ and .github/skills/code-review/SKILL.md. Report all high and medium blocking defects with exact file:line.' \
