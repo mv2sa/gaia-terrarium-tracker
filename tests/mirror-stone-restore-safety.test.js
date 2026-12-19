@@ -204,8 +204,27 @@ test.each(['v1', 'selective'])('%s: another tab cannot replace the review behind
     expect(router.restoreLockState.activeJobId).toBeNull();
   }
   expect(router.restoreJobs.get(job.id).filesWritten).toEqual([]);
-  expect((await apply(latest.body.review_id)).status).toBe(200);
+  const applied = await apply(latest.body.review_id);
+  expect(applied.status).toBe(200);
+  expect(applied.body.restore_audit).toBeDefined();
+  const recovered = await job.preview();
+  expect(recovered.body).toMatchObject({ status: 'applied', mode: 'overwrite', restore_audit: applied.body.restore_audit });
+  expect((await client.get(`${jobUrl}/${job.id}`)).body.restore_audit).toEqual(applied.body.restore_audit);
   expect(fs.readFileSync(local(name))).toEqual(original);
+});
+
+test.each(['v1', 'selective'])('%s: interrupted preview keeps the same cancellation requirement as status', async kind => {
+  const { client, router } = mountedBackup();
+  const archive = kind === 'v1' ? (await archiveFor({ files: [], terrariums: [] })).buffer : buildValidSelectiveArchiveSync();
+  const job = await stage(client, archive);
+  expect(job.review.status).toBe(200);
+  const record = router.restoreJobs.get(job.id);
+  Object.assign(record, { status: 'interrupted', mode: 'overwrite', reapprovalRequired: true });
+  const blocked = { status: 'interrupted', mode: 'overwrite', cancel_required: true };
+  expect((await client.get(`${jobUrl}/${job.id}`)).body).toMatchObject(blocked);
+  expect((await job.preview()).body).toMatchObject(blocked);
+  expect((await job.apply()).status).toBe(409);
+  expect(record.filesWritten).toEqual([]);
 });
 
 test('a changed config is reviewable on the same upload before explicit overwrite', async () => {

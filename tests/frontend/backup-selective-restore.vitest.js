@@ -43,6 +43,43 @@ async function stage(f, stagedPreview = preview) {
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('upload-once staged restore', () => {
+  it.each(['applied', 'reload fails', 'completion pending'])(
+    're-review after a lost reply handles the authoritative %s status without another write', async outcome => {
+      const f = fixture();
+      document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
+      const editor = document.getElementById('baseline-form');
+      await stage(f);
+      const pending = outcome === 'completion pending';
+      const reload = outcome !== 'reload fails';
+      const status = job({ status: 'applied', mode: 'additive', files_written_count: 1, completion_pending: pending });
+      f.ports.fetch.mockRejectedValueOnce(new Error('Lost acknowledgement'))
+        .mockResolvedValueOnce(response({ ...status, preview }));
+      f.ports.onApplied.mockResolvedValueOnce(reload);
+      await f.controller.apply();
+      await f.controller.preview();
+      expect(f.ports.onApplied).toHaveBeenCalledTimes(pending ? 0 : 1);
+      expect(f.output.textContent).not.toContain('Selective backup · format 2');
+      expect(f.output.textContent).toMatch(pending ? /finish/i : reload ? /Restore applied: 1/ : /workspace could not reload/);
+      expect(f.input.disabled).toBe(pending || !reload);
+      expect(editor.hasAttribute('inert')).toBe(pending || !reload);
+      expect(f.apply.disabled).toBe(!pending);
+      expect(Boolean(window.localStorage.getItem(pointerKey))).toBe(pending || !reload);
+      expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(1);
+      expect(f.ports.fetch.mock.calls.filter(([, init]) => init.body instanceof FormData)).toHaveLength(1);
+    });
+
+  it('does not offer Resume when re-review finds a cancellation-only interruption', async () => {
+    const f = fixture(); await stage(f);
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'interrupted', mode: 'additive', cancel_required: true, preview })));
+    await f.controller.preview();
+    expect(recoveryCopy(f)).toMatch(/cancel this staged restore/i);
+    expect(recoveryCopy(f)).not.toMatch(/resum/i);
+    expect(f.apply.disabled).toBe(true);
+    expect(document.getElementById('btn-staged-restore-cancel').disabled).toBe(false);
+    await f.controller.apply();
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(0);
+  });
+
   it.each(['direct', 'recovered', 'finish'])('publishes the %s receipt only when the next archive can be selected', async path => {
     const f = fixture(); await stage(f);
     const done = { success: true, job_id: job().id, mode: 'additive', files_written: ['notes/fern/config.json'] };
@@ -234,6 +271,8 @@ describe('upload-once staged restore', () => {
 
   it('keeps a recovered draft until accepted, then accommodates the registry refresh epoch without a second Apply', async () => {
     const f = fixture(); await stage(f);
+    document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"><input value="Unsaved draft"></form>');
+    const editor = document.getElementById('baseline-form');
     f.ports.fetch.mockRejectedValueOnce(new Error('offline'));
     await f.controller.apply();
     f.ports.anySettingsFormDirty.mockReturnValue(true);
@@ -242,8 +281,11 @@ describe('upload-once staged restore', () => {
     await f.controller.refresh();
     expect(f.ports.onApplied).not.toHaveBeenCalled();
     expect(f.controller.active()).toBe(true);
+    expect(editor.hasAttribute('inert')).toBe(true);
+    expect(editor.querySelector('input').value).toBe('Unsaved draft');
     f.ports.onApplied.mockImplementation(() => { f.ctx.state.evidenceEpoch = 1; f.controller.sync(); return true; });
     await f.controller.refresh();
+    expect(editor.hasAttribute('inert')).toBe(false);
     expect(f.ports.onApplied).toHaveBeenCalledOnce();
     expect(window.localStorage.getItem(pointerKey)).toBeNull();
     expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(1);

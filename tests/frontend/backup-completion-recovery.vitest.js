@@ -56,6 +56,24 @@ function previewResponse(f, extra = {}) {
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('staged restore terminal-record recovery', () => {
+  it.each(['cancel', 'already aborted'])('releases only its own editor holds after pending completion restarts interrupted: %s', async action => {
+    const f = fixture();
+    document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form><form id="config-form" inert></form>');
+    const editor = document.getElementById('baseline-form');
+    await stagePending(f);
+    expect(editor.hasAttribute('inert')).toBe(true);
+    statusOnly(f, { status: 'interrupted', completion_pending: undefined });
+    await f.controller.refresh();
+    expect(f.cancel.disabled).toBe(false);
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'aborted', mode: 'overwrite' })));
+    if (action === 'cancel') await f.controller.cancel();
+    else await f.controller.refresh();
+    expect(f.controller.active()).toBe(false);
+    expect(editor.hasAttribute('inert')).toBe(false);
+    expect(document.getElementById('config-form').hasAttribute('inert')).toBe(true);
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(1);
+  });
+
   it('keeps the exact job, hash, original mode and source preview after a 200 persistence warning', async () => {
     const f = fixture(); await stagePending(f);
     expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved());

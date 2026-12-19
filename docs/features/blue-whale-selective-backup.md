@@ -92,9 +92,11 @@ ordinary staged job does not undo files already restored. Recovery stores only
 job ID, archive hash and minimal completion metadata in optional browser storage, never care
 content or paths.
 
-An unconfirmed Apply is resolved by checking the same job, never by silently applying again. Use
-one completion path for direct success, recovered success and **Finish restore**. Preserve dirty forms
-until the restore is confirmed. Keep the editors unavailable while refreshing the registry, active
+An unconfirmed Apply is resolved by checking the same job, never by silently applying again. A
+repeat preview that finds the archive already applied follows the same completion path as a status
+check, direct success and **Finish restore**. If the server requires cancellation, neither status
+nor preview can offer Resume. Preserve dirty forms until the keeper accepts the reload. Keep the
+pre-restore editors unavailable while waiting for that decision and refreshing the registry, active
 enclosure configuration and revision-bound baseline. Show reload progress until the recovery pointer
 is cleared and the archive picker is released. If a read fails, keep the pointer and offer
 **Refresh restore status** to retry the reads without reapplying files. A resumed job rechecks

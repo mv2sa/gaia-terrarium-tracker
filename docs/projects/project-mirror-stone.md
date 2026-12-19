@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W1 integrated locally. Two independent review passes completed. Final corrections and exact-candidate validation are being verified."
-next: "Finish the W1 gates, then begin W2: lifecycle identity, sensor assignment, report scope and targeted capture repair."
+current: "W1: keeper records, photos, backup creation, storage and restore recovery integrated."
+next: "Verify W2 lifecycle identity, sensor assignments, report scope and targeted captures on the final W1 base."
 updated: "2026-12-19"
 availability: "partial"
-availability_note: "First-wave changes are in the integration branch. The audit describes the original snapshot, not deployment status."
+availability_note: "W1 covers record preservation and backup and restore safety. The audit describes the original snapshot."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -342,6 +342,19 @@ against its actual base. Size later waves separately.
 | 1 | Keeper records and photos (A, C, P) | Includes the audit, occupied creation, Settings and uploads with the complete static source evidence. |
 | 2 | Backup creation and storage (B) | Includes managed and plain exports, ZIP byte verification, storage, destinations and shared Data Protection copy. |
 | 3 | Restore and recovery (R) | Includes review identity, publication, recovery, and the two-installation proof across all five batches. |
+
+### W1 · Recovery checks after integration · 2026-12-19
+
+The first two cuts merged as [#87](https://github.com/mv2sa/gaia-terrarium-tracker/pull/87) and
+[#92](https://github.com/mv2sa/gaia-terrarium-tracker/pull/92). Both passed all 44 full-gate commands
+on their respective reviewed heads. The restore cut starts at `330adf9`.
+
+- **MS-82, MS-86.** After a lost Apply reply, reviewing the same upload could show a preview
+  even though the restore had finished. Preview and status now return the same audit and
+  cancellation requirement for ordinary jobs. Both paths preserve a deferred draft, keep the
+  old forms unavailable until reload and avoid a second Apply. Two cancellation cases also
+  reproduced editors staying locked after restart. The focused recovery checks passed 337 backend
+  and 322 frontend tests, including plain and selective archives and the existing onboarding flow.
 
 ## Original audit
 
