@@ -1,14 +1,14 @@
 import { snapshotsEqual } from '../../domain/dirty-tracking.js';
 
-// Both editors write the same file. A failed directory sync leaves the replacement
-// visible but its durability unknown. Never use a cached snapshot to settle that write.
+// The Settings binder wraps the context; both editors share its state, not the wrapper.
+// A failed directory sync leaves the replacement visible but its durability unknown.
 const checks = new WeakMap();
 
 function currentCheck(ctx) {
-  const check = checks.get(ctx);
+  const check = checks.get(ctx.state);
   if (!check) return null;
   if (ctx.state.activeTerrarium === check.request.terrarium && ctx.deps.requestContextIsCurrent(check.request)) return check;
-  checks.delete(ctx);
+  checks.delete(ctx.state);
   return null;
 }
 
@@ -60,7 +60,7 @@ export async function saveScopedConfig(ctx, request, field, value, current) {
     if (!current()) return null;
     const receipt = scopedReceipt(response, url, data, request, field);
     if (receipt && snapshotsEqual(receipt[field], value)) {
-      if (check?.field === field) checks.delete(ctx);
+      if (check?.field === field) checks.delete(ctx.state);
       return { kind: 'saved', config: receipt };
     }
     if (response && !response.ok && data?.code !== 'CONFIG_SAVE_UNCONFIRMED') {
@@ -68,15 +68,15 @@ export async function saveScopedConfig(ctx, request, field, value, current) {
     }
   }
   ctx.state.configCacheByTerrarium.delete(request.terrarium);
-  checks.set(ctx, { pending: true, request, field });
+  checks.set(ctx.state, { pending: true, request, field });
   const config = await readCurrentConfig(ctx, url, request, field);
   if (!current()) return null;
   if (!config) return { kind: 'unknown', message: 'Settings may have changed. Your edit is kept. Check the server again before saving.' };
   if (!snapshotsEqual(config[field], value)) {
-    checks.delete(ctx);
+    checks.delete(ctx.state);
     const setting = field === 'temperatureUnit' ? `temperature unit (${config.temperatureUnit === 'f' ? '°F' : '°C'})` : 'probe selection';
     return { kind: 'different', config, message: `The server shows a different ${setting}. Your edit is kept. Review it before saving again.` };
   }
-  checks.set(ctx, { pending: false, request, field, value });
+  checks.set(ctx.state, { pending: false, request, field, value });
   return { kind: 'matched', config, message: 'The server shows your change now, but it may not survive a restart.' };
 }

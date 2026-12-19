@@ -17,6 +17,11 @@ profile. Choosing None clears that alias. If the alias holds the only copy, keep
 profile verbatim before changing the link. If the alias and its profile have different nonblank
 guidance, refuse both reassignment and detach until the Owner reconciles them. A legacy import
 with a roster and a sheet but no profile collection can still seed a matching shared profile.
+When the next primary has no explicit link, preserve the former resident's sheet before resolving
+the destination by species. Do not seed a different species with the old primary's guidance.
+Keep the alias identical to the retained primary profile, including Markdown indentation and line
+endings. An explicit sparse clear of the displayed sheet also clears its legacy alias; sending an
+unchanged form must not erase guidance stored only in the alias.
 
 During occupied setup, Create waits for the current care-sheet file to finish loading. A new file,
 manual edit or discarded setup cancels the pending read. Creation keeps the draft on a lost or

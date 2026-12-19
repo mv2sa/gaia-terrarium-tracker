@@ -69,6 +69,9 @@ function createUploadsRouter(deps) {
       logger.error('[upload] Failed to rename/move uploaded file:', err);
       try { cleanupSource(); }
       catch (cleanupErr) { logger.error('[upload] Failed to clean up staging file after move failure:', cleanupErr); }
+      if (err.code === 'UPLOAD_HARD_LINK_UNAVAILABLE' && err.uploadNotStored === true) {
+        return res.status(500).json({ code: err.code, error: err.message, retryable: false });
+      }
       const status = err.code === 'DEMO_WORKSPACE_OVERSIZED' ? 413 : err.code === 'DEMO_WORKSPACE_STALE' ? 409 : 500;
       const retryable = status === 500 && (!publicationPossible || err.uploadNotStored === true);
       return res.status(status).json({ error: 'Failed to store uploaded photo safely: ' + err.message,

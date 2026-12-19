@@ -11,6 +11,8 @@ The historical matrix below retains the original observations. For the
 after replacement is unconfirmed. Fresh occupied creation uses the existing publication journal
 to recover the exact baseline pair, manifest and registration. Uploads use a backup-excluded
 private copy and an exclusive hard link, without claiming destination fsync or power-loss durability.
+The [photo storage contract](uploads.md#photo-storage-requirement) requires link support. A link
+failure with an absent destination is distinct from a visible or uninspectable destination.
 All three remain functional-only evidence. The complete 32-file predecessor basis changes in five
 places; the two new support modules `registry-occupied-creation.js` and `upload-file-identity.js` are
 also pinned. The 21 writer classes, 334 contract inputs and all existing operational holds remain.

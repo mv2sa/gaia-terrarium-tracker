@@ -386,13 +386,14 @@ export function collectCareProfilesForBaseline() {
     species: card.querySelector('[data-care-profile-field="species"]')?.value.trim() || '',
     common_name: card.querySelector('[data-care-profile-field="common_name"]')?.value.trim() || '',
     source: card.querySelector('[data-care-profile-field="source"]')?.value || 'keeper',
-    care_sheet: card.querySelector('[data-care-profile-field="care_sheet"]')?.value.trim() || '',
+    care_sheet: card.querySelector('[data-care-profile-field="care_sheet"]')?.value || '',
     card,
     previous: appState.currentBaseline?.care_profiles?.find(profile => profile.id === card.dataset.careProfileId) || null
   })).filter(profile => profile.id).map(({ previous, card, ...profile }) => {
     return {
       ...previous,
       ...profile,
+      care_sheet: profile.care_sheet.trim() ? profile.care_sheet : '',
       ...(readCardResearch(card) !== undefined ? { research_provenance: readCardResearch(card) } : {}),
       environment_targets: previous?.environment_targets || {},
       notes: previous?.notes || []

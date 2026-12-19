@@ -129,6 +129,7 @@ async function sendPhoto(ctx, request, file) {
     const response = await fetch(url, { method: 'POST', body });
     const receipt = await response.json();
     if (response.ok) return receipt?.success === true ? 'uploaded' : 'uncertain';
+    if (response.status === 500 && receipt?.code === 'UPLOAD_HARD_LINK_UNAVAILABLE' && receipt.retryable === false) return 'storage';
     // Only an explicit pre-publication rejection makes a repeat POST safe.
     if (response.status === 500 && receipt?.code === 'UPLOAD_NOT_STORED' && receipt.retryable === true) return 'failed';
     if (response.status === 400 && receipt?.code === 'INVALID_JPEG') return 'unsupported';
@@ -140,7 +141,7 @@ async function sendPhoto(ctx, request, file) {
 
 const labels = {
   uploaded: 'Uploaded', unsupported: 'Not JPEG', large: 'Too large', rejected: 'Rejected by server',
-  failed: 'Failed to save', uncertain: 'Unconfirmed', unsent: 'Not sent'
+  failed: 'Failed to save', storage: 'Storage needs hard links', uncertain: 'Unconfirmed', unsent: 'Not sent'
 };
 
 function renderResults(ctx, { items, request }, results, status, inScope) {
@@ -152,6 +153,7 @@ function renderResults(ctx, { items, request }, results, status, inScope) {
   if (count('large')) summary += ` Too large: ${count('large')}.`;
   if (count('rejected')) summary += ` Rejected: ${count('rejected')}.`;
   if (count('failed')) summary += ` Failed to save: ${count('failed')}.`;
+  if (count('storage')) summary += ' Photo storage must allow hard links. Ask the Owner to check storage support and permissions.';
   if (count('uncertain')) summary += ` Unconfirmed: ${count('uncertain')}. Check Timeline before resending.`;
   if (count('unsent')) summary += ` Not sent: ${count('unsent')}.`;
   if (!inScope && (count('unsent') || count('failed'))) summary += ' Select unsent or failed photos again in the intended enclosure.';

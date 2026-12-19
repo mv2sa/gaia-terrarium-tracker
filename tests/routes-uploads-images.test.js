@@ -142,6 +142,53 @@ describe('exclusive original publication', () => {
     expect(fs.readdirSync(dir).filter(file => file.endsWith('.jpg'))).toEqual([name]);
   });
 
+  test.each(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EPERM', 'EACCES', 'EMLINK'])('hard-link failure %s leaves the original untouched and reports the storage requirement', async code => {
+    const io = { ...fs, linkSync(from, to) {
+      if (to === original) return fs.linkSync(from, to);
+      throw Object.assign(new Error('private storage details'), { syscall: 'link', code });
+    } };
+    const deps = uploadDeps({ fs: io, moveUploadWithoutOverwrite: undefined });
+    const result = await mounted(createUploadsRouter(deps)).post('/api/upload').send({ lastModified: Date.parse('2026-06-18T20:00:00Z') });
+    expect(result.status).toBe(500);
+    expect(result.body).toMatchObject({ code: 'UPLOAD_HARD_LINK_UNAVAILABLE', retryable: false, error: expect.stringMatching(/hard links/i) });
+    expect(result.body.error).not.toContain('private storage details');
+    expect(fs.readdirSync(dir)).toEqual([name]);
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+    expect(fs.existsSync(path.join(testDir, 'staging', 'incoming.jpg'))).toBe(false);
+  });
+
+  test('when the link destination cannot be inspected, the receipt stays unconfirmed', async () => {
+    let destination;
+    const io = { ...fs, linkSync(from, to) {
+      destination = to;
+      throw Object.assign(new Error('private storage details'), { code: 'EPERM' });
+    }, lstatSync(file, options) {
+      if (file === destination) throw Object.assign(new Error('private directory'), { code: 'EACCES' });
+      return fs.lstatSync(file, options);
+    } };
+    const deps = uploadDeps({ fs: io, moveUploadWithoutOverwrite: undefined });
+    const result = await mounted(createUploadsRouter(deps)).post('/api/upload').send({});
+    expect(result.status).toBe(500);
+    expect(result.body).not.toHaveProperty('retryable');
+    expect(result.body.error).toMatch(/unconfirmed.*Timeline/);
+    expect(result.body.error).not.toContain('private');
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+  });
+
+  test('a visible original after a link error is unconfirmed, not an unsupported storage rejection', async () => {
+    const io = { ...fs, linkSync(from, to) {
+      fs.linkSync(from, to);
+      throw Object.assign(new Error('lost receipt'), { code: 'EOPNOTSUPP' });
+    } };
+    const deps = uploadDeps({ fs: io, moveUploadWithoutOverwrite: undefined });
+    const result = await mounted(createUploadsRouter(deps)).post('/api/upload').send({ lastModified: Date.parse('2026-06-18T20:00:00Z') });
+    expect(result.status).toBe(500);
+    expect(result.body).not.toHaveProperty('retryable');
+    expect(result.body.code).not.toBe('UPLOAD_HARD_LINK_UNAVAILABLE');
+    expect(fs.readdirSync(dir)).toHaveLength(2);
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+  });
+
   test('only a proven pre-publication failure invites a retry', async () => {
     for (const afterLink of [false, true]) {
       const io = { ...fs };

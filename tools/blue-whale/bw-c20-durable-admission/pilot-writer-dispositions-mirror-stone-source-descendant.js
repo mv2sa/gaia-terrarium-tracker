@@ -15,8 +15,8 @@ const changes = Object.freeze({
     sha256: 'ae9a245c5894f5427616ce98220eb270be2f7e5564959478368ec325d55e8afa' }),
   'lib/services/registry.js': Object.freeze({ gitBlob: '0a0243ee32c9ff68ae063f25e01b8534d25107d9', size: 31392,
     sha256: '5c7306ecfd4fe6a0a544b4caba46e710776c2f7c85dce2cb71837d5b52a03f0b' }),
-  'lib/services/uploads.js': Object.freeze({ gitBlob: '27dacb07deadf0b1e4a72c1a7440db6d3da29ad7', size: 11205,
-    sha256: 'a9de7bc94ab51932f078236ff0300232ede4a2ffc2279e72911cfd5f13571217' })
+  'lib/services/uploads.js': Object.freeze({ gitBlob: 'f06088860c84b68ff4471169e5c8c0a07d4924b4', size: 11881,
+    sha256: 'b0006ee1169cf56f001a50ecea77c5bf4b49bcea34122940d0e333d31ca31ee4' })
 });
 
 const care = {

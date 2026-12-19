@@ -36,3 +36,15 @@ Timeline, and `tab-uploads` links alias Timeline with only Uploads selected.
 Original files and historical records stay untouched by frontend retirement. Original historical
 analysis downloads are a separate Owner-only Settings archive, described in
 [`retained-frontend.md`](retained-frontend.md).
+
+## Photo storage requirement
+
+The filesystem backing each enclosure's `photos` directory must let the Gaia service create
+hard links from its private `photos/.cache` staging area to the same directory's public photos.
+Keep both on the same filesystem. This applies to Timeline uploads and the Timeline copy of each
+resident reference photo. Gaia completes the private copy before linking it to a new filename;
+it never replaces a same-name original or copies directly into a visible file.
+
+If a link is unsupported or denied and no new file appeared, Timeline shows **Storage needs hard
+links**. The Owner should check the mount and service permissions before selecting the file again.
+Batch Retry excludes that file. If publication cannot be confirmed, check Timeline before resending.

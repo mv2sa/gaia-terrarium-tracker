@@ -41,11 +41,12 @@ test('first edit of inferred care guidance and a migrated numeric target survive
   await expect(page.locator('#btn-save-baseline')).toBeEnabled();
   const sheet = page.locator('[data-care-profile-field="care_sheet"]');
   await expect(sheet).toHaveValue('Old guidance');
-  await sheet.fill('Edited guidance');
+  const edited = '    Edited guidance\n\nSecond line  \n';
+  await sheet.fill(edited);
   await save(page);
   const updated = await saved(request, oldId);
-  expect(updated.care_profiles).toMatchObject([{ id: 'primary-care', species: original.residents[0].species, care_sheet: 'Edited guidance' }]);
-  expect(updated.care_sheet).toBe('Edited guidance');
+  expect(updated.care_profiles).toMatchObject([{ id: 'primary-care', species: original.residents[0].species, care_sheet: edited }]);
+  expect(updated.care_sheet).toBe(edited);
   await page.goto(`${settings}environmental-setup&section=settings-environment-targets`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#btn-save-baseline')).toBeEnabled();
   await expect(page.locator('#target-temp-day-max')).toHaveValue('28.7');

@@ -22,9 +22,10 @@ const button = id => byId(id).querySelector('[type="submit"]');
 const tracker = id => id === unitForm ? 'systemEngine' : 'overviewReading';
 const settle = () => vi.waitFor(() => expect(settings.hasPendingSettingsWrite(target)).toBe(false));
 let ctx, reading, transport;
+let epoch = 0;
 
 beforeEach(async () => {
-  Object.assign(appState, createInitialAppState(), { activeTerrarium: target, currentConfigTerrarium: target,
+  Object.assign(appState, createInitialAppState(), { activeTerrarium: target, currentConfigTerrarium: target, evidenceEpoch: ++epoch,
     currentConfig: structuredClone(original), currentBaseline: { environment_targets: {} }, baselineFormTerrarium: target });
   appState.configCacheByTerrarium.set(target, { config: original, fetchedAt: Date.now() });
   document.body.innerHTML = `${dashboard}<form id="baseline-form"><input id="target-temp-day-min" value="21"></form>`;
@@ -37,7 +38,10 @@ beforeEach(async () => {
     requestContextIsCurrent: request => request.terrarium === appState.activeTerrarium && request.evidenceEpoch === appState.evidenceEpoch,
     apiPathForTerrarium: (path, id) => `${path}${path.includes('?') ? '&' : '?'}terrarium=${id}`
   }, actions: {} };
-  settings.init(ctx); system.init(ctx); system.setupSystemSettingsControls();
+  // bindSettingsControls wraps the original context before initializing System;
+  // Overview Reading retains the original. Both share only the application state.
+  const settingsContext = { ...ctx, deps: { ...ctx.deps } };
+  settings.init(settingsContext); system.init(settingsContext); system.setupSystemSettingsControls();
   reading = createOverviewReadingSettings(ctx);
   await reading.load();
   transport.mockClear();

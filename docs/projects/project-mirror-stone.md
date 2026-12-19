@@ -57,6 +57,17 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   both on fresh reads. Temperature Unit and Overview Reading check unconfirmed writes against the
   same enclosure before retry. Reattaching a preserved ID keeps case and punctuation. Both photo
   paths allow a configured notes-root link while refusing redirected enclosure and photo directories.
+- **PR #87 follow-up.** Switching the primary between species without explicit links reproduced
+  the old primary's guidance on the new resident. Five regressions in `tests/server/care-profiles.test.js`
+  check absent, blank and populated destinations, reverse switches and ambiguous matches on either
+  side. They verify the stored profile, visible alias and a fresh read. Additional cases distinguish
+  clearing effective guidance from an unchanged legacy form and preserve an indented destination
+  through reassignment in both directions. Separate Settings contexts now use shared application
+  state to block both configuration writers until the pending check completes.
+- **Photo storage · Owner decision on PR #87.** Require same-filesystem hard links for publishing
+  originals. An unsupported or denied link with no published file produces a specific storage error
+  and no bulk retry. A missing acknowledgement with a visible file remains unconfirmed. See the
+  [storage requirement](../features/uploads.md#photo-storage-requirement).
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After
@@ -90,6 +101,12 @@ describes the changed guarantees. The new suite passed 31 tests, including mixed
 and historical-substitution refusals. Fourteen historical suites passed 376 tests with independently
 verified predecessor bytes. No operational qualification, new cohort or change to existing holds
 follows from these source checks.
+
+The PR #87 photo-storage decision changed the candidate upload writer's error classification.
+Its source witness moved from blob `27dacb07deadf0b1e4a72c1a7440db6d3da29ad7` (11,205 bytes)
+to `f06088860c84b68ff4471169e5c8c0a07d4924b4` (11,881 bytes). Only the latter is admitted by
+the current Mirror Stone record. The contract input set, selection tuples and predecessor bases
+are unchanged. The requirement adds no runtime or operational approval.
 
 ### W1 · Independent review corrections · 2026-12-18
 

@@ -126,6 +126,22 @@ it.each(['picker', 'drop'])('retries only confirmed storage failures from %s, on
   expect(blockingReasons()).not.toContain('upload-batch');
 });
 
+it('explains unavailable hard links per file and never replays those files with unrelated retries', async () => {
+  bind(ctx);
+  fetch.mockResolvedValueOnce(response(500, { code: 'UPLOAD_HARD_LINK_UNAVAILABLE', retryable: false }))
+    .mockResolvedValueOnce(failed()).mockResolvedValueOnce(response());
+  const photos = [jpeg('blocked.jpg'), jpeg('temporary.jpg'), jpeg('good.jpg')];
+  submit('picker', photos);
+  await vi.waitFor(() => expect(summary()).toContain('Uploaded 1 of 3.'));
+  expect(summary()).toMatch(/hard links.*Owner/i);
+  expect(results().textContent).toContain('blocked.jpg — Storage needs hard links');
+  retry().click();
+  await vi.waitFor(() => expect(summary()).toContain('Uploaded 2 of 3.'));
+  expect(uploadedFiles()).toEqual([...photos, photos[1]]);
+  expect(retry().hidden).toBe(true);
+  expect(summary()).toContain('hard links');
+});
+
 it('never retries an uncertain response, malformed receipt or stale batch', async () => {
   bind(ctx);
   fetch.mockResolvedValueOnce(response(500, { retryable: true })).mockResolvedValueOnce(response(200, {}))

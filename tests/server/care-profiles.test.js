@@ -131,6 +131,98 @@ describe('manual care profiles', () => {
     expect(JSON.parse(fs.readFileSync(baselineFile)).residents.find(r => r.id === 'former').active).toBe(false);
   });
 
+  test.each([['absent', ''], ['empty', ''], ['saved', 'Guidance for B']])(
+    'switching the primary to an inferred %s destination never carries guidance across species', async (kind, expected) => {
+      const a = { id: 'a', name: 'First', species: 'Species A', active: true };
+      const b = { id: 'b', name: 'Second', species: 'Species B', active: true };
+      const initial = { residents: [a, b], resident: a, primary_resident_id: 'a', care_sheet: 'Guidance for A', schedules };
+      if (kind !== 'absent') initial.care_profiles = [{ id: 'b-care', species: b.species, care_sheet: expected, extra: 'keep' }];
+      fs.writeFileSync(baselineFile, JSON.stringify(initial));
+      const before = (await load().expect(200)).body;
+      const owner = before.resident.care_profile_id;
+      const destination = before.residents.find(row => row.id === b.id).care_profile_id;
+      const changed = await save({ residents: [{ id: 'a' }, { id: 'b' }], primary_resident_id: 'b' });
+      expect(changed.status).toBe(200);
+      const stored = JSON.parse(fs.readFileSync(baselineFile));
+      const fresh = (await load().expect(200)).body;
+      for (const data of [stored, changed.body.baseline, fresh]) {
+        expect(data.primary_resident_id).toBe('b');
+        expect(data.resident.id).toBe('b');
+        expect(data.care_sheet).toBe(expected);
+        expect(data.care_profiles.find(p => p.id === owner)).toMatchObject({ species: a.species, care_sheet: initial.care_sheet });
+      }
+      expect(fresh.resident.care_profile_id).toBe(destination);
+      expect(fresh.care_profiles.find(p => p.id === destination).care_sheet).toBe(expected);
+      expect(stored.care_profiles.filter(p => p.id !== owner)).toEqual(initial.care_profiles || []);
+      const returned = await save({ residents: [{ id: 'a' }, { id: 'b' }], primary_resident_id: 'a' });
+      expect(returned.status).toBe(200);
+      expect((await load()).body.care_sheet).toBe(initial.care_sheet);
+    });
+
+  test.each(['Species A', 'Species B'])('ambiguous inferred owner or destination %s blocks a primary switch', async species => {
+    const a = { id: 'a', name: 'First', species: 'Species A', active: true };
+    const b = { id: 'b', name: 'Second', species: 'Species B', active: true };
+    fs.writeFileSync(baselineFile, JSON.stringify({ residents: [a, b], resident: a, primary_resident_id: 'a',
+      care_sheet: 'Only copy', care_profiles: ['one', 'two'].map(id => ({ id, species, care_sheet: '' })) }));
+    const before = sourceSnapshot();
+    const result = await save({ residents: [a, b], primary_resident_id: 'b', care_sheet: 'Only copy' });
+    expect(result.status).toBe(409);
+    expect(result.body.reason).toBe('care_sheet_owner');
+    expect(sourceSnapshot()).toEqual(before);
+  });
+
+  test.each([[true, false], [false, false], [true, true], [false, true]])('an explicit sparse clear removes effective legacy guidance (linked=%s, after reload=%s)', async (linked, roundtrip) => {
+    const primary = { ...resident };
+    if (!linked) delete primary.care_profile_id;
+    const profile = { id: 'crestie', species: primary.species, care_sheet: '', source: 'missing', extra: 'keep' };
+    const data = { resident: primary, residents: [primary], primary_resident_id: primary.id,
+      care_sheet: '    Only saved copy  \n', care_profiles: [profile], schedules };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const displayed = (await load().expect(200)).body;
+    expect(displayed.care_profiles[0].care_sheet).toBe(data.care_sheet);
+    const unchanged = roundtrip ? await save(displayed) : await load();
+    expect(unchanged.status).toBe(200);
+    expect(JSON.parse(fs.readFileSync(baselineFile)).care_sheet).toBe(data.care_sheet);
+    expect((await load().expect(200)).body.care_sheet).toBe(data.care_sheet);
+    const result = await save({ care_profiles: [{ id: profile.id, care_sheet: '' }] });
+    expect(result.status).toBe(200);
+    const disk = JSON.parse(fs.readFileSync(baselineFile));
+    for (const doc of [disk, result.body.baseline, (await load().expect(200)).body]) {
+      expect(doc.care_sheet).toBe('');
+      expect(doc.care_profiles[0]).toMatchObject({ id: profile.id, care_sheet: '', extra: 'keep' });
+    }
+    expect(fs.readFileSync(markdownFile, 'utf8')).not.toContain('Only saved copy');
+  });
+
+  test('a profile edit cannot silently replace a separate nonempty primary alias', async () => {
+    const profile = { id: 'crestie', species: resident.species, care_sheet: 'Profile copy', source: 'keeper' };
+    fs.writeFileSync(baselineFile, JSON.stringify({ resident, residents: [resident], primary_resident_id: resident.id,
+      care_sheet: 'Different alias copy', care_profiles: [profile], schedules }));
+    const before = sourceSnapshot();
+    const change = await save({ care_profiles: [{ id: profile.id, care_sheet: 'New instructions' }] });
+    expect(change.status).toBe(409);
+    expect(change.body.reason).toBe('care_sheet_divergence');
+    expect(sourceSnapshot()).toEqual(before);
+  });
+
+  test('reassigning to and away from indented Markdown keeps a byte-identical alias and profile', async () => {
+    const sheet = '    Code block\n\n- list  \n';
+    const profiles = [{ id: 'crestie', species: resident.species, care_sheet: 'First guidance' },
+      { id: 'indented', species: 'Second', care_sheet: sheet, source: 'keeper' }];
+    fs.writeFileSync(baselineFile, JSON.stringify({ resident, residents: [resident], primary_resident_id: resident.id,
+      care_sheet: profiles[0].care_sheet, care_profiles: profiles, schedules }));
+    for (const profile of [profiles[1], profiles[0]]) {
+      const result = await save({ residents: [{ id: resident.id, care_profile_id: profile.id }] });
+      expect(result.status).toBe(200);
+      const disk = JSON.parse(fs.readFileSync(baselineFile));
+      expect(disk.care_profiles).toEqual(profiles);
+      expect(disk.care_sheet).toBe(profile.care_sheet);
+      const fresh = (await load().expect(200)).body;
+      expect(fresh.care_sheet).toBe(profile.care_sheet);
+      expect(fresh.care_profiles.find(item => item.id === profile.id).care_sheet).toBe(profile.care_sheet);
+    }
+  });
+
   test('uses species for an unnamed resident care heading', async () => {
     fs.writeFileSync(baselineFile, JSON.stringify({ schedules }));
     expect((await save({ resident: { ...resident, name: '', id: 'unnamed' }, care_sheet: 'Crested gecko care guidance.', schedules })).status).toBe(200);
