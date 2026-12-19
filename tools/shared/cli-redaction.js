@@ -20,7 +20,12 @@ const MAC_DELIMITED_GLOBAL_RE = /\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi;
 const SHELLY_DEVICE_ID_GLOBAL_RE = /\bshelly[a-z0-9]*-[0-9a-f]{6,24}\b/gi;
 const DIGEST_HEADER_GLOBAL_RE = /\bDigest\s+[^\r\n]+/gi;
 const DIGEST_UNREDACTED_RE = /\bDigest\s+(?!\[REDACTED\])/i;
-const SENSITIVE_KEY_RE = /^(?:password|passphrase|secret|token|authorization|www-authenticate|nonce|cnonce|response|realm|address|host|ip|ipv4|deviceid|device_id|mac|serial|sn|auth_domain|headers|stack)$/i;
+const SENSITIVE_KEY_RE = /^(?:password|passphrase|secret|token|credential|credentials|authorization|www-authenticate|nonce|cnonce|response|realm|address|host|ip|ipv4|ipv6|deviceid|device_id|mac|serial|sn|auth_domain|headers|stack)$|(?:password|passphrase|secret|token|credential|serial_?(?:number|no|num|id)|mac_?addr(?:ess)?|ip_?addr(?:ess)?|api_?key|access_?key|private_?key|device_?id|auth_?domain)|(?:^|[_-])(?:serial|mac|ipv4|ipv6)(?:$|[_-])/i;
+const CAMEL_SENSITIVE_KEY_RE = /[a-z0-9](?:Serial|SerialNo|SerialNum|SerialId|Mac)$/;
+
+function isSensitiveKey(key) {
+  return SENSITIVE_KEY_RE.test(key) || CAMEL_SENSITIVE_KEY_RE.test(key);
+}
 
 function normalizeMacVariants(raw) {
   if (typeof raw !== 'string') return [];
@@ -52,13 +57,13 @@ function createRedactor({
   const sensitiveEntries = [];
   const credentials = [];
 
-  function addEntry(value, replacement, caseInsensitive) {
+  function addEntry(value, replacement, caseInsensitive, kind = 'secret') {
     if (typeof value !== 'string') return;
     const trimmed = value.trim();
     if (!trimmed) return;
     const key = `${caseInsensitive ? 'i:' : 's:'}${caseInsensitive ? trimmed.toLowerCase() : trimmed}`;
     if (exactSecrets.has(key)) return;
-    const entry = { value: trimmed, replacement, caseInsensitive };
+    const entry = { value: trimmed, replacement, caseInsensitive, kind };
     exactSecrets.set(key, entry);
     sensitiveEntries.push(entry);
     sensitiveEntries.sort((a, b) => b.value.length - a.value.length);
@@ -68,33 +73,33 @@ function createRedactor({
     if (typeof value !== 'string') return;
     if (kind === 'password' || kind === 'secret') {
       credentials.push(value);
-      if (value.length > 0) addEntry(value, REDACTED, false);
-      if (value.trim() && value.trim() !== value) addEntry(value.trim(), REDACTED, false);
+      if (value.length > 0) addEntry(value, REDACTED, false, kind);
+      if (value.trim() && value.trim() !== value) addEntry(value.trim(), REDACTED, false, kind);
       return;
     }
     if (kind === 'mac') {
       for (const variant of normalizeMacVariants(value)) {
-        addEntry(variant, REDACTED_MAC, true);
+        addEntry(variant, REDACTED_MAC, true, 'mac');
       }
       return;
     }
     if (kind === 'ip') {
-      addEntry(value, REDACTED_IP, true);
+      addEntry(value, REDACTED_IP, true, 'ip');
       return;
     }
     if (kind === 'deviceId') {
-      addEntry(value, REDACTED_DEVICE_ID, true);
+      addEntry(value, REDACTED_DEVICE_ID, true, 'deviceId');
       return;
     }
     if (kind === 'serial') {
-      addEntry(value, '<REDACTED_SERIAL>', true);
+      addEntry(value, '<REDACTED_SERIAL>', true, 'serial');
       return;
     }
     if (kind === 'path') {
-      addEntry(value, '<REDACTED_PATH>', false);
+      addEntry(value, '<REDACTED_PATH>', false, 'path');
       return;
     }
-    addEntry(value, REDACTED, false);
+    addEntry(value, REDACTED, false, kind);
   }
 
   for (const item of initialSensitive) {
@@ -102,19 +107,29 @@ function createRedactor({
     else if (item && typeof item === 'object') addSensitive(item.value, item.kind);
   }
 
-  function redactLine(line) {
-    if (!line.length) return '';
-    let out = line;
+  function applyExactEntries(text, predicate) {
+    let out = text;
     for (const entry of sensitiveEntries) {
+      if (!predicate(entry)) continue;
       const flags = entry.caseInsensitive ? 'gi' : 'g';
       out = out.replace(new RegExp(escapeRegExp(entry.value), flags), entry.replacement);
     }
+    return out;
+  }
+
+  function redactLine(line) {
+    if (!line.length) return '';
+    // Apply non-MAC exact entries first, then complete IPv6 tokens before MAC exact/pattern
+    // substitutions so a registered MAC substring inside an IPv6 address never leaves IPv6 residue.
+    let out = applyExactEntries(line, entry => entry.kind !== 'mac');
     out = out
       .replace(DIGEST_HEADER_GLOBAL_RE, `Digest ${REDACTED}`)
       .replace(/\b(nonce|cnonce|response|realm|ha1|ha2|password|token|secret)\s*[:=]\s*"?[^",\s;]+"?/gi, `$1=${REDACTED}`)
       .replace(/\b(?:Sentry-)?Bearer\s+[A-Za-z0-9._~+/-]+={0,2}/gi, `Bearer ${REDACTED}`)
       .replace(/\b[0-9a-f]{32,}\b/gi, REDACTED)
-      .replace(IPV6_TOKEN_RE, (full, prefix, addr) => (looksLikeIpv6Token(addr) ? `${prefix}${REDACTED_IP}` : full))
+      .replace(IPV6_TOKEN_RE, (full, prefix, addr) => (looksLikeIpv6Token(addr) ? `${prefix}${REDACTED_IP}` : full));
+    out = applyExactEntries(out, entry => entry.kind === 'mac');
+    out = out
       .replace(MAC_DELIMITED_GLOBAL_RE, REDACTED_MAC)
       .replace(SHELLY_DEVICE_ID_GLOBAL_RE, REDACTED_DEVICE_ID)
       .replace(IPV4_GLOBAL_RE, REDACTED_IP);
@@ -146,7 +161,7 @@ function createRedactor({
     if (typeof value === 'object') {
       const out = {};
       for (const [key, val] of Object.entries(value)) {
-        if (SENSITIVE_KEY_RE.test(key)) continue;
+        if (isSensitiveKey(key)) continue;
         out[key] = redactValue(val, depth + 1);
       }
       return out;
@@ -204,7 +219,7 @@ function createRedactor({
     if (typeof value === 'object') {
       const leaks = [];
       for (const [key, val] of Object.entries(value)) {
-        if (SENSITIVE_KEY_RE.test(key)) leaks.push(`${pathPrefix}.${key}:sensitive-key`);
+        if (isSensitiveKey(key)) leaks.push(`${pathPrefix}.${key}:sensitive-key`);
         for (const keyLeak of findSensitiveLeaks(key)) leaks.push(`${pathPrefix}.${key}:key:${keyLeak}`);
         leaks.push(...findSensitiveLeaksInValue(val, `${pathPrefix}.${key}`, depth + 1));
       }

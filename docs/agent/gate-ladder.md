@@ -152,7 +152,7 @@ copilot -p '/review the changes on this branch compared to origin/master. Apply 
   -s --allow-tool='shell(git:*)'
 ```
 
-On Ready for review, wait for **both** Copilot (automatic Round 1) and hosted `/review` (`mode: full`) on the same HEAD before editing, batch all defect-class sibling fixes into one commit with a Disposition Ledger, and use `/review` (`delta` mode) on Round 2+ with a **4-round hard convergence cap**.
+On Ready for review, wait for Copilot (automatic Round 1) and hosted `/review` (`mode: full`) on the same HEAD before editing (for trust-boundary PRs where `/review` skips the AI reviewer and flags `human:tradeoff-review`, rely on the local `@reviewer`/`@security-reviewer` audit, Copilot Round 1, and direct owner review), batch all defect-class sibling fixes into one commit with a Disposition Ledger, and use `/review` (`delta` mode) on Round 2+ with a **4-round hard convergence cap**.
 
 **Copilot is Round 1 only by default** (`review_on_push: false` stays off). Do not re-request Copilot on routine Round 2+ fix commits. Only re-request Copilot manually if Round 1 surfaced 5+ High findings or a major architectural rewrite occurred — and request it explicitly at `balanced` effort so GitHub does not inherit a Round-1 `Max` effort on a small fix diff:
 

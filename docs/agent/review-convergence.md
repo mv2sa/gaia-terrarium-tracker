@@ -15,16 +15,18 @@ This protocol keeps quality high by surfacing defects **earlier** (in Draft and 
 
 1. Mark the PR **Ready for review** once local gates and local review are green.
 2. Let **GitHub Copilot Code Review** run once automatically on open/ready, and trigger hosted **`/review`** once on the **exact same Round-1 HEAD** (`mode: full`, running on the stronger Round-1 model configured in `PR_REVIEW_MODELS`).
-3. **Wait for both Round-1 reviews to finish before editing.** Never start patching one reviewer's findings while the other Round-1 review is still running.
+   - **Trust-boundary PRs:** When a PR modifies protected policy, workflow, instruction, skill, or guard paths (see `GAIA_SENSITIVE_PATH_REGEX`), hosted `/review` intentionally skips the AI reviewer and flags `human:tradeoff-review`. For those PRs, rely on the completed independent local audit (`@reviewer` + `@security-reviewer`), Copilot Round 1, and direct owner review instead.
+3. **Wait for all Round-1 reviews to finish before editing.** Never start patching one reviewer's findings while another Round-1 review is still running.
 4. Classify every finding by **defect class**, audit every sibling path in the diff, add regression tests covering the reported defect and its siblings, self-review the integrated patch, and push **one** batched fix commit.
 
 ## 3. Round 2+ single-authority delta loop
 
 - **Copilot is Round 1 only by default:** Leave repository `review_on_push: false` off and do **not** re-request Copilot on routine Round 2+ fix commits. Only re-request Copilot manually (explicitly at `balanced` effort) if Round 1 surfaced **5 or more High** findings or a fix required a major structural rewrite.
-- **`/review` narrows automatically to `delta`:** On Round 2+, `/review` runs in `delta` mode (using fast `PR_REVIEW_DELTA_MODELS`), auditing only:
-  1. Whether prior open blocking findings are actually fixed with regression coverage, and
-  2. Author changes since the prior reviewed HEAD (`delta.patch`, computed cleanly without unrelated `master` commits) plus direct callers/callees.
-- **Untouched-line convergence gate:** In `delta` mode, `/review` does not raise new Medium or Low issues on lines unchanged since the prior reviewed HEAD. Only a genuinely missed **Critical** security, silent data-loss, animal-welfare, or corruption bug may be flagged on untouched lines, prefixed `[Missed in earlier round — Critical]`.
+- **`/review` narrows automatically to `delta`:** On Round 2+, `/review` runs in `delta` mode (using fast `PR_REVIEW_DELTA_MODELS`), auditing:
+  1. Whether prior open blocking findings are actually fixed with regression coverage,
+  2. Author changes since the prior reviewed HEAD (`delta.patch`, computed cleanly without unrelated `master` commits) plus direct callers/callees, and
+  3. **Base-compatibility exception on mixed pushes:** Whenever `master` advanced since the prior reviewed base (`baseAdvanced: true`), `/review` attaches the complete `base-sync-base.patch` and audits all PR changed files for base-contract incompatibilities (renamed/removed symbols, changed APIs), including untouched PR lines.
+- **Untouched-line convergence gate:** In `delta` mode, `/review` does not raise new Medium or Low issues on lines unchanged since the prior reviewed HEAD (outside the base-compatibility exception above). Any genuinely discovered **Critical or High** security, silent data-loss, animal-welfare/safety, or corruption blocker on an untouched line must still be reported or escalated (`[Missed in earlier round — High/Critical]`) rather than silently approved.
 - **Clean base-sync fast path (`base-sync`):** If an already-approved PR merges or rebases cleanly onto newer `master` (`git merge-tree --write-tree` matches the new HEAD tree with zero edits outside `master`), `/review` runs in `base-sync` mode and checks only base-change compatibility instead of re-auditing approved PR logic. Conflicted merges or rebases always fail closed to `full`.
 - **Explicit override:** A maintainer can always comment `/review full` (or `/review full <focus>`) to force a fresh whole-PR audit after an architectural change.
 
@@ -44,7 +46,7 @@ Whenever you push fixes after a review round, post a concise **Disposition Ledge
 
 ## 5. Threat-model proportionality and anti-whack-a-mole rules
 
-- **Stay inside the component's real trust boundary:** Apply operational hardware/PII/device-credential leak-canary rules to operational CLIs covered by `.github/instructions/tools-and-cli.instructions.md` (`tools/**`, delivery, release-CI, backup/recovery, migration, sensor, evergreen, mirror, and local-CI profile/queue credential scripts), never to pure repository-metadata linters or build scripts covered by `.github/instructions/repo-scripts.instructions.md` (`scripts/check-*.js`, `scripts/build-*.js`, `scripts/verify-vendor-*.js`, `scripts/local-ci/fast-push.js`, `scripts/local-ci/commit-checks.js`, `scripts/local-ci/lint.js`).
+- **Stay inside the component's real trust boundary:** Apply operational hardware/PII/device-credential leak-canary rules to operational CLIs covered by `.github/instructions/tools-and-cli.instructions.md` (`tools/**`, `scripts/check-compose-env.js`, delivery, release-CI, backup/recovery, migration, sensor, evergreen, mirror, and operational `scripts/local-ci` runners/publishers/profiles/toolsets/snapshots/queue scripts), never to pure repository-metadata linters or build scripts covered by `.github/instructions/repo-scripts.instructions.md`.
 - **Stop regex whack-a-mole:** Never iterate ad-hoc regex redactors or custom parsers across review rounds. For operational CLIs that genuinely emit reports from sensitive sources, reuse `tools/shared/cli-redaction.js` (built on `lib/diagnostics-redaction.js`). Otherwise fail closed structurally (omit or allowlist fields) rather than stacking fragile regexes.
 
 ## 6. Four-round hard cap and early step-back triggers

@@ -1,10 +1,10 @@
 ---
-applyTo: "scripts/check-*.js,scripts/build-*.js,scripts/build-*.mjs,scripts/verify-vendor-*.js,scripts/test-hygiene/**/*.js,scripts/local-ci/fast-push.js,scripts/local-ci/commit-checks.js,scripts/local-ci/public-pr-workflow-guard.js,scripts/local-ci/command-manifest.js,scripts/local-ci/lint.js,scripts/local-ci/test-source-lint*.js"
+applyTo: "scripts/check-architecture.js,scripts/check-baseline-frozen.js,scripts/check-bundle-size.js,scripts/check-complexity.js,scripts/check-coverage-ignores.js,scripts/check-deadcode.js,scripts/check-design-drift.js,scripts/check-docs-size.js,scripts/check-file-size.js,scripts/check-html-drift.js,scripts/check-local-ci-parity.js,scripts/check-observation-writes.js,scripts/check-pr-size.js,scripts/check-project-docs.js,scripts/check-resident-consumers.js,scripts/check-schema-versions.js,scripts/check-test-hygiene.js,scripts/build-*.js,scripts/build-*.mjs,scripts/verify-vendor-*.js,scripts/test-hygiene/**/*.js,scripts/local-ci/fast-push.js,scripts/local-ci/commit-checks.js,scripts/local-ci/public-pr-workflow-guard.js,scripts/local-ci/command-manifest.js,scripts/local-ci/lint.js,scripts/local-ci/test-source-lint*.js"
 ---
 
 # Repository maintenance and lint-gate script instructions
 
-These repository checkers, asset builders, vendor verifiers, and fast-push/lint helpers run against repository files and Git metadata — they do **not** talk to live hardware, manage device/service credentials, or process private animal-care backups. Apply proportional hygiene rules only:
+These pure repository checkers (excluding deployment preflight `scripts/check-compose-env.js`, which is governed by `tools-and-cli.instructions.md`), asset builders, vendor verifiers, and fast-push/lint helpers run against repository files and Git metadata — they do **not** talk to live hardware, manage device/service credentials, or process private animal-care backups. Apply proportional hygiene rules only:
 
 - **No shell interpolation:** Invoke subprocesses (`git`, `node`, linters) with `execFileSync` / `spawn` argument arrays rather than shell command strings.
 - **Controlled subprocess diagnostics:** Pipe child `stderr` explicitly (`stdio: ['ignore', 'pipe', 'pipe']` or equivalent) when capturing subprocess output so raw tool errors or environment paths do not spill unmanaged onto `process.stderr`. Never echo `process.env` secrets in diagnostics.

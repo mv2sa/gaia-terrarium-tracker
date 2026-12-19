@@ -14,8 +14,8 @@ Use this workflow whenever reviewing a Gaia Terrarium Tracker diff or pull reque
    - `backend.instructions.md` (`lib/**/*.js`, `routes/**/*.js`, `server.js`)
    - `frontend-design.instructions.md` (`public/**`, `DESIGN.md`, `tests/frontend/**`, `tests/visual/**`)
    - `python.instructions.md` (`vision/**/*.py`, `sensors/**/*.py`, `scripts/**/*.py`)
-   - `tools-and-cli.instructions.md` (`tools/**/*.js`, delivery, release-CI, backup/recovery, migration, sensor, evergreen, mirror, and local-CI `ae02`/`ae03`/`ae05`/`queue` scripts)
-   - `repo-scripts.instructions.md` (`scripts/check-*.js`, `scripts/build-*.js`, `scripts/build-*.mjs`, `scripts/verify-vendor-*.js`, `scripts/test-hygiene/**/*.js`, and pure local-CI lint/guard helpers)
+   - `tools-and-cli.instructions.md` (`tools/**/*.js`, `scripts/check-compose-env.js`, delivery, release-CI, backup/recovery, migration, sensor, evergreen, mirror, and operational `scripts/local-ci` runners, status publishers, profiles, toolsets, snapshots, and `ae02`/`ae03`/`ae05`/`queue` scripts)
+   - `repo-scripts.instructions.md` (pure `scripts/check-*.js` linters excluding `check-compose-env.js`, `scripts/build-*.{js,mjs}`, `scripts/verify-vendor-*.js`, `scripts/test-hygiene/**/*.js`, and pure local-CI lint/guard helpers)
    - `backup-integrity.instructions.md` (`lib/backup-*.js`, `lib/services/backup-*.js`, `routes/backup-*.js`, `tools/blue-whale/**/*.js`, `scripts/blue-whale-*.js`)
    - `project-docs.instructions.md` (`docs/projects/**`)
 
@@ -33,7 +33,7 @@ On a full pass (Round 1 or `/review full`), audit **every** changed module syste
 ## 3. Single-pass sibling-defect sweep & delta convergence
 
 - **Full pass (Round 1):** Whenever you spot a concrete defect class (for example, missing abort guard, fail-open flag parsing, unchecked scope mismatch, unescaped HTML, or design-token drift), search every sibling handler, writer, CLI subcommand, and helper across the PR diff in the **same review pass** and report **every** affected `file:line` upfront.
-- **Delta pass (Round 2+):** Focus strictly on verifying prior findings and auditing the new author delta plus direct callers/callees. Do not raise new Medium/Low issues on lines unchanged since the prior reviewed HEAD; only flag an untouched line for a genuinely missed **Critical** security, silent data-loss, safety/welfare, or corruption defect (`[Missed in earlier round — Critical]`).
+- **Delta pass (Round 2+):** Focus on (a) verifying prior findings, (b) auditing the new author delta plus direct callers/callees, and (c) when `baseAdvanced` is true (`base-sync-base.patch` non-empty), auditing all PR changed files for base-compatibility breakages, including untouched PR lines. Outside base-compatibility breakages, do not raise new Medium/Low issues on lines unchanged since the prior reviewed HEAD; report or escalate any genuinely discovered **Critical or High** security, silent data-loss, safety/welfare, or corruption blocker on an untouched line (`[Missed in earlier round — High/Critical]`) rather than approving over it.
 - **Respect declared scope and verified dispositions:** Use the PR's `## Scope & Non-goals` to route genuinely unrelated improvements to non-blocking notes, and verify author `Declined` claims directly against the code, tests, and base policy. Never waive an unresolved in-scope blocking defect (especially security, safety/welfare, or data-integrity) based on a PR author's unilateral `Deferred` comment alone — require explicit owner/maintainer acceptance. Never oscillate against a recorded maintainer choice unless the code contradicts its stated rationale.
 
 ## 4. Reporting discipline
