@@ -4,7 +4,7 @@ const { PUBLIC_PR_FEEDBACK_COMMANDS } = require('./command-manifest');
 
 const PINNED_CHECKOUT_ACTION = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
 const PINNED_SETUP_NODE_ACTION = 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce';
-const PINNED_GOVERNANCE_SHA = 'bc17c1b0e61f1196bfd4088647c1f8204eeb5654';
+const PINNED_GOVERNANCE_SHA = '72e8a133ecbb425a6cc83a25f2bd90a289ca545a';
 const PUBLIC_PR_WORKFLOW_NAME = 'public-pr.yml';
 const PR_INTAKE_WORKFLOW_NAME = 'pr-intake.yml';
 const ISSUE_TRIAGE_WORKFLOW_NAME = 'issue-triage.yml';

@@ -33,6 +33,8 @@ Gaia uses the shared `@mv2sa` label taxonomy and reusable governance workflows d
   (`additions + deletions`, tests included; lockfiles and generated outputs excluded). Never blocks
   `mv2sa/review-gate`; auto-clears if trimmed back to `<= 4,000` lines, or a maintainer removes the
   label to acknowledge a rare unsplittable exception.
+- **`needs:benchmark`**: advisory flag on PRs or issues requiring before/after benchmark results or
+  post-merge measurement to verify an expected improvement. Never blocks `mv2sa/review-gate`.
 - **`mv2sa/review-gate`**: fail-closed, SHA-bound Commit Status published exclusively by
   `pr-intake.yml` (`pr-review.yml` dispatches `pr-intake.yml` via `workflow_dispatch` so all gate
   writes serialize through one concurrency group). Passes only when `review:approved` is valid for
