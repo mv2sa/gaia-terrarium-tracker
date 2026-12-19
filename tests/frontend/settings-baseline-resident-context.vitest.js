@@ -8,7 +8,7 @@ import {
   loadBaseline,
   saveBaseline
 } from '../../public/app/features/settings/baseline.js';
-import { init as initSettingsState } from '../../public/app/features/settings/state.js';
+import { init as initSettingsState, refreshSettingsFormsForTerrarium } from '../../public/app/features/settings/state.js';
 
 // EV-01A2: `GET`/`POST /api/baseline` speak one four-outcome authority envelope once the backend
 // cutover is active, but stay their exact legacy raw shape while it is off (today's production
@@ -77,6 +77,19 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
   });
 
   describe('loadBaseline()', () => {
+    it.each(['markdown-only', 'unavailable'])('restore reload distinguishes %s from a verified baseline', async status => {
+      initSettingsState({ deps: { captureRequestContext, requestContextIsCurrent, loadBaseline,
+        applyTerrariumSettings: vi.fn(), getActiveTabId: () => 'tab-overview', fetchConfig: () => {
+          appState.currentConfigTerrarium = 'gaia'; appState.currentConfig = { temperature_unit: 'c' };
+        } } });
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, headers: { get: () => status },
+        json: async () => ({ outcome: 'unavailable', code: 'RESIDENT_CONTEXT_UNAVAILABLE', reason: 'authority_unavailable', data: null }) })));
+      const ready = await refreshSettingsFormsForTerrarium('gaia', { confirmDirty: false, verifyRestore: true });
+      expect(ready).toBe(status === 'markdown-only');
+      expect(appState.currentBaseline).toBeNull();
+      expect(document.getElementById('btn-save-baseline').disabled).toBe(true);
+      expect(document.getElementById('baseline-form').hasAttribute('data-markdown-only')).toBe(status === 'markdown-only');
+    });
     it('accepts a legacy raw baseline object unchanged (cutover off, today\u2019s default)', async () => {
       const legacyBaseline = { resident: { id: 'gaia', name: 'Gaia' }, residents: [{ id: 'gaia', name: 'Gaia', active: true }] };
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(legacyBaseline) }));

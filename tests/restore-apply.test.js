@@ -423,6 +423,22 @@ describe('createRestoreAudit / finalizeRestoreAudit / recordRestoreAuditFile', (
 });
 
 describe('applyLegacyPathCorrectionsToBuffer', () => {
+  test('corrects only valid path fields and preserves raw separators, broken UTF-8 and trailing bytes', () => {
+    const engine = makeEngine(require('../lib/legacy-path-correction'));
+    const file = 'notes/fern/observations/2026-01-01-observations.jsonl';
+    const invalid = Buffer.concat([Buffer.from('{"image":"/old/p","note":"'), Buffer.from([255]), Buffer.from('"}')]);
+    const prefix = Buffer.concat([invalid, Buffer.from('\r\n \t\r\n{"image":"/old/p",}\n')]);
+    const bytes = root => Buffer.concat([prefix, Buffer.from(`{"image":"${root}/p","note":"/old/p"}\r\n`), invalid]);
+    const rewrite = [{ from: '/old', to: '/new' }];
+    const correct = (input, rules = rewrite) => engine.applyLegacyPathCorrectionsToBuffer(input, file, rules);
+    expect(correct(bytes('/old'), [{ from: '/other', to: '/new' }])).toEqual({ buffer: bytes('/old'), corrections: [] });
+    const result = correct(bytes('/old'));
+    expect(result.buffer).toEqual(bytes('/new'));
+    expect(result.corrections).toEqual([{ file, path: 'image', from: '/old/p', to: '/new/p', line: 4 }]);
+    expect(correct(result.buffer)).toEqual({ buffer: result.buffer, corrections: [] });
+    expect(engine.applyLegacyPathCorrectionsToBuffer(invalid, 'notes/fern/config.json', rewrite)).toEqual({ buffer: invalid, corrections: [] });
+  });
+
   test('returns the buffer unchanged when there are no rewrites', () => {
     const engine = makeEngine();
     const buffer = Buffer.from('{"path":"old"}');

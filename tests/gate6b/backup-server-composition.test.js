@@ -494,8 +494,9 @@ describe('BW07 backup through actual server composition', () => {
     });
   }, 60000);
 
-  test.each([true, false])('typed DLA post-checkpoint append survives WAL recovery with cutover=%s', async cutover => {
-    const caseRoot = makeDirectory(root, `append-cutover-${cutover}`);
+  test.each([[true, false], [false, false], [true, true], [false, true]])(
+    'typed DLA post-checkpoint append survives WAL recovery with cutover=%s and identical log=%s', async (cutover, identical) => {
+    const caseRoot = makeDirectory(root, `append-cutover-${cutover}-${identical}`);
     const sourceCase = makeDirectory(caseRoot, 'source-notes');
     const notes = makeDirectory(caseRoot, 'target-notes');
     const stage = makeDirectory(caseRoot, 'restore-staging');
@@ -524,6 +525,7 @@ describe('BW07 backup through actual server composition', () => {
     fs.writeFileSync(path.join(sourceLogDir, path.basename(relativeLog)), observation);
     const logDir = makeDirectory(path.join(notes, 'terra'), 'observations');
     const logFile = path.join(logDir, path.basename(relativeLog));
+    if (identical) fs.writeFileSync(logFile, observation);
     const registryFile = path.join(notes, 'terrariums.json');
     const walPath = `${registryFile}.publication-journal`;
     const innerLock = `${registryFile}.mutation-lock`;
@@ -541,6 +543,21 @@ describe('BW07 backup through actual server composition', () => {
       expect(download.status).toBe(200);
       archive = download.body;
     });
+    const control = makeDirectory(caseRoot, 'uninterrupted');
+    makeNotes(control, registryFor('Old Terra'));
+    fs.writeFileSync(path.join(control, 'terra', 'enclosure_baseline.json'), JSON.stringify(oldBaseline));
+    const controlLog = makeDirectory(path.join(control, 'terra'), 'observations');
+    if (identical) fs.writeFileSync(path.join(controlLog, path.basename(relativeLog)), observation);
+    const audit = await withComposedServer({ NOTES_DIR: control, EVERGREEN_CUTOVER: restoreEnv.EVERGREEN_CUTOVER,
+      SENSOR_RECOVERY_ROOT: makeDirectory(caseRoot, 'control-recovery') }, async ({ client }) => {
+      const upload = await client.post('/api/backup/restore/jobs').attach('archive', archive, 'control.zip');
+      const url = `/api/backup/restore/jobs/${upload.body.id}`;
+      expect((await client.post(`${url}/preview`).send({})).status).toBe(200);
+      const result = await client.post(`${url}/apply`).send({ sha256: upload.body.sha256, mode: 'overwrite' });
+      expect(result.status).toBe(200);
+      return result.body.restore_audit;
+    });
+    expect(audit.observation_count).toBe(identical ? 0 : 1);
     let id, sha, recordPath, lockPath, lockAtCut, wal, baselineAtCut, recoveryId, dbEvidence;
     await withComposedServer(restoreEnv, async ({ client }) => {
       const upload = await client.post('/api/backup/restore/jobs').attach('archive', archive, 'synthetic-backup.zip');
@@ -644,6 +661,7 @@ describe('BW07 backup through actual server composition', () => {
       finally { spy.mockRestore(); writeSpy.mockRestore(); }
       expect(result.status).toBe(200);
       expect(result.body.sensor_authority).toMatchObject({ status: 'dormant', recovery_id: recoveryId });
+      expect(result.body.restore_audit).toEqual(audit);
       expect(ordinaryRenames).toEqual([]);
       expect(fs.existsSync(lockPath)).toBe(false);
       expect(fs.existsSync(innerLock)).toBe(false);
@@ -687,8 +705,10 @@ describe('BW07 backup through actual server composition', () => {
     const sourceLog = makeDirectory(path.join(sourceCase, 'terra'), 'observations');
     const targetLog = makeDirectory(path.join(notes, 'terra'), 'observations');
     const logFile = path.join(targetLog, filename);
-    fs.writeFileSync(path.join(sourceLog, filename), '{"image":"/frames/source.jpg","resident_sighted":true,"resident_confirmed":true}\n');
-    const initialLog = Buffer.from('{"timestamp":"2025-01-01T10:00:00Z","resident_notes":"original"}\n');
+    // Both copies must match through preflight. Only the append injected at
+    // repair-intent publication should cause the observation conflict.
+    const initialLog = Buffer.from('{"timestamp":"2025-01-01T10:00:00Z","resident_notes":"original","image":"/frames/source.jpg","resident_sighted":true,"resident_confirmed":true}\n');
+    fs.writeFileSync(path.join(sourceLog, filename), initialLog);
     const append = Buffer.from('{"timestamp":"2025-01-01T11:00:00Z","resident_notes":"concurrent append"}\n');
     fs.writeFileSync(logFile, initialLog);
     const registryFile = path.join(notes, 'terrariums.json');
@@ -711,7 +731,10 @@ describe('BW07 backup through actual server composition', () => {
       const upload = await client.post('/api/backup/restore/jobs').attach('archive', archive, 'synthetic-backup.zip');
       expect(upload.status).toBe(201);
       const { id, sha256 } = upload.body;
-      expect((await client.post(`/api/backup/restore/jobs/${id}/preview`).send({})).status).toBe(200);
+      const preview = await client.post(`/api/backup/restore/jobs/${id}/preview`).send({});
+      expect(preview.status).toBe(200);
+      const logPath = `notes/terra/observations/${filename}`;
+      expect(preview.body.preview.files).toContainEqual(expect.objectContaining({ path: logPath, ledger: 'identical' }));
       const recordPath = path.join(stage, `restore-job-${id}.json`);
       const lockPath = path.join(stage, 'restore.lock');
       const receiptPath = path.join(stage, `restore-job-${id}.registry-receipt.json`);
@@ -735,7 +758,7 @@ describe('BW07 backup through actual server composition', () => {
         expected_authority: { exists: true, hash }, target_authority: { hash } });
       expect(Buffer.from(intent.target_authority.bytes, 'base64')).toEqual(baseline);
       expect(result.status).toBe(409);
-      expect(result.body.code).toBe('RESTORE_CONFLICT');
+      expect(result.body).toMatchObject({ code: 'RESTORE_CONFLICT', file_conflicts: [logPath] });
       expect(baselineReplacements).toBe(0);
       const job = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
       expect(job).toMatchObject({ status: 'interrupted', reapprovalRequired: true,
@@ -849,6 +872,8 @@ describe('BW07 backup through actual server composition', () => {
       const repeated = await client.get(`/api/backup/restore/jobs/${id}`);
       expect(repeated.status).toBe(200);
       expect(repeated.body).toEqual(status.body);
+      const rereviewed = await client.post(`/api/backup/restore/jobs/${id}/preview`).send({});
+      expect(rereviewed.body).toMatchObject({ status: 'interrupted', recovery_guidance: 'cancel_additive_conflict' });
       expect(fs.readFileSync(lockPath)).toEqual(lockBytes);
       expect(fs.readFileSync(recordPath)).toEqual(recordBytes);
       const uploadPath = path.join(stage, `restore-job-${id}.upload`);
@@ -872,6 +897,8 @@ describe('BW07 backup through actual server composition', () => {
       const mismatchedLock = Buffer.from(JSON.stringify({ ...lock, token: lock.token === 'a'.repeat(48) ? 'b'.repeat(48) : 'a'.repeat(48) }));
       fs.writeFileSync(lockPath, mismatchedLock);
       try {
+        const preview = await client.post(`/api/backup/restore/jobs/${id}/preview`).send({});
+        expect(preview.body).toMatchObject({ status: 'interrupted', recovery_guidance: 'verify_evidence' });
         const unverified = await client.get(`/api/backup/restore/jobs/${id}`);
         expect(unverified.status).toBe(200);
         expect(unverified.body).toMatchObject({ id, sha256, recovery_guidance: 'verify_evidence',

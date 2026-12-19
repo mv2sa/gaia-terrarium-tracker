@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W1: keeper records, photos, backup creation and storage integrated."
-next: "Verify destination-bound restore, recovery and the two-installation journey."
+current: "W1: keeper records, photos, backup creation, storage and restore recovery integrated."
+next: "Verify W2 lifecycle identity, sensor assignments, report scope and targeted captures on the final W1 base."
 updated: "2026-12-19"
 availability: "partial"
-availability_note: "W1: keeper records, photos, backup creation and storage integrated. The audit describes the original snapshot."
+availability_note: "W1 covers record preservation and backup and restore safety. The audit describes the original snapshot."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -199,6 +199,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   destinations report unavailable, with no byte count. Restoring the original directory resumes
   measurement. Focused Jest (`routes-backup-health`, `services-backup-health`, `backup-health-storage`,
   `backup-destination-config`): 56 passed; `npm run check:architecture` passed.
+- **R · MS-58, 78, 81–82, 85–86.** A changed checkpoint now returns 409 retaining the newer bytes;
+  an unchanged one resumes with 200. Both modes block a divergent or extended JSONL log. Covered
+  mixed fleets, unknown bytes, recovery after a lost response and the former additive dead end in
+  `tests/mirror-stone-restore-safety.test.js` and `tests/frontend/backup-selective-restore.vitest.js`.
+  `npm run test:backup-restore` passed 477 tests and 24 selected server cases.
 - **P · MS-66, 79.** The JPEG batch accounts for every selection and retries only confirmed unsaved
   items in scope. A failed copy no longer deletes a same-name original. The private copy is excluded
   from both archive versions; Demo checks workspace identity inside the lifecycle lock. See
@@ -206,6 +211,12 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   `tests/frontend/uploads-feature.vitest.js`. The keyboard picker with JPEG → PNG → JPEG sent two
   requests, stored two byte-identical originals and named all three outcomes. At 320 and 390px with
   100% and 200% text, the long filename wrapped without clipping the list or covering it with a toast.
+- **Integrated proof:** `npm run test:smoke -- tests/smoke/enclosure-records-roundtrip.spec.js --workers=1`
+  exercises an uploaded care sheet, two concurrent tabs, real multipart JPEG upload, ZIP inspection,
+  additive restore into a separate disposable installation and a fresh read. The photo, baseline and
+  raw day log (CRLF, blank, malformed text and invalid UTF-8) matched byte for byte. A second case
+  excluded uploads but retained the reference photo, named the affected log in preview, blocked both
+  modes and cancelled with no Apply request. Both passed. See the [copy ledger](mirror-stone-copy.md#implementation-evidence).
 - **Handoffs:** the form now advances its roster comparison point on a committed lifecycle change.
   L owns the open-dialog scope fence and must preserve that handoff. H owns explicit review
   of intentional schedule conversions. The delayed Settings write from MS-03 is covered above;
@@ -257,10 +268,30 @@ and a later registry generation. This remains synthetic evidence on the same fiv
 
 ### W1 · Independent review corrections · 2026-12-18
 
+The first review identified nine blocking cases. The second review and exact-candidate gate remain
+required before the next wave.
+
 - **Settings:** reassignment and None leave shared guidance alone. Sparse profile edits preserve
   sibling metadata, and look-alike lighting IDs stay distinct through sorting. Direct and recovered
   receipts accept inferred labels while rejecting changed timings, explicit labels or IDs. The
   integrated Settings and creation Jest selection passed 188 tests.
+- **Restore:** a superseded destination review cannot authorize Apply. Interrupted v1 reviews
+  classify logs without replacing their original checkpoints. Fault injection reproduced a published
+  sensor log missing from the journal after link success and a sync or unlink failure. Buffered and
+  encrypted streamed recovery now verify the published bytes without rewriting them. The nine-suite
+  restore selection passed 271 tests, including `tests/restore-ledger-publication.test.js`.
+- **Browser:** the original download offered a changed ZIP despite its unchanged checksum header.
+  The synthetic browser replay rejected both a same-size mutation and a truncation, then opened the
+  intact ZIP. A delayed baseline read previously left Settings editable. During an injected 503 the
+  form now stays unavailable, retry restores editing and dirty tracking, and Apply is sent exactly
+  once. Both checks run in `tests/smoke/enclosure-records-roundtrip.spec.js`.
+
+### W1 · Second independent review · 2026-12-18
+
+Both reviewers completed coverage of the 197-path candidate (`35bc87b8`). They raised six distinct
+issues. Independent Python recomputation over Git blobs from both trees matched the complete static
+source evidence; the code reviewer checked that calculation and the Git identities. The source-only
+decision and operational holds stand.
 
 - **Care-sheet ownership and implicit primary:** a synthetic browser replay of four legacy roster
   shapes, two profile representations and two assignment choices returned 200 but misplaced or lost
@@ -273,6 +304,78 @@ and a later registry generation. This remains synthetic evidence on the same fiv
   intensity records, including their exact IDs and extensions, in both Main Lights and UVB. The
   browser identifies a blocked lighting or assignment edit and keeps the draft. The Settings Jest
   file passed 126 tests; five affected frontend suites passed 201 tests.
+- **Interrupted confirmation:** both archive versions accepted a superseded review after restart
+  (200). Each now refuses the stale confirmation (409), retains its lock, returns the frozen review
+  on preview and resumes only with the matching confirmation. See `tests/restore-selective-v1-compatibility.test.js`.
+- **Keeper Markdown:** without local JSON, both a text-only and a paired browser restore overwrote
+  text changed during confirmation. Both now return `409 RESTORE_CONFLICT`, preserving the newer
+  bytes and leaving JSON absent. The route tests cover changes before Apply, at the mutation lock,
+  unavailable evidence and recovery of matching interrupted writes in `tests/mirror-stone-restore-safety.test.js`.
+
+### W1 · First full validation · 2026-12-18
+
+The full gate for `2fd4726` stopped at Jest (33 failures in ten suites). Browser and visual stages
+had not run. Two regressions reproduced independently. A legacy client returning the same raw ON/OFF
+records in a different order was refused; the existing multiset comparison now preserves their
+stored order and still rejects missing steps. Offline recovery into empty installation roots lacked
+the browser's Markdown snapshot. The shared apply path now requires absence for a planned new file
+in that case. A missing staged review still cannot authorize replacement. All ten affected suites
+passed in the two focused runs (208 and 77 tests including sibling cases). These diagnostics do not
+replace the full gate on the corrected candidate.
+
+### W1 · Browser recovery and delivery split · 2026-12-18
+
+The next integrated gate (`3877883`) passed Node coverage and 28,324 executed Jest cases. Smoke
+stopped at two failures (462 passed, one skipped). Both traces showed the receipt before the
+workspace finished reloading. One test saw a recovery pointer after **Finish restore** and another
+selected the next ZIP while the picker was still disabled. Delaying workspace reads reproduced the
+early receipt on direct, recovered and completion-only paths. The UI now reports reload progress
+and publishes the receipt with the release of the picker. The five focused frontend suites passed
+158 tests. Full validation of the corrected tree is required.
+
+The Owner chose three sequential PRs for this wave. Keep source-pinned writers together and batch
+corrections after checking all feedback on a given head. Review and validate each final candidate
+against its actual base. Size later waves separately.
+
+| Order | Scope | Evidence boundary |
+| --- | --- | --- |
+| 1 | Keeper records and photos (A, C, P) | Includes the audit, occupied creation, Settings and uploads with the complete static source evidence. |
+| 2 | Backup creation and storage (B) | Includes managed and plain exports, ZIP byte verification, storage, destinations and shared Data Protection copy. |
+| 3 | Restore and recovery (R) | Includes review identity, publication, recovery, and the two-installation proof across all five batches. |
+
+### W1 · Recovery checks after integration · 2026-12-19
+
+The first two cuts merged as [#87](https://github.com/mv2sa/gaia-terrarium-tracker/pull/87) and
+[#92](https://github.com/mv2sa/gaia-terrarium-tracker/pull/92). Both passed all 44 full-gate commands
+on their respective reviewed heads. The restore cut starts at `330adf9`.
+
+- **MS-82, MS-86.** After a lost Apply reply, reviewing the same upload could show a preview
+  even though the restore had finished. Preview and status now return the same audit and
+  cancellation requirement for ordinary jobs. Both paths preserve a deferred draft, keep the
+  old forms unavailable until reload and avoid a second Apply. Two cancellation cases also
+  reproduced editors staying locked after restart. The focused recovery checks passed 337 backend
+  and 322 frontend tests, including plain and selective archives and the existing onboarding flow.
+- **[Owner decision on #93](https://github.com/mv2sa/gaia-terrarium-tracker/pull/93#issuecomment-7873642571).**
+  Both modes refuse to replace different local JSONL histories, including a longer archive.
+  New unlocked logs require hard links. This preserves newer entries and protects files created
+  during restore. Keepers may need separate reconciliation or a fresh installation on compatible
+  storage. Earlier files can remain applied after a refusal.
+- **Review corrections.** Buffered and streamed tests changed a destination at lock acquisition
+  and again at publication. Each newer file survived. A revoked lock prevented publication, and
+  an unsupported link left no destination. Restart tests covered missing review evidence, changed
+  checkpoints, restored dates and correction counts. A repeated preview and a status read now
+  agree on whether to resume, cancel or verify recovery evidence. Settings stays locked after an
+  unanswered Apply and reloads after partial cancellation. A text-only baseline leaves its own
+  editor unavailable while letting the rest of Settings recover.
+- **Status and receipt checks.** A paused Apply returned `previewed` with zero files during
+  validation. Status now reports `applying`, and the editors wait for a verified outcome.
+  Interrupted and uninterrupted sensor-authority jobs report identical counts and dates for
+  existing and newly restored logs. A kept Room Reference JSON retains its inode when restoring
+  a missing text companion. Text-only readiness now checks a non-following open and read.
+- **Room Reference restart.** After a successful companion write, Resume returned 409 because
+  it compared generated Markdown with the archived text used by Apply. Both paths now derive the
+  same text. The v1 and selective restart cases preserve both file identities and refuse edits
+  to either sibling, including a JSON edit during lock acquisition.
 
 ## Original audit
 

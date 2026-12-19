@@ -35,6 +35,30 @@ const calls = (f, suffix) => f.ports.fetch.mock.calls.filter(([url]) => url.ends
 afterEach(() => { controller?.dispose(); window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('first-run staged restore', () => {
+  it.each(['applied', 'cancel_required', 'cancel_additive_conflict', 'verify_evidence'])(
+    'reconciles a repeat preview after a lost first-run reply: %s', async outcome => {
+      let seen = false;
+      const f = fixture(url => {
+        if (url.endsWith('/apply')) throw new Error('offline');
+        if (!url.endsWith('/preview')) return response(job());
+        if (!seen) { seen = true; return response(job({ status: 'previewed', preview })); }
+        const status = outcome === 'applied' ? { status: 'applied', restore_audit: { view_latest_data_date: '2024-02-01' } }
+          : { status: 'interrupted', recovery_required: true, ...(outcome === 'cancel_required'
+            ? { cancel_required: true } : { recovery_guidance: outcome }) };
+        return response(job({ ...status, mode: 'additive', preview }));
+      });
+      f.primary();
+      await vi.waitFor(() => expect(f.q('#ob-restore-primary').textContent).toBe('Restore backup'));
+      f.primary();
+      await vi.waitFor(() => expect(f.q('#ob-restore-primary').textContent).toBe('Preview backup'));
+      f.primary();
+      await vi.waitFor(() => expect(f.q('#ob-restore-primary').hidden).toBe(true));
+      expect(f.q('.onboarding-restore-complete').hidden).toBe(outcome !== 'applied');
+      expect(f.mount.textContent).toMatch(outcome === 'applied' ? /2024-02-01/ : outcome === 'verify_evidence' ? /could not verify/i : /cancel this staged restore/i);
+      expect(calls(f, '/apply')).toHaveLength(1);
+      expect(calls(f, '/preview')).toHaveLength(2);
+    });
+
   it('requires mount, document and window', () => {
     for (const caps of [{}, { mount: document.body }, { mount: document.body, document }]) {
       expect(() => createOnboardingRestoreController({}, caps)).toThrow(TypeError);

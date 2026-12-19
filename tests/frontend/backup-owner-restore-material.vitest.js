@@ -34,7 +34,7 @@ describe('explicit managed export and staged restore material', () => {
     const confirmRestoreMaterial = vi.fn();
     const ports = { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
-      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
+      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn().mockResolvedValue(true), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => [],
       confirmRestoreMaterial, cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn() };
     const controller = createStagedRestoreController(ctx, ports); const dispose = controller.bind(); registerDisposer(dispose);
@@ -79,7 +79,7 @@ describe('explicit managed export and staged restore material', () => {
     const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, onStatusChange: () => stagedRef.current?.sync() });
     const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
-      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
+      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn().mockResolvedValue(true), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => owner.getManagedRestoreSelections(),
       confirmRestoreMaterial: value => owner.confirmRestoreMaterial(value), cancelRestoreMaterial: () => owner.cancelRestoreMaterial(),
       refreshKeyStatus: () => owner.refresh() });
@@ -196,7 +196,7 @@ describe('explicit managed export and staged restore material', () => {
       currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, onStatusChange: () => stagedRef.current?.sync() });
     const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false,
       showToast: vi.fn(), showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
-      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
+      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn().mockResolvedValue(true), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => owner.getManagedRestoreSelections(),
       confirmRestoreMaterial: value => owner.confirmRestoreMaterial(value), cancelRestoreMaterial: () => owner.cancelRestoreMaterial(),
       refreshKeyStatus: () => owner.refresh() });
@@ -259,7 +259,7 @@ describe('explicit managed export and staged restore material', () => {
     const ctx = { state: ownerContextState() };
     const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
-      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
+      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn().mockResolvedValue(true), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => [], confirmRestoreMaterial,
       cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn() });
     registerDisposer(staged.bind());
@@ -320,7 +320,7 @@ describe('explicit managed export and staged restore material', () => {
     const stagedRef = { current: null };
     const owner = createBackupKeyOwnerWorkflow(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, onStatusChange: () => stagedRef.current?.sync() });
     const showConfirmDialog = vi.fn().mockResolvedValue(true);
-    const appliedRefresh = vi.fn();
+    const appliedRefresh = vi.fn().mockResolvedValue(true);
     const staged = createStagedRestoreController(ctx, { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog, anySettingsFormDirty: () => false, confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true),
       onApplied: appliedRefresh, adoptProtectedJob: vi.fn(), isProtectedActive: () => false, syncExport: vi.fn(),
@@ -397,7 +397,7 @@ describe('explicit managed export and staged restore material', () => {
     const ctx = { state: ownerContextState() };
     const ports = { document, window, fetch, currentRole: () => 'owner', isExperimentalEnabled: () => true, isRecoveryAllowed: () => false, showToast: vi.fn(),
       showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
-      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
+      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn().mockResolvedValue(true), adoptProtectedJob: vi.fn(),
       isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => [],
       confirmRestoreMaterial: vi.fn(), cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn() };
     const controller = createStagedRestoreController(ctx, ports); const dispose = controller.bind(); registerDisposer(dispose);

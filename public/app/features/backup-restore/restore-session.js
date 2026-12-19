@@ -91,7 +91,9 @@ export function createRestoreJobClient({ fetch }) {
     let body = '';
     try {
       body = JSON.stringify(payload);
-      return await request(url(job.id, suffix), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }, conflictJobId);
+      const headers = { 'Content-Type': 'application/json' };
+      if (suffix === '/apply' && !completionOnly && job.review_id) headers['X-Restore-Review'] = job.review_id;
+      return await request(url(job.id, suffix), { method: 'POST', headers, body, signal }, conflictJobId);
     } finally {
       body = '';
       payload.passphrase = ''; payload.recoveryFile = '';
