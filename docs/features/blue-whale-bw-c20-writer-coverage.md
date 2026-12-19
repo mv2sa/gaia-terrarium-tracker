@@ -9,7 +9,8 @@ The historical matrix below retains the original observations. For the
 [Mirror Stone candidate](../projects/project-mirror-stone.md#w1--blue-whale-static-evidence--2026-12-18),
 `saveConfig` uses a synced temporary file, atomic replacement and parent directory sync. A failure
 after replacement is unconfirmed. Fresh occupied creation uses the existing publication journal
-to recover the exact baseline pair, manifest and registration. Uploads use a backup-excluded
+to recover the exact baseline pair, manifest and registration. Startup checks ownership of both
+the registry lock and the nested baseline lock before resuming. Uploads use a backup-excluded
 private copy and an exclusive hard link, without claiming destination fsync or power-loss durability.
 The [photo storage contract](uploads.md#photo-storage-requirement) requires link support. A link
 failure with an absent destination is distinct from a visible or uninspectable destination.

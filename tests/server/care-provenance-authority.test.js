@@ -35,6 +35,50 @@ describe('production authority care provenance', () => {
   const save = async body => request(app).post('/api/baseline?terrarium=primary')
     .set('X-Baseline-Revision', (await load()).headers['x-baseline-revision']).send(body);
 
+  function seedLinkedSheet() {
+    seed();
+    const data = JSON.parse(fs.readFileSync(file));
+    data.care_sheet = sheet;
+    data.care_profiles[0].extension = { original: true };
+    data.care_profiles.push({ id: 'sibling', species: 'Other', care_sheet: 'Other guidance' });
+    data.context_epoch = contextEpoch(data);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return data;
+  }
+
+  test.each(['Updated keeper guidance', ''])('a sheet-only edit %j keeps the alias, profile, read and later detach consistent', async text => {
+    const original = seedLinkedSheet();
+    const result = await save({ care_sheet: text });
+    expect(result.status).toBe(200);
+    const fresh = await load().expect(200);
+    for (const doc of [result.body.data, JSON.parse(fs.readFileSync(file)), fresh.body.data]) {
+      expect(doc.care_sheet).toBe(text);
+      expect(doc.care_profiles[0]).toMatchObject({ id: 'profile', care_sheet: text, extension: { original: true } });
+      expect(doc.care_profiles[0].research_provenance?.citations || []).toEqual([]);
+      expect(doc.care_profiles[1]).toEqual(original.care_profiles[1]);
+    }
+    const detached = await request(app).delete('/api/residents/resident/care-profile?terrarium=primary')
+      .send({ confirmed: true, profile_id: 'profile', context_epoch: fresh.body.data.context_epoch });
+    expect(detached.status).toBe(200);
+    const persisted = JSON.parse(fs.readFileSync(file));
+    expect(persisted.care_sheet).toBe('');
+    expect(persisted.care_profiles[0].care_sheet).toBe(text);
+    expect(persisted.residents[0].care_profile_id).toBe('');
+  });
+
+  test('conflicting explicit copies are refused; an unrelated profile edit does not suppress the primary alias edit', async () => {
+    const original = seedLinkedSheet();
+    const conflict = await save({ care_sheet: 'Alias edit', care_profiles: [{ id: 'profile', care_sheet: 'Profile edit' }] });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.reason).toBe('care_sheet_divergence');
+    expect(JSON.parse(fs.readFileSync(file))).toEqual(original);
+    const saved = await save({ care_sheet: 'Alias edit', care_profiles: [{ id: 'sibling', common_name: 'Another' }] });
+    expect(saved.status).toBe(200);
+    expect((await load()).body.data.care_profiles).toMatchObject([
+      { id: 'profile', care_sheet: 'Alias edit' }, { ...original.care_profiles[1], common_name: 'Another' }
+    ]);
+  });
+
   test.each([true, false])('authority Save detaches edits with metadata supplied=%s', async supplied => {
     seed();
     const profile = { id: 'profile', species: 'Gecko', care_sheet: 'Updated keeper guidance',

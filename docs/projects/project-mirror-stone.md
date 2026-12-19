@@ -68,6 +68,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   originals. An unsupported or denied link with no published file produces a specific storage error
   and no bulk retry. A missing acknowledgement with a visible file remains unconfirmed. See the
   [storage requirement](../features/uploads.md#photo-storage-requirement).
+- **PR #87 · Further recovery checks.** A canonical sheet-only edit now keeps the linked profile
+  and its alias together through a fresh read and later detach. Interrupted creation tests exit a
+  disposable writer immediately after the baseline, manifest or registry write. Startup recovers
+  once with both original locks still unexpired, leaves a live or unverifiable owner alone and
+  refuses a second creation under the same ID.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After
@@ -107,6 +112,11 @@ Its source witness moved from blob `27dacb07deadf0b1e4a72c1a7440db6d3da29ad7` (1
 to `f06088860c84b68ff4471169e5c8c0a07d4924b4` (11,881 bytes). Only the latter is admitted by
 the current Mirror Stone record. The contract input set, selection tuples and predecessor bases
 are unchanged. The requirement adds no runtime or operational approval.
+
+The interrupted-creation correction supersedes three candidate witnesses from `e7de59a`:
+`lib/services/registry.js`, `lib/registry-publication.js` and the `lib/registry-occupied-creation.js`
+helper. The same registry and baseline locks now cover the complete publication. The shared lock
+protocol, 334 contract inputs and 15 selection tuples are unchanged by this correction.
 
 ### W1 · Independent review corrections · 2026-12-18
 

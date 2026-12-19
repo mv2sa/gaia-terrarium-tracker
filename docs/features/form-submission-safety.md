@@ -21,7 +21,9 @@ When the next primary has no explicit link, preserve the former resident's sheet
 the destination by species. Do not seed a different species with the old primary's guidance.
 Keep the alias identical to the retained primary profile, including Markdown indentation and line
 endings. An explicit sparse clear of the displayed sheet also clears its legacy alias; sending an
-unchanged form must not erase guidance stored only in the alias.
+unchanged form must not erase guidance stored only in the alias. A sheet-only edit updates the
+linked profile with its metadata intact and detaches citations for changed text. Refuse two
+different edits to the same sheet in one request.
 
 During occupied setup, Create waits for the current care-sheet file to finish loading. A new file,
 manual edit or discarded setup cancels the pending read. Creation keeps the draft on a lost or
@@ -34,7 +36,9 @@ enclosure files are written. The manifest is derived from the matching registrat
 accepts only missing or identical artifacts until the registry is published last. After publication
 all artifacts must match. A conflict leaves recovery pending. Preserved-data reattachment and
 residentless creation retain their own semantics; a version 2 restore journal still requires its
-authorized restore participant.
+authorized restore participant. Occupied creation holds the registry and baseline locks through
+publication. Startup may reclaim them before expiry only with evidence that the recorded process
+is gone or the PID has been reused. A live or unverifiable owner keeps the journal pending.
 
 A new or edited saved care profile requires a nonblank species or common name. A generated ID,
 source selection or care-sheet prose is not a substitute for identity. Care-sheet text, source
