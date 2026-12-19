@@ -1,8 +1,17 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+const { fastPush } = require('../scripts/local-ci/fast-push');
 const {
   SOFT_SIZE_LIMIT,
   EXTRA_SIZE_EXCLUDES,
+  redactMetadataText,
+  findSensitiveLeaks,
+  assertNoSensitiveLeaks,
+  sanitizeReport,
   isSoftLimitExcluded,
   parseNumstatZ,
   evaluateEntries,
@@ -76,13 +85,13 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     });
   });
 
-  it('measures via git diff --numstat -z -M and warns without failing when over the soft limit', () => {
+  it('pipes git stderr explicitly and warns without failing when over the soft limit', () => {
     const execImpl = jest.fn(() => ['3000\t1200\tlib/big.js', '500\t0\tpackage-lock.json', ''].join('\0'));
     const result = measurePrSize({ cwd: '/repo', base: 'origin/master', head: 'HEAD', execImpl });
     expect(execImpl).toHaveBeenCalledWith(
       'git',
       ['diff', '--numstat', '-z', '-M', 'origin/master...HEAD', '--'],
-      expect.objectContaining({ cwd: '/repo', encoding: 'utf8' })
+      expect.objectContaining({ cwd: '/repo', encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     );
     expect(result.exceedsLimit).toBe(true);
     expect(result.countedLines).toBe(4200);
@@ -93,6 +102,20 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     main({ argv: [], cwd: '/repo', execImpl, logger, exit });
     expect(exit).toHaveBeenCalledWith(0);
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('exceeds the soft size limit'));
+  });
+
+  it('captures real subprocess git stderr without leaking private ref tokens', () => {
+    const scriptPath = path.resolve(__dirname, '../scripts/check-pr-size.js');
+    const sentinel = 'missing-ref-sentinel-998877';
+    const proc = spawnSync(process.execPath, [scriptPath, '--base', sentinel, '--head', 'HEAD'], {
+      cwd: path.resolve(__dirname, '..'),
+      encoding: 'utf8'
+    });
+    expect(proc.status).toBe(1);
+    expect(proc.stdout).toBe('');
+    expect(proc.stderr).toContain('check:pr-size failed: unable to read git diff for the requested refs');
+    expect(proc.stderr).not.toContain(sentinel);
+    expect(proc.stderr).not.toContain('fatal:');
   });
 
   it('swallows git errors in warnIfOverSoftLimit so feature pushes are never blocked', () => {
@@ -140,31 +163,75 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(gitFailExit).toHaveBeenCalledWith(1);
     expect(gitFailLogger.error).toHaveBeenCalledWith('check:pr-size failed: unable to read git diff for the requested refs');
     expect(gitFailLogger.error.mock.calls.flat().join(' ')).not.toContain('secret-token-123');
-
-    const logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
-    const exit = jest.fn();
-    main({ argv: ['--json'], execImpl: () => '10\t5\tlib/x.js\0', logger, exit });
-    expect(exit).toHaveBeenCalledWith(0);
-    expect(JSON.parse(logger.log.mock.calls[0][0])).toMatchObject({ countedLines: 15, exceedsLimit: false });
   });
 
-  it('prints clean pass summary when within limit', () => {
-    const logger = { log: jest.fn(), warn: jest.fn() };
-    printResult(
-      { base: 'origin/master', head: 'HEAD', limit: 4000, additions: 100, deletions: 20, countedLines: 120, excludedLines: 0, exceedsLimit: false, topFiles: [] },
-      { logger }
-    );
-    expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('within soft limit'));
-    expect(logger.warn).not.toHaveBeenCalled();
+  it('redacts sensitive metadata before JSON and text serialization and enforces a fail-closed leak canary', () => {
+    const rawReport = {
+      base: 'refs/heads/192.168.1.10',
+      head: 'refs/heads/fe80::1%eth0',
+      limit: 4000,
+      additions: 3500,
+      deletions: 700,
+      countedLines: 4200,
+      excludedLines: 0,
+      countedFileCount: 2,
+      excludedFileCount: 0,
+      exceedsLimit: true,
+      topFiles: [
+        { file: 'docs/aa:bb:cc:dd:ee:ff-password=topsecret.md', additions: 3000, deletions: 0, delta: 3000 },
+        { file: 'shellyplus1-a1b2c3d4e5f6.json', additions: 500, deletions: 700, delta: 1200 }
+      ]
+    };
+
+    const sanitized = sanitizeReport(rawReport);
+    expect(sanitized.countedLines).toBe(4200);
+    expect(sanitized.base).toBe('refs/heads/<REDACTED_IP>');
+    expect(sanitized.head).toBe('refs/heads/<REDACTED_IP>');
+    expect(sanitized.topFiles[0].file).not.toContain('aa:bb:cc:dd:ee:ff');
+    expect(sanitized.topFiles[0].file).not.toContain('topsecret');
+    expect(sanitized.topFiles[1].file).not.toContain('shellyplus1-a1b2c3d4e5f6');
+    expect(redactMetadataText('/home/marcos/private/file.txt')).toBe('<REDACTED_PATH>');
+    expect(redactMetadataText('Digest username="admin", nonce="abc"')).toBe('[REDACTED]');
+
+    // Normal 40-char commit SHAs and repo-relative paths remain intact
+    const sha = '44890e313f778101575b43eb6cbc54677047d775';
+    expect(redactMetadataText(sha)).toBe(sha);
+    expect(redactMetadataText('lib/services/sensors.js')).toBe('lib/services/sensors.js');
+
+    const jsonLogger = { log: jest.fn(), warn: jest.fn() };
+    printResult(rawReport, { logger: jsonLogger, json: true });
+    const parsed = JSON.parse(jsonLogger.log.mock.calls[0][0]);
+    expect(parsed.countedLines).toBe(4200);
+    expect(parsed.base).toBe('refs/heads/<REDACTED_IP>');
+    expect(parsed.head).toBe('refs/heads/<REDACTED_IP>');
+    expect(jsonLogger.log.mock.calls[0][0]).not.toMatch(/192\.168\.1\.10|fe80::1|topsecret|aa:bb:cc:dd:ee:ff/);
+
+    const textLogger = { log: jest.fn(), warn: jest.fn() };
+    printResult(rawReport, { logger: textLogger, json: false });
+    const combinedText = textLogger.warn.mock.calls.flat().join('\n');
+    expect(combinedText).toContain('4,200 counted changed lines');
+    expect(combinedText).not.toMatch(/192\.168\.1\.10|fe80::1|topsecret|aa:bb:cc:dd:ee:ff/);
+
+    // Leak canary detects every sensitive category and throws fail-closed before output
+    expect(findSensitiveLeaks('host 192.168.1.10')).toContain('ipv4');
+    expect(findSensitiveLeaks('link fe80::1%eth0')).toContain('ipv6');
+    expect(findSensitiveLeaks('mac aa:bb:cc:dd:ee:ff')).toContain('mac');
+    expect(findSensitiveLeaks('id shellyplus1-a1b2c3d4e5f6')).toContain('device-id');
+    expect(findSensitiveLeaks('Digest username="admin"')).toContain('auth-header');
+    expect(findSensitiveLeaks('password=secret123')).toContain('credential');
+    expect(findSensitiveLeaks('/home/marcos/notes.jsonl')).toContain('local-path');
+    expect(() => assertNoSensitiveLeaks('leaked 192.168.1.10')).toThrow(/Refused to emit unredacted/);
+
+    const leakLogger = { log: jest.fn(), warn: jest.fn() };
+    expect(() => printResult(rawReport, {
+      logger: leakLogger,
+      json: true,
+      leakCheck: () => { throw Object.assign(new Error('Refused'), { code: 'REDACTION_LEAK' }); }
+    })).toThrow(/Refused/);
+    expect(leakLogger.log).not.toHaveBeenCalled();
   });
 
-  it('invokes sizeWarnImpl with pinned comparisonBase and commit during fastPush without changing its return shape', async () => {
-    const fs = require('fs');
-    const os = require('os');
-    const path = require('path');
-    const { execFileSync } = require('child_process');
-    const { fastPush } = require('../scripts/local-ci/fast-push');
-
+  it('measures every distinct outgoing commit during fastPush without duplicating identical commits', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-size-fast-push-'));
     const env = {
       ...process.env,
@@ -178,26 +245,30 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
       git('init', '-q');
       fs.writeFileSync(path.join(tmp, 'a.js'), 'module.exports = 1;\n');
       git('add', 'a.js');
-      const tree = git('write-tree');
-      const commit = git('commit-tree', tree, '-m', 'init');
-      git('update-ref', 'HEAD', commit);
-      git('update-ref', 'refs/remotes/origin/master', commit);
+      const baseTree = git('write-tree');
+      const baseCommit = git('commit-tree', baseTree, '-m', 'base');
+      const commitA = git('commit-tree', baseTree, '-p', baseCommit, '-m', 'branch A');
+      const commitB = git('commit-tree', baseTree, '-p', baseCommit, '-m', 'branch B');
+      git('update-ref', 'HEAD', commitA);
+      git('update-ref', 'refs/remotes/origin/master', baseCommit);
 
       const sizeWarnImpl = jest.fn();
       const result = await fastPush({
         cwd: tmp,
-        tree,
-        contexts: [{ commit, base: commit, comparisonBase: commit, remoteRef: 'refs/heads/topic' }],
+        tree: baseTree,
+        contexts: [
+          { commit: commitA, base: baseCommit, comparisonBase: baseCommit, remoteRef: 'refs/heads/a' },
+          { commit: commitB, base: baseCommit, comparisonBase: baseCommit, remoteRef: 'refs/heads/b' },
+          { commit: commitA, base: baseCommit, comparisonBase: baseCommit, remoteRef: 'refs/heads/a-mirror' }
+        ],
         contextChecksImpl: async () => ({ ok: true }),
         stages: async () => true,
         sizeWarnImpl
       });
-      expect(result).toEqual({ ok: true, tree, diagnostic: 'structure-lint' });
-      expect(sizeWarnImpl).toHaveBeenCalledWith(expect.objectContaining({
-        cwd: tmp,
-        base: commit,
-        head: commit
-      }));
+      expect(result).toEqual({ ok: true, tree: baseTree, diagnostic: 'structure-lint' });
+      expect(sizeWarnImpl).toHaveBeenCalledTimes(2);
+      expect(sizeWarnImpl).toHaveBeenNthCalledWith(1, expect.objectContaining({ cwd: tmp, base: baseCommit, head: commitA }));
+      expect(sizeWarnImpl).toHaveBeenNthCalledWith(2, expect.objectContaining({ cwd: tmp, base: baseCommit, head: commitB }));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

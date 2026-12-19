@@ -7,7 +7,7 @@
 //   - additions + deletions > 4,000 triggers an advisory warning
 //   - tests and docs are included
 //   - lockfiles and Gaia generated/vendored artifacts are excluded
-//   - never fails a run on size (exits 0; only CLI/git errors exit 1)
+//   - never fails a run on size (exits 0; only CLI/git/redaction errors exit 1)
 
 const { execFileSync } = require('child_process');
 
@@ -21,6 +21,85 @@ const EXTRA_SIZE_EXCLUDES = Object.freeze([
   'public/index.css',
   'public/vendor/'
 ]);
+
+const IPV4_RE = /\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g;
+const IPV6_TOKEN_RE = /(^|[\s(["'=/])((?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%[A-Za-z0-9_.-]+)?)(?=$|[\s)\]"',;/])/gi;
+const MAC_RE = /\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi;
+const SHELLY_DEVICE_ID_RE = /\bshelly[a-z0-9-]*-[0-9a-f]{6,24}\b/gi;
+const SERIAL_OR_DEVICE_KV_RE = /\b(?:serial|sn|device[_-]?id)\s*[:=]\s*[^\s,;/"'\\]+/gi;
+const AUTH_HEADER_RE = /\b(?:Digest|Bearer|Basic)\s+(?!\[REDACTED\])[^\r\n]+/gi;
+const CREDENTIAL_KV_RE = /\b(?:password|passwd|passphrase|secret|token|api[_-]?key)\s*[:=]\s*[^\s,;/"'\\]+/gi;
+const KNOWN_TOKEN_RE = /\b(?:(?:github_pat|ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z_]{20,}|sk-(?:or-v1-)?[0-9A-Za-z_-]{20,}|AIza[0-9A-Za-z_-]{20,}|sntry[us]_[0-9A-Za-z_.-]{16,})\b/g;
+const POSIX_PRIVATE_PATH_RE = /(^|[\s"'(=])\/(?:home|Users|root|etc|var|tmp|private|opt|mnt|media|srv)\/[^\s"'`,;)]+/g;
+const WINDOWS_PATH_RE = /\b[A-Za-z]:\\[^\s"'`,;)]+/g;
+const LOCAL_HOST_RE = /\b[a-z0-9-]+\.local\b/gi;
+
+function looksLikeIpv6Token(addr) {
+  const base = String(addr || '').split('%')[0];
+  return (base.includes('::') && /[0-9a-f]/i.test(base)) || base.split(':').length >= 4;
+}
+
+function redactMetadataText(input) {
+  let out = String(input ?? '');
+  out = out.replace(POSIX_PRIVATE_PATH_RE, '$1<REDACTED_PATH>');
+  out = out.replace(WINDOWS_PATH_RE, '<REDACTED_PATH>');
+  out = out.replace(AUTH_HEADER_RE, '[REDACTED]');
+  out = out.replace(CREDENTIAL_KV_RE, '[REDACTED]');
+  out = out.replace(KNOWN_TOKEN_RE, '[REDACTED]');
+  out = out.replace(SERIAL_OR_DEVICE_KV_RE, '<REDACTED_DEVICE_ID>');
+  out = out.replace(SHELLY_DEVICE_ID_RE, '<REDACTED_DEVICE_ID>');
+  out = out.replace(MAC_RE, '<REDACTED_MAC>');
+  out = out.replace(IPV4_RE, '<REDACTED_IP>');
+  out = out.replace(IPV6_TOKEN_RE, (full, lead, token) => (
+    looksLikeIpv6Token(token) ? `${lead}<REDACTED_IP>` : full
+  ));
+  out = out.replace(LOCAL_HOST_RE, '<REDACTED_HOST>');
+  return out;
+}
+
+function findSensitiveLeaks(text) {
+  const source = String(text ?? '');
+  const leaks = [];
+  if (new RegExp(IPV4_RE.source).test(source)) leaks.push('ipv4');
+  const ipv6Re = new RegExp(IPV6_TOKEN_RE.source, 'gi');
+  let match;
+  while ((match = ipv6Re.exec(source)) !== null) {
+    if (looksLikeIpv6Token(match[2])) {
+      leaks.push('ipv6');
+      break;
+    }
+  }
+  if (new RegExp(MAC_RE.source, 'i').test(source)) leaks.push('mac');
+  if (new RegExp(SHELLY_DEVICE_ID_RE.source, 'i').test(source) ||
+      new RegExp(SERIAL_OR_DEVICE_KV_RE.source, 'i').test(source)) leaks.push('device-id');
+  if (new RegExp(AUTH_HEADER_RE.source, 'i').test(source)) leaks.push('auth-header');
+  if (new RegExp(CREDENTIAL_KV_RE.source, 'i').test(source) ||
+      new RegExp(KNOWN_TOKEN_RE.source).test(source)) leaks.push('credential');
+  if (new RegExp(POSIX_PRIVATE_PATH_RE.source).test(source) ||
+      new RegExp(WINDOWS_PATH_RE.source).test(source)) leaks.push('local-path');
+  if (new RegExp(LOCAL_HOST_RE.source, 'i').test(source)) leaks.push('local-host');
+  return [...new Set(leaks)];
+}
+
+function assertNoSensitiveLeaks(text) {
+  const leaks = findSensitiveLeaks(text);
+  if (leaks.length > 0) {
+    const err = new Error(`Refused to emit unredacted PR size output (${leaks.join(', ')})`);
+    err.code = 'REDACTION_LEAK';
+    throw err;
+  }
+}
+
+function sanitizeReport(result) {
+  return {
+    ...result,
+    base: redactMetadataText(result.base),
+    head: redactMetadataText(result.head),
+    topFiles: Array.isArray(result.topFiles)
+      ? result.topFiles.map(item => ({ ...item, file: redactMetadataText(item.file) }))
+      : []
+  };
+}
 
 function validateGitRef(ref, label) {
   if (typeof ref !== 'string' || !ref || ref.startsWith('-') || ref.includes('..') || !VALID_REF_PATTERN.test(ref)) {
@@ -130,6 +209,7 @@ function measurePrSize({
     cwd,
     encoding: 'utf8',
     maxBuffer: GIT_OUTPUT_MAX_BUFFER,
+    stdio: ['ignore', 'pipe', 'pipe'],
     ...(env ? { env } : {})
   };
   const raw = execImpl('git', ['diff', '--numstat', '-z', '-M', `${safeBase}...${safeHead}`, '--'], execOpts);
@@ -145,26 +225,35 @@ function formatCount(n) {
   return Number(n || 0).toLocaleString('en-US');
 }
 
-function printResult(result, { logger = console, json = false } = {}) {
+function printResult(result, { logger = console, json = false, leakCheck = assertNoSensitiveLeaks } = {}) {
+  const safeResult = sanitizeReport(result);
   if (json) {
-    logger.log(JSON.stringify(result, null, 2));
+    const serialized = JSON.stringify(safeResult, null, 2);
+    leakCheck(serialized);
+    logger.log(serialized);
     return;
   }
-  const summary = `${formatCount(result.countedLines)} counted changed lines (+${formatCount(result.additions)} / -${formatCount(result.deletions)}) vs ${formatCount(result.limit)}-line soft limit`;
-  const excludedNote = result.excludedLines > 0
-    ? ` (excluded ${formatCount(result.excludedLines)} lockfile/generated lines)`
+  const summary = `${formatCount(safeResult.countedLines)} counted changed lines (+${formatCount(safeResult.additions)} / -${formatCount(safeResult.deletions)}) vs ${formatCount(safeResult.limit)}-line soft limit`;
+  const excludedNote = safeResult.excludedLines > 0
+    ? ` (excluded ${formatCount(safeResult.excludedLines)} lockfile/generated lines)`
     : '';
-  if (result.exceedsLimit) {
-    logger.warn(`\nWARN: PR diff (${result.base}...${result.head}) exceeds the soft size limit: ${summary}${excludedNote}.`);
-    if (result.topFiles.length > 0) {
-      logger.warn('Largest counted files:');
-      for (const f of result.topFiles) {
-        logger.warn(`  - ${f.file} (+${formatCount(f.additions)} / -${formatCount(f.deletions)})`);
+  if (safeResult.exceedsLimit) {
+    const lines = [
+      `\nWARN: PR diff (${safeResult.base}...${safeResult.head}) exceeds the soft size limit: ${summary}${excludedNote}.`
+    ];
+    if (safeResult.topFiles.length > 0) {
+      lines.push('Largest counted files:');
+      for (const f of safeResult.topFiles) {
+        lines.push(`  - ${f.file} (+${formatCount(f.additions)} / -${formatCount(f.deletions)})`);
       }
     }
-    logger.warn('Split into smaller PRs if possible, or document the exception rationale in the PR description (advisory; does not block push or merge).');
+    lines.push('Split into smaller PRs if possible, or document the exception rationale in the PR description (advisory; does not block push or merge).');
+    leakCheck(lines.join('\n'));
+    for (const line of lines) logger.warn(line);
   } else {
-    logger.log(`PR size check (${result.base}...${result.head}): ${summary}${excludedNote} — within soft limit.`);
+    const line = `PR size check (${safeResult.base}...${safeResult.head}): ${summary}${excludedNote} — within soft limit.`;
+    leakCheck(line);
+    logger.log(line);
   }
 }
 
@@ -247,9 +336,9 @@ function main({
     printResult(result, { logger, json: options.json });
     exit(0);
   } catch (error) {
-    const reason = error && error.code === 'ENOBUFS'
-      ? 'git diff output exceeded buffer limit'
-      : 'unable to read git diff for the requested refs';
+    let reason = 'unable to read git diff for the requested refs';
+    if (error && error.code === 'ENOBUFS') reason = 'git diff output exceeded buffer limit';
+    else if (error && error.code === 'REDACTION_LEAK') reason = 'refused to emit unredacted output';
     logger.error(`check:pr-size failed: ${reason}`);
     exit(1);
   }
@@ -262,6 +351,10 @@ if (require.main === module) {
 module.exports = {
   SOFT_SIZE_LIMIT,
   EXTRA_SIZE_EXCLUDES,
+  redactMetadataText,
+  findSensitiveLeaks,
+  assertNoSensitiveLeaks,
+  sanitizeReport,
   isSoftLimitExcluded,
   parseNumstatZ,
   evaluateEntries,

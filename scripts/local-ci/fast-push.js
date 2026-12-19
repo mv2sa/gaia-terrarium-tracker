@@ -51,8 +51,14 @@ async function fastPush({ cwd, tree, contexts, contextChecksImpl, stages, signal
   if (context?.ok !== true || signal?.aborted) throw new Error('Fresh context checks did not pass.');
   if (await stages({ cwd, comparisonBase, signal }) !== true) throw new Error('Structure or lint did not pass.');
   if (observe() !== before) throw new Error('Candidate changed during pre-push validation.');
-  if (contexts[0]?.commit) {
-    sizeWarnImpl({ cwd, base: comparisonBase, head: contexts[0].commit, env: hookEnvironment() });
+  const seenSizePairs = new Set();
+  const hookEnv = hookEnvironment();
+  for (const item of contexts) {
+    if (!item?.commit || !item?.comparisonBase) continue;
+    const key = `${item.comparisonBase}\0${item.commit}`;
+    if (seenSizePairs.has(key)) continue;
+    seenSizePairs.add(key);
+    sizeWarnImpl({ cwd, base: item.comparisonBase, head: item.commit, env: hookEnv });
   }
   return { ok: true, tree, diagnostic: 'structure-lint' };
 }
