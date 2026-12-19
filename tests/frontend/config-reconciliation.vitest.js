@@ -75,6 +75,39 @@ for (const form of [unitForm, readingForm]) {
   const checked = { ...original, [field]: changed[field] };
   const other = form === unitForm ? readingForm : unitForm;
 
+  it.each([502, 504])(`${form} checks a possibly committed write after an unreadable %i before either editor can retry`, async code => {
+    const gateway = { ok: false, status: code, json: async () => { throw new SyntaxError('gateway HTML'); } };
+    transport.mockResolvedValueOnce(gateway).mockRejectedValueOnce(new Error('still offline'));
+    submit(form); await settle();
+    expect(methods()).toEqual(['POST', 'GET']);
+    expect(transport.mock.calls[1]).toEqual([`/api/config?terrarium=${target}`, { cache: 'no-store' }]);
+    expect(appState.configCacheByTerrarium.has(target)).toBe(false);
+    expect(settings.isSettingsFormDirty(tracker(form))).toBe(true);
+    expect(button(form).textContent).toMatch(/check/i);
+    submit(other); await settle();
+    expect(methods()).toEqual(['POST', 'GET']);
+    transport.mockResolvedValueOnce(response(checked));
+    submit(form); await settle();
+    expect(methods()).toEqual(['POST', 'GET', 'GET']);
+    expect(appState.currentConfig).toEqual(checked);
+    expect(status(form).textContent).toContain('restart');
+    expectDrafts(form);
+  });
+
+  it.each([
+    ['unrecognized 500', response({ code: 'UPSTREAM_ERROR' }, 500)],
+    ['unexpected 503', response({}, 503)],
+    ['redirected rejection', { ...response({ code: 'CONFIG_SAVE_FAILED' }, 500), redirected: true }],
+    ['wrong enclosure', { ...response({ code: 'CONFIG_SAVE_FAILED' }, 500), url: '/api/config?terrarium=foreign' }]
+  ])(`${form} reconciles the %s response before offering another save`, async (_, reply) => {
+    transport.mockResolvedValueOnce(reply).mockResolvedValueOnce(response(original));
+    submit(form); await settle();
+    expect(methods()).toEqual(['POST', 'GET']);
+    expect(status(form).textContent).toMatch(/different/i);
+    expect(settings.isSettingsFormDirty(tracker(form))).toBe(true);
+    expectDrafts(form);
+  });
+
   it.each(['lost', 'wrong value', 'foreign scope'])(`${form} checks the saved config after a %s receipt`, async reason => {
     if (reason === 'lost') transport.mockRejectedValueOnce(new Error('transport interrupted'));
     else transport.mockResolvedValueOnce(response(reason === 'wrong value' ? original : { ...checked, terrarium: 'foreign' }));

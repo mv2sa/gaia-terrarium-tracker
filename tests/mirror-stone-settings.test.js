@@ -259,18 +259,50 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
       expect(disk.care_profiles[1]).toEqual({ ...prior, source: 'keeper', care_sheet: initial.care_sheet });
     });
 
-  test.each(['Updated deliberately', ''])('explicit former profile sheet edit %p wins during reassignment', async text => {
-    const initial = aliasFixture(current, 'linked');
-    const { http } = setup(current);
-    const response = await http.post(url).set(revision, contextEpoch(initial)).send({
-      residents: [{ id: 'r', active: true, care_profile_id: 'other' }],
-      care_profiles: [{ id: 'old', care_sheet: text, source: 'keeper' }, { id: 'other', care_sheet: 'Edited destination' }]
+  test.each([['linked', 'other'], ['linked', ''], ['inferred', 'other'], ['inferred', '']])(
+    'echoing the unchanged %s collection keeps the only guidance when assigning %p', async (kind, link) => {
+      const initial = aliasFixture(current, kind);
+      initial.care_sheet = '    Keeper Markdown  \r\n\r\n  Keep the spacing.\r\n';
+      initial.care_profiles[1].care_sheet = link ? '' : '  ';
+      if (current) initial.context_epoch = contextEpoch(initial);
+      fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+      const { http } = setup(current);
+      const read = await http.get(url).expect(200);
+      const before = current ? read.body.data : read.body;
+      const response = await http.post(url).set(revision, read.headers['x-baseline-revision']).send({
+        residents: [{ id: 'r', active: true, care_profile_id: link }],
+        care_profiles: before.care_profiles, care_sheet: before.care_sheet
+      });
+      expect(response.status).toBe(200);
+      const fresh = await setup(current).http.get(url).expect(200);
+      for (const doc of [saved(), current ? response.body.data : response.body.baseline, current ? fresh.body.data : fresh.body]) {
+        expect(doc.care_sheet).toBe(link ? 'Other guidance' : '');
+        expect(doc.residents[0].care_profile_id).toBe(link);
+        expect(doc.care_profiles[1]).toMatchObject({ id: 'old', source: 'keeper', care_sheet: initial.care_sheet,
+          notes: initial.care_profiles[1].notes, provenance: initial.care_profiles[1].provenance });
+      }
+      expect(saved().care_profiles[0]).toEqual(initial.care_profiles[0]);
+      const back = await update(http, { residents: [{ id: 'r', active: true, care_profile_id: 'old' }] });
+      expect(back.status).toBe(200);
+      expect(saved().care_sheet).toBe(initial.care_sheet);
     });
-    expect(response.status).toBe(200);
-    expect(saved().care_sheet).toBe('Edited destination');
-    expect(saved().care_profiles).toEqual([{ ...initial.care_profiles[0], care_sheet: 'Edited destination' },
-      { ...initial.care_profiles[1], care_sheet: text, source: 'keeper' }]);
-  });
+
+  test.each([['Updated deliberately', '  '], ['', '  '], ['', '']])(
+    'explicit former profile sheet edit %p wins during reassignment from %p', async (text, previous) => {
+      const initial = aliasFixture(current, 'linked');
+      initial.care_profiles[1].care_sheet = previous;
+      if (current) initial.context_epoch = contextEpoch(initial);
+      fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+      const { http } = setup(current);
+      const response = await http.post(url).set(revision, contextEpoch(initial)).send({
+        residents: [{ id: 'r', active: true, care_profile_id: 'other' }],
+        care_profiles: [{ id: 'old', care_sheet: text, source: 'keeper' }, { id: 'other', care_sheet: 'Edited destination' }]
+      });
+      expect(response.status).toBe(200);
+      expect(saved().care_sheet).toBe('Edited destination');
+      expect(saved().care_profiles).toEqual([{ ...initial.care_profiles[0], care_sheet: 'Edited destination' },
+        { ...initial.care_profiles[1], care_sheet: text, source: 'keeper' }]);
+    });
 
   test('does not guess between two possible owners of alias-only guidance', async () => {
     const initial = aliasFixture(current, 'inferred');

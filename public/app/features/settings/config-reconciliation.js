@@ -34,9 +34,13 @@ function verifiedConfig(config, terrarium, field) {
   return !Object.hasOwn(config, 'overviewSensor') || validSelection(config.overviewSensor, terrarium);
 }
 
+function fromConfigEndpoint(response, url) {
+  if (response.redirected) return false;
+  return !response.url || new URL(response.url, window.location.href).href === new URL(url, window.location.href).href;
+}
+
 function scopedReceipt(response, url, data, request, field) {
-  if (!response?.ok || response.redirected || !verifiedConfig(data, request.terrarium, field)) return null;
-  if (response.url && new URL(response.url, window.location.href).href !== new URL(url, window.location.href).href) return null;
+  if (!response?.ok || !fromConfigEndpoint(response, url) || !verifiedConfig(data, request.terrarium, field)) return null;
   return data.overviewSensor ? { ...data, overviewSensor: { meanProbes: [], ...data.overviewSensor } } : data;
 }
 
@@ -63,8 +67,12 @@ export async function saveScopedConfig(ctx, request, field, value, current) {
       if (check?.field === field) checks.delete(ctx.state);
       return { kind: 'saved', config: receipt };
     }
-    if (response && !response.ok && data?.code !== 'CONFIG_SAVE_UNCONFIRMED') {
-      return { kind: 'rejected', code: data?.code };
+    // A proxy may return an error after replacement. Only the endpoint's two
+    // explicit pre-commit refusals allow another POST without checking first.
+    const refused = (response?.status === 500 && data?.code === 'CONFIG_SAVE_FAILED') ||
+      (response?.status === 400 && data?.code === 'OVERVIEW_CONFIG_INVALID');
+    if (refused && fromConfigEndpoint(response, url)) {
+      return { kind: 'rejected', code: data.code };
     }
   }
   ctx.state.configCacheByTerrarium.delete(request.terrarium);

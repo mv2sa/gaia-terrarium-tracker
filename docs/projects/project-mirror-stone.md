@@ -77,6 +77,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   the generated text when only the roster and linked profile were stored. Regressions check the
   JSON and Markdown after the save and after deleting an unused profile in both storage modes.
   A secondary resident's sole profile stays separate from an unassigned primary.
+- **PR #87 · Ambiguous submissions.** Returning the original alias and a blank profile during
+  reassignment reproduced a lost sheet. Fresh reads and switching back now retain the original
+  Markdown; a deliberate sparse clear still wins. Both configuration editors check the saved value
+  after an unreadable 502 or 504. When the first check fails, the next attempt reads again and
+  the other editor cannot repeat the write.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

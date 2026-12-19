@@ -21,7 +21,8 @@ When the next primary has no explicit link, preserve the former resident's sheet
 the destination by species. Do not seed a different species with the old primary's guidance.
 Keep the alias identical to the retained primary profile, including Markdown indentation and line
 endings. An explicit sparse clear of the displayed sheet also clears its legacy alias; sending an
-unchanged form must not erase guidance stored only in the alias. A sheet-only edit updates the
+unchanged form must not erase guidance stored only in the alias. This includes reassigning or
+unlinking a resident while echoing the original alias and a blank profile. A sheet-only edit updates the
 linked profile with its metadata intact and detaches citations for changed text. Refuse two
 different edits to the same sheet in one request.
 
@@ -90,7 +91,9 @@ explicit legacy initial roster can seed an absent record without a revision. A c
 cannot overwrite the winner. An unreadable baseline is unavailable, never an empty draft.
 Keep edits on an incomplete success response; check the same enclosure before retrying an uncertain
 write. A failure after configuration file replacement reports `CONFIG_SAVE_UNCONFIRMED`.
-Temperature Unit and Overview Reading check that enclosure without using cached data. A matching
+Temperature Unit and Overview Reading check that enclosure without using cached data. An unreadable
+gateway error also requires a check: only an explicit refusal from the requested configuration
+endpoint establishes that the write failed before replacement. A matching
 read confirms visibility only, not durability. If the read differs, keep the draft for review;
 if the check fails, both editors wait for a valid read before another write.
 
