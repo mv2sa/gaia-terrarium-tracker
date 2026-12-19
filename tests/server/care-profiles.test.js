@@ -21,6 +21,64 @@ describe('manual care profiles', () => {
   const singletonJson = path.join(secondaryDir, 'enclosure_baseline.json');
   const singletonMarkdown = path.join(secondaryDir, 'enclosure_baseline.txt');
   const readSingleton = () => request(app).get(singletonUrl).expect(200);
+  test.each(['primary', 'singleton', 'secondary', 'archived', 'alias only', 'owner changes species', 'resident edit', 'combined edit'])(
+    'a species change cannot redirect an inferred %s assignment', async shape => {
+      const subject = { id: 'fern', name: 'Fern', active: shape !== 'archived', species: 'Synthetic' };
+      const explicit = { id: 'primary', name: 'Primary', active: true, species: 'Other', care_profile_id: 'third' };
+      const first = ['secondary', 'archived'].includes(shape) ? explicit : subject;
+      const profiles = [{ id: 'a', species: 'Different', care_sheet: 'Do not transfer' },
+        { id: 'b', species: subject.species, care_sheet: 'Retained guidance' },
+        { id: 'third', species: 'Other', care_sheet: 'Primary guidance' }];
+      const data = { primary_resident_id: first.id, residents: first === subject ? [subject] : [first, subject], care_profiles: profiles };
+      if (shape === 'singleton') { data.resident = subject; delete data.residents; }
+      if (shape === 'alias only') { data.care_sheet = profiles[1].care_sheet; profiles.splice(1, 1); }
+      const bytes = JSON.stringify(data);
+      fs.writeFileSync(singletonJson, bytes);
+      fs.writeFileSync(singletonMarkdown, 'Retained guidance');
+      const before = await readSingleton();
+      const assigned = doc => doc.residents.find(row => row.id === subject.id).care_profile_id;
+      expect(assigned(before.body)).toBe(shape === 'alias only' ? 'synthetic' : 'b');
+      const edit = shape === 'owner changes species' ? { id: 'b', species: 'Different' } : { id: 'a', species: '  SYNTHETIC ' };
+      const patch = { care_profiles: [edit], enclosure: { door: 'Hinged' } };
+      if (shape === 'resident edit') {
+        delete patch.care_profiles;
+        patch.resident = { id: subject.id, species: 'Different' };
+      }
+      if (shape === 'combined edit') {
+        patch.residents = [{ id: subject.id, species: 'Corrected' }];
+        edit.species = 'Corrected';
+      }
+      const result = await request(app).post(singletonUrl).set('X-Baseline-Revision', before.headers['x-baseline-revision'])
+        .send(patch);
+      expect(result.status).toBe(409);
+      expect(result.body.reason).toBe('care_profile_reassignment');
+      expect(fs.readFileSync(singletonJson, 'utf8')).toBe(bytes);
+      expect(fs.readFileSync(singletonMarkdown, 'utf8')).toBe('Retained guidance');
+      const fresh = await readSingleton();
+      expect(assigned(fresh.body)).toBe(assigned(before.body));
+      expect(fresh.body.care_sheet).toBe(before.body.care_sheet);
+    });
+
+  test.each(['a', 'b', ''])('an explicit profile choice %p wins over a new species match', async link => {
+    const row = { id: 'fern', name: 'Fern', species: 'Synthetic', active: true };
+    const care_profiles = [{ id: 'a', species: 'Different', care_sheet: 'First sheet' },
+      { id: 'b', species: row.species, care_sheet: 'Second sheet' }];
+    fs.writeFileSync(singletonJson, JSON.stringify({ primary_resident_id: row.id, residents: [row], care_profiles }));
+    const before = await readSingleton();
+    const result = await request(app).post(singletonUrl).set('X-Baseline-Revision', before.headers['x-baseline-revision'])
+      .send({ residents: [{ id: row.id, care_profile_id: link }], care_profiles: [{ id: 'a', species: row.species }] });
+    expect(result.status).toBe(200);
+    const fresh = await readSingleton();
+    const expected = care_profiles.find(profile => profile.id === link)?.care_sheet || '';
+    for (const doc of [JSON.parse(fs.readFileSync(singletonJson)), fresh.body]) {
+      expect(doc.residents[0].care_profile_id).toBe(link);
+      expect(doc.care_sheet).toBe(expected);
+    }
+    const markdown = fs.readFileSync(singletonMarkdown, 'utf8');
+    expect(markdown.includes('First sheet')).toBe(link === 'a');
+    expect(markdown.includes('Second sheet')).toBe(link === 'b');
+  });
+
   test('a name-only legacy edit without an ID retains the original identity and unedited fields', async () => {
     const original = { name: 'Fern One', species: 'Synthetic', diet: 'One\nTwo', origin: '  Rescue  ' };
     fs.writeFileSync(singletonJson, JSON.stringify({ resident: original }));

@@ -305,6 +305,7 @@ describe('Settings save contract', () => {
   it.each([
     ['legacy_lighting_transitions', 'lighting schedule'],
     ['care_profile_assignment', 'available care profile'],
+    ['care_profile_reassignment', 'switch a resident’s care profile'],
     ['care_sheet_divergence', 'different guidance'],
     ['care_sheet_owner', 'care sheet']
   ])('explains a %s refusal without losing this draft or blaming the roster', async (reason, subject) => {

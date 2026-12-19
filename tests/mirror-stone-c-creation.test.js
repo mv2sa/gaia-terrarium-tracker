@@ -4,8 +4,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('node:child_process');
-const { processStartTicks } = require('../lib/fs-mutation-lock');
-const { writeFileAtomicDurable } = require('../lib/atomic-write');
+const { processStartTicks, withFileMutationLock } = require('../lib/fs-mutation-lock');
+const { writeFileAtomicDurable, fsyncDirectory } = require('../lib/atomic-write');
+const { createResidentLifecycleService } = require('../lib/services/resident-lifecycle');
+const { createRestoreLifecycleAdapter } = require('../lib/restore-lifecycle-adapter');
 const { createBaselineResidentHelpers } = require('../lib/baseline-residents');
 const { createAtomicBaselinePersistence } = require('../lib/occupancy-persistence');
 const { createResidentlessPublication } = require('../lib/residentless-creation');
@@ -57,7 +59,7 @@ function readFresh(migrate) {
   return { stored, data, manifest: registry.readTerrariumManifest('canopy') };
 }
 
-test.each(['enclosure_baseline.json', 'terrarium.json', 'terrariums.json'])(
+test.each(['enclosure_baseline.json', 'terrarium.json', 'owner transfer', 'terrariums.json', 'journal removal', 'release'])(
   'startup recovers both unexpired locks after abrupt exit at %s, exactly once', async filename => {
     // Exit from inside the durable writer so neither finally block can release its lock.
     const child = spawnSync(process.execPath, ['-e', `
@@ -66,7 +68,15 @@ test.each(['enclosure_baseline.json', 'terrarium.json', 'terrariums.json'])(
       const { createRegistryService } = require('./lib/services/registry');
       const { writeFileAtomicDurable } = require('./lib/atomic-write');
       const [root, stopAt] = process.argv.slice(1);
-      const registry = createRegistryService({ fs, path, notesDir: root, publicDir: root,
+      const io = { ...fs, renameSync(from, to) {
+        if (stopAt === 'release' && from.endsWith('enclosure_baseline.json.mutation-lock')) process.exit(72);
+        fs.renameSync(from, to);
+        if (stopAt === 'owner transfer' && to.endsWith('enclosure_baseline.json.mutation-lock/owner.json')) process.exit(72);
+      }, rmSync(file, ...args) {
+        fs.rmSync(file, ...args);
+        if (stopAt === 'journal removal' && file.endsWith('.publication-journal')) process.exit(72);
+      } };
+      const registry = createRegistryService({ fs: io, path, notesDir: root, publicDir: root,
         registryFile: path.join(root, 'terrariums.json'), writeFileAtomicDurable(io, file, bytes) {
           writeFileAtomicDurable(io, file, bytes);
           if (path.basename(file) === stopAt) process.exit(72);
@@ -81,8 +91,13 @@ test.each(['enclosure_baseline.json', 'terrarium.json', 'terrariums.json'])(
     const locks = ['terrariums.json', 'canopy/enclosure_baseline.json'].map(name => path.join(root, `${name}.mutation-lock`));
     for (const lock of locks) {
       const owner = JSON.parse(fs.readFileSync(path.join(lock, 'owner.json')));
-      expect(owner.pid).toBe(child.pid);
-      expect(owner.start_ticks).toMatch(/^\d+$/);
+      if (lock === locks[1] && !['enclosure_baseline.json', 'terrarium.json'].includes(filename)) {
+        expect(owner.kind).toBe('occupied-creation-v3');
+        expect(owner.pid).toBeUndefined();
+      } else {
+        expect(owner.pid).toBe(child.pid);
+        expect(owner.start_ticks).toMatch(/^\d+$/);
+      }
       expect(Date.parse(owner.leaseUntil)).toBeGreaterThan(Date.now());
     }
     const { registry, terrariums } = fixture(false);
@@ -96,6 +111,117 @@ test.each(['enclosure_baseline.json', 'terrarium.json', 'terrariums.json'])(
     expect((await terrariums.createTerrarium({ ...request, resident: 'A different resident' })).status).toBe(409);
     expect(readFresh(false)).toEqual(recovered);
   });
+
+function failFinalization(stage) {
+  const registryFile = path.join(root, 'terrariums.json');
+  const journal = `${registryFile}.publication-journal`;
+  const dir = path.join(root, 'canopy');
+  const file = path.join(dir, 'enclosure_baseline.json');
+  const lock = `${file}.mutation-lock`;
+  const seen = [];
+  function checkpoint(name) {
+    seen.push([name, fs.existsSync(lock), fs.existsSync(`${registryFile}.mutation-lock`)]);
+    if (stage === name) throw new Error('Simulated finalization failure');
+  }
+  const options = {
+    fs: { ...fs, rmSync(target, ...args) {
+      if (target === journal) checkpoint('remove');
+      return fs.rmSync(target, ...args);
+    } },
+    fsyncDirectory(io, target) {
+      if (target === root && fs.existsSync(registryFile)) checkpoint(fs.existsSync(journal) ? 'registry sync' : 'removal sync');
+      fsyncDirectory(io, target);
+    }
+  };
+  return { options, journal, file, lock, seen };
+}
+
+test.each(['registry sync', 'remove', 'removal sync'])(
+  'failed %s keeps competing baseline writers out until exact v3 recovery', async stage => {
+    const { options, file, lock, seen } = failFinalization(stage);
+    const { terrariums } = fixture(true, {}, options);
+    expect((await terrariums.createTerrarium(request)).body.code).toBe('REGISTRY_PUBLICATION_PENDING');
+    expect(seen).toContainEqual([stage, true, true]);
+    const initial = fs.readFileSync(file);
+    const writer = createAtomicBaselinePersistence({ fs });
+    const markdownFile = path.join(root, 'canopy', 'enclosure_baseline.txt');
+    const updated = { ...JSON.parse(initial), general_instructions: 'Newer edit' };
+    const { contextEpoch } = require('../lib/occupancy-authority');
+    updated.context_epoch = contextEpoch(updated);
+    const save = () => writer({ jsonFile: file, markdownFile, expectedJson: initial, baseline: updated, markdown: 'Updated' });
+    expect(save).toThrow(expect.objectContaining({ code: 'FILE_LOCK_BUSY' }));
+    const later = () => Date.now() + 24 * 60 * 60 * 1000;
+    await expect(withFileMutationLock(lock, () => {}, { nowMs: later })).rejects.toMatchObject({ code: 'FILE_LOCK_BUSY' });
+    const lifecycle = createResidentLifecycleService({ fs });
+    const tPaths = { baselineJsonFile: file, baselineFile: markdownFile, terrariumId: 'canopy', notesDir: path.dirname(file) };
+    await expect(lifecycle.operate({ tPaths, operation: 'archive', body: { resident_id: 'fern', reason: 'other',
+      operation_id: '123e4567-e89b-42d3-a456-426614174000', expected_context_epoch: JSON.parse(initial).context_epoch } }))
+      .rejects.toMatchObject({ code: 'LIFECYCLE_LOCK_BUSY' });
+    const restore = createRestoreLifecycleAdapter({ fs, lifecycleService: lifecycle, getTerrariumPaths: () => tPaths,
+      getRegistryTerrariums: registry => registry.terrariums, nowMs: later });
+    const apply = jest.fn();
+    await expect(restore.withRestoreLocks({ terrariumIds: ['canopy'], expectedRegistry: { terrariums: [{ id: 'canopy' }] },
+      requireBaselineLeaseFence: true }, apply)).rejects.toMatchObject({ code: 'LIFECYCLE_LOCK_BUSY' });
+    expect(apply).not.toHaveBeenCalled();
+    expect(fs.readFileSync(file)).toEqual(initial);
+    const restarted = fixture(true).registry;
+    expect(restarted.readRegistryPublicationState()).toEqual({ kind: 'generic' });
+    expect(restarted.recoverPendingPublicationAtStartup()).toBe(true);
+    expect(restarted.recoverPendingPublicationAtStartup()).toBe(false);
+    expect(fs.existsSync(lock)).toBe(false);
+    save();
+    expect(fixture(true).registry.recoverPendingPublicationAtStartup()).toBe(false);
+    expect(readFresh(true).stored).toEqual(updated);
+  });
+
+test.each(['remove', 'removal sync'])('recovery never releases a changed reservation after failed %s', async stage => {
+  const { options, lock, file } = failFinalization(stage);
+  expect((await fixture(false, {}, options).terrariums.createTerrarium(request)).status).toBe(503);
+  const owner = path.join(lock, 'owner.json');
+  const original = fs.readFileSync(owner);
+  const baseline = fs.readFileSync(file);
+  const other = JSON.stringify({ ...JSON.parse(original), token: 'f'.repeat(64) });
+  fs.writeFileSync(owner, other);
+  const { registry } = fixture(false);
+  expect(registry.recoverPendingPublicationAtStartup).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(fs.readFileSync(file)).toEqual(baseline);
+  expect(fs.readFileSync(owner, 'utf8')).toBe(other);
+  fs.writeFileSync(owner, original);
+  expect(registry.recoverPendingPublication()).toBe(true);
+  expect(fs.existsSync(lock)).toBe(false);
+});
+
+test('a second interruption during replay leaves the original reservation in place', async () => {
+  const { options, lock, journal } = failFinalization('registry sync');
+  expect((await fixture(true, {}, options).terrariums.createTerrarium(request)).status).toBe(503);
+  const owner = path.join(lock, 'owner.json');
+  const original = fs.readFileSync(owner);
+  const second = failFinalization('removal sync');
+  expect(fixture(true, {}, second.options).registry.recoverPendingPublicationAtStartup)
+    .toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(second.seen.slice(-3)).toEqual([['registry sync', true, true], ['remove', true, true], ['removal sync', true, true]]);
+  expect(second.seen.every(([, baseline, registry]) => baseline && registry)).toBe(true);
+  expect(fs.existsSync(journal)).toBe(false);
+  expect(fs.readFileSync(owner)).toEqual(original);
+  expect(fixture(true).registry.recoverPendingPublicationAtStartup()).toBe(true);
+});
+
+test('a journal-less interrupted release verifies the exact published artifacts and repeats the sync barrier', async () => {
+  const { options, file, lock, journal } = failFinalization('removal sync');
+  expect((await fixture(false, {}, options).terrariums.createTerrarium(request)).status).toBe(503);
+  expect(fs.existsSync(journal)).toBe(false);
+  expect(() => fixture(false, {}, options).registry.recoverPendingPublicationAtStartup())
+    .toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  const original = fs.readFileSync(file);
+  fs.writeFileSync(file, 'foreign bytes');
+  expect(() => fixture(false).registry.mutateRegistryDurablySync(() => ({ terrariums: [] })))
+    .toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(fs.readFileSync(file, 'utf8')).toBe('foreign bytes');
+  expect(fs.existsSync(lock)).toBe(true);
+  fs.writeFileSync(file, original);
+  expect(fixture(false).registry.recoverPendingPublicationAtStartup()).toBe(true);
+  expect(fs.existsSync(lock)).toBe(false);
+});
 
 describe.each([true, false])('occupied onboarding (baseline migration: %s)', migrate => {
   test('publishes every resident field and the linked care sheet on disk and on a fresh read', async () => {

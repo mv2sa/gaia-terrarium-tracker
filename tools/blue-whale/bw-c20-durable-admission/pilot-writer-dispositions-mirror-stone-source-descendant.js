@@ -9,12 +9,12 @@ const { DEPENDABOT_WAVE3B_CARE_SOURCE_DESCENDANT: wave3b } = require('./pilot-wr
 const changes = Object.freeze({
   'lib/occupancy-persistence.js': Object.freeze({ gitBlob: '84a18a36ab8ad97a7517c989d49ec6b8569913f0', size: 9796,
     sha256: 'c2955635c9feb977f7332b0648b9e48478161053377bcd7466613f5255b71940' }),
-  'lib/registry-publication.js': Object.freeze({ gitBlob: 'e818a12c0cc37219df99c25cba797ae02bf5e60c', size: 15542,
-    sha256: 'e36dbe848eef4fdea1480d3a14a25356cafff988dc79bf6f7b49e6adaaeeaae1' }),
+  'lib/registry-publication.js': Object.freeze({ gitBlob: 'ce4c143a6e018642c73a50a5ec5db0c44d0817bc', size: 17610,
+    sha256: '70fb8f2bfa9417620113e9fc7c124def089cbac16e27127ce3f7e212285b9670' }),
   'lib/services/config.js': Object.freeze({ gitBlob: '63e20e2b5ae02bde8b654a3f29ae5953993f5007', size: 2407,
     sha256: 'ae9a245c5894f5427616ce98220eb270be2f7e5564959478368ec325d55e8afa' }),
-  'lib/services/registry.js': Object.freeze({ gitBlob: 'fa19d61ecec8f335b642d80f081edebc2b2a96ee', size: 31334,
-    sha256: '1ddf6fcf48b47d82a8ab5df1dc123e2d8202cca4b89d2ee6ab5d52a7b62e1d0a' }),
+  'lib/services/registry.js': Object.freeze({ gitBlob: '34d0dbb0fc42843d4a15b364db8933a9c3f2527c', size: 30738,
+    sha256: '82fffa14b2e62ccd9c57c84ca0cabb3d409b5e3d3b557cfd9c0e10fecec87334' }),
   'lib/services/uploads.js': Object.freeze({ gitBlob: 'f06088860c84b68ff4471169e5c8c0a07d4924b4', size: 11881,
     sha256: 'b0006ee1169cf56f001a50ecea77c5bf4b49bcea34122940d0e333d31ca31ee4' })
 });
@@ -37,7 +37,7 @@ const MIRROR_STONE_SOURCE_DESCENDANT = Object.freeze({
     ...babylon.sourcePins,
     ...Object.fromEntries(Object.entries(changes).map(([file, record]) => [file, record.sha256])),
     // The two new collaborators are evidence for existing writer classes, not new cohorts.
-    'lib/registry-occupied-creation.js': '92d5e4bcdb0120d7ecbd23c5e4016d9bedeb77771fd441c80159a81baeb75ca5',
+    'lib/registry-occupied-creation.js': '97a21bf4174426bb24b8f72aaf2daa817d68cd94e94c7e0dd703c5c6349e4212',
     'lib/upload-file-identity.js': 'ab32926552092d6efc4595aa9ed8cdf1040f72432bb82451cd567f8aaba73059'
   }),
   selections: Object.freeze({

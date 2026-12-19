@@ -122,6 +122,10 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   Four regressions exercise explicit and inferred owners, a different profile or None, and
   switching back. They check the submitted edit against the original display, saved JSON, response,
   Markdown and a fresh read while retaining the unchanged-echo cases above.
+- **PR #87 · Species edits.** Renaming an earlier profile's species could make it the first
+  match for an unlinked resident. Eight fixtures reproduced an unrequested switch, including
+  resident-only and combined edits. They now refuse that save before publishing either file.
+  Choosing the current profile, a different profile or None renders the selection on reload.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After
@@ -166,6 +170,13 @@ The interrupted-creation correction supersedes three candidate witnesses from `e
 `lib/services/registry.js`, `lib/registry-publication.js` and the `lib/registry-occupied-creation.js`
 helper. The same registry and baseline locks now cover the complete publication. The shared lock
 protocol, 334 contract inputs and 15 selection tuples are unchanged by this correction.
+
+PR #87 finalization supersedes the same three candidate witnesses from `7b788bb`. A journal-owned
+baseline reservation closes the interval between registry publication and durable journal removal.
+Tests interrupted six child processes at distinct boundaries, retried a second interrupted replay,
+and verified that competing persistence, lifecycle and protected restore calls could not enter.
+After recovery a newer edit survived another restart. The bounded registry reader is shared with
+restore; the five-writer basis, helper inventory, contract inputs and selection tuples are unchanged.
 
 ### W1 · Independent review corrections · 2026-12-18
 

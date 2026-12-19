@@ -233,6 +233,7 @@ export function focusBaselineField(field) {
 export const scheduleConflict = 'Ask the Owner to check the saved schedule for duplicate or missing row IDs, then retry.';
 const topologyMessages = new Map([
   ['care_profile_assignment', 'Nothing saved. Choose an available care profile or select None.'],
+  ['care_profile_reassignment', 'Nothing saved. This edit would switch a resident’s care profile. Undo the edit or choose a profile or None.'],
   ['legacy_lighting_transitions', 'Nothing saved. This edit could erase older lighting schedule entries. Undo the lighting change before saving other edits.'],
   ['care_sheet_owner', 'Nothing saved. Gaia can’t tell which profile owns the saved care sheet. Check the original profile before changing the assignment.'],
   ['care_sheet_divergence', 'Nothing saved. The original profile and the enclosure have different guidance. Review both care sheets before changing the assignment.']

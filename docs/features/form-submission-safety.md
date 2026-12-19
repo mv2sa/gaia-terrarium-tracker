@@ -39,6 +39,9 @@ primary's **saved** species. Refuse ambiguous ownership. An explicit None is not
 Assigning an inferred card to another resident also saves that card, even when its text is
 unchanged. Use only a choice offered by the original read and retain the original line endings.
 An unrelated enclosure edit must not create a profile or an assignment.
+If editing the species on a card or resident would silently switch an inferred assignment to
+or from saved guidance, reject the save before writing. Keep the draft and ask for an explicit
+profile choice or None. Check secondary and archived residents as well as the primary.
 
 After Archive replaces the primary, Settings and Markdown can recognize a stale enclosure sheet
 only when the outgoing primary's archived period ends at the start of the replacement's primary
@@ -57,9 +60,17 @@ enclosure files are written. The manifest is derived from the matching registrat
 accepts only missing or identical artifacts until the registry is published last. After publication
 all artifacts must match. A conflict leaves recovery pending. Preserved-data reattachment and
 residentless creation retain their own semantics; a version 2 restore journal still requires its
-authorized restore participant. Occupied creation holds the registry and baseline locks through
-publication. Startup may reclaim them before expiry only with evidence that the recorded process
-is gone or the PID has been reused. A live or unverifiable owner keeps the journal pending.
+authorized restore participant. Startup may reclaim a process lock before expiry only with
+evidence that the recorded process is gone or the PID has been reused. A live or unverifiable
+owner keeps the journal pending.
+
+Before making the registration visible, transfer the baseline lock to a reservation bound to
+the journal, enclosure ID, registry and all three prepared files. Keep it under the registry
+lock through journal removal and directory sync. Failed finalization leaves the reservation
+in place across restarts and ordinary lease expiry. If removal succeeded but its sync was
+interrupted, the last appended registry entry locates the reservation. Recovery repeats the
+sync, confirms the journal is absent and verifies all published bytes before releasing the
+reservation. It never recreates missing files or reapplies the seed after registration.
 
 A new or edited saved care profile requires a nonblank species or common name. A generated ID,
 source selection or care-sheet prose is not a substitute for identity. Care-sheet text, source
