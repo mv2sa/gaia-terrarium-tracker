@@ -12,6 +12,7 @@ const {
   STRUCTURAL_BASE, ROW_SCHEMAS, AUDIT_LIMITS
 } = require('./pilot-writer-dispositions-data');
 const { BABYLON_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-babylon-source-descendant');
+const { MIRROR_STONE_SOURCE_DESCENDANT } = require('./pilot-writer-dispositions-mirror-stone-source-descendant');
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 const COVERAGE = 'docs/features/blue-whale-bw-c20-writer-coverage.md';
@@ -147,7 +148,10 @@ function selectionFrom(options, issues, basis) {
       [DEPENDABOT_WAVE3A_CARE_SOURCE_DESCENDANT.reviewId, DEPENDABOT_WAVE3A_CARE_SOURCE_DESCENDANT.affectedSelections[selectionKey]],
       [DEPENDABOT_WAVE3B_CARE_SOURCE_DESCENDANT.reviewId, DEPENDABOT_WAVE3B_CARE_SOURCE_DESCENDANT.affectedSelections[selectionKey]]
     ].find(([, tuple]) => matchesTuple(tuple));
-    const matchedReviewBasis = basis === 'babylon'
+    const matchedReviewBasis = basis === 'mirror-stone'
+      ? matchesTuple(MIRROR_STONE_SOURCE_DESCENDANT.selections[selectionKey])
+        ? { label: 'source-only-descendant', reviewId: MIRROR_STONE_SOURCE_DESCENDANT.reviewId } : null
+      : basis === 'babylon'
       ? babylonCandidate ? { label: 'source-only-descendant', reviewId: babylonCandidate[0] } : null
       : basis !== 'legacy' ? null
       : matchesTuple(expected)
@@ -265,6 +269,10 @@ function sourceBasis(issues) {
     const observed = Object.fromEntries(Object.keys(REVIEWED_HASHES).map(file => [file, sha256(fixedCanonicalRepoReader(file))]));
     if (equalData(observed, REVIEWED_HASHES)) return 'legacy';
     if (equalData(observed, BABYLON_SOURCE_DESCENDANT.sourcePins)) return 'babylon';
+    for (const file of ['lib/registry-occupied-creation.js', 'lib/upload-file-identity.js']) {
+      observed[file] = sha256(fixedCanonicalRepoReader(file));
+    }
+    if (equalData(observed, MIRROR_STONE_SOURCE_DESCENDANT.sourcePins)) return 'mirror-stone';
   } catch (error) { issue(issues, `Canonical source pins unreadable: ${error.message}`); return null; }
   issue(issues, 'Canonical source pin manifest is not an authorized complete basis');
   return null;
@@ -343,11 +351,17 @@ function sourceReference(file, operation, sources, structures) {
     pinMatches: Boolean(source?.pinned), structuralMatches: method ? structures[file].valid : null };
 }
 
-function buildRows(selection, sources, structures, citations) {
+function buildRows(selection, sources, structures, citations, basis) {
   const contractCurrent = selection?.reviewed && sources[CONTRACT]?.pinned;
   return ROW_SCHEMAS.map(schema => ({ pattern: schema.pattern, category: schema.category, root: schema.root,
     facets: schema.facets.map(facet => {
-      const sourceRefs = facet.sourceRefs.map(file => sourceReference(file, facet.operation, sources, structures));
+      const files = [...facet.sourceRefs];
+      if (basis === 'mirror-stone') {
+        if (facet.operation === 'registry_publication') files.push('lib/registry-occupied-creation.js');
+        if (facet.operation === 'moveUploadWithoutOverwrite') files.push('lib/upload-file-identity.js');
+        if (facet.operation === 'saveConfig') files.push('lib/occupancy-persistence.js');
+      }
+      const sourceRefs = files.map(file => sourceReference(file, facet.operation, sources, structures));
       let status = facet.status || 'functional-only', evidenceRefs = [];
       const selected = Boolean(!facet.cohort || selection?.enabledCohorts.includes(facet.cohort));
       const workflow = !facet.careWorkflow || selection?.careWorkflows?.includes(facet.careWorkflow);
@@ -360,7 +374,8 @@ function buildRows(selection, sources, structures, citations) {
       if (facet.nativeCandidate && contractCurrent && selected && workflow && exactEvidence && sourceCurrent) {
         status = 'native-fixture-reference'; evidenceRefs = [citation];
       }
-      const limits = [...facet.limits];
+      const limits = basis === 'mirror-stone' && facet.operation === 'saveConfig'
+        ? ['durable atomic replacement; no signed native fixture cohort'] : [...facet.limits];
       if (facet.nativeCandidate && status !== 'native-fixture-reference') limits.push(selected && workflow
         ? 'No current exact-case reference for this selection; this is not an undelivered-feature claim'
         : 'Capability is disabled for this option selection, not queued as missing support');
@@ -418,7 +433,9 @@ function auditWriterDispositions(rawInput = {}) {
   const { options, claims, readText } = input;
   const basis = sourceBasis(issues);
   const selection = selectionFrom(options, issues, basis);
-  const sources = readSources(readText, issues, basis === 'babylon' ? BABYLON_SOURCE_DESCENDANT.sourcePins : REVIEWED_HASHES);
+  const pins = basis === 'mirror-stone' ? MIRROR_STONE_SOURCE_DESCENDANT.sourcePins
+    : basis === 'babylon' ? BABYLON_SOURCE_DESCENDANT.sourcePins : REVIEWED_HASHES;
+  const sources = readSources(readText, issues, pins);
   try { tableRows(readText(COVERAGE), issues); } catch (error) { issue(issues, `Live table unreadable: ${error.message}`); }
   const structures = Object.create(null);
   for (const [file, record] of Object.entries(STRUCTURAL_BASE)) {
@@ -426,7 +443,7 @@ function auditWriterDispositions(rawInput = {}) {
   }
   const citations = Object.fromEntries(Object.entries(NATIVE_TEST_CITATIONS).map(([key, citation]) =>
     [key, verifyCitation(citation, sources, issues)]));
-  const rows = buildRows(selection, sources, structures, citations), queue = boundaryQueue(rows);
+  const rows = buildRows(selection, sources, structures, citations, basis), queue = boundaryQueue(rows);
   const unknownClaims = checkClaims(claims, rows, issues, queue);
   return deepFreeze({ valid: issues.length === 0, evidenceLevel: 'static-source-audit',
     source: { reviewedBase: REVIEWED_BASE, reader: readText === fixedCanonicalRepoReader ? 'canonical' : 'injected',

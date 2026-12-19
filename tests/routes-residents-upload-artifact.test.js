@@ -174,6 +174,26 @@ beforeEach(() => {
   jest.useRealTimers();
 });
 
+test('an unsupported Timeline hard link restores the previous resident reference and explains the requirement', async () => {
+  const target = path.join(defaultTPaths.notesDir, 'residents', 'picasso', 'profile.jpg');
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, 'old-photo');
+  const staged = path.join(testDir, 'new.jpg');
+  fs.writeFileSync(staged, 'new-photo');
+  const io = { ...fs, linkSync() { throw Object.assign(new Error('private path'), { code: 'EOPNOTSUPP' }); } };
+  const uploads = createUploadsService({ fs: io, path });
+  const createArtifact = createResidentUploadArtifact({ fs: io, path, notesDir, getLocalDateStr,
+    moveUploadWithoutOverwrite: uploads.moveUploadWithoutOverwrite });
+  const deps = residentsDeps({ uploadSinglePhoto: uploadWithFile(staged), createResidentUploadArtifact: createArtifact });
+  const result = await mounted(createResidentsRouter(deps)).post('/api/residents/picasso/photo').send({});
+  expect(result.status).toBe(500);
+  expect(result.body.error).toContain('hard links');
+  expect(result.body.error).not.toContain('private path');
+  expect(fs.readFileSync(target, 'utf8')).toBe('old-photo');
+  expect(fs.readdirSync(defaultTPaths.photosDir)).toEqual([]);
+  expect(deps.clearBaselineResidentPhotoQuality).not.toHaveBeenCalled();
+});
+
 test('rolls back resident media when baseline metadata conflicts', async () => {
   const target = path.join(defaultTPaths.notesDir, 'residents', 'picasso', 'profile.jpg');
   fs.mkdirSync(path.dirname(target), { recursive: true });

@@ -157,6 +157,10 @@ test('validates decoded manifest identity and exercises multi-manifest collectio
       code: 'REGISTRY_PUBLICATION_PENDING', cause: expect.anything()
     }));
   }
+  const pending = fs.readFileSync(publication.journalFile);
+  expect(() => publication.publishSync({ terrariums: [] })).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(fs.readFileSync(publication.journalFile)).toEqual(pending);
+  fs.unlinkSync(publication.journalFile);
   expect(() => publication.publishSync({ terrariums: [{ id: 'primary' }] }, (_registry, add) => {
     add({ id: 'primary' });
     add({ id: 'secondary' });
@@ -185,6 +189,7 @@ test('covers journal path validation, registry validation short circuits, and pe
     manifests: [{ path: insideWrongShape, bytes: Buffer.from('{"id":"primary"}').toString('base64') }]
   })));
   expect(() => value.publication.recoverPendingPublication()).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  fs.unlinkSync(value.publication.journalFile);
   const pending = createRegistryPublication({
     fs, path, registryFile: value.registryFile, notesDir: value.notesDir,
     terrariumIdPattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/,

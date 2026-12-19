@@ -71,6 +71,7 @@ async function prepareOpenLegacyProfileModal(page, name, { secondReference = fal
   await page.reload({ waitUntil: 'networkidle' });
   await page.locator('.tab-btn[data-tab="tab-settings"]').click();
   await page.locator('#settings-subpage-chip-residents-care').click();
+  await page.locator('#resident-roster [data-resident-field="origin"]').fill('Synthetic origin');
   await page.locator('#btn-save-baseline').click();
   await expect(page.getByText('Enclosure baseline configuration saved successfully!')).toBeVisible();
 

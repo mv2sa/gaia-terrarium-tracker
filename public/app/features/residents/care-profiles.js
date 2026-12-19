@@ -1,6 +1,5 @@
 /* v8 ignore start -- Care profile DOM orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
-import { normalizedCareProfilesForClient } from './model.js';
-import { careSheetSubjectFromForm } from './roster.js';
+import { normalizedCareProfilesForClient, reservedCareProfileIds } from './model.js';
 import { bindCareProfileActions, profileUsageMarkup } from './care-profile-actions.js';
 import { careCandidates, speciesKey } from './keeper-care-model.js';
 import { refreshKeeperCare } from './keeper-care.js';
@@ -32,8 +31,7 @@ function escapeAttr(...args) { return call('escapeAttr', ...args); }
 function showToast(...args) { return call('showToast', ...args); }
 
 
-export function updateCareSheetLabels(subject = careSheetSubjectFromForm()) {
-  const label = String(subject || '').trim();
+export function updateCareSheetLabels() {
   const title = document.getElementById('care-sheet-title');
   const desc = document.getElementById('care-sheet-description');
   if (title) {
@@ -43,9 +41,7 @@ export function updateCareSheetLabels(subject = careSheetSubjectFromForm()) {
     else title.innerHTML = headingMarkup;
   }
   if (desc) {
-    desc.textContent = label
-      ? `Care profiles are shared species/profile guidance. ${label} uses the selected profile; individual resident details stay in roster overrides, and enclosure targets remain keeper-reviewed below.`
-      : 'Care profiles are shared species/profile guidance. Individual resident details stay in roster overrides, and enclosure targets remain keeper-reviewed below.';
+    desc.textContent = 'Profiles share species guidance. Edit individual details under Residents and targets in Environmental Setup.';
   }
 }
 
@@ -146,8 +142,11 @@ export function renderCareProfiles(data = {}) {
   container.removeAttribute('data-reload-required');
   const profiles = Array.isArray(data.care_profiles) && !data.care_profiles.length ? [] : normalizedCareProfilesForClient(data);
   container.innerHTML = profiles.map((profile, index) => careProfileCardMarkup(profile, index, data)).join('')
-    || '<p class="section-desc">No saved care profiles. Add a care profile to keep shared guidance here.</p>';
-  document.getElementById('care-sheet').value = profiles[0]?.care_sheet || '';
+    || '<p class="section-desc">No saved profiles.</p>';
+  const primary = data.residents?.find(row => row.id === data.primary_resident_id) || data.resident;
+  const linked = primary?.care_profile_id;
+  const profile = linked == null ? profiles[0] : profiles.find(item => item.id === linked);
+  document.getElementById('care-sheet').value = profile?.care_sheet || '';
   for (const card of container.querySelectorAll('.care-profile-card')) {
     bindCardResearch(card, profiles.find(profile => profile.id === card.dataset.careProfileId)?.research_provenance);
   }
@@ -178,7 +177,7 @@ export function stageKeeperCareDraft(ctx, result, captured) {
     if (!sheet || sheet.value.trim()) return false;
     sheet.value = canonicalCareSheet(result.content);
   } else {
-    const used = new Set(profiles.map(profile => profile.id));
+    const used = reservedCareProfileIds(captured.baseline, profiles);
     let suffix = profiles.length + 1;
     while (used.has(`care-profile-${suffix}`)) suffix += 1;
     const id = `care-profile-${suffix}`;

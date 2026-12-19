@@ -38,6 +38,7 @@ const CLOCK_HHMM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 let activeCtx = null;
 let linkedTargets = new Set();
 let isProjectedPreview = false;
+const initialDrafts = new WeakMap();
 
 function doc() {
   return activeCtx?.deps?.document || (typeof document !== 'undefined' ? document : null);
@@ -441,6 +442,7 @@ function draftScopeKey(ctx = activeCtx) {
 
 function clearCardListDraft(list) {
   if (!list) return;
+  initialDrafts.delete(list);
   list.innerHTML = '';
   delete list.dataset.hwDraftScope;
   isProjectedPreview = false;
@@ -472,6 +474,13 @@ export function populateHardwareCards(baseline = {}) {
     isProjectedPreview = projected.length > 0;
     renderCardList(projected);
   }
+  // The experimental decision can arrive after the rest of the baseline. Only a fresh
+  // population establishes this comparison point, never a re-render of an edited card.
+  if (list) initialDrafts.set(list, collectHardwareCardsDraft());
+}
+
+export function initialHardwareCardsDraft() {
+  return initialDrafts.get(doc()?.getElementById('hardware-cards-list'));
 }
 
 export function collectHardwareCardsDraft() {

@@ -22,7 +22,10 @@ beforeEach(() => {
   config = { overviewSensor: named };
   ctx = { state: appState, deps: { document, captureRequestContext: () => ({ terrarium: appState.activeTerrarium, epoch: appState.evidenceEpoch }), requestContextIsCurrent: request => request.terrarium === appState.activeTerrarium && request.epoch === appState.evidenceEpoch,
     apiPathForTerrarium: (path, id) => `${path}${path.includes('?') ? '&' : '?'}terrarium=${id}`, hasPendingSettingsWrite: settings.hasPendingSettingsWrite,
-    fetch: vi.fn(async path => response(path.includes('latest') ? latest : config)) }, actions: {} };
+    fetch: vi.fn(async (path, options) => {
+      if (options?.method === 'POST') config = { ...config, ...JSON.parse(options.body) };
+      return response(path.includes('latest') ? latest : config);
+    }) }, actions: {} };
   settings.init(ctx); feature = createOverviewReadingSettings(ctx);
 });
 afterEach(() => { vi.restoreAllMocks(); settings.registerDirtySnapshotProvider('overviewReading', null); });
@@ -140,7 +143,8 @@ it('late config reads preserve edits, retries preserve selections and API save e
   expect(document.querySelector('[data-reading-retry]').hidden).toBe(false);
   expect(document.querySelector('[data-reading-index="1"]').checked).toBe(true);
   submit();
-  await vi.waitFor(() => expect(document.querySelector('#overview-reading-form [role="status"]').textContent).toContain('Could not save'));
+  await vi.waitFor(() => expect(document.querySelector('#overview-reading-form [role="status"]').textContent).toContain('Settings may have changed'));
+  expect(document.querySelector('#overview-reading-form [type="submit"]').textContent).toBe('Check reading display');
   expect(settings.isSettingsFormDirty('overviewReading')).toBe(true);
   expect(appState.pendingSettingsWrites.size).toBe(0);
 });

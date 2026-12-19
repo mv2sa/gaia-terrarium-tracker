@@ -1,6 +1,7 @@
 /* v8 ignore start -- Settings form orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
 import { SINGLE_EMOJI_PATTERN, TERRARIUM_THEMES } from './constants.js';
+import { pendingConfigCheck, saveScopedConfig } from './config-reconciliation.js';
 import {
   validateFieldGroup,
   bindLiveValidityClearing
@@ -12,13 +13,13 @@ import {
   hasPendingSettingsWrite,
   isSettingsFormDirty,
   markSettingsFormClean,
-  refreshSettingsFormsForTerrarium,
+  resumeMissingSettingsLoads,
   resetSettingsDirtyTrackers,
   setDashboardConfigControlsEnabled,
   setSensorAssignmentControlsEnabled,
   settingsContextIsCurrent,
-  settingsFormsNeedReloadForTerrarium,
   shouldRefreshBaselineTargetsAfterConfigSave,
+  updateSettingsDirtyIndicator,
   updateBaselineFormSaveAvailability
 } from './state.js';
 
@@ -211,6 +212,51 @@ export async function saveTerrariumBranding(e) {
   }
 }
 
+function configStatus(message) {
+  const status = document.getElementById('config-form-status');
+  if (status) {
+    status.hidden = !message;
+    status.textContent = message;
+  }
+}
+
+function applyTemperatureConfig(savedConfig, saveTerrarium) {
+  const previousTemperatureUnit = call('temperatureUnit');
+  appState.currentConfig = savedConfig;
+  appState.currentConfigTerrarium = saveTerrarium;
+  const nextTemperatureUnit = call('temperatureUnit');
+  call('updateTargetTemperatureControls');
+  const baselineDirty = isSettingsFormDirty('enclosureBaseline');
+  const shouldRefreshBaselineTargets = shouldRefreshBaselineTargetsAfterConfigSave({
+    baseline: appState.currentBaseline,
+    baselineTerrarium: appState.baselineFormTerrarium,
+    saveTerrarium,
+    activeTabId: call('getActiveTabId'),
+    baselineDirty
+  });
+  if (shouldRefreshBaselineTargets) {
+    call('populateEnvironmentTargetFields', appState.currentBaseline.environment_targets || {});
+    markSettingsFormClean('enclosureBaseline');
+    call('refreshUnitSensitiveBaselineDisplays', saveTerrarium);
+  } else if (appState.baselineFormTerrarium === saveTerrarium && baselineDirty) {
+    if (previousTemperatureUnit !== nextTemperatureUnit) {
+      call('convertTargetTemperatureInputsUnit', previousTemperatureUnit, nextTemperatureUnit);
+    }
+  } else {
+    call('refreshUnitSensitiveBaselineDisplays', saveTerrarium);
+  }
+  // Remember the server value as the comparison point without replacing a newer
+  // edit, or a draft which differs from what we found during reconciliation.
+  const unit = document.getElementById('temperature-unit');
+  const draft = unit?.value;
+  if (unit) unit.value = savedConfig.temperatureUnit;
+  markSettingsFormClean('systemEngine');
+  if (unit) unit.value = draft;
+  updateSettingsDirtyIndicator();
+  updateBaselineFormSaveAvailability();
+  if (call('getActiveTabId') === 'tab-trends') call('loadTrends');
+}
+
 export function setupSystemSettingsControls() {
   const configForm = document.getElementById('config-form');
   if (!configForm || configForm.dataset.settingsSystemBound === 'true') return;
@@ -218,87 +264,41 @@ export function setupSystemSettingsControls() {
   configForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const saveTerrarium = appState.activeTerrarium;
-    if (appState.currentConfigTerrarium !== saveTerrarium || hasPendingSettingsWrite(saveTerrarium)) {
+    if (!saveTerrarium || !appState.currentConfig || appState.currentConfigTerrarium !== saveTerrarium || hasPendingSettingsWrite(saveTerrarium)) {
       showToast(`System settings for ${call('getTerrariumName')} are still loading. Wait for the form to refresh before saving.`, 'error');
       return;
     }
+    const ctx = activeCtx;
+    const check = pendingConfigCheck(ctx);
+    if (check === 'overviewSensor') {
+      configStatus('Check the Overview reading display before saving the temperature unit.');
+      return;
+    }
     const btnSave = configForm.querySelector('button[type="submit"]');
-    const previousTemperatureUnit = call('temperatureUnit');
-    let refreshAfterStaleWrite = false;
-    const body = {
-      temperatureUnit: readControlValue('temperature-unit', appState.currentConfig.temperatureUnit) || 'c'
-    };
+    const value = readControlValue('temperature-unit', appState.currentConfig.temperatureUnit) || 'c';
 
     beginSettingsWrite(saveTerrarium);
     const saveCtx = captureSettingsContext(['terrarium']);
+    const current = () => activeCtx === ctx && settingsContextIsCurrent(saveCtx);
     try {
+      configStatus('');
       if (btnSave) {
         btnSave.disabled = true;
-        btnSave.textContent = 'Saving...';
+        btnSave.textContent = check ? 'Checking…' : 'Saving...';
       }
-      const resp = await fetch(call('apiPathForTerrarium', '/api/config', saveTerrarium), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      if (resp.ok) {
-        const savedConfig = await resp.json();
-        if (settingsContextIsCurrent(saveCtx)) {
-          appState.currentConfig = savedConfig;
-          appState.currentConfigTerrarium = saveTerrarium;
-        }
-        if (settingsContextIsCurrent(saveCtx)) {
-          const nextTemperatureUnit = call('temperatureUnit');
-          call('updateTargetTemperatureControls');
-          const baselineDirty = isSettingsFormDirty('enclosureBaseline');
-          const shouldRefreshBaselineTargets = shouldRefreshBaselineTargetsAfterConfigSave({
-            baseline: appState.currentBaseline,
-            baselineTerrarium: appState.baselineFormTerrarium,
-            saveTerrarium,
-            activeTabId: call('getActiveTabId'),
-            baselineDirty
-          });
-          if (shouldRefreshBaselineTargets) {
-            call('populateEnvironmentTargetFields', appState.currentBaseline.environment_targets || {});
-            markSettingsFormClean('enclosureBaseline');
-            call('refreshUnitSensitiveBaselineDisplays', saveTerrarium);
-          } else if (appState.baselineFormTerrarium === saveTerrarium && baselineDirty) {
-            if (previousTemperatureUnit !== nextTemperatureUnit) {
-              call('convertTargetTemperatureInputsUnit', previousTemperatureUnit, nextTemperatureUnit);
-            }
-          } else {
-            call('refreshUnitSensitiveBaselineDisplays', saveTerrarium);
-          }
-          markSettingsFormClean('systemEngine');
-          updateBaselineFormSaveAvailability();
-          showToast('Settings saved successfully!', 'success');
-          if (call('getActiveTabId') === 'tab-trends') {
-            call('loadTrends');
-          }
-        }
-        if (!settingsContextIsCurrent(saveCtx) && appState.activeTerrarium === saveTerrarium) {
-          refreshAfterStaleWrite = true;
-        }
-      } else {
-        throw new Error('Failed to update config');
-      }
-    } catch (err) {
-      if (settingsContextIsCurrent(saveCtx) || appState.activeTerrarium === saveTerrarium) {
-        showToast(err.message, 'error');
-      }
-      if (!settingsContextIsCurrent(saveCtx) && appState.activeTerrarium === saveTerrarium) {
-        refreshAfterStaleWrite = true;
-      }
+      const result = await saveScopedConfig(ctx, saveCtx, 'temperatureUnit', value, current);
+      if (!result || !current()) return;
+      if (result.kind === 'rejected') return showToast('Configuration could not be saved.', 'error');
+      if (result.config) applyTemperatureConfig(result.config, saveTerrarium);
+      if (result.kind === 'saved') showToast('Settings saved successfully!', 'success');
+      else configStatus(result.message);
+    } catch {
+      if (current()) showToast('Configuration could not be saved.', 'error');
     } finally {
       finishSettingsWrite(saveTerrarium);
-      if (!refreshAfterStaleWrite && settingsFormsNeedReloadForTerrarium(saveTerrarium)) {
-        refreshAfterStaleWrite = true;
-      }
-      if (refreshAfterStaleWrite) {
-        await refreshSettingsFormsForTerrarium(saveTerrarium);
-      } else if (btnSave && settingsContextIsCurrent(saveCtx)) {
-        btnSave.disabled = false;
-        btnSave.textContent = 'Save Temperature Unit';
+      await resumeMissingSettingsLoads(saveTerrarium);
+      if (btnSave && current() && pendingConfigCheck(ctx) === 'temperatureUnit') {
+        btnSave.textContent = 'Check temperature unit';
       }
     }
   });

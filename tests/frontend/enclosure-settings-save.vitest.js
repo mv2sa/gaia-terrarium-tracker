@@ -5,6 +5,7 @@ import { appState } from '../../public/app/app-state.js';
 import { captureRequestContext, requestContextIsCurrent } from '../../public/app/features/core/request-context.js';
 import {
   init as initBaseline,
+  loadBaseline,
   saveBaseline,
   validateBaselineFormFields
 } from '../../public/app/features/settings/baseline.js';
@@ -203,7 +204,7 @@ describe('Enclosure Settings save resets the shared button to the active baselin
     `;
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     baselineFormFixture();
     appState.activeTerrarium = 'gaia';
     appState.currentConfigTerrarium = 'gaia';
@@ -228,7 +229,14 @@ describe('Enclosure Settings save resets the shared button to the active baselin
       },
       actions: {}
     });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, headers: { get: () => 'a'.repeat(64) },
+      json: async () => ({ resident: null, residents: [], primary_resident_id: null }) }));
+    await loadBaseline();
+    document.getElementById('enc-door').value = 'Hinged';
   });
+
+  const receipt = () => ({ ok: true, headers: { get: () => 'b'.repeat(64) },
+    json: async () => ({ ok: true, baseline: { resident: null, residents: [], primary_resident_id: null, enclosure: { door: 'Hinged' } } }) });
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -240,12 +248,13 @@ describe('Enclosure Settings save resets the shared button to the active baselin
     ['bioactive-inventory', 'Save Bioactive Inventory Settings']
   ])('resets to "%s" -> "💾 %s" after a successful save while that sub-page is active', async (subPageId, expectedLabel) => {
     appState.activeSettingsSubPage = subPageId;
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
+    const fetchMock = vi.fn().mockResolvedValue(receipt());
     vi.stubGlobal('fetch', fetchMock);
 
     await saveBaseline();
 
     expect(fetchMock).toHaveBeenCalledWith('/api/baseline?terrarium=gaia', expect.objectContaining({ method: 'POST' }));
+    expect(appState.currentBaseline.enclosure.door).toBe('Hinged');
     const btnSave = document.getElementById('btn-save-baseline');
     expect(btnSave.disabled).toBe(false);
     expect(btnSave.textContent.trim()).toBe(expectedLabel);
@@ -262,7 +271,7 @@ describe('Enclosure Settings save resets the shared button to the active baselin
     await Promise.resolve();
     expect(document.getElementById('btn-save-baseline').textContent).toBe('Saving...');
 
-    resolveFetch({ ok: true, json: () => Promise.resolve({}) });
+    resolveFetch(receipt());
     await savePromise;
     expect(document.getElementById('btn-save-baseline').textContent.trim()).toBe('Save Bioactive Inventory Settings');
     expect(document.querySelector('#btn-save-baseline .ph-floppy-disk')).not.toBeNull();

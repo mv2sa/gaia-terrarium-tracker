@@ -407,6 +407,7 @@ describe('config and safety services', () => {
     const withConfigDefaults = jest.fn(config => ({ defaulted: true, ...config }));
     const service = createConfigService({
       fs: fsImpl,
+      writeDurably: fsImpl.writeFileSync,
       getTerrariumPaths: id => ({ configFile: `/notes/${id}/config.json`, notesDir: `/notes/${id}` }),
       withConfigDefaults,
       defaultUploadInstructions: 'upload safely',

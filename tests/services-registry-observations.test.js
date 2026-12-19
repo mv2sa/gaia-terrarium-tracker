@@ -836,6 +836,7 @@ describe('registry service branch matrix', () => {
     const original = fs.readFileSync;
     const proc = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
       if (String(file) === '/proc/77/stat') return '77 (node) S 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1';
+      if (String(file) === '/proc/78/stat') return `78 (node server) S ${Array(18).fill(5).join(' ')} 921 19`;
       return original.call(fs, file, ...args);
     });
     const seen = [];
@@ -843,10 +844,13 @@ describe('registry service branch matrix', () => {
       seen.push(options.isOwnerAlive({ pid: 77, start_ticks: '1' }));
       seen.push(options.isOwnerAlive({ pid: 77, start_ticks: '2' }));
       seen.push(options.isOwnerAlive({ pid: '77', start_ticks: '1' }));
+      seen.push(options.isOwnerAlive({ pid: 78, start_ticks: '5' }));
+      seen.push(options.isOwnerAlive({ pid: 78, start_ticks: '921' }));
       return fn();
     }) }));
     expect(service.recoverPendingPublicationAtStartup()).toBe(false);
-    expect(seen).toEqual([true, false, null]);
+    // Ambiguous identity keeps the lock, even when its lease has expired.
+    expect(seen).toEqual([true, false, true, true, true]);
     proc.mockRestore();
   });
 });

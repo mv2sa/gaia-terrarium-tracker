@@ -17,7 +17,6 @@
   <link rel="stylesheet" href="index.css">
 </head>
 <body class="style-guide-page">
-  <!-- Documentation-only token swatches and chart positions. -->
   <!-- [html-validate-disable no-inline-style] -->
   <div class="glass-bg"></div>
   <main class="style-guide-shell">
@@ -163,7 +162,6 @@
         </details>
         <div class="form-group"><div class="reports-generate-row"><button type="button" class="btn primary">Generate report</button><button type="button" class="btn secondary">Check saved report</button></div></div>
       </div>
-      <!-- Static examples: waiting, server-confirmed phases, then a validated saved report. No request runs here. -->
       <div class="reports-progress data-report-progress-container" data-state="waiting"><div class="reports-progress-heading"><div class="reports-progress-message"><span class="chart-state-spinner" aria-hidden="true"></span> <span role="status" aria-live="polite" aria-atomic="true">Preparing report…</span></div><div class="reports-progress-numbers" aria-live="off"><strong>—</strong><span class="evidence-meta">0s elapsed</span></div></div><div class="reports-progress-track" role="progressbar" aria-label="Example waiting report progress" aria-valuetext="Preparing report…" aria-live="off" aria-valuemin="0" aria-valuemax="100"><div class="reports-progress-fill" style="width: 1%"></div></div></div>
       <div class="reports-progress data-report-progress-container" data-state="confirmed"><div class="reports-progress-heading"><div class="reports-progress-message"><span class="chart-state-spinner" aria-hidden="true"></span> <span role="status" aria-live="polite" aria-atomic="true">Reading enclosure history</span><span aria-live="off">: Jul 9, 2026</span></div><div class="reports-progress-numbers" aria-live="off"><strong>10%</strong><span class="evidence-meta">12s elapsed</span></div></div><div class="reports-progress-track" role="progressbar" aria-label="Example report progress" aria-valuetext="10% · Reading enclosure history" aria-live="off" aria-valuemin="0" aria-valuemax="100" aria-valuenow="10"><div class="reports-progress-fill sg-report-progress-reading"></div></div></div>
       <div class="reports-progress data-report-progress-container" data-state="confirmed"><div class="reports-progress-heading"><div class="reports-progress-message"><span class="chart-state-spinner" aria-hidden="true"></span> <span role="status" aria-live="polite" aria-atomic="true">Calculating report…</span></div><div class="reports-progress-numbers" aria-live="off"><strong>84%</strong><span class="evidence-meta">1m 2s elapsed</span></div></div><div class="reports-progress-track" role="progressbar" aria-label="Example calculation progress" aria-valuetext="84% · Calculating report…" aria-live="off" aria-valuemin="0" aria-valuemax="100" aria-valuenow="84"><div class="reports-progress-fill" style="width: 84%"></div></div></div>
@@ -296,7 +294,7 @@
     <div class="style-guide-section" data-style-guide-bioactive>
       <section class="settings-section glass-card" aria-label="Bioactive Inventory"><h3><span class="icon ph ph-plant" aria-hidden="true"></span> Bioactive Inventory</h3>
       <label class="form-check"><input type="checkbox" id="sg-bioactive" class="switch-input" role="switch" aria-describedby="sg-bioactive-help" aria-controls="sg-bioactive-fields"> Bioactive <span class="switch-state" aria-hidden="true"></span></label>
-      <p class="section-desc" id="sg-bioactive-help">Show Substrate, Cleanup Crew, and Plants for this enclosure. Turning this off keeps saved inventory and unsaved edits. Save below to keep your choice.</p>
+      <p class="section-desc" id="sg-bioactive-help">Off hides inventory without deleting records or drafts. Save to keep this setting.</p>
       </section>
       <div id="sg-bioactive-fields" hidden>
         <section class="settings-section glass-card" data-bioactive-inventory aria-label="Substrate &amp; Soil">
@@ -697,7 +695,15 @@
     <section class="style-guide-section glass-card" aria-label="Independent caretaker-note error"><h2>Independent caretaker-note error</h2><div class="caretaker-note-status"><p role="alert">The caretaker note could not be loaded. Camera frames and your draft remain available.</p><button type="button" class="btn secondary small">Retry caretaker note</button></div></section>
     <section class="style-guide-section glass-card" aria-label="Resident care fields"><h2>Resident care fields</h2><div class="resident-card"><div class="form-group"><label for="sg-diet">Diet (one item per line)</label><textarea id="sg-diet" rows="3">Staple food&#10;Occasional treat&#10;Supplement schedule</textarea></div><fieldset class="resident-care-overrides"><legend>Individual care overrides</legend><div class="form-group"><label for="sg-health-notes">Health or veterinary notes</label><textarea id="sg-health-notes" rows="2" placeholder="Add keeper or veterinary notes"></textarea></div><div class="form-group"><label for="sg-handling-notes">Handling notes</label><textarea id="sg-handling-notes" rows="2" placeholder="Add handling notes"></textarea></div></fieldset></div></section>
     <section class="style-guide-section glass-card" aria-label="Original photo captions"><h2>Original photo captions</h2><p class="section-desc">Local capture time leads; upload provenance stays secondary. Full timestamps remain accessible. Unknown capture time is never replaced by upload time.</p><div class="style-guide-grid"><div class="photo-caption"><time class="photo-caption-date" datetime="2026-09-06T14:05:09Z"><span class="visually-hidden">Captured September 6, 2026 at 2:05:09 PM UTC</span><span aria-hidden="true">Sep 6, 2026</span><span class="photo-caption-clock" aria-hidden="true">2:05 PM</span></time><p class="photo-caption-meta">Captured · UTC</p></div><div class="photo-caption"><p class="photo-caption-date">Capture time unavailable</p><p class="photo-caption-meta">Needs timestamp review</p><p class="photo-caption-meta">Uploaded Sep 7, 2026 · 9:30 AM · UTC</p></div></div></section>
-    <section class="style-guide-section glass-card" aria-label="Timeline upload dropzone"><h2>Timeline upload dropzone</h2><p class="section-desc">The dropzone is the single upload affordance: tap or click to choose photos, drag them in on desktop, or press Enter/Space. While a batch uploads it shows progress and <code>aria-busy="true"</code>; non-image files are skipped with a clear message.</p><div class="style-guide-grid"><div class="upload-dropzone" role="button" tabindex="0" aria-label="Tap to choose photos or drag them here"><span class="upload-dropzone-icon icon ph ph-upload-simple" aria-hidden="true"></span><span class="upload-dropzone-text"><strong>Tap to choose photos</strong> or drag them here</span></div><div class="upload-dropzone drag-over" role="button" tabindex="0" aria-label="Drop photos to upload"><span class="upload-dropzone-icon icon ph ph-upload-simple" aria-hidden="true"></span><span class="upload-dropzone-text"><strong>Drop photos to upload</strong></span></div></div></section>
+    <section class="style-guide-section glass-card" aria-label="Timeline upload dropzone"><h2>Timeline upload dropzone</h2>
+      <p class="section-desc">Use Enter, Space, tap or drop. Show progress while busy and account for every file. Retry only confirmed failures.</p>
+      <div class="style-guide-grid">
+        <div class="upload-dropzone" role="button" tabindex="0" aria-label="Tap to choose photos or drag them here" aria-describedby="sg-upload-limit"><span class="upload-dropzone-icon icon ph ph-upload-simple" aria-hidden="true"></span><span><strong>Tap to choose photos</strong> or drag them here<br><span id="sg-upload-limit">JPEG up to 25 MiB per photo.</span></span></div>
+        <div class="upload-dropzone drag-over" role="button" tabindex="0" aria-label="Drop photos to upload"><span class="upload-dropzone-icon icon ph ph-upload-simple" aria-hidden="true"></span><strong>Drop photos to upload</strong></div>
+      </div>
+      <p class="evidence-meta" role="status">Fern enclosure: Uploaded 2 of 3. One file was not JPEG.</p>
+      <ol class="upload-results" aria-label="Photo upload results"><li>Morning.jpg — Uploaded</li><li>Map.png — Not JPEG</li><li>Evening.jpg — Uploaded</li></ol>
+    </section>
     <section class="style-guide-section glass-card" aria-label="Care profile assignments and deletion">
       <h2>Care profile assignments and deletion</h2>
       <p class="section-desc">Synthetic examples. Detach changes one resident’s assignment; deleting an unused profile is a separate confirmed action. Save care/setup drafts first.</p>
@@ -1171,22 +1177,16 @@ Keep uncertain or conflicting evidence visible.</div>
     };
     reportSections.addEventListener('change', updateReportSectionCount);
     updateReportSectionCount();
-    document.querySelector('[data-neutral-settings] .settings-section-toggle').addEventListener('click', event => {
-      const button = event.currentTarget;
-      const expanded = button.getAttribute('aria-expanded') !== 'true';
-      button.setAttribute('aria-expanded', String(expanded));
-      document.getElementById(button.getAttribute('aria-controls')).hidden = !expanded;
-    });
     document.getElementById('sg-bioactive').addEventListener('change', event => {
       const fields = document.getElementById('sg-bioactive-fields');
       fields.hidden = !event.target.checked;
       fields.querySelectorAll('input, textarea, button').forEach(control => { control.disabled = !event.target.checked; });
     });
-    document.querySelectorAll('[data-style-guide-bioactive] .settings-section-toggle').forEach(button => {
+    document.querySelectorAll(':is([data-neutral-settings], [data-style-guide-bioactive]) .settings-section-toggle').forEach(button => {
       button.addEventListener('click', () => {
         const expanded = button.getAttribute('aria-expanded') !== 'true';
         button.setAttribute('aria-expanded', String(expanded));
-        button.closest('.settings-section').classList.toggle('collapsed', !expanded);
+        if (button.closest('[data-style-guide-bioactive]')) button.closest('.settings-section').classList.toggle('collapsed', !expanded);
         document.getElementById(button.getAttribute('aria-controls')).hidden = !expanded;
       });
     });

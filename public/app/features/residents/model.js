@@ -77,7 +77,7 @@ export function normalizeResidentReferenceScoreForClient(raw) {
 }
 
 function normalizeResidentForClient(raw = {}, index = 0, used = new Set()) {
-  const id = uniqueResidentId(raw.id || raw.name || raw.species || `resident-${index + 1}`, used);
+  const id = raw.id || uniqueResidentId(raw.name || raw.species || `resident-${index + 1}`, used);
   const referencePhotos = raw.reference_photos && typeof raw.reference_photos === 'object'
     ? Object.fromEntries(RESIDENT_PHOTO_SLOTS
         .map(slot => [slot.key, String(raw.reference_photos?.[slot.key] || '')])
@@ -130,7 +130,7 @@ function normalizeResidentForClient(raw = {}, index = 0, used = new Set()) {
 }
 
 function normalizeCareProfileForClient(raw = {}, index = 0, used = new Set()) {
-  const id = uniqueResidentId(raw.id || raw.species || raw.common_name || `care-profile-${index + 1}`, used);
+  const id = raw.id || uniqueResidentId(raw.species || raw.common_name || `care-profile-${index + 1}`, used);
   return {
     id,
     species: String(raw.species || ''),
@@ -143,8 +143,18 @@ function normalizeCareProfileForClient(raw = {}, index = 0, used = new Set()) {
   };
 }
 
+// An imported roster can predate the collection. Even an archived resident's
+// link reserves its ID until the keeper explicitly changes the assignment.
+export function reservedCareProfileIds(data, drafts = []) {
+  const used = new Set(drafts.map(profile => profile.id));
+  if (Array.isArray(data?.care_profiles)) for (const profile of data.care_profiles) used.add(profile.id);
+  if (Array.isArray(data?.residents)) for (const resident of data.residents) used.add(resident?.care_profile_id);
+  if (data?.resident?.care_profile_id) used.add(data.resident.care_profile_id);
+  return used;
+}
+
 export function normalizedCareProfilesForClient(data = {}) {
-  const used = new Set();
+  const used = reservedCareProfileIds(data);
   const legacySpecies = data.resident?.species || '';
   const legacyCareSheet = data.care_sheet || '';
   const hasLegacyIdentity = typeof legacySpecies === 'string' && Boolean(legacySpecies.trim());
@@ -152,7 +162,8 @@ export function normalizedCareProfilesForClient(data = {}) {
   const source = Array.isArray(data.care_profiles)
     ? data.care_profiles
     : (hasLegacyIdentity || hasLegacyGuidance
-      ? [{ id: 'primary-care', species: legacySpecies, care_sheet: legacyCareSheet, source: data.care_sheet ? 'keeper' : 'missing' }]
+      ? [{ id: data.resident?.care_profile_id || uniqueResidentId('primary-care', used), species: legacySpecies,
+          care_sheet: legacyCareSheet, source: data.care_sheet ? 'keeper' : 'missing' }]
       : []);
   return source.map((profile, index) => normalizeCareProfileForClient(profile, index, used));
 }
@@ -166,10 +177,12 @@ export function normalizedCareProfilesForClient(data = {}) {
 // with `{}`. `primaryId` is exactly `null` (not `undefined`) when there is no active resident, to
 // match the canonical `primary_resident_id: null` output contract.
 export function normalizedResidentRosterForClient(data = {}) {
-  const used = new Set();
   const source = Array.isArray(data.residents)
     ? data.residents
     : (data.resident ? [data.resident] : []);
+  // Reserve the entire roster, including archived IDs, before generating any missing legacy IDs.
+  // Stored IDs are opaque: repeated or trailing hyphens distinguish real records.
+  const used = new Set(source.map(item => item?.id));
   const residents = source
     .filter(item => item && typeof item === 'object')
     .map((item, index) => normalizeResidentForClient(item, index, used));

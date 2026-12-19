@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const request = require('supertest');
+const { baselineRevision } = require('./helpers/baseline-revision');
 
 const NOW = Date.parse('2026-06-18T10:00:00Z');
 const ADDRESS = '192.168.42.11';
@@ -96,12 +97,14 @@ test('authenticated baseline and native schedule settle through real protected s
     });
     expect(setup.status).toBe(200);
     let cookie = setup.headers['set-cookie'][0];
-    const postBaseline = body => request(app).post('/api/baseline?terrarium=primary').set('Cookie', cookie).send(body);
+    const url = '/api/baseline?terrarium=primary';
+    const postBaseline = async body => request(app).post(url).set('Cookie', cookie)
+      .set('X-Baseline-Revision', await baselineRevision(request(app), url, { Cookie: cookie })).send(body);
     const timing = (start, end) => ({ resident: { id: 'resident', name: 'Example', species: 'Example species', active: true },
       schedules: { ventilation: { timer: [
       { id: 'fan-1', action: 'run', start_time: start, end_time: end, max_intensity_pct: 100 }
     ] } } });
-    const initial = await postBaseline(timing('08:00', '11:00'));
+    const initial = await request(app).post(url).set('Cookie', cookie).send(timing('08:00', '11:00'));
     if (initial.status !== 200) throw new Error(`Initial baseline: ${initial.status} ${JSON.stringify(initial.body)}`);
     const flag = await request(app).put('/api/experimental-features').set('Cookie', cookie)
       .send({ feature: 'smart_plug_sync', enabled: true });

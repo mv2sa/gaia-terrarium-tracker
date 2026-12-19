@@ -26,7 +26,10 @@ function createConfigRouter(deps) {
       const updated = { ...config, ...validatedUpdates };
       saveConfig(updated, req.tPaths);
       res.json(updated);
-    } catch (_) {
+    } catch (error) {
+      if (error.replacementVisible === true) {
+        return res.status(503).json({ error: 'Configuration changed, but durability is unconfirmed. Check saved settings.', code: 'CONFIG_SAVE_UNCONFIRMED' });
+      }
       res.status(500).json({ error: 'Configuration could not be saved.', code: 'CONFIG_SAVE_FAILED' });
     }
   });

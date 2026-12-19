@@ -905,7 +905,7 @@ describe('Smart Plug Sync saved-timing lifecycle', () => {
     const { schedules } = collectBaselineDraftForSave(baseline);
     expect(schedules.ventilation.timer[0]).toMatchObject({ id: fan.id, start_time: '16:00' });
     expect(schedules.ventilation.timer[1]).not.toHaveProperty('id');
-    expect(schedules.fogger[0].id).toBe('fogger-morning-fog-1700');
+    expect(schedules.fogger[0].id).toBe('original-fog');
   });
 });
 

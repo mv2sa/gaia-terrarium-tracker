@@ -2,7 +2,7 @@
 
 const express = require('express');
 const { createUploadsService } = require('../lib/services/uploads');
-const { resolveUploadTerrariumScope } = require('../lib/resolve-upload-terrarium-scope');
+const { resolveUploadTerrariumScope, ensureUploadDirectory } = require('../lib/resolve-upload-terrarium-scope');
 
 function createUploadsRouter(deps) {
   const router = (deps.createRouter || express.Router)();
@@ -24,33 +24,59 @@ function createUploadsRouter(deps) {
       return;
     }
     if (!req.file) return res.status(400).json({ error: req.uploadValidationError || 'No file uploaded' });
-    if (!isLikelyJpeg(req.file.path)) {
-      try { if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path); }
+    const sourcePath = req.file.path;
+    const cleanupSource = req.cleanupTempUpload || (() => { if (fs.existsSync(sourcePath)) fs.unlinkSync(sourcePath); });
+    if (!isLikelyJpeg(sourcePath)) {
+      try { cleanupSource(); }
       catch (err) { logger.error('[upload] Failed to clean up rejected non-JPEG file:', err); }
-      return res.status(400).json({ error: 'Uploaded file is not a valid JPEG image.' });
+      return res.status(400).json({ code: 'INVALID_JPEG', error: 'Uploaded file is not a valid JPEG image.' });
     }
     let imagePath = req.file.path;
     const takenDate = await resolveUploadTakenDate({ filePath: imagePath, lastModifiedMs: req.body?.lastModified, demo: req.tPaths.demo === true });
     const filename = `uploaded_${takenDate.toISOString().replace(/[:.]/g, '-')}.jpg`;
-    const targetDir = req.tPaths.photosDir;
+    let staged, published;
+    let publicationPossible = false;
+    function publishUpload(approved, verifyGeneration) {
+      publicationPossible = true;
+      published = approved.publish ? approved.publish(verifyGeneration) : approved;
+      try { fs.utimesSync(published.path, takenDate, takenDate); }
+      catch (err) { logger.error('[upload] Failed to set utimes on file:', err); }
+      return published;
+    }
     try {
-      if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
-      const moved = await commitWorkspaceUpload({ tPaths: req.tPaths, stagedPath: imagePath,
-        commitUpload: () => moveUploadWithoutOverwrite(imagePath, targetDir, filename),
-        rollbackUpload: movedUpload => { if (movedUpload?.path && fs.existsSync(movedUpload.path)) fs.unlinkSync(movedUpload.path); }
+      // A replaceable workspace must not be recreated before its lifecycle fence.
+      const workspace = req.tPaths.demo && req.tPaths.workspaceRoot;
+      const preparedDir = workspace ? null : ensureUploadDirectory(req.tPaths, deps);
+      const approved = await commitWorkspaceUpload({ tPaths: req.tPaths, stagedPath: imagePath,
+        commitUpload: () => {
+          const targetDir = preparedDir || ensureUploadDirectory(req.tPaths, deps);
+          publicationPossible = true;
+          staged = moveUploadWithoutOverwrite(sourcePath, targetDir, filename, {
+            deferPublication: true, cleanupSource, ownsSource: req.ownsTempUpload
+          });
+          publicationPossible = !staged.publish;
+          return staged;
+        },
+        rollbackUpload: candidate => { if (candidate === staged) staged?.cleanup?.(); },
+        publishUpload
       });
+      if (workspace && !published) throw new Error('Workspace publication was not confirmed');
+      const moved = published || publishUpload(approved);
       imagePath = moved.path;
       req.file.path = moved.path;
       req.file.filename = moved.filename;
     } catch (err) {
       logger.error('[upload] Failed to rename/move uploaded file:', err);
-      try { if (fs.existsSync(imagePath)) fs.unlinkSync(imagePath); }
+      try { cleanupSource(); }
       catch (cleanupErr) { logger.error('[upload] Failed to clean up staging file after move failure:', cleanupErr); }
+      if (err.code === 'UPLOAD_HARD_LINK_UNAVAILABLE' && err.uploadNotStored === true) {
+        return res.status(500).json({ code: err.code, error: err.message, retryable: false });
+      }
       const status = err.code === 'DEMO_WORKSPACE_OVERSIZED' ? 413 : err.code === 'DEMO_WORKSPACE_STALE' ? 409 : 500;
-      return res.status(status).json({ error: 'Failed to store uploaded photo safely: ' + err.message });
-    }
-    try { fs.utimesSync(imagePath, takenDate, takenDate); }
-    catch (err) { logger.error('[upload] Failed to set utimes on file:', err); }
+      const retryable = status === 500 && (!publicationPossible || err.uploadNotStored === true);
+      return res.status(status).json({ error: 'Failed to store uploaded photo safely: ' + err.message,
+        ...(retryable ? { code: 'UPLOAD_NOT_STORED', retryable: true } : {}) });
+    } finally { staged?.cleanup?.(); }
     const basename = path.basename(imagePath);
     return res.json({ success: true, filename: basename,
       url: `/api/images/uploaded/${encodeURIComponent(basename)}?terrarium=${encodeURIComponent(req.tPaths.terrariumId)}`,

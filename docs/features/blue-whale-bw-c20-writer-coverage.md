@@ -3,6 +3,25 @@
 The delivered research is described by the [durable admission design](blue-whale-bw-c20-durable-admission-design.md)
 and [functional proof / Owner decision record](blue-whale-bw-c20-durable-admission-proof.md).
 
+## Mirror Stone source-only update
+
+The historical matrix below retains the original observations. For the
+[Mirror Stone candidate](../projects/project-mirror-stone.md#w1--blue-whale-static-evidence--2026-12-18),
+`saveConfig` uses a synced temporary file, atomic replacement and parent directory sync. A failure
+after replacement is unconfirmed. Fresh occupied creation uses the existing publication journal
+to recover the exact baseline pair, manifest and registration. Startup checks ownership of both
+the registry lock and the nested baseline lock before resuming. Version 3 transfers the nested
+lock to the journal before registration and retains it until journal removal is durable. Recovery
+after unlink verifies the reservation and published files before committing a completion proof
+under the lock. Once complete, recovery only removes lock artifacts; it cannot replay the seed
+or require a later edit to match the original bytes. Uploads use a backup-excluded
+private copy and an exclusive hard link, without claiming destination fsync or power-loss durability.
+The [photo storage contract](uploads.md#photo-storage-requirement) requires link support. A link
+failure with an absent destination is distinct from a visible or uninspectable destination.
+All three remain functional-only evidence. The complete 32-file predecessor basis changes in five
+places; the two new support modules `registry-occupied-creation.js` and `upload-file-identity.js` are
+also pinned. The 21 writer classes, 334 contract inputs and all existing operational holds remain.
+
 > **Contract & Research Design Specification:** Comprehensive source-grounded writer coverage matrix,
 > primary-key and rowid projection inventory, transaction boundaries, trigger side-effects, non-fsync
 > durability gaps, and research admission disposition for Project Blue Whale workpackage `BW-C20`.

@@ -99,13 +99,26 @@ test('occupied creation seeds and migrates on ENOENT, propagating reads and writ
   const missing = deps({ evergreenCutover: { baseline_migration: true }, buildSeedBaseline: seed,
     fs: { existsSync: jest.fn(() => false), readFileSync: jest.fn(() => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); }) }, writeBaselineFiles: write });
   expect((await createTerrariumsService(missing).createTerrarium({ name: 'Migrated', species: 'gecko' })).status).toBe(201);
-  expect(seed).toHaveBeenCalled(); expect(write).toHaveBeenCalledWith(expect.objectContaining({ baselineJsonFile: '/notes/migrated/enclosure_baseline.json' }), expect.any(Object), { authority: true });
+  expect(seed).toHaveBeenCalled(); expect(write).toHaveBeenCalledWith(expect.objectContaining({ baselineJsonFile: '/notes/migrated/enclosure_baseline.json' }), expect.any(Object), { authority: true, forCreationJournal: true });
 
   const readError = deps({ evergreenCutover: { baseline_migration: true }, fs: { existsSync: jest.fn(() => true), readFileSync: jest.fn(() => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); }) } });
   expect((await createTerrariumsService(readError).createTerrarium({ name: 'Read Error', species: 'gecko' })).status).toBe(500);
   const writeError = deps({ evergreenCutover: { baseline_migration: true }, fs: { existsSync: jest.fn(() => false), readFileSync: jest.fn(() => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); }) }, writeBaselineFiles: jest.fn(() => { throw new Error('disk full'); }) });
   const failed = await createTerrariumsService(writeError).createTerrarium({ name: 'Write Error', species: 'gecko' });
   expect(failed.status).toBe(500); expect(writeError.registry().terrariums).toEqual([]);
+});
+
+test.each(['Main_Tank', 'tank--a'])('reattachment keeps the original safe registry ID %s in both baseline modes', async id => {
+  for (const baseline_migration of [false, true]) {
+    const readFileSync = jest.fn(() => JSON.stringify({ resident: { id: 'r', name: 'Keeper', species: 'Synthetic' } }));
+    const env = deps({ evergreenCutover: { baseline_migration }, fs: { existsSync: () => true, readFileSync },
+      findPreservedTerrariumByName: () => ({ id, name: 'Restored', species: 'Synthetic' }) });
+    const result = await createTerrariumsService(env).createTerrarium({ name: 'Restored' });
+    expect(result).toMatchObject({ status: 201, body: { created: id, restoredData: true } });
+    expect(env.registry().terrariums[0].id).toBe(id);
+    expect(readFileSync.mock.calls.map(([file]) => file)).toEqual(Array(2).fill(`/notes/${id}/enclosure_baseline.json`));
+    expect(env.writeBaselineFiles).toHaveBeenCalledTimes(Number(baseline_migration));
+  }
 });
 
 test('occupied creation restores manifest identity when request identity is omitted', async () => {
@@ -122,7 +135,7 @@ test('occupied creation restores manifest identity when request identity is omit
 
 test('covers legacy seed completion, reserved identifiers, and demo collisions', async () => {
   const authoritative = Object.assign(new Error('markdown failed'), { authoritativeCommitted: true });
-  const legacy = deps({ writeBaselineFiles: jest.fn(() => { throw authoritative; }) });
+  const legacy = deps({ terrariumDataExistsOnDisk: () => true, writeBaselineFiles: jest.fn(() => { throw authoritative; }) });
   expect((await createTerrariumsService(legacy).createTerrarium({ name: 'Legacy', species: 'gecko' })).status).toBe(201);
   const reserved = deps({ isDemoTerrariumId: id => id === 'demo' });
   expect(await createTerrariumsService(reserved).createTerrarium({ id: 'demo', name: 'Demo', species: 'gecko' })).toMatchObject({ status: 400 });

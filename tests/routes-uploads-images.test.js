@@ -1,5 +1,8 @@
 'use strict';
 
+const { createUploadsService } = require('../lib/services/uploads');
+const { createUploadMiddleware } = require('../lib/upload-delete-manager');
+
 const { express, fs, path, request, createUploadsRouter, createTimelapseRouter, createImagesRouter,
   testDir, defaultTPaths, cleanTestDir, writeTinyJpeg, writeObservation, pathInsideDir,
   mounted, uploadDeps, imagesDeps, timelapseDeps: baseTimelapseDeps } = require('./routes-uploads-images-harness');
@@ -16,6 +19,205 @@ beforeEach(() => {
   }
 });
 afterAll(cleanTestDir);
+
+describe('exclusive original publication', () => {
+  const dir = defaultTPaths.photosDir;
+  const name = 'uploaded_2026-06-18T20-00-00-000Z.jpg';
+  const original = path.join(dir, name);
+  const source = path.join(testDir, 'incoming');
+  beforeEach(() => fs.writeFileSync(original, 'keeper original'));
+
+  test('exclusive staging cannot overwrite or clean up a colliding file', async () => {
+    const staging = path.join(testDir, 'staging');
+    const deps = uploadDeps({ uploadSinglePhoto: createUploadMiddleware(staging), moveUploadWithoutOverwrite: undefined });
+    const create = fs.createWriteStream;
+    let collision;
+    const spy = jest.spyOn(fs, 'createWriteStream').mockImplementationOnce((target, options) => {
+      collision = target;
+      fs.writeFileSync(target, 'other request');
+      return create(target, options);
+    });
+    try {
+      const router = createUploadsRouter(deps);
+      router.use((err, _req, res, _next) => res.status(500).json({ code: err.code }));
+      const response = await mounted(router).post('/api/upload').attach('photo', Buffer.from([255, 216, 255]), 'new.jpg');
+      expect(response.body.code).toBe('EEXIST');
+      expect(fs.readFileSync(collision, 'utf8')).toBe('other request');
+      expect(fs.readdirSync(dir)).toEqual([name]);
+    } finally { spy.mockRestore(); }
+  });
+
+  test('late staging cleanup does not delete a replacement at the former source path', async () => {
+    const staging = path.join(testDir, 'staging');
+    let incoming;
+    const deps = uploadDeps({ uploadSinglePhoto: createUploadMiddleware(staging), moveUploadWithoutOverwrite: undefined,
+      commitWorkspaceUpload({ stagedPath, commitUpload }) {
+        const staged = commitUpload();
+        incoming = stagedPath;
+        if (fs.existsSync(incoming)) fs.renameSync(incoming, source);
+        fs.writeFileSync(incoming, 'next request');
+        return staged;
+      } });
+    const bytes = Buffer.from([255, 216, 255, 4]);
+    const response = await mounted(createUploadsRouter(deps)).post('/api/upload').attach('photo', bytes, 'new.jpg');
+    expect(response.status).toBe(200);
+    expect(fs.readFileSync(path.join(dir, response.body.filename))).toEqual(bytes);
+    expect(fs.readFileSync(incoming, 'utf8')).toBe('next request');
+  });
+
+  test('a staging replacement during EXIF lookup is neither consumed nor deleted', async () => {
+    const staging = path.join(testDir, 'staging');
+    let incoming;
+    const deps = uploadDeps({ uploadSinglePhoto: createUploadMiddleware(staging), moveUploadWithoutOverwrite: undefined,
+      getExifTakenDate(file) {
+        incoming = file;
+        fs.renameSync(file, source);
+        fs.writeFileSync(file, 'different request');
+        return null;
+      } });
+    const response = await mounted(createUploadsRouter(deps)).post('/api/upload').attach('photo', Buffer.from([255, 216, 255]), 'new.jpg');
+    expect(response.status).toBe(500);
+    expect(response.body.code).toBe('UPLOAD_NOT_STORED');
+    expect(fs.readFileSync(incoming, 'utf8')).toBe('different request');
+    expect(fs.readdirSync(dir)).toEqual([name]);
+  });
+
+  test.each(['missing', 'denied', 'partial'])('a %s copy cannot clean up an existing original', mode => {
+    const io = { ...fs };
+    if (mode !== 'missing') {
+      fs.writeFileSync(source, 'new');
+      io.copyFileSync = (_, target) => {
+        if (mode === 'partial' && !fs.existsSync(target)) fs.writeFileSync(target, 'n');
+        throw new Error('copy failed');
+      };
+    }
+    expect(() => createUploadsService({ fs: io, path }).moveUploadWithoutOverwrite(source, dir, name)).toThrow();
+    expect(fs.readdirSync(dir)).toEqual([name]);
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+  });
+
+  test.each([false, true])('same capture time publishes exactly once even with staging cleanup failure=%s', fail => {
+    fs.writeFileSync(source, 'new');
+    const io = { ...fs, unlinkSync(target) {
+      if (fail && target === source) throw new Error('busy');
+      fs.unlinkSync(target);
+    } };
+    const logger = { error: jest.fn() };
+    const stored = createUploadsService({ fs: io, path, logger }).moveUploadWithoutOverwrite(source, dir, name);
+    expect(fs.readdirSync(dir).sort()).toEqual([name.replace('.jpg', '-1.jpg'), name]);
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+    expect(fs.readFileSync(stored.path, 'utf8')).toBe('new');
+    expect(fs.existsSync(source)).toBe(fail);
+    expect(logger.error).toHaveBeenCalledTimes(Number(fail));
+  });
+
+  test('rollback cannot unlink a replacement or an unrelated original', async () => {
+    const deps = uploadDeps({ moveUploadWithoutOverwrite: undefined, commitWorkspaceUpload({ commitUpload, rollbackUpload }) {
+      const stored = commitUpload();
+      fs.writeFileSync(original.replace('.jpg', '-1.jpg'), 'replacement');
+      rollbackUpload({ path: original });
+      rollbackUpload(stored);
+      throw new Error('quota');
+    } });
+    const response = await mounted(createUploadsRouter(deps)).post('/api/upload').send({ lastModified: Date.parse('2026-06-18T20:00:00Z') });
+    expect(response.status).toBe(500);
+    expect(response.body.retryable).toBe(true);
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+    expect(fs.readFileSync(original.replace('.jpg', '-1.jpg'), 'utf8')).toBe('replacement');
+    expect(fs.readdirSync(dir)).toHaveLength(2);
+  });
+
+  test('a replaced private copy is neither published nor removed', async () => {
+    let replacement;
+    const deps = uploadDeps({ moveUploadWithoutOverwrite: undefined, commitWorkspaceUpload({ commitUpload }) {
+      const staged = commitUpload();
+      replacement = staged.path;
+      fs.renameSync(replacement, source);
+      fs.writeFileSync(replacement, 'replacement');
+      return staged;
+    } });
+    const response = await mounted(createUploadsRouter(deps)).post('/api/upload').send({});
+    expect(response.status).toBe(500);
+    expect(fs.readFileSync(replacement, 'utf8')).toBe('replacement');
+    expect(fs.readdirSync(dir).filter(file => file.endsWith('.jpg'))).toEqual([name]);
+  });
+
+  test.each(['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EPERM', 'EACCES', 'EMLINK'])('hard-link failure %s leaves the original untouched and reports the storage requirement', async code => {
+    const io = { ...fs, linkSync(from, to) {
+      if (to === original) return fs.linkSync(from, to);
+      throw Object.assign(new Error('private storage details'), { syscall: 'link', code });
+    } };
+    const deps = uploadDeps({ fs: io, moveUploadWithoutOverwrite: undefined });
+    const result = await mounted(createUploadsRouter(deps)).post('/api/upload').send({ lastModified: Date.parse('2026-06-18T20:00:00Z') });
+    expect(result.status).toBe(500);
+    expect(result.body).toMatchObject({ code: 'UPLOAD_HARD_LINK_UNAVAILABLE', retryable: false, error: expect.stringMatching(/hard links/i) });
+    expect(result.body.error).not.toContain('private storage details');
+    expect(fs.readdirSync(dir)).toEqual([name]);
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+    expect(fs.existsSync(path.join(testDir, 'staging', 'incoming.jpg'))).toBe(false);
+  });
+
+  test('when the link destination cannot be inspected, the receipt stays unconfirmed', async () => {
+    let destination;
+    const io = { ...fs, linkSync(from, to) {
+      destination = to;
+      throw Object.assign(new Error('private storage details'), { code: 'EPERM' });
+    }, lstatSync(file, options) {
+      if (file === destination) throw Object.assign(new Error('private directory'), { code: 'EACCES' });
+      return fs.lstatSync(file, options);
+    } };
+    const deps = uploadDeps({ fs: io, moveUploadWithoutOverwrite: undefined });
+    const result = await mounted(createUploadsRouter(deps)).post('/api/upload').send({});
+    expect(result.status).toBe(500);
+    expect(result.body).not.toHaveProperty('retryable');
+    expect(result.body.error).toMatch(/unconfirmed.*Timeline/);
+    expect(result.body.error).not.toContain('private');
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+  });
+
+  test('a visible original after a link error is unconfirmed, not an unsupported storage rejection', async () => {
+    const io = { ...fs, linkSync(from, to) {
+      fs.linkSync(from, to);
+      throw Object.assign(new Error('lost receipt'), { code: 'EOPNOTSUPP' });
+    } };
+    const deps = uploadDeps({ fs: io, moveUploadWithoutOverwrite: undefined });
+    const result = await mounted(createUploadsRouter(deps)).post('/api/upload').send({ lastModified: Date.parse('2026-06-18T20:00:00Z') });
+    expect(result.status).toBe(500);
+    expect(result.body).not.toHaveProperty('retryable');
+    expect(result.body.code).not.toBe('UPLOAD_HARD_LINK_UNAVAILABLE');
+    expect(fs.readdirSync(dir)).toHaveLength(2);
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+  });
+
+  test('only a proven pre-publication failure invites a retry', async () => {
+    for (const afterLink of [false, true]) {
+      const io = { ...fs };
+      if (afterLink) io.linkSync = (...args) => { fs.linkSync(...args); throw new Error('lost confirmation'); };
+      else io.copyFileSync = () => { throw new Error('disk full'); };
+      const deps = uploadDeps({ fs: io, moveUploadWithoutOverwrite: undefined });
+      const response = await mounted(createUploadsRouter(deps)).post('/api/upload').send({});
+      expect(response.status).toBe(500);
+      if (afterLink) expect(response.body).not.toHaveProperty('retryable');
+      else expect(response.body).toMatchObject({ code: 'UPLOAD_NOT_STORED', retryable: true });
+      expect(fs.readdirSync(dir)).toHaveLength(afterLink ? 2 : 1);
+      expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+    }
+  });
+
+  test('the real router publishes only after approval and preserves capture time across collisions', async () => {
+    const deps = uploadDeps({ moveUploadWithoutOverwrite: undefined, commitWorkspaceUpload({ commitUpload }) {
+      const staged = commitUpload();
+      expect(fs.readdirSync(dir).filter(file => file.endsWith('.jpg'))).toEqual([name]);
+      return staged;
+    } });
+    const taken = '2026-06-18T20:00:00.000Z';
+    const response = await mounted(createUploadsRouter(deps)).post('/api/upload').send({ lastModified: Date.parse(taken) });
+    expect(response.body).toMatchObject({ success: true, filename: name.replace('.jpg', '-1.jpg'), taken_at: taken });
+    expect(fs.statSync(path.join(dir, response.body.filename)).mtime.toISOString()).toBe(taken);
+    expect(fs.readFileSync(original, 'utf8')).toBe('keeper original');
+    expect(fs.readdirSync(dir)).toHaveLength(2);
+  });
+});
 
 describe('raw uploads', () => {
   test('stores JPEG bytes with EXIF capture time and no analysis, award, or observation append', async () => {
@@ -48,10 +250,18 @@ describe('raw uploads', () => {
     const rejected = await mounted(createUploadsRouter(badType)).post('/api/upload').send({});
     expect(rejected.status).toBe(400);
     expect(rejected.body.error).toBe('Only JPEG photo uploads are supported.');
-    const tooLarge = uploadDeps({ uploadSinglePhoto: (req, res) => res.status(413).json({ error: 'Uploaded photo is too large. Maximum size is 25 MB.' }) });
-    const large = await mounted(createUploadsRouter(tooLarge)).post('/api/upload').send({});
+    const staging = path.join(testDir, 'staging');
+    const tooLarge = uploadDeps({ uploadSinglePhoto: createUploadMiddleware(staging) });
+    const client = mounted(createUploadsRouter(tooLarge));
+    const atLimit = Buffer.alloc(25 * 1024 * 1024);
+    atLimit.set([255, 216, 255]);
+    const accepted = await client.post('/api/upload').attach('photo', atLimit, 'limit.jpg');
+    expect(accepted.status).toBe(200);
+    expect(fs.statSync(path.join(defaultTPaths.photosDir, accepted.body.filename)).size).toBe(atLimit.length);
+    const large = await client.post('/api/upload').attach('photo', Buffer.alloc(atLimit.length + 1), 'large.jpg');
     expect(large.status).toBe(413);
-    expect(large.body.error).toBe('Uploaded photo is too large. Maximum size is 25 MB.');
+    expect(large.body).toEqual({ code: 'UPLOAD_TOO_LARGE', error: 'Choose a JPEG up to 25 MiB.' });
+    expect(fs.readdirSync(staging)).toEqual([]);
     for (const mode of ['normal', 'missing', 'unlink-failed']) {
       const fakeFs = { ...fs };
       if (mode === 'missing') fakeFs.existsSync = () => false;
@@ -59,6 +269,7 @@ describe('raw uploads', () => {
       const deps = uploadDeps({ fs: fakeFs, isLikelyJpeg: () => false });
       const invalid = await mounted(createUploadsRouter(deps)).post('/api/upload').send({});
       expect(invalid.status).toBe(400);
+      expect(invalid.body.code).toBe('INVALID_JPEG');
       expect(invalid.body.error).toBe('Uploaded file is not a valid JPEG image.');
       if (mode === 'normal') expect(fs.existsSync(path.join(testDir, 'staging', 'incoming.jpg'))).toBe(false);
     }
@@ -91,6 +302,7 @@ describe('raw uploads', () => {
       const response = await mounted(createUploadsRouter(deps)).post('/api/upload').send({});
       expect(response.status).toBe(status);
       expect(response.body.error).toBe('Failed to store uploaded photo safely: copy failed');
+      expect(response.body).not.toHaveProperty('retryable');
       expect(fs.existsSync(path.join(testDir, 'staging', 'incoming.jpg'))).toBe(false);
     }
     const deps = uploadDeps({ fs: { ...fs, utimesSync: () => { throw new Error('utimes'); } } });

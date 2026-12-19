@@ -1,14 +1,10 @@
 import { escapeHtml as e } from '../../domain/html-escape.js';
-import { registerDirtySnapshotProvider, markSettingsFormClean, isSettingsFormDirty, beginSettingsWrite, finishSettingsWrite, resumeMissingSettingsLoads } from './state.js';
+import { registerDirtySnapshotProvider, markSettingsFormClean, isSettingsFormDirty, beginSettingsWrite, finishSettingsWrite, resumeMissingSettingsLoads, updateSettingsDirtyIndicator } from './state.js';
+import { pendingConfigCheck, saveScopedConfig, validSelection } from './config-reconciliation.js';
 
 const empty = () => ({ mode: 'named', selectedProbe: null, meanProbes: [] });
 const key = pair => JSON.stringify([pair.terrarium, pair.label]);
 const copy = value => JSON.parse(JSON.stringify(value));
-function validSelection(value, terrarium) {
-  const pair = value => value && value.terrarium === terrarium && typeof value.label === 'string' && value.label.length > 0;
-  return value && ['named', 'mean'].includes(value.mode) && (value.selectedProbe === null || pair(value.selectedProbe))
-    && Array.isArray(value.meanProbes || []) && (value.meanProbes || []).every(pair);
-}
 export function createOverviewReadingSettings(ctx) {
   const doc = ctx.deps.document;
   const form = doc.getElementById('overview-reading-form');
@@ -21,6 +17,7 @@ export function createOverviewReadingSettings(ctx) {
   const status = form.querySelector('[role="status"]');
   const retry = form.querySelector('[data-reading-retry]');
   const fieldset = form.querySelector('fieldset');
+  const submit = form.querySelector('[type="submit"]');
   const hasSensors = () => ctx.state.terrariumsRegistry?.find(item => item.id === ctx.state.activeTerrarium)?.has_sensors !== false;
   function clearError() {
     form.querySelector('[data-reading-error]').hidden = true;
@@ -54,7 +51,8 @@ export function createOverviewReadingSettings(ctx) {
     form.querySelector('[data-reading-named]').hidden = draft.mode !== 'named';
     form.querySelector('[data-reading-mean]').hidden = draft.mode !== 'mean';
     fieldset.disabled = !ready || !authorityCurrent() || busy;
-    form.querySelector('[type="submit"]').disabled = !ready || !authorityCurrent() || busy;
+    submit.disabled = !ready || !authorityCurrent() || busy;
+    submit.textContent = pendingConfigCheck(ctx) === 'overviewSensor' ? 'Check reading display' : 'Save reading display';
   }
   function reset({ scopeChanged = false } = {}) {
     const preserve = !scopeChanged && draftRequest && ctx.deps.requestContextIsCurrent(draftRequest)
@@ -118,43 +116,57 @@ export function createOverviewReadingSettings(ctx) {
   retry.addEventListener('click', () => load({ discover: discoveryRequested }));
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!ready || !authorityCurrent() || busy || ctx.deps.hasPendingSettingsWrite(scope)) {
-      if (!busy && !authorityCurrent()) { ready = false; display(); status.textContent = 'Reading settings changed context. Retry to load the current enclosure before saving.'; retry.hidden = false; }
+    if (busy || ctx.deps.hasPendingSettingsWrite(scope)) return;
+    const check = pendingConfigCheck(ctx);
+    if (check === 'temperatureUnit') {
+      status.textContent = 'Check the temperature unit before saving the reading display.';
+      return;
+    }
+    if (!ready || !authorityCurrent()) {
+      if (!authorityCurrent()) { ready = false; display(); status.textContent = 'Reading settings changed context. Retry to load the current enclosure before saving.'; retry.hidden = false; }
       return;
     }
     const error = form.querySelector('[data-reading-error]');
-    if (draft.mode === 'mean' && (!draft.meanProbes.length || draft.meanProbes.length > 64)) {
+    if (!check && draft.mode === 'mean' && (!draft.meanProbes.length || draft.meanProbes.length > 64)) {
       error.hidden = false;
       error.textContent = 'Choose between 1 and 64 comparable probes.';
       form.querySelector('[data-reading-mean]').setAttribute('aria-invalid', 'true');
       (form.querySelector('[data-reading-cohort] input') || form.querySelector('[data-reading-mean]')).focus();
       return;
     }
-    const saved = copy(draft), target = scope;
+    const saved = copy(draft), target = scope, editRevision = revision;
     if (saved.mode === 'named' && !saved.selectedProbe) {
-      if (!defaultProbe) { status.textContent = 'Choose an available named probe before saving.'; return; }
-      saved.selectedProbe = copy(defaultProbe);
+      if (!check && !defaultProbe) { status.textContent = 'Choose an available named probe before saving.'; return; }
+      if (defaultProbe) saved.selectedProbe = copy(defaultProbe);
     }
     generation++; controller?.abort();
     busy = true; beginSettingsWrite(target);
     loadedGeneration = ctx.state.settingsFormGeneration;
     const request = ctx.deps.captureRequestContext(['terrarium']), id = generation;
-    display(); status.textContent = 'Saving shared reading display…';
+    const writeCurrent = () => current(request, id) && authorityCurrent();
+    display(); status.textContent = check ? 'Checking shared reading display…' : 'Saving shared reading display…';
     try {
-      const response = await ctx.deps.fetch(ctx.deps.apiPathForTerrarium('/api/config', target), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ overviewSensor: saved }) });
-      if (!response.ok) throw Error('Save failed');
-      await response.json();
-      if (!current(request, id)) return;
-      draft = saved;
-      if (ctx.state.currentConfigTerrarium === target) ctx.state.currentConfig.overviewSensor = copy(saved);
-      markSettingsFormClean('overviewReading');
-      status.textContent = 'Shared reading display saved.'; retry.hidden = true;
+      const result = await saveScopedConfig(ctx, request, 'overviewSensor', saved, writeCurrent);
+      if (!result || !writeCurrent()) return;
+      if (result.kind === 'rejected') {
+        status.textContent = result.code === 'OVERVIEW_CONFIG_INVALID' ? 'Invalid overview sensor configuration. Review your selections.' : 'Could not save. Your selections are kept.';
+        return;
+      }
+      if (result.config) {
+        const keepDraft = result.kind === 'different' || revision !== editRevision;
+        const latestDraft = draft;
+        draft = result.kind === 'saved' ? saved : copy(result.config.overviewSensor);
+        if (ctx.state.currentConfigTerrarium === target) ctx.state.currentConfig.overviewSensor = copy(draft);
+        markSettingsFormClean('overviewReading');
+        if (keepDraft) { draft = latestDraft; updateSettingsDirtyIndicator(); }
+      }
+      status.textContent = result.message || 'Shared reading display saved.'; retry.hidden = true;
     } catch (_) {
-      if (current(request, id)) { status.textContent = 'Could not save. Your selections are kept; retry Save reading display.'; }
+      if (writeCurrent()) status.textContent = 'Could not save. Your selections are kept.';
     } finally {
       busy = false; finishSettingsWrite(target);
       await resumeMissingSettingsLoads(target);
-      if (current(request, id)) display(); else if (!form.closest('[hidden]')) load({ discover: false });
+      if (writeCurrent()) display(); else if (!ready && !form.closest('[hidden]')) load({ discover: false });
     }
   });
   return { load, reset };

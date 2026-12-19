@@ -2,6 +2,9 @@
 
 const { test, expect } = require('./smoke-server-fixture');
 const { setupGhostEditsFixture } = require('./ghost-edits-fixture');
+const { contextEpoch } = require('../../lib/occupancy-authority');
+const { mergeSettingsFields } = require('../../lib/baseline-settings');
+const { validateAndNormalizeHardwareCards } = require('../../lib/hardware-cards');
 
 const ownerStatus = { enabled: true, authenticated: true, user: { id: 'synthetic-owner', role: 'owner' } };
 const envUrl = '/?tab=tab-settings&settings=environmental-setup&section=settings-environmental-hardware-section';
@@ -12,6 +15,7 @@ async function setupHardwareCardsBrowser(page, { smartPlugOn = false, hardwareCa
     hardwareCardsOn,
     smartPlugOn,
     savedBaseline: {
+      primary_resident_id: 'resident',
       resident: { id: 'resident', name: 'Fern', species: 'Abronia graminea', active: true },
       residents: [{ id: 'resident', name: 'Fern', species: 'Abronia graminea', active: true }],
       schedules: {
@@ -45,11 +49,21 @@ async function setupHardwareCardsBrowser(page, { smartPlugOn = false, hardwareCa
   });
   await page.route(url => url.pathname === '/api/baseline', async route => {
     const req = route.request();
+    const headers = { 'X-Baseline-Revision': contextEpoch(state.savedBaseline) };
     if (req.method() === 'POST') {
-      state.savedBaseline = req.postDataJSON();
-      return route.fulfill({ json: { ok: true, baseline: state.savedBaseline } });
+      expect(req.headers()['x-baseline-revision']).toBe(headers['X-Baseline-Revision']);
+      const patch = req.postDataJSON();
+      expect(Object.keys(patch)).toEqual(['hardware']);
+      const saved = { ...state.savedBaseline, ...patch, ...mergeSettingsFields(state.savedBaseline, patch, {}),
+        hardware: validateAndNormalizeHardwareCards(patch.hardware) };
+      // Feature flags may finish loading after the baseline. Regardless of timing,
+      // applying the actual sparse write must preserve the entire legacy schedule.
+      expect(saved).toEqual({ ...state.savedBaseline, hardware: patch.hardware });
+      state.savedBaseline = saved;
+      return route.fulfill({ headers: { 'X-Baseline-Revision': contextEpoch(state.savedBaseline) },
+        json: { ok: true, baseline: state.savedBaseline, baseline_markdown_status: 'current' } });
     }
-    return route.fulfill({ json: state.savedBaseline });
+    return route.fulfill({ headers, json: state.savedBaseline });
   });
   await page.route(url => url.pathname.startsWith('/api/smart-plug-sync'), async route => {
     const req = route.request();
@@ -63,7 +77,8 @@ async function setupHardwareCardsBrowser(page, { smartPlugOn = false, hardwareCa
 }
 
 test('Hardware Cards toggle, legacy projection, icon picker, Heat safety notice, and responsive layout fit desktop, 390px, and 200% text', async ({ page }) => {
-  const { logs } = await setupHardwareCardsBrowser(page, { hardwareCardsOn: false });
+  const { state, logs } = await setupHardwareCardsBrowser(page, { hardwareCardsOn: false });
+  const original = structuredClone(state.savedBaseline);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(setupUrl, { waitUntil: 'domcontentloaded' });
 
@@ -102,6 +117,10 @@ test('Hardware Cards toggle, legacy projection, icon picker, Heat safety notice,
   // Save baseline and verify zero console/page errors
   await page.locator('#btn-save-baseline').click();
   await expect(page.locator('#hardware-cards-projection-notice')).toBeHidden();
+  await expect(page.locator('#settings-dirty-status')).toBeHidden();
+  expect(state.savedBaseline).toMatchObject(original);
+  expect(state.savedBaseline.hardware).toHaveLength(4);
+  expect(state.savedBaseline.hardware[3]).toMatchObject({ type: 'heat', name: 'Basking Halogen', icon: 'flame' });
 
   // Check zero horizontal overflow at desktop (1280px), mobile (390px), and 200% enlarged text
   for (const [width, height, fontPct] of [[1280, 900, 100], [390, 844, 100], [390, 844, 200]]) {

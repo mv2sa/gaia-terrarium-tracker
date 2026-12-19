@@ -6,7 +6,16 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 const ROOT = fs.realpathSync(path.resolve(__dirname, '../..'));
+// Verified Git inputs at 44890e3, before the five Mirror Stone writer changes.
+const PRE_MIRROR_STONE = Object.freeze({
+  'lib/services/registry.js': ['909c485f6ec6fa47de7c14a873ecd51693eb53bc', 31364, '49f939148f7916c6059e21263e84d8d5f89c17195b88a5e1bc6b23faecf55a49'],
+  'lib/registry-publication.js': ['d7509363fdab762a2b7d5349843249865ffcafde', 13413, '72065ee3b816b81f6ca28ad6ef445157731c4576b5bd960234f2c91a41335f67'],
+  'lib/services/config.js': ['ec2d63c721a31e8563329972d3f9c2ca79b7f050', 2290, '9baad0be1b1b43d3f5cd8a96cda108c9ee485b98e8a269d722ef4c283e8487d6'],
+  'lib/occupancy-persistence.js': ['0c30aa84ccad791322a2cb7f9d850ddd3312d32f', 9724, 'e33e9f1088c572a07ea8f6b7f4855e95df8984d4f4102e443cb0c076b80f93f2'],
+  'lib/services/uploads.js': ['f247619fe484a5ecfe7443dece5f41f2332f0ce8', 6887, '41aee0060a72e37600c5af52f9382ae7086eb3c0d89c933dfb446ea2f24e13cd']
+});
 const PINS = Object.freeze({
+  ...PRE_MIRROR_STONE,
   'lib/services/registry.js': ['7e0a556cc79fd8f1e89f96dff593b6b37b6e453a', 23021, '1d928e41d2d5888150f12aef324570760cb76c8f5d62535cc4b5be1beb42c28f'],
   'lib/registry-publication.js': ['1ed9ebf849fe0ab0c6db9b14f258693cd20ff402', 4970, '7ccf7dda59a054abdcbcc748d2349dbdeae292d4998111d4ff088608cac43d3b'],
   'lib/services/resident-lifecycle.js': ['f52625114b3ad656a8ce000cee4b46707a491c62', 35500, '6f68c4a0b3bd9889adb3c0194371e5421cd04c569dbcd6b9522b2dc6e05a4b4c'],
@@ -19,22 +28,21 @@ const ENV = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0', HOME: '/nonexistent' };
 const cache = new Map();
 
-function loadPinned(relative) {
-  if (!cache.has(relative)) {
-    const [oid, size, digest] = PINS[relative];
+function loadPinned(relative, [oid, size, digest]) {
+  if (!cache.has(oid)) {
     const bytes = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', 'blob', oid],
       { cwd: ROOT, env: ENV, encoding: null, maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
     const blob = crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     if (bytes.length !== size || blob !== oid || crypto.createHash('sha256').update(bytes).digest('hex') !== digest) {
       throw new Error(`Babylon predecessor pin mismatch: ${relative}`);
     }
-    cache.set(relative, Buffer.from(bytes));
+    cache.set(oid, Buffer.from(bytes));
   }
-  return Buffer.from(cache.get(relative));
+  return Buffer.from(cache.get(oid));
 }
 
-function installBabylonPredecessorView() {
-  let pinned = new Map(Object.keys(PINS).map(relative => [path.join(ROOT, relative), loadPinned(relative)]));
+function installView(pins) {
+  let pinned = new Map(Object.entries(pins).map(([relative, pin]) => [path.join(ROOT, relative), loadPinned(relative, pin)]));
   const descriptors = new Map();
   const original = { readFileSync: fs.readFileSync, openSync: fs.openSync, closeSync: fs.closeSync };
   function read(target, ...args) {
@@ -69,4 +77,13 @@ function installBabylonPredecessorView() {
   };
 }
 
-module.exports = { installBabylonPredecessorView };
+function installBabylonPredecessorView() { return installView(PINS); }
+function installMirrorStonePredecessorView() { return installView(PRE_MIRROR_STONE); }
+
+function usePreMirrorStoneWriters() {
+  let restore;
+  beforeEach(() => { restore = installMirrorStonePredecessorView(); });
+  afterEach(() => { restore(); });
+}
+
+module.exports = { installBabylonPredecessorView, installMirrorStonePredecessorView, usePreMirrorStoneWriters };

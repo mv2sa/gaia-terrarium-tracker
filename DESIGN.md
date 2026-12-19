@@ -193,7 +193,7 @@ are historical. Current Keeper AI setup/review uses `17-oracle-settings-responsi
 
 ## Empty and error states
 
-Use `renderEmptyState()` for "nothing here yet" and `renderErrorState()` for failures. Empty states explain what will appear and how to get there. Error states should be visually distinct and include a retry action when the operation can be retried.
+Use `renderEmptyState()` for confirmed empty results and `renderErrorState()` for failures. Explain how to get started or retry safely. Distinguish unavailable data from zero and an unconfirmed write from a failed one. Show success only for the requested record and operation; keep pending edits and recovery actions visible until confirmed.
 
 Shared photo captions lead with capture date/time, keeping upload provenance secondary but fully accessible; no filenames appear. Preserve original timestamps and disclose missing timezones; upload time never substitutes for capture time. Missing/invalid capture timestamps remain visible under **Needs timestamp review**. See the [caption contract](docs/features/retained-frontend.md#module-boundary).
 

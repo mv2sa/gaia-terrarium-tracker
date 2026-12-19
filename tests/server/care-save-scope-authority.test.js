@@ -26,7 +26,7 @@ describe('authority baseline save terrarium scope', () => {
     fs.writeFileSync(file('secondary'), JSON.stringify(authority));
     const primaryBefore = state(file('primary'));
     expect(primaryBefore).not.toBeNull();
-    const response = await save({ ...payload, terrarium: 'secondary', temperatureUnit: 'f' });
+    const response = await save({ ...payload, terrarium: 'secondary', temperatureUnit: 'f' }).set('X-Baseline-Revision', authority.context_epoch);
     expect(response.status).toBe(200);
     expect(state(file('secondary'))).not.toBeNull();
     expect(JSON.parse(fs.readFileSync(file('secondary'))).temperatureUnit).toBe('f');

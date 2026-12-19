@@ -9,6 +9,7 @@ const { bioactiveState, mergeBaselineInventory, BIOACTIVE_OFF_NOTICE } = require
 const { createBaselineService } = require('../lib/services/baseline');
 const { createBaselineResidentHelpers } = require('../lib/baseline-residents');
 const { createBaselineRouter } = require('../routes/baseline');
+const { baselineRevision } = require('./helpers/baseline-revision');
 const { createDiagnosticService } = require('../lib/services/diagnostic');
 const { createAtomicBaselinePersistence } = require('../lib/occupancy-persistence');
 const { emptyAuthority } = require('../lib/residentless-creation');
@@ -83,7 +84,8 @@ test.each([true, false])('JSON extension keys cannot pollute prototypes on parti
   const { client, service } = setup(nullable);
   store(nullable ? authority() : { ...inventory, resident: { id: 'r' } });
   const patch = JSON.parse('{"__proto__":{"bioactive_polluted":true},"soil":{"__proto__":{"bioactive_polluted":true},"constructor":{"prototype":{"bioactive_polluted":true}}}}');
-  const result = await client.post('/api/baseline').set('Content-Type', 'application/json').send(JSON.stringify(patch));
+  const result = await client.post('/api/baseline').set('X-Baseline-Revision', await baselineRevision(client))
+    .set('Content-Type', 'application/json').send(JSON.stringify(patch));
   expect({ status: result.status, error: result.body.error }).toEqual({ status: 200, error: undefined });
   const persisted = JSON.parse(fs.readFileSync(tPaths.baselineJsonFile));
   expect(Object.getPrototypeOf(persisted)).toBe(Object.prototype);
@@ -117,17 +119,18 @@ test.each([true, false])('legacy and authority HTTP saves reject malformed value
   }
   store(authority({ bioactive: null }));
   expect((await client.get('/api/baseline')).status).toBe(503);
-  expect((await client.post('/api/baseline').send({ bioactive: true })).status).toBe(503);
+  expect((await client.post('/api/baseline').set('X-Baseline-Revision', 'a'.repeat(64)).send({ bioactive: true })).status).toBe(503);
 });
 
 test.each([true, false])('off/on and partial saves preserve inventory and unknown fields across reloads (nullable=%p)', async nullable => {
   const { client, service } = setup(nullable);
   store(nullable ? authority({ bioactive: true }) : { ...inventory, bioactive: true, resident: { id: 'r', name: 'Resident' } });
-  let result = await client.post('/api/baseline').send({ bioactive: false });
+  let result = await client.post('/api/baseline').set('X-Baseline-Revision', await baselineRevision(client)).send({ bioactive: false });
   expect(result.status).toBe(200);
   for (const [key, value] of Object.entries(inventory)) expect(JSON.parse(fs.readFileSync(tPaths.baselineJsonFile))[key]).toEqual(value);
   for (const text of [BIOACTIVE_OFF_NOTICE, 'oak', 'fern', 'dwarf']) expect(fs.readFileSync(tPaths.baselineFile, 'utf8')).toContain(text);
-  result = await client.post('/api/baseline').send({ soil: { future: { edited: 2 } }, plants: { ground: ['new fern'] } });
+  result = await client.post('/api/baseline').set('X-Baseline-Revision', result.headers['x-baseline-revision'])
+    .send({ soil: { future: { edited: 2 } }, plants: { ground: ['new fern'] } });
   expect(result.status).toBe(200);
   const loaded = (await client.get('/api/baseline')).body;
   const data = nullable ? loaded.data : loaded;
@@ -137,7 +140,7 @@ test.each([true, false])('off/on and partial saves preserve inventory and unknow
   expect(data.cleanup_crew).toEqual(inventory.cleanup_crew);
   expect(data.extension).toEqual(inventory.extension);
   if (nullable) expect(service.readAuthority(tPaths, fs).context_epoch).toBe(contextEpoch(service.readAuthority(tPaths, fs)));
-  expect((await client.post('/api/baseline').send({ bioactive: true })).status).toBe(200);
+  expect((await client.post('/api/baseline').set('X-Baseline-Revision', result.headers['x-baseline-revision']).send({ bioactive: true })).status).toBe(200);
   expect(fs.readFileSync(tPaths.baselineFile, 'utf8')).not.toContain(BIOACTIVE_OFF_NOTICE);
   expect(JSON.parse(fs.readFileSync(tPaths.baselineJsonFile)).plants).toEqual(data.plants);
 });
@@ -152,7 +155,7 @@ test('legacy and restored missing flags stay missing on reads, normalization, mi
   expect((await client.get('/api/baseline')).body.data).not.toHaveProperty('bioactive');
   expect(service.readAuthority(tPaths, fs)).toEqual(restored);
   expect(fs.readFileSync(tPaths.baselineJsonFile)).toEqual(bytes);
-  expect((await client.post('/api/baseline').send({ general_instructions: 'Keep saved' })).status).toBe(200);
+  expect((await client.post('/api/baseline').set('X-Baseline-Revision', restored.context_epoch).send({ general_instructions: 'Keep saved' })).status).toBe(200);
   expect(JSON.parse(fs.readFileSync(tPaths.baselineJsonFile))).not.toHaveProperty('bioactive');
 });
 

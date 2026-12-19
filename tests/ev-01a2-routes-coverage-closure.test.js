@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const request = require('supertest');
 const { createBaselineRouter } = require('../routes/baseline');
+const { contextEpoch } = require('../lib/occupancy-authority');
 const { createTerrariumsRouter } = require('../routes/terrariums');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ev-01a2-routes-'));
@@ -42,10 +43,10 @@ test('nullable baseline save publishes active and residentless authority envelop
   const deps = baselineDeps(baselineService, true);
   const app = client(createBaselineRouter(deps));
   expect((await app.get('/api/baseline')).body).toMatchObject({ outcome: 'active' });
-  expect((await app.post('/api/baseline').send({ resident: { id: 'r', name: 'Updated' } })).status).toBe(200);
+  expect((await app.post('/api/baseline').set('X-Baseline-Revision', contextEpoch(baseline)).send({ resident: { id: 'r', name: 'Updated' } })).status).toBe(200);
   expect(deps.writeBaselineFiles).toHaveBeenCalledWith(tPaths, expect.any(Object), { lockHeld: true, authority: true });
   baselineService.mergeAuthority.mockReturnValueOnce({ authority: { primary_resident_id: null, residents: [] }, envelope: { outcome: 'not_applicable', data: {} } });
-  expect((await app.post('/api/baseline').send({ environment_targets: {} })).status).toBe(200);
+  expect((await app.post('/api/baseline').set('X-Baseline-Revision', contextEpoch(baseline)).send({ environment_targets: {} })).status).toBe(200);
   expect(deps.syncRegistryPrimaryResident).toHaveBeenLastCalledWith(tPaths, null);
 });
 
@@ -66,7 +67,7 @@ test('legacy baseline save preserves provenance only for unchanged resident phot
       side: { overall: 71, generation_source: 'client', oracle_provider: 'forged' }
     }
   }] };
-  const response = await client(createBaselineRouter(baselineDeps())).post('/api/baseline').send(saved);
+  const response = await client(createBaselineRouter(baselineDeps())).post('/api/baseline').set('X-Baseline-Revision', contextEpoch(previous)).send(saved);
   expect(response.status).toBe(200);
   expect(response.body.baseline.residents[0].reference_photo_scores.profile)
     .toMatchObject({ overall: 81, generation_source: 'oracle', oracle_provider: 'provider', safety_outcome: 'pass' });
@@ -82,7 +83,7 @@ test('baseline read and save retain typed authority failures', async () => {
   }
   for (const [code, status] of [['BASELINE_TOPOLOGY_CONFLICT', 409], ['RESIDENT_CONTEXT_AMBIGUOUS', 503], ['RESIDENT_CONTEXT_UNAVAILABLE', 503]]) {
     service.mergeAuthority.mockImplementationOnce(() => { throw Object.assign(new Error('authority'), { code, reason: 'offline' }); });
-    expect((await app.post('/api/baseline').send({ environment_targets: {} })).status).toBe(status);
+    expect((await app.post('/api/baseline').set('X-Baseline-Revision', 'a'.repeat(64)).send({ environment_targets: {} })).status).toBe(status);
   }
 });
 
@@ -94,7 +95,7 @@ test('enabled baseline save awaits repair fence inside the mutation lock', async
     mergeAuthority: () => { events.push('merge'); return { authority: baseline, envelope: { outcome: 'not_applicable', data: baseline } }; }
   }, true);
   deps.withBaselineMutationLock = async (_lock, fn) => { events.push('lock-enter'); await fn(); events.push('lock-exit'); };
-  expect((await client(createBaselineRouter(deps)).post('/api/baseline').send({ bioactive: false })).status).toBe(200);
+  expect((await client(createBaselineRouter(deps)).post('/api/baseline').set('X-Baseline-Revision', contextEpoch(baseline)).send({ bioactive: false })).status).toBe(200);
   expect(events).toEqual(['lock-enter', 'repair-clear', 'merge', 'lock-exit']);
 });
 
@@ -102,7 +103,7 @@ test.each([['LIFECYCLE_REPAIR_PENDING', 409, true], ['LIFECYCLE_LOCK_BUSY', 409,
   ['LIFECYCLE_DURABLE_STATE_CORRUPT', 503, undefined], ['LIFECYCLE_AUTHORITY_UNAVAILABLE', 503, undefined]])(
   'baseline repair failure %s maps to %s', async (code, status, retryable) => {
     const deps = baselineDeps({ assertRepairClear: async () => { throw Object.assign(new Error(code), { code }); } }, true);
-    const response = await client(createBaselineRouter(deps)).post('/api/baseline').send({ bioactive: false });
+    const response = await client(createBaselineRouter(deps)).post('/api/baseline').set('X-Baseline-Revision', 'a'.repeat(64)).send({ bioactive: false });
     expect(response.status).toBe(status);
     expect(response.body.code).toBe(code);
     expect(response.body.retryable).toBe(retryable);

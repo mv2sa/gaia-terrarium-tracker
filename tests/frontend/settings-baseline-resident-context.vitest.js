@@ -183,6 +183,26 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
   });
 
   describe('saveBaseline()', () => {
+    const revision = 'a'.repeat(64);
+    const updated = 'b'.repeat(64);
+    const empty = { resident: null, residents: [], primary_resident_id: null };
+    const envelope = data => ({ outcome: 'not_applicable', data, context: { context_epoch: data.context_epoch } });
+    const reply = (body, version) => ({ ok: true, headers: { get: key => key === 'X-Baseline-Revision' ? version : null }, json: async () => body });
+    async function editDoor(body = envelope({ ...empty, context_epoch: revision })) {
+      const request = vi.fn().mockResolvedValueOnce(reply(body, revision));
+      vi.stubGlobal('fetch', request);
+      await loadBaseline();
+      document.getElementById('enc-door').value = 'Hinged';
+      return request;
+    }
+
+    function expectEdit(request) {
+      expect(request).toHaveBeenNthCalledWith(2, '/api/baseline?terrarium=gaia', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Baseline-Revision': revision },
+        body: JSON.stringify({ enclosure: { door: 'Hinged' } })
+      });
+    }
+
     beforeEach(() => {
       appState.baselineFormTerrarium = 'gaia';
     });
@@ -195,26 +215,28 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
     });
 
     it('reads the legacy nested `.baseline` response shape unchanged and syncs the switcher alias', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({ ok: true, baseline: { resident: { name: 'Gaia', species: 'Abronia graminea' }, residents: [] }, baseline_markdown_status: 'current' })
-      }));
+      const resident = { id: 'r', name: 'Gaia', species: 'Abronia graminea', active: true };
+      const legacy = { resident, residents: [resident], primary_resident_id: resident.id };
+      const request = await editDoor(legacy);
+      const baseline = { ...legacy, enclosure: { door: 'Hinged' } };
+      request.mockResolvedValueOnce(reply({ ok: true, baseline, baseline_markdown_status: 'current' }, updated));
 
       await saveBaseline();
 
-      expect(appState.currentBaseline).toMatchObject({ resident: { name: 'Gaia', species: 'Abronia graminea' } });
+      expectEdit(request);
+      expect(appState.currentBaseline).toEqual(baseline);
       expect(appState.terrariumsRegistry[0]).toMatchObject({ resident: 'Gaia', species: 'Abronia graminea' });
     });
 
     it('unwraps a nullable-cutover save response (`{ outcome, data, context, ok }` spread) and clears the stale switcher alias', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({ outcome: 'not_applicable', data: { resident: null, residents: [], primary_resident_id: null }, context: { context_epoch: 'e3' }, ok: true })
-      }));
+      const request = await editDoor();
+      const baseline = { ...empty, context_epoch: updated, enclosure: { door: 'Hinged' } };
+      request.mockResolvedValueOnce(reply({ ...envelope(baseline), ok: true }, updated));
 
       await saveBaseline();
 
-      expect(appState.currentBaseline).toEqual({ resident: null, residents: [], primary_resident_id: null });
+      expectEdit(request);
+      expect(appState.currentBaseline).toEqual(baseline);
       // The registry's legacy alias must clear immediately -- not stay stale until a full
       // registry refetch -- once the saved authority has no active resident.
       expect(appState.terrariumsRegistry[0]).not.toHaveProperty('resident');
@@ -237,14 +259,17 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
         },
         actions: {}
       });
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      const request = await editDoor();
+      request.mockResolvedValueOnce({
         ok: false,
         status: 503,
         json: () => Promise.resolve({ outcome: 'unavailable', data: null, code: 'RESIDENT_CONTEXT_UNAVAILABLE', reason: 'authority_unavailable' })
-      }));
+      });
 
       await saveBaseline();
 
+      expectEdit(request);
+      expect(document.getElementById('enc-door').value).toBe('Hinged');
       expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Try again'), 'error');
     });
 
@@ -264,14 +289,17 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
         },
         actions: {}
       });
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      const request = await editDoor();
+      request.mockResolvedValueOnce({
         ok: false,
         status: 409,
         json: () => Promise.resolve({ outcome: 'conflict', data: null, code: 'BASELINE_TOPOLOGY_CONFLICT', reason: 'stale_topology' })
-      }));
+      });
 
       await saveBaseline();
 
+      expectEdit(request);
+      expect(document.getElementById('enc-door').value).toBe('Hinged');
       expect(showToast).toHaveBeenCalledWith(expect.stringContaining('no longer matches'), 'error');
     });
 

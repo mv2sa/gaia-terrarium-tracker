@@ -121,6 +121,7 @@ test('an archived resident gains a legacy profile, selected identity-reference m
   await openResidentsCareSettings(page);
   await expect(page.locator('.resident-photo-input')).toHaveCount(0);
   // An ordinary retained Settings save must preserve the historical media reference.
+  await page.locator('#resident-roster [data-resident-field="origin"]').fill('Synthetic origin');
   await page.locator('#btn-save-baseline').click();
   await expect(page.getByText('Enclosure baseline configuration saved successfully!')).toBeVisible();
 

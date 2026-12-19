@@ -6,6 +6,10 @@ const os = require('os');
 const path = require('path');
 const request = require('supertest');
 const { createBaselineRouter } = require('../routes/baseline');
+const { createBaselineService } = require('../lib/services/baseline');
+const { createCareService } = require('../lib/services/care');
+const { emptyAuthority } = require('../lib/residentless-creation');
+const { contextEpoch } = require('../lib/occupancy-authority');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'routes-oracle-baseline-'));
 let tPaths;
 beforeEach(() => {
@@ -31,8 +35,10 @@ function setup(overrides = {}, parseJson = true) {
   return { client: request(app), deps };
 }
 const write = data => fs.writeFileSync(tPaths.baselineJsonFile, JSON.stringify(data));
+const revision = () => contextEpoch(JSON.parse(fs.readFileSync(tPaths.baselineJsonFile)));
+const update = client => client.post('/api/baseline').set('X-Baseline-Revision', revision());
 
-test('reads existing/empty baseline, maps corruption, and retires export and reconciliation', async () => {
+test('reads an existing baseline, refuses missing or corrupt authority, and retires export and reconciliation', async () => {
   const { client, deps } = setup({ normalizeBaselineResidents: data => ({ ...data, normalized: true }), canonicalizeBaselineSchedules: data => ({ ...data, canonical: true }) });
   write({ resident: { name: 'Keeper' } });
   const existing = await client.get('/api/baseline');
@@ -40,9 +46,24 @@ test('reads existing/empty baseline, maps corruption, and retires export and rec
   expect((await client.get('/api/baseline/export')).status).toBe(404);
   for (const route of ['/api/baseline/reconcile', '/api/baseline/reconciliation/accept']) expect((await client.post(route).send({})).status).toBe(404);
   fs.unlinkSync(tPaths.baselineJsonFile);
-  expect((await client.get('/api/baseline')).body).toEqual({ resident: { name: '' }, schedules: {} });
+  const missing = await client.get('/api/baseline');
+  expect(missing.status).toBe(503);
+  expect(missing.body).toMatchObject({ code: 'RESIDENT_CONTEXT_UNAVAILABLE', data: null });
   fs.writeFileSync(tPaths.baselineJsonFile, '{bad');
-  const broken = await client.get('/api/baseline'); expect(broken.status).toBe(500); expect(broken.body.error).toContain('Failed to read baseline:');
+  const broken = await client.get('/api/baseline');
+  expect(broken.status).toBe(503);
+  expect(broken.body).toEqual(missing.body);
+  expect(deps.writeBaselineFiles).not.toHaveBeenCalled();
+  expect(deps.syncRegistryPrimaryResident).not.toHaveBeenCalled();
+});
+
+test('reports and logs an unexpected wire normalization failure', async () => {
+  const failure = new Error('unexpected normalization failure');
+  const { client, deps } = setup({ normalizeBaselineResidents: () => { throw failure; } });
+  write({ resident: { id: 'r' } });
+  const broken = await client.get('/api/baseline');
+  expect(broken.status).toBe(500);
+  expect(broken.body.error).toContain('Failed to read baseline:');
   expect(deps.logger.error).toHaveBeenCalled();
 });
 
@@ -54,10 +75,16 @@ test('saves JSON/Markdown and registry without synthesizing observation rows', a
   expect(fs.readFileSync(tPaths.baselineFile, 'utf8')).toContain('Picasso');
   expect(deps.syncRegistryPrimaryResident).toHaveBeenCalledWith(tPaths, { name: 'Picasso' });
   expect(fs.existsSync(tPaths.observationsDir)).toBe(false);
-  expect((await client.post('/api/baseline').send({ resident: { name: 'After' } })).body.baseline.previous_present).toBe(true);
+  expect((await update(client).send({ resident: { name: 'After' } })).body.baseline.previous_present).toBe(true);
+  const markdown = fs.readFileSync(tPaths.baselineFile);
   fs.writeFileSync(tPaths.baselineJsonFile, '{bad');
-  expect((await client.post('/api/baseline').send({ resident: { name: 'Recovered' } })).status).toBe(200);
-  expect(deps.logger.error).toHaveBeenCalledWith('[baseline] Failed to read previous baseline for change log:', expect.any(SyntaxError));
+  const rejected = await client.post('/api/baseline').send({ resident: { name: 'Recovered' } });
+  expect(rejected.status).toBe(503);
+  expect(rejected.body.code).toBe('RESIDENT_CONTEXT_UNAVAILABLE');
+  expect(fs.readFileSync(tPaths.baselineJsonFile, 'utf8')).toBe('{bad');
+  expect(fs.readFileSync(tPaths.baselineFile)).toEqual(markdown);
+  expect(deps.writeBaselineFiles).toHaveBeenCalledTimes(2);
+  expect(deps.syncRegistryPrimaryResident).toHaveBeenCalledTimes(2);
 });
 
 test.each([{ authoritativeCommitted: true }, { authoritativeCommitted: true, replacementVisible: true }])('continues registry synchronization after a visible durable write failure %j', async flags => {
@@ -73,25 +100,26 @@ test('preserves only matching historical server-held score provenance, never cli
   const { client } = setup();
   const oldScore = { overall: 86, generation_source: 'llm', oracle_provider: { id: 'historical-provider' } };
   write({ primary_resident_id: 'r', resident: { id: 'r' }, residents: [{ id: 'r', photo: 'residents/r/profile.jpg', reference_photos: { head: 'residents/r/head.jpg' }, reference_photo_scores: { profile: oldScore, head: oldScore } }] });
-  let result = await client.post('/api/baseline').send({ primary_resident_id: 'r', residents: [{ id: 'r', photo: 'residents/r/profile.jpg', reference_photos: { head: 'residents/r/head.jpg' }, reference_photo_scores: { profile: { ...oldScore, oracle_provider: { id: 'forged' } }, head: oldScore } }] });
+  let result = await update(client).send({ primary_resident_id: 'r', residents: [{ id: 'r', photo: 'residents/r/profile.jpg', reference_photos: { head: 'residents/r/head.jpg' }, reference_photo_scores: { profile: { ...oldScore, oracle_provider: { id: 'forged' } }, head: oldScore } }] });
   expect(result.status).toBe(200);
   expect(result.body.baseline.residents[0].reference_photo_scores.profile).toEqual(oldScore);
   expect(result.body.baseline.residents[0].reference_photo_scores.head).toEqual(oldScore);
-  result = await client.post('/api/baseline').send({ primary_resident_id: 'r', residents: [{ id: 'r', reference_photo_scores: { head: oldScore } }, { id: 'new', reference_photo_scores: { profile: oldScore } }, { id: 'empty' }] });
+  result = await update(client).send({ primary_resident_id: 'r', residents: [{ id: 'r', reference_photo_scores: { head: oldScore } }, { id: 'new', reference_photo_scores: { profile: oldScore } }, { id: 'empty' }] });
   expect(result.body.baseline.residents[0].reference_photo_scores.head).not.toHaveProperty('generation_source');
   expect(result.body.baseline.residents[1].reference_photo_scores.profile).not.toHaveProperty('oracle_provider');
-  expect(result.body.baseline.residents[2].reference_photo_scores).toEqual({});
-  result = await client.post('/api/baseline').send({ primary_resident_id: 'r', residents: [{ id: 'r', reference_photos: { head: 'residents/r/head.jpg' }, reference_photo_scores: { profile: null, head: oldScore } }] });
+  expect(result.body.baseline.residents[2]).toEqual({ id: 'empty' });
+  result = await update(client).send({ primary_resident_id: 'r', residents: [{ id: 'r', reference_photos: { head: 'residents/r/head.jpg' }, reference_photo_scores: { profile: null, head: oldScore } }] });
   expect(result.body.baseline.residents[0].reference_photo_scores.profile).toEqual({});
   expect(result.body.baseline.residents[0].reference_photo_scores.head).not.toHaveProperty('generation_source');
 });
 
 test('maps absent data, active limit and write failures without fake success', async () => {
+  write({ resident: { id: 'r', species: 'Synthetic' } });
   const absent = await setup({}, false).client.post('/api/baseline'); expect(absent.status).toBe(400); expect(absent.body.error).toBe('Data is required');
-  const limit = await setup({ normalizeBaselineResidents: () => { throw new Error('at most 1 active residents allowed'); } }).client.post('/api/baseline').send({ bioactive: true });
+  const limit = await update(setup({ normalizeBaselineResidents: () => { throw new Error('at most 1 active residents allowed'); } }).client).send({ bioactive: true });
   expect(limit.status).toBe(400); expect(limit.body.error).toBe('at most 1 active residents allowed');
   for (const error of [new Error('markdown failed'), {}]) {
-    const response = await setup({ writeBaselineFiles: () => { throw error; } }).client.post('/api/baseline').send({ bioactive: true });
+    const response = await update(setup({ writeBaselineFiles: () => { throw error; } }).client).send({ bioactive: true });
     expect(response.status).toBe(500); expect(response.body.error).toBe(`Failed to save baseline: ${error.message}`);
   }
 });
@@ -113,7 +141,7 @@ test('legacy sparse baseline writes retain omitted enclosure and environment tar
     primary_resident_id: 'r', enclosure: { dimensions: '18x18x24', custom: 'retained' },
     environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 }, custom: { target: 'retained' } }, bioactive: true });
 
-  const response = await client.post('/api/baseline').send({ bioactive: false });
+  const response = await update(client).send({ bioactive: false });
 
   expect(response.status).toBe(200);
   expect(JSON.parse(fs.readFileSync(tPaths.baselineJsonFile, 'utf8'))).toMatchObject({
@@ -123,48 +151,49 @@ test('legacy sparse baseline writes retain omitted enclosure and environment tar
   });
 });
 
-test('nullable sparse baseline patch leaves omitted enclosure and target fields out of normalization', async () => {
-  const current = { schema_version: 2, primary_resident_id: 'r', residents: [{ id: 'r', active: true, name: 'Resident', species: 'Species' }],
-    enclosure: { dimensions: '18x18x24', custom: 'retained' }, environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 }, custom: { target: 'retained' } } };
-  let written;
-  const { client, deps } = setup({
-    capabilities: { nullable_wire_contract: true },
-    normalizeBaselineEnclosure: jest.fn(value => value),
-    sanitizeEnvironmentTargets: jest.fn(value => value),
-    baselineService: { mergeAuthority: (_paths, _fs, requested) => ({ authority: { ...current, ...requested }, envelope: { data: { ...current, ...requested } } }) },
-    writeBaselineFiles: jest.fn((_paths, value) => { written = value; fs.writeFileSync(tPaths.baselineJsonFile, JSON.stringify(value)); }),
-    syncRegistryPrimaryResident: jest.fn()
-  });
+function setupAuthority() {
+  const current = { ...emptyAuthority('UTC'), bioactive: true, enclosure: { dimensions: '18x18x24', custom: 'retained' },
+    environment_targets: { humidity_day: { min_pct: 55, max_pct: 70 }, custom: { target: 'retained' } } };
+  current.context_epoch = contextEpoch(current);
+  write(current);
+  const helpers = {
+    normalizeBaselineEnclosure: jest.fn(value => ({ ...value, dimensions: value.dimensions.trim() })),
+    sanitizeEnvironmentTargets: jest.fn(createCareService().sanitizeEnvironmentTargets)
+  };
+  return { current, ...setup({ ...helpers, capabilities: { nullable_wire_contract: true }, baselineService: createBaselineService(helpers) }) };
+}
 
-  const response = await client.post('/api/baseline').send({ bioactive: false });
+test('nullable sparse baseline patch leaves omitted enclosure and target fields out of normalization', async () => {
+  const { current, client, deps } = setupAuthority();
+
+  const response = await update(client).send({ bioactive: false });
 
   expect(response.status).toBe(200);
+  const written = JSON.parse(fs.readFileSync(tPaths.baselineJsonFile));
   expect(written).toMatchObject({ enclosure: current.enclosure, environment_targets: current.environment_targets, bioactive: false });
+  expect(response.headers['x-baseline-revision']).toBe(contextEpoch(written));
   expect(deps.normalizeBaselineEnclosure).not.toHaveBeenCalled();
   expect(deps.sanitizeEnvironmentTargets).not.toHaveBeenCalled();
 });
 
 test('nullable baseline patches normalize only explicit enclosure and target fields', async () => {
-  let received;
-  const { client, deps } = setup({
-    capabilities: { nullable_wire_contract: true },
-    normalizeBaselineEnclosure: jest.fn(value => ({ ...value, normalized: true })),
-    sanitizeEnvironmentTargets: jest.fn(value => ({ ...value, normalized: true })),
-    baselineService: { mergeAuthority: (_paths, _fs, data) => {
-      received = data;
-      return { authority: { ...data, primary_resident_id: null, residents: [] }, envelope: { data } };
-    } }
+  const { current, client, deps } = setupAuthority();
+  const response = await client.post('/api/baseline').set('X-Baseline-Revision', current.context_epoch).send({
+    enclosure: { dimensions: ' 20x20x24 ' }, environment_targets: { source: 'keeper', temperature_day: { min_c: '18', max_c: 24.765 } }
   });
 
-  const response = await client.post('/api/baseline').send({ enclosure: { dimensions: '18x18x24' }, environment_targets: { source: 'keeper' } });
-
   expect(response.status).toBe(200);
-  expect(received.enclosure).toEqual({ dimensions: '18x18x24', normalized: true });
-  expect(received.environment_targets).toEqual({ source: 'keeper', normalized: true });
+  const received = JSON.parse(fs.readFileSync(tPaths.baselineJsonFile));
+  expect(received.enclosure).toEqual({ dimensions: '20x20x24', custom: 'retained' });
+  expect(received.environment_targets).toEqual({ ...current.environment_targets, source: 'keeper', temperature_day: { min_c: 18, max_c: 24.77 } });
+  expect(response.body.data).toEqual(received);
   expect(deps.normalizeBaselineEnclosure).toHaveBeenCalledTimes(1);
   expect(deps.sanitizeEnvironmentTargets).toHaveBeenCalledTimes(1);
-  expect((await client.post('/api/baseline').send({ environment_targets: null })).status).toBe(200);
+  expect((await update(client).send({ environment_targets: null })).status).toBe(200);
   expect(deps.sanitizeEnvironmentTargets).toHaveBeenLastCalledWith({});
+  expect(JSON.parse(fs.readFileSync(tPaths.baselineJsonFile)).environment_targets).toMatchObject({
+    temperature_day: { min_c: null, max_c: null }, humidity_day: { min_pct: null, max_pct: null }, custom: current.environment_targets.custom
+  });
 });
 
 test.each([
@@ -174,7 +203,7 @@ test.each([
 ])('maps nullable merge failure %s to %s', async (code, status) => {
   const { client } = setup({ capabilities: { nullable_wire_contract: true },
     baselineService: { mergeAuthority: () => { throw Object.assign(new Error(code), { code, reason: 'fixture' }); } } });
-  const response = await client.post('/api/baseline').send({ bioactive: true });
+  const response = await client.post('/api/baseline').set('X-Baseline-Revision', 'a'.repeat(64)).send({ bioactive: true });
   expect(response.status).toBe(status);
   expect(response.body.code).toBe(code);
 });
@@ -184,8 +213,9 @@ test.each([
   ['LIFECYCLE_LOCK_BUSY', 409],
   ['LIFECYCLE_DURABLE_STATE_CORRUPT', 503]
 ])('maps lifecycle preparation failure %s to %s', async (code, status) => {
+  write({ resident: { id: 'r', species: 'Synthetic' } });
   const { client } = setup({ baselineService: { prepareLegacyBaselineMutation: () => { throw Object.assign(new Error(code), { code }); } } });
-  const response = await client.post('/api/baseline').send({ bioactive: true });
+  const response = await update(client).send({ bioactive: true });
   expect(response.status).toBe(status);
   expect(response.body.code).toBe(code);
 });
@@ -219,7 +249,7 @@ test('creates a missing notes directory and publishes both resident and resident
   expect(published).toMatchObject({ id: 'arbitrary', resident: 'Resident', species: 'Species' });
   expect(mutateRegistryDurably).toHaveBeenCalledTimes(1);
 
-  const empty = await client.post('/api/baseline').send({ resident: null, residents: [], primary_resident_id: null });
+  const empty = await update(client).send({ resident: null, residents: [], primary_resident_id: null });
   expect(empty.status).toBe(200);
   expect(published).toEqual({ id: 'arbitrary' });
   expect(mutateRegistryDurably).toHaveBeenCalledTimes(2);

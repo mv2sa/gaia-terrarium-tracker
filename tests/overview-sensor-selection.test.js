@@ -189,7 +189,7 @@ describe('scoped overview config API', () => {
       readFileSync: target => { if (readErrors.has(target)) throw readErrors.get(target); if (!files.has(target)) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return files.get(target); },
       writeFileSync: (target, value) => files.set(target, value)
     };
-    config = createConfigService({ fs, withConfigDefaults: createCareService().withConfigDefaults,
+    config = createConfigService({ fs, writeDurably: fs.writeFileSync, withConfigDefaults: createCareService().withConfigDefaults,
       getTerrariumPaths: () => { throw new Error('Must use resolved scoped paths'); }, logger: { error: jest.fn() } });
     save = jest.fn(config.saveConfig);
     const app = express(); app.use(express.json());
