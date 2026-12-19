@@ -21,6 +21,113 @@ describe('manual care profiles', () => {
   const singletonJson = path.join(secondaryDir, 'enclosure_baseline.json');
   const singletonMarkdown = path.join(secondaryDir, 'enclosure_baseline.txt');
   const readSingleton = () => request(app).get(singletonUrl).expect(200);
+  test('renaming the first inferred card cannot duplicate its guidance onto a replacement fallback', async () => {
+    const row = { id: 'fern', active: true, species: 'Synthetic' };
+    const bytes = JSON.stringify({ residents: [row], primary_resident_id: row.id, care_sheet: 'Only copy' });
+    fs.writeFileSync(singletonJson, bytes);
+    fs.writeFileSync(singletonMarkdown, 'Before');
+    const read = await readSingleton();
+    const [card] = read.body.care_profiles;
+    const result = await request(app).post(singletonUrl).set('X-Baseline-Revision', read.headers['x-baseline-revision'])
+      .send({ care_profiles: [{ id: card.id, species: 'Different' }] });
+    expect(result.status).toBe(409);
+    expect(fs.readFileSync(singletonJson, 'utf8')).toBe(bytes);
+    expect(fs.readFileSync(singletonMarkdown, 'utf8')).toBe('Before');
+    expect((await readSingleton()).body.care_profiles).toEqual([card]);
+  });
+
+  test('an alias-only sheet edit can change or clear the text without moving a shared assignment', async () => {
+    const rows = ['fern', 'moss'].map(id => ({ id, active: true, species: 'Synthetic' }));
+    fs.writeFileSync(singletonJson, JSON.stringify({ residents: rows, primary_resident_id: 'fern', care_sheet: 'Original' }));
+    const read = await readSingleton();
+    const links = data => data.residents.map(row => row.care_profile_id);
+    for (const care_sheet of ['Changed', '', 'New instructions']) {
+      const before = await readSingleton();
+      const result = await request(app).post(singletonUrl).set('X-Baseline-Revision', before.headers['x-baseline-revision']).send({ care_sheet });
+      expect(result.status).toBe(200);
+      const fresh = await readSingleton();
+      expect(fresh.body.care_sheet).toBe(care_sheet);
+      expect(links(fresh.body)).toEqual(links(read.body));
+      expect(JSON.parse(fs.readFileSync(singletonJson)).residents).toEqual(rows);
+    }
+  });
+
+  test('creating the first sheet cannot silently add a secondary by species in the same save', async () => {
+    const data = { residents: [{ id: 'fern', active: true, species: 'Synthetic' }, { id: 'moss', active: true, species: 'Other' }],
+      primary_resident_id: 'fern' };
+    const bytes = JSON.stringify(data);
+    fs.writeFileSync(singletonJson, bytes);
+    fs.writeFileSync(singletonMarkdown, 'Before');
+    const read = await readSingleton();
+    const edit = { residents: [{ id: 'fern' }, { id: 'moss', species: 'Synthetic' }], care_sheet: 'New primary sheet' };
+    const post = () => request(app).post(singletonUrl).set('X-Baseline-Revision', read.headers['x-baseline-revision']).send(edit);
+    expect((await post()).status).toBe(409);
+    expect(fs.readFileSync(singletonJson, 'utf8')).toBe(bytes);
+    expect(fs.readFileSync(singletonMarkdown, 'utf8')).toBe('Before');
+    edit.residents[1].care_profile_id = '';
+    expect((await post()).status).toBe(200);
+    const fresh = await readSingleton();
+    expect(fresh.body.care_sheet).toBe(edit.care_sheet);
+    expect(fresh.body.residents[1].care_profile_id).toBe('');
+  });
+
+  test.each(['new-card', 'other'])('a first card %s cannot claim an unlinked secondary through a concurrent species edit', async id => {
+    const primary = { id: 'fern', active: true, species: 'Synthetic' };
+    const second = { id: 'moss', active: true, species: 'Other' };
+    const bytes = JSON.stringify({ residents: [primary, second], primary_resident_id: primary.id });
+    fs.writeFileSync(singletonJson, bytes);
+    fs.writeFileSync(singletonMarkdown, 'Before');
+    const read = await readSingleton();
+    const profile = { id, species: 'Other!', care_sheet: 'New instructions' };
+    const edit = { residents: [{ id: primary.id }, { id: second.id, species: profile.species }], care_profiles: [profile] };
+    const post = () => request(app).post(singletonUrl).set('X-Baseline-Revision', read.headers['x-baseline-revision']).send(edit);
+    expect((await post()).status).toBe(409);
+    expect(fs.readFileSync(singletonJson, 'utf8')).toBe(bytes);
+    expect(fs.readFileSync(singletonMarkdown, 'utf8')).toBe('Before');
+    edit.residents[1].care_profile_id = id;
+    expect((await post()).status).toBe(200);
+    const fresh = await readSingleton();
+    expect(fresh.body.care_sheet).toBe('');
+    expect(fresh.body.residents[1].care_profile_id).toBe(id);
+    expect(fs.readFileSync(singletonMarkdown, 'utf8')).toContain(profile.care_sheet);
+  });
+
+  test.each(['join', 'leave'].flatMap(direction => ['first', 'last', 'archived', 'historical', 'empty collection', 'same slug']
+    .map(shape => [direction, shape])))('a secondary cannot %s alias-only guidance by species (%s)', async (direction, shape) => {
+    const primary = { id: 'fern', name: 'Fern', active: true, species: 'Synthetic' };
+    if (shape === 'historical') primary.care_profile_id = 'keeper-42';
+    const other = shape === 'same slug' ? 'Synthetic!' : 'Other';
+    const second = { id: 'moss', name: 'Moss', active: shape !== 'archived', species: direction === 'join' ? other : primary.species };
+    const data = { primary_resident_id: primary.id, residents: ['first', 'same slug'].includes(shape) ? [second, primary] : [primary, second],
+      care_sheet: '    Only primary guidance\r\n' };
+    if (shape === 'empty collection') data.care_profiles = [];
+    const bytes = JSON.stringify(data);
+    fs.writeFileSync(singletonJson, bytes);
+    fs.writeFileSync(singletonMarkdown, 'Original Markdown');
+    const before = await readSingleton();
+    const owner = before.body.resident.care_profile_id;
+    const link = doc => doc.residents.find(row => row.id === second.id).care_profile_id;
+    expect(link(before.body) === owner).toBe(direction === 'leave');
+    const edit = { id: second.id, species: direction === 'join' ? '  SYNTHETIC  ' : other };
+    const post = () => request(app).post(singletonUrl).set('X-Baseline-Revision', before.headers['x-baseline-revision'])
+      .send({ residents: data.residents.map(row => row.id === second.id ? edit : { id: row.id }), enclosure: { door: 'Hinged' } });
+    const refused = await post();
+    expect(refused.status).toBe(409);
+    expect(refused.body.reason).toBe('care_profile_reassignment');
+    expect(fs.readFileSync(singletonJson, 'utf8')).toBe(bytes);
+    expect(fs.readFileSync(singletonMarkdown, 'utf8')).toBe('Original Markdown');
+    expect(link((await readSingleton()).body)).toBe(link(before.body));
+
+    edit.care_profile_id = direction === 'join' && shape !== 'same slug' ? owner : '';
+    const result = await post();
+    expect(result.status).toBe(200);
+    for (const doc of [JSON.parse(fs.readFileSync(singletonJson)), result.body.baseline, (await readSingleton()).body]) {
+      expect(link(doc)).toBe(edit.care_profile_id);
+      expect(doc.care_sheet).toBe(data.care_sheet);
+    }
+    expect(fs.readFileSync(singletonMarkdown, 'utf8')).toContain(data.care_sheet.trim());
+  });
+
   test.each(['primary', 'singleton', 'secondary', 'archived', 'alias only', 'owner changes species', 'resident edit', 'combined edit'])(
     'a species change cannot redirect an inferred %s assignment', async shape => {
       const subject = { id: 'fern', name: 'Fern', active: shape !== 'archived', species: 'Synthetic' };

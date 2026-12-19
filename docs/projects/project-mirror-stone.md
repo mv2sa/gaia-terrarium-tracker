@@ -126,6 +126,12 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   match for an unlinked resident. Eight fixtures reproduced an unrequested switch, including
   resident-only and combined edits. They now refuse that save before publishing either file.
   Choosing the current profile, a different profile or None renders the selection on reload.
+- **PR #87 · Guidance without a profile collection.** The next review exposed two gaps: a
+  secondary could gain the primary's sheet by species, and changing a canonical primary's
+  species could leave its sheet unassigned. Twenty fixtures reproduced those failures. The
+  expanded checks include matching generated IDs, reordered residents, creating and clearing
+  the first sheet, and the first card save. Five browser journeys exercised refusal, retained
+  drafts, explicit sharing or None, and reload in both formats.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

@@ -42,6 +42,10 @@ An unrelated enclosure edit must not create a profile or an assignment.
 If editing the species on a card or resident would silently switch an inferred assignment to
 or from saved guidance, reject the save before writing. Keep the draft and ask for an explicit
 profile choice or None. Check secondary and archived residents as well as the primary.
+When only the primary sheet exists, check the guidance each legacy resident would gain or lose.
+Generated IDs can collide or change with roster order. On either storage format, check the
+primary's saved species before resolving the first card. Changing sheet text alone, including
+clearing it, does not change the assignment.
 
 After Archive replaces the primary, Settings and Markdown can recognize a stale enclosure sheet
 only when the outgoing primary's archived period ends at the start of the replacement's primary

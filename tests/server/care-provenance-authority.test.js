@@ -50,6 +50,37 @@ describe('production authority care provenance', () => {
 
   const card = { id: 'keeper-42', species: 'Gecko', source: 'keeper', care_sheet: 'New instructions' };
   const destination = { id: 'other', species: 'Different', care_sheet: 'Other instructions' };
+  test.each([undefined, null].flatMap(link => ['resident', 'residents', 'with cards', 'saved cards', 'empty collection']
+    .map(shape => [link, shape])))('species edits cannot detach implicit primary guidance (%p, %s)', async (link, shape) => {
+    const initial = seedUnlinked(link);
+    if (shape === 'saved cards') initial.care_profiles = [destination];
+    if (shape === 'empty collection') initial.care_profiles = [];
+    initial.context_epoch = contextEpoch(initial);
+    const bytes = JSON.stringify(initial);
+    fs.writeFileSync(file, bytes);
+    const markdown = path.join(primaryDir, 'enclosure_baseline.txt');
+    fs.writeFileSync(markdown, initial.care_sheet);
+    const edit = { id: 'resident', active: true, species: destination.species };
+    const patch = shape === 'resident' ? { resident: edit } : { residents: [edit] };
+    if (shape === 'with cards') patch.care_profiles = [{ ...card, care_sheet: initial.care_sheet }, destination];
+    const refused = await save(patch);
+    expect(refused.status).toBe(409);
+    expect(refused.body.reason).toBe('care_profile_reassignment');
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    expect(fs.readFileSync(markdown, 'utf8')).toBe(initial.care_sheet);
+    expect((await load()).body.data.care_sheet).toBe(initial.care_sheet);
+
+    edit.care_profile_id = shape.endsWith('cards') ? destination.id : '';
+    const accepted = await save(patch);
+    expect(accepted.status).toBe(200);
+    for (const doc of [JSON.parse(fs.readFileSync(file)), accepted.body.data, (await load()).body.data]) {
+      expect(doc.residents[0]).toMatchObject(edit);
+      expect(doc.care_sheet).toBe(edit.care_profile_id ? destination.care_sheet : '');
+      expect(doc.care_profiles.filter(row => row.care_sheet === initial.care_sheet)).toHaveLength(1);
+    }
+    expect(fs.readFileSync(markdown, 'utf8')).not.toContain(initial.care_sheet);
+  });
+
   test.each([undefined, null])('first card-only edit binds its submitted ID to an implicit primary link %p', async link => {
     seedUnlinked(link);
     const result = await save({ care_profiles: [destination, card] });
