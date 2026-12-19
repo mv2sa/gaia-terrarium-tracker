@@ -29,7 +29,8 @@ const IPV6_TOKEN_RE = new RegExp(
   `(^|[^0-9A-Fa-f:])((?:[0-9a-f]{0,4}:){2,7}(?:${IPV4_CORE}|[0-9a-f]{0,4})(?:%(?:25)?[A-Za-z0-9_-]+(?:\\.\\d+)*)?)(?=$|[^0-9A-Fa-f:.]|(?:\\.(?!\\d)))`,
   'gi'
 );
-const MAC_RE = /(^|[^0-9A-Fa-f])((?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})(?=$|[^0-9A-Fa-f])/gi;
+const MAC_RE = /(^|[^0-9A-Fa-f:])((?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2})(?=$|[^0-9A-Fa-f:])/gi;
+const EXACT_COLON_MAC_RE = /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 const SHELLY_DEVICE_ID_RE = /(^|[^A-Za-z0-9])(shelly[a-z0-9-]*-[0-9a-f]{6,24})(?=$|[^A-Za-z0-9])/gi;
 const KV_VALUE_PATTERN = String.raw`(?:\\"(?:\\\\\\"|\\\\|\\[^"]|[^"\\])*\\"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?!\[REDACTED\]|<REDACTED_[A-Z_]+>)[^\s,;'"\r\n]+)`;
 const SERIAL_OR_DEVICE_KV_RE = new RegExp(`(^|[^A-Za-z0-9])((?:serial|sn|device[_-]?id)(?:["']|\\\\")?\\s*[:=]\\s*${KV_VALUE_PATTERN})`, 'gi');
@@ -37,7 +38,7 @@ const AUTH_HEADER_RE = /(^|[^A-Za-z0-9])((?:Digest|Bearer|Basic)\s+(?!\[REDACTED
 const CREDENTIAL_KV_RE = new RegExp(`(^|[^A-Za-z0-9])((?:password|passwd|passphrase|secret|token|api[_-]?key)(?:["']|\\\\")?\\s*[:=]\\s*${KV_VALUE_PATTERN})`, 'gi');
 const KNOWN_TOKEN_RE = /(^|[^A-Za-z0-9])((?:github_pat|ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z_]{20,}|sk-(?:or-v1-)?[0-9A-Za-z_-]{20,}|AIza[0-9A-Za-z_-]{20,}|sntry[us]_[0-9A-Za-z_.-]{16,})(?=$|[^A-Za-z0-9])/g;
 const POSIX_PRIVATE_PATH_RE = /(^|[^A-Za-z0-9.-])\/(?:home|Users|root|etc|var|tmp|private|opt|mnt|media|srv)\/[^\s"'`,;)]+/g;
-const WINDOWS_PATH_RE = /(^|[^A-Za-z0-9])([A-Za-z]:\\[^\s"'`,;)]+)/g;
+const WINDOWS_PATH_RE = /(^|[^A-Za-z0-9])([A-Za-z]:[\\/][^\s"'`,;)]+)/g;
 const LOCAL_HOST_RE = /(^|[^A-Za-z0-9])([a-z0-9-]+\.local)(?=$|[^A-Za-z0-9])/gi;
 
 function looksLikeIpv6Token(addr) {
@@ -47,17 +48,17 @@ function looksLikeIpv6Token(addr) {
 
 function redactMetadataText(input) {
   let out = String(input ?? '');
-  out = out.replace(POSIX_PRIVATE_PATH_RE, '$1<REDACTED_PATH>');
   out = out.replace(WINDOWS_PATH_RE, '$1<REDACTED_PATH>');
+  out = out.replace(POSIX_PRIVATE_PATH_RE, '$1<REDACTED_PATH>');
   out = out.replace(AUTH_HEADER_RE, '$1[REDACTED]');
   out = out.replace(CREDENTIAL_KV_RE, '$1[REDACTED]');
   out = out.replace(KNOWN_TOKEN_RE, '$1[REDACTED]');
   out = out.replace(SERIAL_OR_DEVICE_KV_RE, '$1<REDACTED_DEVICE_ID>');
   out = out.replace(SHELLY_DEVICE_ID_RE, '$1<REDACTED_DEVICE_ID>');
-  out = out.replace(MAC_RE, '$1<REDACTED_MAC>');
   out = out.replace(IPV6_TOKEN_RE, (full, lead, token) => (
-    looksLikeIpv6Token(token) ? `${lead}<REDACTED_IP>` : full
+    !EXACT_COLON_MAC_RE.test(token) && looksLikeIpv6Token(token) ? `${lead}<REDACTED_IP>` : full
   ));
+  out = out.replace(MAC_RE, '$1<REDACTED_MAC>');
   out = out.replace(IPV4_RE, '<REDACTED_IP>');
   out = out.replace(LOCAL_HOST_RE, '$1<REDACTED_HOST>');
   return out;
@@ -70,7 +71,7 @@ function findSensitiveLeaks(text) {
   const ipv6Re = new RegExp(IPV6_TOKEN_RE.source, 'gi');
   let match;
   while ((match = ipv6Re.exec(source)) !== null) {
-    if (looksLikeIpv6Token(match[2])) {
+    if (!EXACT_COLON_MAC_RE.test(match[2]) && looksLikeIpv6Token(match[2])) {
       leaks.push('ipv6');
       break;
     }

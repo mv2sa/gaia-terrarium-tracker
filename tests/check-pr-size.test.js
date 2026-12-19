@@ -212,6 +212,11 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(redactMetadataText('refs/heads/serial=\\SYNTHETIC_BS_SN')).toBe('refs/heads/<REDACTED_DEVICE_ID>');
     expect(redactMetadataText(`refs/heads/token_${ghpToken}`)).toBe('refs/heads/token_[REDACTED]');
     expect(redactMetadataText('docs/sensor_pi-hub.local.json')).toBe('docs/sensor_<REDACTED_HOST>.json');
+    expect(redactMetadataText('docs/backup_C:/terrariumdata/keeper/notes.jsonl')).toBe('docs/backup_<REDACTED_PATH>');
+    expect(redactMetadataText('docs/backup_C:/Users/marcos/notes.jsonl')).toBe('docs/backup_<REDACTED_PATH>');
+    expect(redactMetadataText('docs/aa:bb:cc:dd:ee:ff:1234:5678.md')).toBe('docs/<REDACTED_IP>.md');
+    expect(redactMetadataText('docs/2001:db8:aa:bb:cc:dd:ee:ff.md')).toBe('docs/<REDACTED_IP>.md');
+    expect(redactMetadataText('docs/aa:bb:cc:dd:ee:ff.md')).toBe('docs/<REDACTED_MAC>.md');
 
     // Normal 40-char commit SHAs and repo-relative paths remain intact
     const sha = '44890e313f778101575b43eb6cbc54677047d775';
@@ -232,7 +237,14 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(combinedText).toContain('4,200 counted changed lines');
     expect(combinedText).not.toMatch(/192\.168\.1\.10|168\.1\.10|fe80::1|2001:db8::1|topsecret|SYNTHETIC_PW|SYNTHETIC_SN|SYNTHETIC_SLASH_PW|aa:bb:cc:dd:ee:ff/);
 
-    // End-to-end CLI JSON & text checks for slash-prefixed secrets and underscore-prefixed tokens
+    // End-to-end CLI JSON & text checks for numstat-normalized Windows paths, MAC-shaped IPv6, slash-prefixed secrets, and underscore tokens
+    const endToEndNumstat = [
+      '1500\t0\tdocs/::ffff:192.168.1.10.md',
+      '1500\t0\tdocs/backup_C:\\terrariumdata\\keeper\\notes.jsonl',
+      '600\t0\tdocs/aa:bb:cc:dd:ee:ff:1234:5678.md',
+      '600\t0\tdocs/2001:db8:aa:bb:cc:dd:ee:ff.md',
+      ''
+    ].join('\0');
     for (const ref of [
       'refs/heads/password=/SYNTHETIC_SECRET',
       'refs/heads/serial=\\SYNTHETIC_BS_SN',
@@ -242,23 +254,23 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
       const cliExit = jest.fn();
       main({
         argv: ['--base', ref, '--head', 'HEAD', '--json'],
-        execImpl: () => '4100\t0\tdocs/::ffff:192.168.1.10.md\0',
+        execImpl: () => endToEndNumstat,
         logger: cliJson,
         exit: cliExit
       });
       expect(cliExit).toHaveBeenCalledWith(0);
-      expect(cliJson.log.mock.calls[0][0]).not.toMatch(/SYNTHETIC_SECRET|SYNTHETIC_BS_SN|ghp_|168\.1\.10/);
+      expect(cliJson.log.mock.calls[0][0]).not.toMatch(/SYNTHETIC_SECRET|SYNTHETIC_BS_SN|ghp_|168\.1\.10|terrariumdata|1234:5678|2001:db8/);
 
       const cliText = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
       const cliTextExit = jest.fn();
       main({
         argv: ['--base', ref, '--head', 'HEAD'],
-        execImpl: () => '4100\t0\tdocs/::ffff:192.168.1.10.md\0',
+        execImpl: () => endToEndNumstat,
         logger: cliText,
         exit: cliTextExit
       });
       expect(cliTextExit).toHaveBeenCalledWith(0);
-      expect(cliText.warn.mock.calls.flat().join('\n')).not.toMatch(/SYNTHETIC_SECRET|SYNTHETIC_BS_SN|ghp_|168\.1\.10/);
+      expect(cliText.warn.mock.calls.flat().join('\n')).not.toMatch(/SYNTHETIC_SECRET|SYNTHETIC_BS_SN|ghp_|168\.1\.10|terrariumdata|1234:5678|2001:db8/);
     }
 
     // Leak canary detects every sensitive category including IPv4-tailed IPv6, slash/backslash values, and underscore tokens
@@ -285,6 +297,9 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(findSensitiveLeaks(JSON.stringify({ file: 'docs/password="a\\"b".md' }))).toContain('credential');
     expect(findSensitiveLeaks('/home/marcos/notes.jsonl')).toContain('local-path');
     expect(findSensitiveLeaks('docs/backup_C:\\Users\\marcos\\notes.jsonl')).toContain('local-path');
+    expect(findSensitiveLeaks('docs/backup_C:/terrariumdata/keeper/notes.jsonl')).toContain('local-path');
+    expect(findSensitiveLeaks('docs/aa:bb:cc:dd:ee:ff:1234:5678.md')).toContain('ipv6');
+    expect(findSensitiveLeaks('docs/2001:db8:aa:bb:cc:dd:ee:ff.md')).toContain('ipv6');
     expect(findSensitiveLeaks('docs/sensor_pi-hub.local.json')).toContain('local-host');
     expect(() => assertNoSensitiveLeaks('leaked 192.168.1.10')).toThrow(/Refused to emit unredacted/);
 
