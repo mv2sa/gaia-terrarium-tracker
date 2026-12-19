@@ -702,6 +702,54 @@ test('an older full profile projection cannot materialize defaults over an untou
   expect(saved().care_profiles).toEqual([sibling, { ...editable, common_name: 'Updated' }]);
 });
 
+test.each([
+  ['roster', null, ['old']],
+  ['singleton', null, ['old']],
+  ['empty collection', null, ['old']],
+  ['earlier same species', { species: 'Synthetic', care_profile_id: 'separate' }, ['separate', 'old']],
+  ['earlier slug collision', { species: 'Old' }, ['old-2', 'old']],
+  ['shared link', { species: 'Synthetic', care_profile_id: 'old' }, ['old', 'old']],
+  ['archived first', { species: 'Former species', active: false, care_profile_id: 'old' }, ['old', 'old']]
+])(
+  'legacy first profile save keeps the historical ID and guidance (%s)', async (shape, earlier, links) => {
+    const initial = aliasFixture(false, 'linked');
+    delete initial.care_profiles;
+    if (shape === 'singleton') {
+      delete initial.residents;
+      delete initial.primary_resident_id;
+    }
+    if (shape === 'empty collection') initial.care_profiles = [];
+    if (earlier) initial.residents.unshift({ id: 'another', ...earlier });
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+    const { http } = setup(false);
+    const read = await http.get(url).expect(200);
+    expect(saved()).toEqual(initial);
+    const id = read.body.resident.care_profile_id;
+    const text = '    First edit  \n\nKeep the indentation.\n';
+    const result = await http.post(url).set(revision, read.headers['x-baseline-revision']).send({
+      care_profiles: [{ id, care_sheet: text }], care_sheet: text
+    });
+    expect(result.status).toBe(200);
+    expect(id).toBe('old');
+    expect(read.body.care_profiles.find(row => row.id === id).care_sheet).toBe(initial.care_sheet);
+    const fresh = await setup(false).http.get(url).expect(200);
+    expect(fresh.headers['x-baseline-revision']).toBe(result.headers['x-baseline-revision']);
+    for (const doc of [saved(), result.body.baseline, fresh.body]) {
+      expect(doc.resident.care_profile_id).toBe('old');
+      expect(doc.care_sheet).toBe(text);
+      expect(doc.care_profiles.filter(row => row.id === 'old')).toMatchObject([{ species: 'Synthetic', care_sheet: text }]);
+    }
+    expect(saved().residents).toEqual(initial.residents);
+    expect(saved().care_profiles).toHaveLength(1);
+    expect(read.body.residents.map(row => row.care_profile_id)).toEqual(links);
+    expect(fresh.body.residents.map(row => row.care_profile_id)).toEqual(links);
+    const siblings = links.filter(link => link !== 'old').map(link => ({ id: link, care_sheet: '' }));
+    expect(fresh.body.care_profiles.filter(row => row.id !== 'old')).toMatchObject(siblings);
+    const markdown = fs.readFileSync(paths.baselineFile, 'utf8');
+    expect(markdown).toContain(`<untrusted_care_sheet>\n${text.trim()}\n</untrusted_care_sheet>`);
+    expect(markdown).not.toContain(initial.care_sheet);
+  });
+
 test('editing a displayed legacy alias profile keeps its inferred identity', async () => {
   const resident = { id: 'r', species: 'Synthetic', active: true };
   fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({ resident, care_sheet: 'Original' }));

@@ -26,9 +26,10 @@ unlinking a resident while echoing the original alias and a blank profile. A she
 linked profile with its metadata intact and detaches citations for changed text. Refuse two
 different edits to the same sheet in one request.
 
-An imported roster can have primary guidance without a profile collection. Show the existing
-profile ID when present. If the primary has no saved link, the first profile save includes the
-displayed card and its ID. For older card-only submissions, resolve a unique match against the
+An imported roster can have primary guidance without a profile collection. Resolve existing links
+before generating IDs from species. The initial read, edit and reload use the same historical ID,
+even when another resident appears first. If the primary has no saved link, the first profile save
+includes the displayed card and its ID. For older card-only submissions, resolve a unique match against the
 primary's **saved** species. Refuse ambiguous ownership. An explicit None is not a missing link.
 An unrelated enclosure edit must not create a profile or an assignment.
 

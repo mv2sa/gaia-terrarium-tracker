@@ -87,6 +87,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   The browser now sends the card's actual ID with the first edit. Tests cover missing and custom
   links, another Settings save, simultaneous reassignment or clearing, and ambiguous submissions.
   They compare the saved roster, profile, alias, fresh read and generated Markdown.
+- **PR #87 · Legacy profile links.** The legacy reader generated a species ID in place of a saved
+  profile link, causing a 409 on the first edit. Seven read/save/reload fixtures now cover the
+  roster and singleton formats, an empty profile list, same-species and ID collisions, shared
+  links and an archived resident listed before the primary. Each checks the stored ID and text
+  and the resulting Markdown.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After
