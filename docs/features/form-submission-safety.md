@@ -12,11 +12,20 @@ collecting edits and targeting actions. Reserve active and archived IDs before g
 ones. When older versions could have conflated two IDs, prompt for review of historical notes and
 measurements. Never redistribute records by matching names.
 
+Resolve a saved primary ID against the original roster **before** generating any display IDs.
+Carry that row and its own metadata through Settings, the registry, the enclosure manifest and
+Markdown. A colliding display name must not change which animal owns the care sheet. If an edit
+cannot be tied to its original resident, refuse it until the Owner resolves the IDs. Do not
+rewrite historical IDs to reconcile a display collision.
+
 For detach, the displayed resident ID must match the stored ID on the same row. A generated
 ID can also displace the displayed ID of a later resident. Neither projection authorizes a
 write, even if both residents share the profile. Count references by the original resident ID.
 When a stored profile ID is projected differently, refuse edits, assignment, detach and deletion
 through the ambiguous ID. This is distinct from creating a first card where none was stored.
+On canonical records, only the validated roster defines profile usage. Active and archived
+residents count; an old display copy cannot keep a former assignment alive after reassignment.
+Legacy records still require checking the singleton and any inferred links.
 
 Changing the primary resident's assignment derives the legacy care-sheet alias from the selected
 profile. Choosing None clears that alias. If the alias holds the only copy, keep it with its former

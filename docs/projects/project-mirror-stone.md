@@ -167,6 +167,14 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   and confirmation version. Six browser journeys covered both sides of a collision, retirement,
   a lone projection, a changed roster during confirmation and a valid detach. The five rejected
   actions left both files intact. A reload verified each result without a second DELETE.
+- **PR #87 · Owner checkpoint after round 23.** Return to Draft for one correction. Bind an
+  unambiguous primary by stored ID before display normalization; refuse ambiguous edits until
+  the Owner repairs the IDs. A collision had selected the wrong resident for an enclosure save
+  and copied the wrong sheet during a profile edit. The regression matrix checks both orders,
+  stored fields, registry, manifest, Markdown, receipt and reload. Canonical profile usage now
+  comes from the roster alone: a stale display alias cannot block deleting the previous profile,
+  but each real active or retired sharer still counts. See `tests/server/care-profiles.test.js`
+  and `tests/server/care-provenance-authority.test.js`.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

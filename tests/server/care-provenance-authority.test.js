@@ -90,6 +90,66 @@ describe('production authority care provenance', () => {
     expect(JSON.parse(fs.readFileSync(file)).care_profiles).toEqual(data.care_profiles);
   });
 
+  test.each(['alias', 'roster', 'already stale', 'unrelated alias', 'alias without ID'])(
+    'canonical deletion checks the authoritative roster after reassignment (%s)', async mode => {
+      seed();
+      const data = JSON.parse(fs.readFileSync(file));
+      data.resident = { ...data.residents[0], extra: { keep: true } };
+      if (mode === 'unrelated alias') data.resident.id = 'former';
+      if (mode === 'alias without ID') delete data.resident.id;
+      data.care_profiles.push(destination);
+      const changed = { ...data.residents[0], care_profile_id: destination.id };
+      if (mode !== 'alias' && mode !== 'roster') {
+        data.residents[0] = changed;
+        data.care_sheet = destination.care_sheet;
+      }
+      data.context_epoch = contextEpoch(data);
+      fs.writeFileSync(file, JSON.stringify(data));
+      const result = await save(mode === 'alias' ? { resident: changed } : mode === 'roster' ? { residents: [changed] } : { bioactive: true });
+      expect(result.status).toBe(200);
+      const assigned = (await load().expect(200)).body.data;
+      expect(assigned.resident.care_profile_id).toBe(destination.id);
+      const remove = (id, context_epoch) => request(app).delete(`/api/care-profiles/${id}?terrarium=primary`).send({ confirmed: true, context_epoch });
+      const before = fs.readFileSync(file);
+      expect((await remove(destination.id, assigned.context_epoch)).body.code).toBe('CARE_PROFILE_IN_USE');
+      expect((await remove('profile', data.context_epoch)).body.code).toBe('CARE_PROFILE_EPOCH_CONFLICT');
+      expect(fs.readFileSync(file)).toEqual(before);
+      const deletion = await remove('profile', assigned.context_epoch);
+      expect(deletion.status).toBe(200);
+      const disk = JSON.parse(fs.readFileSync(file));
+      const fresh = (await load().expect(200)).body.data;
+      for (const doc of [disk, fresh]) {
+        expect(doc.residents).toEqual([changed]);
+        expect(doc.periods).toEqual(data.periods);
+        expect(doc.care_profiles).toEqual([destination]);
+        expect(doc.care_sheet).toBe(destination.care_sheet);
+        expect(doc.context_epoch).toBe(deletion.body.context_epoch);
+      }
+      expect(fresh.resident.care_profile_id).toBe(destination.id);
+      expect(disk.resident.extra).toEqual({ keep: true });
+      const text = fs.readFileSync(path.join(primaryDir, 'enclosure_baseline.txt'), 'utf8');
+      expect(text).toContain(destination.care_sheet);
+      expect(text).not.toContain(sheet);
+    });
+
+  test.each([true, false])('a real canonical sharer still blocks deletion despite a stale alias (active=%s)', async active => {
+    seed();
+    const data = JSON.parse(fs.readFileSync(file));
+    data.resident = { ...data.residents[0] };
+    data.residents[0].care_profile_id = destination.id;
+    data.residents.push({ ...data.resident, id: 'sharer', active });
+    data.periods[0].primary = true;
+    data.periods.push({ resident_id: 'sharer', start_at: '2026-01-01T00:00:00Z', end_at: active ? null : '2026-01-02T00:00:00Z' });
+    data.care_profiles.push(destination);
+    data.context_epoch = contextEpoch(data);
+    fs.writeFileSync(file, JSON.stringify(data));
+    const result = await request(app).delete('/api/care-profiles/profile?terrarium=primary')
+      .send({ confirmed: true, context_epoch: (await load().expect(200)).body.data.context_epoch });
+    expect(result.status).toBe(409);
+    expect(result.body).toMatchObject({ code: 'CARE_PROFILE_IN_USE', resident_ids: ['sharer'], reference_count: 1 });
+    expect(JSON.parse(fs.readFileSync(file))).toEqual(data);
+  });
+
   test('score edits can retain only the saved attribution for the same photo', async () => {
     seed();
     const initial = JSON.parse(fs.readFileSync(file));

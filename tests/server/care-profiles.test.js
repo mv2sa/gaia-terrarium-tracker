@@ -351,6 +351,72 @@ describe('manual care profiles', () => {
     care_sheet: 'Only copy of the primary guidance'
   });
 
+  const primaryCases = ['stored ID', 'matching alias', 'historical ID'].flatMap(binding =>
+    ['historical first', 'historical last'].flatMap(order => ['enclosure', 'profile', 'alias', 'secondary'].map(edit => [binding, order, edit])));
+  test.each(primaryCases)('primary guidance follows the %s through a slug collision (%s, %s)', async (binding, order, edit) => {
+    const data = pair();
+    const [fern, moss] = data.residents;
+    fern.keeper_data = { original: 'Historical' };
+    moss.keeper_data = { original: 'Current' };
+    const primary = binding === 'historical ID' ? fern : moss;
+    const other = primary === fern ? moss : fern;
+    if (binding === 'matching alias') data.resident = { id: primary.id, care_overrides: { handling_notes: 'Primary only' } };
+    else data.primary_resident_id = primary.id;
+    if (order === 'historical last') data.residents.reverse();
+    for (const profile of data.care_profiles) profile.care_sheet = `Instructions for ${profile.species}`;
+    data.care_sheet = `Instructions for ${primary.species}`;
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const before = (await load().expect(200)).body;
+    const edited = `Updated for ${primary.species}`;
+    const expected = ['profile', 'alias'].includes(edit) ? edited : data.care_sheet;
+    const result = await save({
+      enclosure: { enclosure: { door: 'Hinged' } },
+      profile: { care_profiles: [{ id: primary.care_profile_id, care_sheet: edited }] },
+      alias: { care_sheet: edited },
+      secondary: { care_profiles: [{ id: other.care_profile_id, care_sheet: 'Secondary only' }] }
+    }[edit]);
+    expect(result.status).toBe(200);
+    const disk = JSON.parse(fs.readFileSync(baselineFile));
+    expect(disk.residents).toEqual(data.residents);
+    expect(disk.resident).toEqual(data.resident);
+    expect(disk.primary_resident_id).toBe(data.primary_resident_id);
+    expect(disk.care_sheet).toBe(expected);
+    expect(disk.care_profiles.find(card => card.id === primary.care_profile_id).care_sheet).toBe(expected);
+    expect(disk.care_profiles.find(card => card.id === other.care_profile_id).care_sheet)
+      .toBe(edit === 'secondary' ? 'Secondary only' : `Instructions for ${other.species}`);
+    const registry = JSON.parse(fs.readFileSync(path.join(process.env.NOTES_DIR, 'terrariums.json')));
+    const manifest = JSON.parse(fs.readFileSync(path.join(primaryDir, 'terrarium.json')));
+    for (const entry of [registry.terrariums.find(row => row.id === 'primary'), manifest]) {
+      expect(entry).toMatchObject({ resident: primary.name, species: primary.species });
+    }
+    const md = fs.readFileSync(markdownFile, 'utf8');
+    const [first, rest] = md.split('##Additional residents##');
+    expect(first).toContain(`Name: ${primary.name}`);
+    expect(rest).toContain(`###${other.name}###`);
+    expect(md).toContain(`##${primary.name} Care Sheet##`);
+    expect(md.split('<untrusted_care_sheet>\n')[1].split('\n</untrusted_care_sheet>')[0]).toBe(expected);
+    const fresh = (await load().expect(200)).body;
+    expect(before.care_sheet).toBe(data.care_sheet);
+    for (const doc of [before, result.body.baseline, fresh]) {
+      expect(doc.resident).toMatchObject({ name: primary.name, care_profile_id: primary.care_profile_id, keeper_data: primary.keeper_data });
+      expect(doc.residents.find(row => row.id === doc.primary_resident_id).name).toBe(primary.name);
+      expect(doc.residents.map(row => row.keeper_data)).toEqual(data.residents.map(row => row.keeper_data));
+    }
+    expect(fresh.care_sheet).toBe(expected);
+    expect(result.body.baseline.care_sheet).toBe(expected);
+  });
+
+  test.each(['roster', 'primary alias'])('a projected %s edit fails before changing the registry or files', async mode => {
+    const data = { ...pair(), primary_resident_id: 'fern' };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const shown = (await load().expect(200)).body;
+    const before = sourceSnapshot();
+    const patch = mode === 'roster' ? { residents: shown.residents } : { resident: { id: shown.resident.id, name: 'Changed' } };
+    const result = await save({ ...patch, enclosure: { door: 'Do not apply' } });
+    expect(result.status).toBe(409);
+    expect(sourceSnapshot()).toEqual(before);
+  });
+
   test.each(['collision', 'shared', 'retired', 'suffix', 'no collision', 'singleton', 'implicit', 'chain'])(
     'a projected ID cannot authorize legacy detach (%s)', async kind => {
       const data = pair();
