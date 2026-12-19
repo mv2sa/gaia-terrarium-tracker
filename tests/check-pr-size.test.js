@@ -206,6 +206,9 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(redactMetadataText('Digest username="admin", nonce="abc"')).toBe('[REDACTED]');
     expect(redactMetadataText('docs/password="a\\"b".md')).toBe('[REDACTED]');
     expect(redactMetadataText('docs/password="prefix SYNTHETIC_PRIVATE_TAIL.md')).toBe('[REDACTED]');
+    expect(redactMetadataText('docs/password=[REDACTED]SYNTHETIC_PRIVATE_TAIL.md')).toBe('[REDACTED]');
+    expect(redactMetadataText('docs/Digest [REDACTED]SYNTHETIC_AUTH_TAIL.md')).toBe('[REDACTED]');
+    expect(redactMetadataText('docs/serial=<REDACTED_DEVICE_ID>SYNTHETIC_SN_TAIL.md')).toBe('<REDACTED_DEVICE_ID>');
     expect(redactMetadataText("docs/serial='prefix SYNTHETIC_PRIVATE_SN.md")).toBe('<REDACTED_DEVICE_ID>');
     expect(redactMetadataText('refs/heads/password=/SYNTHETIC_SECRET')).toBe('[REDACTED]');
     expect(redactMetadataText('refs/heads/password=\\SYNTHETIC_BS')).toBe('[REDACTED]');
@@ -216,6 +219,9 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(redactMetadataText('docs/backup_C:/terrariumdata/keeper/notes.jsonl')).toBe('<REDACTED_PATH>');
     expect(redactMetadataText('docs/backup_C:\\Users\\SYNTHETIC First\\private-notes.jsonl')).toBe('<REDACTED_PATH>');
     expect(redactMetadataText('docs/backup_/home/SYNTHETIC First/private-notes.jsonl')).toBe('<REDACTED_PATH>');
+    expect(redactMetadataText('docs/backup_/data/SYNTHETIC_KEEPER/private-notes.jsonl')).toBe('<REDACTED_PATH>');
+    expect(redactMetadataText('docs/backup_/run/SYNTHETIC_RUN/secret.sock')).toBe('<REDACTED_PATH>');
+    expect(redactMetadataText('docs/backup_/workspace/SYNTHETIC_WS/notes.jsonl')).toBe('<REDACTED_PATH>');
     expect(redactMetadataText('docs/aa:bb:cc:dd:ee:ff:1234:5678.md')).toBe('<REDACTED_IP>');
     expect(redactMetadataText('docs/2001:db8:aa:bb:cc:dd:ee:ff.md')).toBe('<REDACTED_IP>');
     expect(redactMetadataText('docs/2001:db8:1:2:3:4:5::.md')).toBe('<REDACTED_IP>');
@@ -241,19 +247,19 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(combinedText).toContain('4,200 counted changed lines');
     expect(combinedText).not.toMatch(/192\.168\.1\.10|168\.1\.10|fe80::1|2001:db8::1|topsecret|SYNTHETIC_PW|SYNTHETIC_SN|SYNTHETIC_SLASH_PW|aa:bb:cc:dd:ee:ff/);
 
-    // End-to-end CLI JSON & text checks for numstat paths (7-group compressed IPv6, whitespace paths, unclosed whitespace quotes, escaped quotes)
+    // End-to-end CLI JSON & text checks for numstat paths (placeholder-prefix spoofing, unlisted absolute roots, 7-group IPv6, whitespace paths)
     const endToEndNumstat = [
-      '700\t0\tdocs/::ffff:192.168.1.10.md',
-      '700\t0\tdocs/backup_C:\\Users\\SYNTHETIC First\\private-notes.jsonl',
-      '700\t0\tdocs/backup_/home/SYNTHETIC First/posix-notes.jsonl',
-      '600\t0\tdocs/2001:db8:1:2:3:4:5::.md',
-      '600\t0\tdocs/fe80:1:2:3:4:5:6::%eth0.md',
-      '400\t0\tdocs/password="prefix SYNTHETIC_PRIVATE_TAIL.md',
-      "400\t0\tdocs/serial='prefix SYNTHETIC_PRIVATE_SN.md",
-      '400\t0\tdocs/password="a\\"SYNTHETIC_TAIL_PW".md',
+      '700\t0\tdocs/password=[REDACTED]SYNTHETIC_PRIVATE_TAIL.md',
+      '700\t0\tdocs/Digest [REDACTED]SYNTHETIC_AUTH_TAIL.md',
+      '700\t0\tdocs/serial=<REDACTED_DEVICE_ID>SYNTHETIC_SN_TAIL.md',
+      '700\t0\tdocs/backup_/data/SYNTHETIC_KEEPER/private-notes.jsonl',
+      '600\t0\tdocs/backup_/run/SYNTHETIC_RUN/secret.sock',
+      '600\t0\tdocs/backup_/workspace/SYNTHETIC_WS/notes.jsonl',
+      '400\t0\tdocs/2001:db8:1:2:3:4:5::.md',
+      '400\t0\tdocs/backup_C:\\Users\\SYNTHETIC First\\private-notes.jsonl',
       ''
     ].join('\0');
-    const forbiddenOutputRe = /SYNTHETIC_SECRET|SYNTHETIC_BS_SN|SYNTHETIC_TAIL_PW|SYNTHETIC_PRIVATE_TAIL|SYNTHETIC_PRIVATE_SN|SYNTHETIC First|private-notes|posix-notes|ghp_|168\.1\.10|2001:db8|fe80:1:2/;
+    const forbiddenOutputRe = /SYNTHETIC_SECRET|SYNTHETIC_BS_SN|SYNTHETIC_PRIVATE_TAIL|SYNTHETIC_AUTH_TAIL|SYNTHETIC_SN_TAIL|SYNTHETIC_KEEPER|SYNTHETIC_RUN|SYNTHETIC_WS|SYNTHETIC First|private-notes|secret\.sock|ghp_|2001:db8/;
     for (const ref of [
       'refs/heads/password=/SYNTHETIC_SECRET',
       'refs/heads/serial=\\SYNTHETIC_BS_SN',
@@ -308,7 +314,13 @@ describe('check-pr-size (advisory 4,000-line PR soft limit)', () => {
     expect(findSensitiveLeaks('docs/password="SYNTHETIC_PW".md')).toContain('credential');
     expect(findSensitiveLeaks(JSON.stringify({ file: 'docs/password="SYNTHETIC_PW".md' }))).toContain('credential');
     expect(findSensitiveLeaks(JSON.stringify({ file: 'docs/password="a\\"b".md' }))).toContain('credential');
+    expect(findSensitiveLeaks('docs/password=[REDACTED]SYNTHETIC_PRIVATE_TAIL.md')).toContain('credential');
+    expect(findSensitiveLeaks('docs/Digest [REDACTED]SYNTHETIC_AUTH_TAIL.md')).toContain('auth-header');
+    expect(findSensitiveLeaks('docs/serial=<REDACTED_DEVICE_ID>SYNTHETIC_SN_TAIL.md')).toContain('device-id');
     expect(findSensitiveLeaks('/home/marcos/notes.jsonl')).toContain('local-path');
+    expect(findSensitiveLeaks('docs/backup_/data/SYNTHETIC_KEEPER/private-notes.jsonl')).toContain('local-path');
+    expect(findSensitiveLeaks('docs/backup_/run/SYNTHETIC_RUN/secret.sock')).toContain('local-path');
+    expect(findSensitiveLeaks('docs/backup_/workspace/SYNTHETIC_WS/notes.jsonl')).toContain('local-path');
     expect(findSensitiveLeaks('docs/backup_/home/SYNTHETIC First/notes.jsonl')).toContain('local-path');
     expect(findSensitiveLeaks('docs/backup_C:\\Users\\SYNTHETIC First\\notes.jsonl')).toContain('local-path');
     expect(findSensitiveLeaks('docs/backup_C:/terrariumdata/keeper/notes.jsonl')).toContain('local-path');

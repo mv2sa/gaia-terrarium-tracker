@@ -32,13 +32,12 @@ const IPV6_TOKEN_RE = new RegExp(
 const MAC_RE = /(^|[^0-9A-Fa-f:])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?=$|[^0-9A-Fa-f:])/i;
 const EXACT_COLON_MAC_RE = /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 const SHELLY_DEVICE_ID_RE = /(^|[^A-Za-z0-9])shelly[a-z0-9-]*-[0-9a-f]{6,24}(?=$|[^A-Za-z0-9])/i;
-const UNREDACTED_VALUE_LOOKAHEAD = '(?!\\[REDACTED\\]|<REDACTED_[A-Z_]+>|["\']\\[REDACTED\\]["\']|["\']<REDACTED_[A-Z_]+>["\'])\\S';
-const SERIAL_OR_DEVICE_KV_RE = new RegExp(`(^|[^A-Za-z0-9])(?:serial|sn|device[_-]?id)(?:["']|\\\\")?\\s*[:=]\\s*${UNREDACTED_VALUE_LOOKAHEAD}`, 'i');
-const AUTH_HEADER_RE = /(^|[^A-Za-z0-9])(?:Digest|Bearer|Basic)\s+(?!\[REDACTED\])\S/i;
-const CREDENTIAL_KV_RE = new RegExp(`(^|[^A-Za-z0-9])(?:password|passwd|passphrase|secret|token|api[_-]?key)(?:["']|\\\\")?\\s*[:=]\\s*${UNREDACTED_VALUE_LOOKAHEAD}`, 'i');
+const SERIAL_OR_DEVICE_KV_RE = /(^|[^A-Za-z0-9])(?:serial|sn|device[_-]?id)(?:["']|\\")?\s*[:=]\s*\S/i;
+const AUTH_HEADER_RE = /(^|[^A-Za-z0-9])(?:Digest|Bearer|Basic)\s+\S/i;
+const CREDENTIAL_KV_RE = /(^|[^A-Za-z0-9])(?:password|passwd|passphrase|secret|token|api[_-]?key)(?:["']|\\")?\s*[:=]\s*\S/i;
 const KNOWN_TOKEN_RE = /(^|[^A-Za-z0-9])(?:(?:github_pat|ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z_]{20,}|sk-(?:or-v1-)?[0-9A-Za-z_-]{20,}|AIza[0-9A-Za-z_-]{20,}|sntry[us]_[0-9A-Za-z_.-]{16,})(?=$|[^A-Za-z0-9])/;
-const POSIX_PRIVATE_PATH_RE = /(^|[^A-Za-z0-9.-])\/(?:home|Users|root|etc|var|tmp|private|opt|mnt|media|srv)\/[^\r\n]+/;
-const WINDOWS_PATH_RE = /(^|[^A-Za-z0-9])[A-Za-z]:[\\/][^\r\n]+/;
+const POSIX_ABSOLUTE_PATH_RE = /(^|[^A-Za-z0-9.-])\/{1,2}[^\s/"'\\]+\/[^\r\n]+|(^|["'(=])\/[^\s/"'\\]+/;
+const WINDOWS_PATH_RE = /(^|[^A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\)[^\r\n]+/;
 const LOCAL_HOST_RE = /(^|[^A-Za-z0-9])[a-z0-9-]+\.local(?=$|[^A-Za-z0-9])/i;
 
 function looksLikeIpv6Token(addr) {
@@ -62,7 +61,7 @@ function findSensitiveLeaks(text) {
   if (SHELLY_DEVICE_ID_RE.test(source) || SERIAL_OR_DEVICE_KV_RE.test(source)) leaks.push('device-id');
   if (AUTH_HEADER_RE.test(source)) leaks.push('auth-header');
   if (CREDENTIAL_KV_RE.test(source) || KNOWN_TOKEN_RE.test(source)) leaks.push('credential');
-  if (WINDOWS_PATH_RE.test(source) || POSIX_PRIVATE_PATH_RE.test(source)) leaks.push('local-path');
+  if (WINDOWS_PATH_RE.test(source) || POSIX_ABSOLUTE_PATH_RE.test(source)) leaks.push('local-path');
   if (LOCAL_HOST_RE.test(source)) leaks.push('local-host');
   return [...new Set(leaks)];
 }
@@ -75,8 +74,8 @@ function redactMetadataText(input) {
   const leaks = findSensitiveLeaks(text);
   if (leaks.length === 0) return text;
   if (leaks.includes('credential') || leaks.includes('auth-header')) return '[REDACTED]';
-  if (leaks.includes('local-path')) return '<REDACTED_PATH>';
   if (leaks.includes('device-id')) return '<REDACTED_DEVICE_ID>';
+  if (leaks.includes('local-path')) return '<REDACTED_PATH>';
   if (leaks.includes('ipv6') || leaks.includes('ipv4')) return '<REDACTED_IP>';
   if (leaks.includes('mac')) return '<REDACTED_MAC>';
   return '<REDACTED_HOST>';
