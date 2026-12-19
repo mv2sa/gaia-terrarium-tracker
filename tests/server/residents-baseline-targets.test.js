@@ -39,6 +39,9 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
 
   describe('Multi-Terrarium Support', () => {
     const url = '/api/baseline?terrarium=primary';
+    const baselineFile = path.join(primaryDir, 'enclosure_baseline.json');
+    const originalBaseline = fs.readFileSync(baselineFile);
+    beforeEach(() => fs.writeFileSync(baselineFile, originalBaseline));
     const save = async data => request(app).post(url).set('X-Baseline-Revision', await baselineRevision(request(app), url)).send(data);
     const slotCases = ['profile', 'head', 'body', 'side'].flatMap(slot =>
       ['singleton', 'alias', 'roster', 'secondary', 'canonical', 'canonical alias'].map(shape => [shape, slot]));
@@ -233,6 +236,62 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       const saved = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
       expect(saved.primary_resident_id).toBe('safe');
       expect(saved.resident.name).toBe('Safe');
+    });
+
+    it.each(['legacy', 'canonical'])('keeps a partial %s humidity value when splitting a single band', async format => {
+      const humidity = { min_pct: 61.875, source: 'original', detail: { keep: true } };
+      const initial = { resident: null, residents: [], primary_resident_id: null, environment_targets: { humidity } };
+      const data = format === 'legacy' ? initial : createOccupancyAuthority({ baseline: initial, installationTimezone: 'UTC' });
+      fs.writeFileSync(baselineFile, JSON.stringify(data));
+      const humidity_night = { min_pct: 65, max_pct: 85 };
+      expect((await save({ environment_targets: { humidity_night } })).status).toBe(200);
+      const stored = JSON.parse(fs.readFileSync(baselineFile)).environment_targets;
+      expect(stored.humidity_day).toEqual({ min_pct: humidity.min_pct, max_pct: null });
+      expect(stored.humidity_night).toEqual(humidity_night);
+      expect(stored.humidity).toEqual({ ...humidity, ...humidity_night });
+    });
+
+    const humidityCases = ['legacy', 'canonical'].flatMap(format =>
+      ['night only', 'clear day', 'missing day', 'missing night', 'incomplete day', 'legacy only', 'both'].map(edit => [format, edit]));
+    it.each(humidityCases)('%s humidity metadata stays with its own group (%s)', async (format, edit) => {
+      const day = { min_pct: 60, max_pct: 80 };
+      const night = { min_pct: 72.625, max_pct: 90 };
+      const updated = { min_pct: 0, max_pct: 85 };
+      const cleared = { min_pct: null, max_pct: null };
+      const targets = {
+        humidity: { ...day, source: 'legacy', detail: { legacy: true }, alias_only: 1 },
+        humidity_day: { ...day, source: 'day', detail: { day: true }, day_only: 2 },
+        humidity_night: { ...night, source: 'night', detail: { night: true }, night_only: 3 },
+        temperature_day: { min_c: 18.376, max_c: 23.497, source: 'temperature' }, source: 'keeper'
+      };
+      if (edit === 'missing day') delete targets.humidity_day;
+      if (edit === 'missing night') delete targets.humidity_night;
+      if (edit === 'incomplete day') delete targets.humidity_day.max_pct;
+      const patch = {
+        'night only': { humidity_night: updated }, 'clear day': { humidity_day: null },
+        'missing day': { humidity_night: updated }, 'missing night': { humidity_day: updated },
+        'incomplete day': { humidity_night: updated }, 'legacy only': { humidity: updated },
+        both: { humidity_day: updated, humidity_night: null }
+      }[edit];
+      const expectedDay = { 'clear day': cleared, 'missing night': updated, 'legacy only': updated, both: updated }[edit] || day;
+      const expectedNight = { 'clear day': night, 'missing night': day, both: cleared }[edit] || updated;
+      const alias = ['clear day', 'incomplete day'].includes(edit) ? expectedNight : expectedDay;
+      const expected = { ...targets, humidity: { ...targets.humidity, ...alias },
+        humidity_day: edit === 'incomplete day' ? targets.humidity_day : { ...targets.humidity_day, ...expectedDay },
+        humidity_night: { ...targets.humidity_night, ...expectedNight } };
+      const baseline = { resident: null, residents: [], primary_resident_id: null, environment_targets: targets };
+      const initial = format === 'legacy' ? baseline : createOccupancyAuthority({ baseline, installationTimezone: 'UTC' });
+      fs.writeFileSync(baselineFile, JSON.stringify(initial));
+      const result = await save({ environment_targets: patch });
+      expect(result.status).toBe(200);
+      expect(JSON.parse(fs.readFileSync(baselineFile)).environment_targets).toEqual(expected);
+      const fresh = await request(app).get(url).expect(200);
+      for (const data of [result.body.baseline, fresh.body]) {
+        expect(data.environment_targets.humidity).toEqual(expected.humidity);
+        expect(data.environment_targets.humidity_night).toEqual(expected.humidity_night);
+      }
+      expect((await save({ enclosure: { door: 'Sliding' } })).status).toBe(200);
+      expect(JSON.parse(fs.readFileSync(baselineFile)).environment_targets).toEqual(expected);
     });
 
     it('should save distinct humidity_day/humidity_night ranges and derive the legacy humidity field for Markdown/back-compat', async () => {

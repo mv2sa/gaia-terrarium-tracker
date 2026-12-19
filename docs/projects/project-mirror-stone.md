@@ -142,6 +142,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   Regression cases check all four slots, the singleton and primary aliases, other residents,
   orphaned assessments, same-path reattachment, and competing revisions. See
   `tests/server/residents-baseline-targets.test.js` and `tests/server/care-provenance-authority.test.js`.
+- **PR #87 · Humidity metadata.** A night-only edit could replace the legacy range's source
+  with the daytime source. Ten regressions reproduced metadata crossing between groups or a
+  partial range becoming the alias. Both storage formats now derive only the numeric pair and
+  retain each group's own metadata. Browser checks saved a night-only edit and cleared the day
+  range, verifying the stored JSON, receipt and fresh read after each save.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

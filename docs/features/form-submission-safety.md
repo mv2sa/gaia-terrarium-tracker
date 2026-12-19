@@ -178,6 +178,9 @@ stand-in for missing evidence. Stored temperature targets remain Celsius.
 Care-profile edits follow the same bounds, units and ordering as enclosure targets. Send both
 endpoints of each edited range or clear both. An invalid range rejects the whole request before
 publication. Omitted groups retain their stored precision and any incomplete historical evidence.
+For enclosure humidity, the compatibility range uses the complete daytime pair, falling back
+to nighttime. Copy only endpoints between groups. The source and other metadata stay with
+their own day, night or legacy range, including when splitting a single historical band.
 Sending a literal `null` for a profile range clears both endpoints even when the previous read
 displayed an incomplete stored range as empty. Returning the unchanged read does not clear it.
 
