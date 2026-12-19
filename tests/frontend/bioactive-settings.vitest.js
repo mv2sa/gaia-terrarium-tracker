@@ -190,6 +190,24 @@ describe('Settings save contract', () => {
     expect(unlink.care_profiles[0].care_sheet).toBe('Updated');
   });
 
+  it.each([undefined, 'keeper--42', ''])('an assignment alone includes the displayed card once and respects primary link %p', link => {
+    const primary = { id: 'first', species: 'Synthetic', active: true, care_profile_id: link };
+    const second = { id: 'second', species: 'Synthetic', active: true, care_profile_id: '' };
+    const saved = { resident: primary, primary_resident_id: primary.id, residents: [second, primary], care_sheet: '  Keep\r\nthis.\r\n' };
+    const card = { id: link || 'primary-care', species: primary.species, source: 'keeper', care_sheet: '  Keep\nthis.\n' };
+    const resident = { ...primary, care_profile_id: link ?? card.id };
+    const before = { ...saved, resident, residents: [second, resident], care_profiles: [card] };
+    const edit = { ...before, residents: [{ ...second, care_profile_id: card.id }, resident] };
+    const patch = baselinePatch({ saved, before }, edit);
+    expect(patch.care_profiles).toEqual([{ ...card, care_sheet: saved.care_sheet }]);
+    expect(patch.residents).toEqual([{ id: second.id, active: true, care_profile_id: card.id },
+      { id: primary.id, active: true, ...(link == null ? { care_profile_id: card.id } : {}) }]);
+    const rename = baselinePatch({ saved, before }, { ...before, residents: [{ ...second, name: 'Changed' }, resident] });
+    expect(rename).not.toHaveProperty('care_profiles');
+    const unknown = baselinePatch({ saved, before }, { ...before, residents: [{ ...second, care_profile_id: 'missing' }, resident] });
+    expect(unknown).not.toHaveProperty('care_profiles');
+  });
+
   it('reports conflicting schedule IDs at load and refuses the save without entering uncertain recovery', async () => {
     const conflict = { ok: false, status: 409, json: async () => ({ code: 'BASELINE_SCHEDULE_AMBIGUOUS' }) };
     const mock = vi.fn().mockResolvedValue(conflict);

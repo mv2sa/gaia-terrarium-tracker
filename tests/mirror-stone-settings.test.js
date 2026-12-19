@@ -888,6 +888,26 @@ test.each([
     expect(markdown).not.toContain(initial.care_sheet);
   });
 
+test('legacy roster can share an unchanged card offered by the original read without linking unknown IDs', async () => {
+  const first = { id: 'first', species: 'Synthetic', active: true };
+  const second = { id: 'second', species: 'Synthetic', active: true, care_profile_id: '' };
+  const initial = { residents: [first, second], primary_resident_id: first.id, care_sheet: '    Exact guidance  \r\n' };
+  fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+  const { http } = setup(false);
+  const read = await http.get(url).expect(200);
+  const selected = read.body.care_profiles[0].id;
+  const assign = care_profile_id => http.post(url).set(revision, read.headers['x-baseline-revision']).send({
+    residents: [{ id: first.id, active: true }, { id: second.id, active: true, care_profile_id }]
+  });
+  expect((await assign('missing')).status).toBe(409);
+  expect(saved()).toEqual(initial);
+  expect((await assign(selected)).status).toBe(200);
+  expect(saved().care_profiles).toMatchObject([{ id: selected, species: first.species, care_sheet: initial.care_sheet }]);
+  const fresh = await setup(false).http.get(url).expect(200);
+  expect(fresh.body.residents.map(row => row.care_profile_id)).toEqual([selected, selected]);
+  expect(fresh.body.care_sheet).toBe(initial.care_sheet);
+});
+
 test('editing a displayed legacy alias profile keeps its inferred identity', async () => {
   const resident = { id: 'r', species: 'Synthetic', active: true };
   fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({ resident, care_sheet: 'Original' }));

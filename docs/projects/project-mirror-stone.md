@@ -107,6 +107,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   while leaving a dangling link. Both storage modes now check the merged roster before deriving
   display profiles. Tests cover primary, single-resident, secondary and archived edits, duplicate
   and malformed IDs, selecting a newly submitted profile, explicit None and legacy import.
+- **PR #87 · Sharing an inferred profile.** Assigning an unchanged card to a second resident
+  reproduced a 409 in the browser and on a legacy roster. The browser includes the displayed
+  card on the first assignment; the legacy reader resolves only cards in its original projection.
+  The two-resident regression checks the request, both links on disk, exact guidance including
+  line endings, occupancy history and a fresh page load. Unknown destinations still fail.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

@@ -34,6 +34,8 @@ before generating IDs from species. The initial read, edit and reload use the sa
 even when another resident appears first. If the primary has no saved link, the first profile save
 includes the displayed card and its ID. For older card-only submissions, resolve a unique match against the
 primary's **saved** species. Refuse ambiguous ownership. An explicit None is not a missing link.
+Assigning an inferred card to another resident also saves that card, even when its text is
+unchanged. Use only a choice offered by the original read and retain the original line endings.
 An unrelated enclosure edit must not create a profile or an assignment.
 
 After Archive replaces the primary, Settings and Markdown can recognize a stale enclosure sheet

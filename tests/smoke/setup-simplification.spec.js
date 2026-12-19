@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect, getSmokeNotesDir } = require('./smoke-server-fixture');
 const { seedTrendsWorkspace } = require('./trends-loading-helpers');
-const { contextEpoch } = require('../../lib/occupancy-authority');
+const { contextEpoch, createOccupancyAuthority } = require('../../lib/occupancy-authority');
 
 const oldId = 'smoke-enclosure';
 const getOldFile = () => path.join(getSmokeNotesDir(), oldId, 'enclosure_baseline.json');
@@ -81,6 +81,37 @@ test('first edit of inferred care guidance without a saved link updates the rend
 
 test('first edit of inferred care guidance retains a custom historical profile ID', async ({ page, request }) => {
   await editInferredGuidance(page, request, 'custom-keeper-42');
+});
+
+test('assigning the unchanged inferred profile to a second resident saves both links and the original sheet', async ({ page, request }) => {
+  seedTrendsWorkspace();
+  const baseline = JSON.parse(fs.readFileSync(getOldFile(), 'utf8'));
+  delete baseline.care_profiles;
+  const primary = baseline.residents[0];
+  delete primary.care_profile_id;
+  baseline.care_sheet = '    Original guidance  \r\n\r\nKeep both lines.\r\n';
+  baseline.residents.push({ id: 'second', name: 'Second', species: primary.species, active: true, care_profile_id: '' });
+  baseline.periods.push({ resident_id: 'second', start_at: '2021-01-01T00:00:00.000Z', end_at: null });
+  const original = createOccupancyAuthority({ baseline, installationTimezone: 'Etc/UTC' });
+  fs.writeFileSync(getOldFile(), JSON.stringify(original));
+  await page.route('**/api/sensors/**', route => route.fulfill({ json: { probes: [], channels: [] } }));
+  await page.goto(`/?terrarium=${oldId}&tab=tab-settings&settings=residents-care`, { waitUntil: 'domcontentloaded' });
+  const select = page.locator('[data-resident-id="second"] [data-resident-field="care_profile_id"]');
+  await expect(select).toHaveValue('');
+  await select.selectOption('primary-care');
+  const sent = page.waitForRequest(r => r.url().includes('/api/baseline?') && r.method() === 'POST');
+  await save(page);
+  const expected = [{ id: 'primary-care', species: primary.species, care_sheet: original.care_sheet, source: 'keeper' }];
+  expect((await sent).postDataJSON().care_profiles).toMatchObject(expected);
+  for (const doc of [JSON.parse(fs.readFileSync(getOldFile(), 'utf8')), await saved(request, oldId)]) {
+    expect(doc.care_profiles).toMatchObject(expected);
+    expect(doc.care_sheet).toBe(original.care_sheet);
+    expect(doc.residents.map(row => [row.id, row.care_profile_id])).toEqual([[primary.id, 'primary-care'], ['second', 'primary-care']]);
+    expect(doc.periods).toEqual(original.periods);
+  }
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(select).toHaveValue('primary-care');
+  await expect(page.locator('[data-care-profile-field="care_sheet"]')).toHaveValue(original.care_sheet.replaceAll('\r\n', '\n'));
 });
 
 test('a health-note edit submits only that override and preserves the others on disk and reload', async ({ page, request }) => {
