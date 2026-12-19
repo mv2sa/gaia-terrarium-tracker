@@ -92,6 +92,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   roster and singleton formats, an empty profile list, same-species and ID collisions, shared
   links and an archived resident listed before the primary. Each checks the stored ID and text
   and the resulting Markdown.
+- **PR #87 · Partial resident edits.** A rename could drop diet and origin when the old record
+  had no ID. The first edit now binds the ID from the original read; a foreign ID cannot replace
+  the record. A health-note-only edit also erased other overrides in both storage modes. Regressions
+  exercise the roster and single-resident requests, individual clears, nested extensions, saved
+  JSON, Markdown, stale revisions and fresh reads.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

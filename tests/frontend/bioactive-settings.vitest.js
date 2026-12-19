@@ -360,7 +360,7 @@ describe('Settings save contract', () => {
   });
 
   it('keeps nested override and profile metadata while saving a new profile', async () => {
-    const resident = { id: 'r', active: true, species: 'Synthetic', care_overrides: { future: 'retained', health_notes: 'Before' } };
+    const resident = { id: 'r', active: true, species: 'Synthetic', care_overrides: { future: 'retained', health_notes: 'Before', handling_notes: 'Gentle' } };
     const existing = { id: 'p', species: 'Synthetic', notes: ['retained'] };
     let text = 'Before';
     const profiles = [existing];
@@ -370,13 +370,14 @@ describe('Settings save contract', () => {
     const mock = await load({ resident, primary_resident_id: 'r', residents: [resident], care_profiles: [existing] });
     text = 'After';
     profiles.push({ id: 'new', species: 'Other' });
-    const updated = { ...resident, care_overrides: { future: 'retained', health_notes: 'After' } };
+    const updated = { ...resident, care_overrides: { ...resident.care_overrides, health_notes: 'After' } };
     mock.mockResolvedValue(response({ ok: true, baseline: { resident: updated, primary_resident_id: 'r', residents: [updated], care_profiles: profiles } }, next));
     await baseline.saveBaseline();
     const submitted = JSON.parse(mock.mock.calls[0][1].body);
-    expect(submitted.residents[0].care_overrides).toEqual({ future: 'retained', health_notes: 'After' });
+    expect(submitted.residents[0].care_overrides).toEqual({ health_notes: 'After' });
     expect(submitted.care_profiles).toEqual([profiles[1]]);
     expect(appState.currentBaseline.care_profiles).toEqual(profiles);
+    expect(appState.currentBaseline.resident.care_overrides).toEqual({ future: 'retained', health_notes: 'After', handling_notes: 'Gentle' });
   });
 
   it('checks an interrupted uncommitted save before retrying the original revision', async () => {

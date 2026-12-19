@@ -17,6 +17,63 @@ describe('manual care profiles', () => {
   const revision = async () => (await load().expect(200)).headers['x-baseline-revision'];
   const save = async data => request(app).post('/api/baseline?terrarium=primary').set('X-Baseline-Revision', await revision()).send(data);
 
+  const singletonUrl = '/api/baseline?terrarium=secondary';
+  const singletonJson = path.join(secondaryDir, 'enclosure_baseline.json');
+  const singletonMarkdown = path.join(secondaryDir, 'enclosure_baseline.txt');
+  const readSingleton = () => request(app).get(singletonUrl).expect(200);
+  test('a name-only legacy edit without an ID retains the original identity and unedited fields', async () => {
+    const original = { name: 'Fern One', species: 'Synthetic', diet: 'One\nTwo', origin: '  Rescue  ' };
+    fs.writeFileSync(singletonJson, JSON.stringify({ resident: original }));
+    const before = await readSingleton();
+    const originalId = before.body.resident.id;
+    await request(app).post(singletonUrl).set('X-Baseline-Revision', before.headers['x-baseline-revision'])
+      .send({ resident: { name: 'New name' }, primary_resident_id: originalId }).expect(200);
+    expect(JSON.parse(fs.readFileSync(singletonJson)).resident).toEqual({ ...original, id: originalId, name: 'New name' });
+    expect((await readSingleton()).body.resident).toMatchObject({ id: originalId, name: 'New name', diet: ['One', 'Two'], origin: 'Rescue' });
+  });
+
+  test.each(['resident', 'residents'])('first %s edit of an ID-less singleton merges onto its original record', async key => {
+    const original = { name: 'Fern One', species: 'Synthetic', origin: 'Rescue', diet: ['Original diet'],
+      identity_notes: 'Keep identity', extra: { keep: true }, care_overrides: { diet: ['Extra food'],
+        handling_notes: '  Gentle  ', health_notes: 'Before', extension: { keep: 1 } } };
+    fs.writeFileSync(singletonJson, JSON.stringify({ resident: original, care_sheet: 'Original sheet' }));
+    const before = await readSingleton();
+    const id = before.body.resident.id;
+    expect(id).toBe('fern-one');
+    expect(JSON.parse(fs.readFileSync(singletonJson)).resident).toEqual(original);
+    const post = row => request(app).post(singletonUrl)
+      .set('X-Baseline-Revision', before.headers['x-baseline-revision']).send({ [key]: key === 'resident' ? row : [row] });
+    const edit = { id, name: 'New name', species: original.species, care_overrides: { health_notes: ' After ' } };
+    const result = await post(edit);
+    expect(result.status).toBe(200);
+    const stored = JSON.parse(fs.readFileSync(singletonJson));
+    const expected = { ...original, id, name: edit.name, care_overrides: { ...original.care_overrides, health_notes: 'After' } };
+    expect(stored.resident).toEqual(expected);
+    expect(stored.care_sheet).toBe('Original sheet');
+    const fresh = await readSingleton();
+    for (const data of [result.body.baseline, fresh.body]) {
+      expect(data.resident).toMatchObject({ ...expected, care_overrides: { ...expected.care_overrides, handling_notes: 'Gentle' } });
+      expect(data.residents[0].id).toBe(id);
+    }
+    const markdown = fs.readFileSync(singletonMarkdown, 'utf8');
+    for (const text of ['New name', 'Original diet', 'Extra food', 'After', 'Rescue', 'Original sheet']) expect(markdown).toContain(text);
+    expect((await post({ ...edit, name: 'Stale name' })).status).toBe(409);
+    expect(JSON.parse(fs.readFileSync(singletonJson))).toEqual(stored);
+  });
+
+  test.each(['resident', 'residents'])('a foreign %s ID cannot replace an ID-less singleton', async key => {
+    const original = { name: 'Fern One', species: 'Synthetic', origin: 'Rescue', diet: ['Original diet'] };
+    fs.writeFileSync(singletonJson, JSON.stringify({ resident: original }));
+    fs.writeFileSync(singletonMarkdown, 'Original Markdown');
+    const foreign = { id: 'another', name: 'Another', species: 'Synthetic' };
+    const result = await request(app).post(singletonUrl).set('X-Baseline-Revision', (await readSingleton()).headers['x-baseline-revision'])
+      .send({ [key]: key === 'resident' ? foreign : [foreign] });
+    expect(result.status).toBe(409);
+    expect(result.body.code).toBe('BASELINE_TOPOLOGY_CONFLICT');
+    expect(JSON.parse(fs.readFileSync(singletonJson))).toEqual({ resident: original });
+    expect(fs.readFileSync(singletonMarkdown, 'utf8')).toBe('Original Markdown');
+  });
+
   function sourceSnapshot() {
     const files = [];
     function visit(dir) {

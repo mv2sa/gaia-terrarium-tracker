@@ -58,7 +58,7 @@ function changedResidents(saved, before, draft) {
     if (!source || !initial) return row;
     const edits = changedFields(initial, row);
     if (edits.care_overrides) {
-      edits.care_overrides = { ...source.care_overrides, ...changedFields(initial.care_overrides, edits.care_overrides) };
+      edits.care_overrides = changedFields(initial.care_overrides, edits.care_overrides);
     }
     return { id: row.id, active: row.active, ...edits };
   });

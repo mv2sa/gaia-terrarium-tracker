@@ -403,6 +403,38 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     }
   });
 
+  test.each(['resident', 'residents'])('%s health-note edits preserve omitted overrides and allow individual clears', async key => {
+    const initial = aliasFixture(current, 'linked');
+    const overrides = { diet: ['Supplement', 'Second food'], handling_notes: 'Handle briefly',
+      temperament_notes: 'Shy', health_notes: 'Before', future: { retained: true } };
+    initial.residents[0].care_overrides = overrides;
+    if (current) initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+    const { http } = setup(current);
+    const patch = care_overrides => key === 'resident' ? { resident: { id: 'r', care_overrides } }
+      : { residents: [{ id: 'r', active: true, care_overrides }] };
+    const invalid = await update(http, patch([]));
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.code).toBe('BASELINE_CARE_OVERRIDES_INVALID');
+    expect(saved()).toEqual(initial);
+    const result = await update(http, patch({ health_notes: 'After' }));
+    expect(result.status).toBe(200);
+    const expected = { ...overrides, health_notes: 'After' };
+    const fresh = await setup(current).http.get(url).expect(200);
+    for (const doc of [saved(), result.body.data || result.body.baseline, current ? fresh.body.data : fresh.body]) {
+      expect(doc.residents[0].care_overrides).toEqual(expected);
+    }
+    expect((current ? fresh.body.data : fresh.body).resident.care_overrides).toEqual(expected);
+    const markdown = fs.readFileSync(paths.baselineFile, 'utf8');
+    for (const text of ['Supplement', 'Handle briefly', 'Shy', 'After']) expect(markdown).toContain(text);
+    expect((await update(http, patch({}))).status).toBe(200);
+    expect(saved().residents[0].care_overrides).toEqual(expected);
+    expect((await update(http, patch({ diet: [], handling_notes: '' }))).status).toBe(200);
+    expect(saved().residents[0].care_overrides).toEqual({ ...expected, diet: [], handling_notes: '' });
+    expect((await update(http, patch({ future: { added: true } }))).status).toBe(200);
+    expect(saved().residents[0].care_overrides.future).toEqual({ retained: true, added: true });
+  });
+
   test('resident-only changes preserve hidden nested fields, schedules and pending attribution', async () => {
     const resident = { id: 'r', name: 'Before', active: true, species: 'Synthetic', origin: '   old   ', care_profile_id: '',
       care_overrides: { nested: { untouched: true } }, future: { keep: 1 } };

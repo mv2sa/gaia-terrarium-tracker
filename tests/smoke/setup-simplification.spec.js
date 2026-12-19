@@ -83,6 +83,30 @@ test('first edit of inferred care guidance retains a custom historical profile I
   await editInferredGuidance(page, request, 'custom-keeper-42');
 });
 
+test('a health-note edit submits only that override and preserves the others on disk and reload', async ({ page, request }) => {
+  seedTrendsWorkspace();
+  const original = JSON.parse(fs.readFileSync(getOldFile(), 'utf8'));
+  const overrides = { diet: ['Supplement'], health_notes: 'Before', handling_notes: '  Gentle  ',
+    temperament_notes: 'Shy', future: { untouched: true } };
+  original.residents[0].care_overrides = overrides;
+  original.context_epoch = contextEpoch(original);
+  fs.writeFileSync(getOldFile(), JSON.stringify(original));
+  await page.route('**/api/sensors/**', route => route.fulfill({ json: { probes: [], channels: [] } }));
+  await page.goto(`/?terrarium=${oldId}&tab=tab-settings&settings=residents-care`, { waitUntil: 'domcontentloaded' });
+  const notes = page.locator('[data-resident-field="override_health_notes"]');
+  await expect(notes).toHaveValue('Before');
+  await notes.fill('Updated');
+  const sent = page.waitForRequest(r => r.url().includes('/api/baseline?') && r.method() === 'POST');
+  await save(page);
+  expect((await sent).postDataJSON().residents[0].care_overrides).toEqual({ health_notes: 'Updated' });
+  const expected = { ...overrides, health_notes: 'Updated' };
+  expect(JSON.parse(fs.readFileSync(getOldFile(), 'utf8')).residents[0].care_overrides).toEqual(expected);
+  expect((await saved(request, oldId)).resident.care_overrides).toEqual(expected);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(notes).toHaveValue('Updated');
+  await expect(page.locator('[data-resident-field="override_diet"]')).toHaveValue('Supplement');
+});
+
 test('delayed Settings receipt protects submitted dimensions and unlocks the next draft', async ({ page, request }) => {
   seedTrendsWorkspace();
   await page.goto(`/?terrarium=${oldId}&tab=tab-settings&settings=environmental-setup&section=settings-hardware-section`, { waitUntil: 'networkidle' });

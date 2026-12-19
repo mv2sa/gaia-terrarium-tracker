@@ -89,6 +89,11 @@ existing baseline. Invalid requests cannot replace the roster or clear unrelated
 Generate Markdown from the active roster and linked care profiles even when the stored JSON omits
 display aliases. A partial edit must neither persist those aliases nor invent a primary resident.
 
+For older records with one resident and no saved ID, use the ID from the original read even when
+renaming that resident. Merge onto the stored record, preserving omitted fields. Send individual
+care overrides as an object containing the changed keys. An empty object changes nothing; clear
+one note with an empty string or the diet override with an empty list.
+
 Every client updating an existing baseline must read `GET /api/baseline` for that enclosure and
 send its `X-Baseline-Revision` response header unchanged on `POST /api/baseline`. Send only the
 intended edits. A missing revision returns 428 `BASELINE_REVISION_REQUIRED`; the server compares
