@@ -84,6 +84,9 @@ The project index is generated from that metadata.
 - For complex work, establish a dependency-aware plan before implementation. Parallelize only
   independent ownership areas and keep one integration owner for shared contracts and composition
   roots.
+- Target `< 4,000` changed lines per PR (`additions + deletions`, tests included; lockfiles and
+  generated outputs excluded) and split larger work during planning; document rare unsplittable
+  exceptions in the PR description.
 - Classify adjacent findings as must-fix now or follow-up. Do not silently expand scope.
 - Add focused tests for changed logic. Use existing package scripts and the smallest relevant
   validation first; pre-commit and CI are the executable source of truth for the full blocking

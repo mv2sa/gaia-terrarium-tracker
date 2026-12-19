@@ -29,6 +29,10 @@ Gaia uses the shared `@mv2sa` label taxonomy and reusable governance workflows d
   issue (never applied to owner/team/bots; auto-clears on link or maintainer label removal).
 - **`needs:remove-media`**: advisory flag when stray images, recordings, or logs are committed
   outside allowed asset prefixes (attach review captures in the PR description instead).
+- **`needs:split`**: advisory flag when a non-draft PR exceeds the 4,000-line soft limit
+  (`additions + deletions`, tests included; lockfiles and generated outputs excluded). Never blocks
+  `mv2sa/review-gate`; auto-clears if trimmed back to `<= 4,000` lines, or a maintainer removes the
+  label to acknowledge a rare unsplittable exception.
 - **`mv2sa/review-gate`**: fail-closed, SHA-bound Commit Status published exclusively by
   `pr-intake.yml` (`pr-review.yml` dispatches `pr-intake.yml` via `workflow_dispatch` so all gate
   writes serialize through one concurrency group). Passes only when `review:approved` is valid for
@@ -60,8 +64,8 @@ _To accept this approach, apply `human:tradeoff-approved` (clears `human:tradeof
 ## Agent and automation authority rules
 
 - **Owner-only labels:** Automated workflows and local agents must **never** add `human:reviewed` or
-  `human:tradeoff-approved`, and must **never** remove `human:review-needed` or
-  `human:tradeoff-review`, without explicit owner confirmation.
+  `human:tradeoff-approved`, must **never** remove `human:review-needed` or `human:tradeoff-review`,
+  and must **never** remove `needs:split`, without explicit owner confirmation.
 - **No blind self-approval:** Coding agents must not flip `review:needed` to `review:approved` on
   PRs they authored without an independent review pass or explicit owner confirmation.
 - **Trust-boundary escalation:** Hosted `/review` (`pr-review.yml`) refuses to self-approve PRs

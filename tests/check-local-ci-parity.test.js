@@ -235,7 +235,8 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       ['vars context', wf => { wf.jobs.intake.with['allowed-media-prefixes'] = '${{ vars.PREFIXES }}'; }],
       ['extra job', wf => { wf.jobs.extra = { 'runs-on': 'ubuntu-latest', steps: [{ run: 'true' }] }; }],
       ['inline run step', wf => { wf.jobs.intake.steps = [{ run: 'echo bad' }]; }],
-      ['media prefix drift', wf => { wf.jobs.intake.with['allowed-media-prefixes'] = ''; }]
+      ['media prefix drift', wf => { wf.jobs.intake.with['allowed-media-prefixes'] = ''; }],
+      ['extra-size-excludes drift', wf => { wf.jobs.intake.with['extra-size-excludes'] = ''; }]
     ])('rejects %s in pr-intake.yml', (_name, mutate) => {
       const workflow = YAML.parse(fs.readFileSync(prIntakePath, 'utf8'));
       mutate(workflow);

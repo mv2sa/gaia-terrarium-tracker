@@ -14,7 +14,7 @@ jobs:
     if: >-
       !github.event.issue.pull_request &&
       (github.event.comment.body == '/triage' || startsWith(github.event.comment.body, '/triage '))
-    uses: mv2sa/.github/.github/workflows/issue-triage.yml@34311340ee5daf1f2bf3897f6755e77ef93798ec
+    uses: mv2sa/.github/.github/workflows/issue-triage.yml@17790d8c365a771972f6b5d8abd5d0bd6b2172e8
     with:
       issue-number: ${{ github.event.issue.number }}
       commenter: ${{ github.event.comment.user.login }}
