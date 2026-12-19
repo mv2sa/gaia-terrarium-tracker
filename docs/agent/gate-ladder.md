@@ -143,25 +143,18 @@ latest commit. This cumulative review must catch accidental tracked-fixture or g
 changes introduced by test cleanup and warn early if the branch exceeds the 4,000-line PR soft
 limit.
 
-## Pre-PR deep review, sibling sweeps, and Copilot review-effort cost guard
+## Pre-PR deep review, sibling sweeps, and bounded review convergence
 
-For milestone PRs (`>1,500` LOC) or safety-critical diffs, run both `@reviewer` and
-`@security-reviewer` locally (using parallel per-module fan-out on rare `> 4,000`-line size
-exception PRs) and optionally run a local Copilot CLI pre-push pass when `/usr/local/bin/copilot`
-is installed:
+Follow [`docs/agent/review-convergence.md`](review-convergence.md). Keep PRs in Draft while running local `@reviewer` and `@security-reviewer` (module-sharded on `>1,500`-LOC milestones and rare `> 4,000`-line size-exception PRs) and optional local Copilot CLI pre-push checks when `/usr/local/bin/copilot` is installed:
 
 ```sh
 copilot -p '/review the changes on this branch compared to origin/master. Apply .github/instructions/ and .github/skills/code-review/SKILL.md. Report all high and medium blocking defects with exact file:line.' \
   -s --allow-tool='shell(git:*)'
 ```
 
-On fix rounds, apply the **fix-round sibling sweep** in
-[`docs/agent/review-planning-guide.md`](review-planning-guide.md) before pushing so every sibling
-instance of a reported defect class is resolved in one commit.
+On Ready for review, wait for Copilot (automatic Round 1) and hosted `/review` (`mode: full`) on the same HEAD before editing (for trust-boundary PRs where `/review` skips the AI reviewer and flags `human:tradeoff-review`, rely on the local `@reviewer`/`@security-reviewer` audit, Copilot Round 1, and direct owner review), batch all defect-class sibling fixes into one commit with a Disposition Ledger, and use `/review` (`delta` mode) on Round 2+ with a **4-round hard convergence cap**.
 
-Repository Copilot Code Review defaults to `adaptive` effort (capped at `Max`). Because GitHub
-inherits a PR's prior review effort on plain re-requests, if Round 1 ran at `Max` and Round 2 is a
-small fix commit, re-request Copilot explicitly at `balanced` to avoid paying `Max` on a tiny diff:
+**Copilot is Round 1 only by default** (`review_on_push: false` stays off). Do not re-request Copilot on routine Round 2+ fix commits. Only re-request Copilot manually if Round 1 surfaced 5+ High findings or a major architectural rewrite occurred — and request it explicitly at `balanced` effort so GitHub does not inherit a Round-1 `Max` effort on a small fix diff:
 
 ```sh
 gh api --method POST repos/mv2sa/gaia-terrarium-tracker/pulls/<PR>/copilot-code-review \

@@ -38,6 +38,13 @@ Gaia uses the shared `@mv2sa` label taxonomy and reusable governance workflows d
   writes serialize through one concurrency group). Passes only when `review:approved` is valid for
   the exact current `pr.head.sha` and zero blocking labels (`review:needed`, `review:needs-changes`,
   `human:tradeoff-review`, `needs:issue`) are present.
+- **Bounded `/review` modes & convergence cap:** Hosted `/review` (`pr-review.yml`) runs Round 1
+  in exhaustive `full` mode (`PR_REVIEW_MODELS`) and automatically narrows Round 2+ to `delta`
+  (author delta since prior reviewed HEAD using `PR_REVIEW_DELTA_MODELS`) or `base-sync` (verified
+  clean merge/rebase of an already-approved PR onto `master`). Comment `/review full` to force a
+  fresh full-PR pass. If a PR still returns `needs-changes` at Round **4** (`convergence-cap: 4`),
+  `pr-review.yml` deterministically flags `human:tradeoff-review` with a Convergence Checkpoint;
+  see [`docs/agent/review-convergence.md`](review-convergence.md).
 - **`gaia/full-ci`**: independent Commit Status for the pushed PR head. After review corrections,
   [publish verified local acceptance](../operations/testing.md#publish-full-ci). No label, queue
   result or hosted workflow publishes it. A new SHA needs its own success. Strict required checks
@@ -71,7 +78,7 @@ _To accept this approach, apply `human:tradeoff-approved` (clears `human:tradeof
 - **Trust-boundary escalation:** Hosted `/review` (`pr-review.yml`) refuses to self-approve PRs
   modifying `.github/workflows/`, `AGENTS.md` (including nested scoped guides), `CLAUDE.md`,
   `CONTRIBUTING.md`, `.github/copilot-instructions.md`, `.github/instructions/`,
-  `.github/skills/`, `docs/agent/review-planning-guide.md`, `docs/agent/label-workflow.md`,
-  `scripts/check-local-ci-parity.js`, `scripts/local-ci/public-pr-workflow-guard.js`, or
-  `.github/local-merge-policy.json`, and automatically flags `human:tradeoff-review` for direct
-  owner review.
+  `.github/skills/`, `docs/agent/review-planning-guide.md`, `docs/agent/review-convergence.md`,
+  `docs/agent/label-workflow.md`, `scripts/check-local-ci-parity.js`,
+  `scripts/local-ci/public-pr-workflow-guard.js`, or `.github/local-merge-policy.json`, and
+  automatically flags `human:tradeoff-review` for direct owner review.
