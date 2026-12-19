@@ -147,6 +147,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   partial range becoming the alias. Both storage formats now derive only the numeric pair and
   retain each group's own metadata. Browser checks saved a night-only edit and cleared the day
   range, verifying the stored JSON, receipt and fresh read after each save.
+- **PR #87 · Primary record preservation.** A secondary edit rebuilt the primary alias from a
+  narrower roster row. A matching ID now retains alias-only overrides and extensions while
+  synchronizing edits and clearing changed-photo assessments. Four browser saves with explicit
+  and implicit primaries retained the original details on disk and confirmed edits after reload.
+  Handoff tests verify that old details do not follow the new primary.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After
@@ -198,6 +203,11 @@ Tests interrupted six child processes at distinct boundaries, retried a second i
 and verified that competing persistence, lifecycle and protected restore calls could not enter.
 After recovery a newer edit survived another restart. The bounded registry reader is shared with
 restore; the five-writer basis, helper inventory, contract inputs and selection tuples are unchanged.
+
+The post-unlink directory check supersedes the occupied-creation helper witness from `ffd5835`.
+Tests substituted files, directories via symlinks, the reservation, its owner and each published
+artifact, including a directory change during sync. Recovery refused the substitutions and
+released only after the original paths were restored. All writer pins and operational holds remain.
 
 ### W1 · Independent review corrections · 2026-12-18
 

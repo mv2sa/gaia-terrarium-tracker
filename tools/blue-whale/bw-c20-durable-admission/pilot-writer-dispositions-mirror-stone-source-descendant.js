@@ -37,7 +37,7 @@ const MIRROR_STONE_SOURCE_DESCENDANT = Object.freeze({
     ...babylon.sourcePins,
     ...Object.fromEntries(Object.entries(changes).map(([file, record]) => [file, record.sha256])),
     // The two new collaborators are evidence for existing writer classes, not new cohorts.
-    'lib/registry-occupied-creation.js': '97a21bf4174426bb24b8f72aaf2daa817d68cd94e94c7e0dd703c5c6349e4212',
+    'lib/registry-occupied-creation.js': '48f022016e54001df4744e4c70506f78dce375339b21be3a11c55995e9c32c8d',
     'lib/upload-file-identity.js': 'ab32926552092d6efc4595aa9ed8cdf1040f72432bb82451cd567f8aaba73059'
   }),
   selections: Object.freeze({

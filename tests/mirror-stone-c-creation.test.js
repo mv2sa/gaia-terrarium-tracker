@@ -206,6 +206,83 @@ test('a second interruption during replay leaves the original reservation in pla
   expect(fixture(true).registry.recoverPendingPublicationAtStartup()).toBe(true);
 });
 
+test.each(['directory symlink', 'dangling symlink', 'file', 'symlink to original'])(
+  'an enclosure replaced by a %s after journal removal blocks recovery and writers', async kind => {
+    const { options, file, journal } = failFinalization('removal sync');
+    expect((await fixture(false, {}, options).terrariums.createTerrarium(request)).status).toBe(503);
+    expect(fs.existsSync(journal)).toBe(false);
+    const dir = path.dirname(file);
+    const held = path.join(root, 'held');
+    const elsewhere = path.join(root, 'elsewhere');
+    const registryFile = path.join(root, 'terrariums.json');
+    const before = fs.readFileSync(registryFile, 'utf8');
+    fs.renameSync(dir, held);
+    const owner = path.join(held, 'enclosure_baseline.json.mutation-lock', 'owner.json');
+    const proof = fs.readFileSync(owner);
+    if (kind === 'directory symlink') fs.mkdirSync(elsewhere);
+    if (kind === 'file') fs.writeFileSync(dir, 'Another file');
+    else fs.symlinkSync(kind === 'symlink to original' ? held : elsewhere, dir);
+    const writeFileAtomic = jest.fn();
+    const { registry } = fixture(false, {}, { writeFileAtomic });
+    const pending = expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' });
+    expect(registry.readRegistryPublicationState).toThrow(pending);
+    expect(registry.recoverPendingPublicationAtStartup).toThrow(pending);
+    expect(registry.recoverPendingPublication).toThrow(pending);
+    expect(() => registry.saveRegistry({ terrariums: [] }, { expectedBytes: before })).toThrow(pending);
+    expect(() => registry.writeTerrariumManifest({ id: 'canopy', name: 'New' })).toThrow(pending);
+    const change = jest.fn(() => ({ terrariums: [] }));
+    expect(() => registry.mutateRegistryDurablySync(change)).toThrow(pending);
+    await expect(registry.mutateRegistryDurably(change)).rejects.toMatchObject({ code: 'REGISTRY_PUBLICATION_PENDING' });
+    expect(change).not.toHaveBeenCalled();
+    expect(writeFileAtomic).not.toHaveBeenCalled();
+    expect(fs.readFileSync(registryFile, 'utf8')).toBe(before);
+    expect(fs.readFileSync(owner)).toEqual(proof);
+    expect(fs.existsSync(path.join(elsewhere, 'terrarium.json'))).toBe(false);
+    fs.unlinkSync(dir);
+    fs.renameSync(held, dir);
+    expect(registry.recoverPendingPublicationAtStartup()).toBe(true);
+    expect(registry.recoverPendingPublicationAtStartup()).toBe(false);
+    expect(readFresh(false).data.care_sheet).toBe(request.careSheet);
+  });
+
+test.each(['enclosure_baseline.json.mutation-lock', 'enclosure_baseline.json.mutation-lock/owner.json',
+  'enclosure_baseline.json', 'enclosure_baseline.txt', 'terrarium.json'])(
+  'post-unlink recovery refuses a symlink in place of %s even when the bytes match', async relative => {
+    const { options, file, lock } = failFinalization('removal sync');
+    expect((await fixture(true, {}, options).terrariums.createTerrarium(request)).status).toBe(503);
+    const target = path.join(path.dirname(file), relative);
+    const held = path.join(root, 'held');
+    const proof = fs.readFileSync(path.join(lock, 'owner.json'));
+    fs.renameSync(target, held);
+    fs.symlinkSync(held, target);
+    const { registry } = fixture(true);
+    expect(registry.recoverPendingPublicationAtStartup).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+    expect(fs.lstatSync(target).isSymbolicLink()).toBe(true);
+    fs.unlinkSync(target);
+    fs.renameSync(held, target);
+    expect(fs.readFileSync(path.join(lock, 'owner.json'))).toEqual(proof);
+    expect(registry.recoverPendingPublicationAtStartup()).toBe(true);
+  });
+
+test('an enclosure substituted during the post-unlink barrier cannot release the original reservation', async () => {
+  const { options, file } = failFinalization('removal sync');
+  expect((await fixture(false, {}, options).terrariums.createTerrarium(request)).status).toBe(503);
+  const dir = path.dirname(file);
+  const held = path.join(root, 'held');
+  const { registry } = fixture(false, {}, { fsyncDirectory(io, directory) {
+    fsyncDirectory(io, directory);
+    if (directory === root) {
+      fs.renameSync(dir, held);
+      fs.symlinkSync(held, dir);
+    }
+  } });
+  expect(registry.recoverPendingPublicationAtStartup).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
+  expect(fs.existsSync(path.join(held, 'enclosure_baseline.json.mutation-lock', 'owner.json'))).toBe(true);
+  fs.unlinkSync(dir);
+  fs.renameSync(held, dir);
+  expect(fixture(false).registry.recoverPendingPublicationAtStartup()).toBe(true);
+});
+
 test('a journal-less interrupted release verifies the exact published artifacts and repeats the sync barrier', async () => {
   const { options, file, lock, journal } = failFinalization('removal sync');
   expect((await fixture(false, {}, options).terrariums.createTerrarium(request)).status).toBe(503);

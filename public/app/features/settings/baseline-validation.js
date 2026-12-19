@@ -232,6 +232,7 @@ export function focusBaselineField(field) {
 
 export const scheduleConflict = 'Ask the Owner to check the saved schedule for duplicate or missing row IDs, then retry.';
 const topologyMessages = new Map([
+  ['primary_alias_conflict', 'Nothing saved. The primary resident has conflicting saved details. Review both records before changing the primary.'],
   ['care_profile_assignment', 'Nothing saved. Choose an available care profile or select None.'],
   ['care_profile_reassignment', 'Nothing saved. This edit would switch a resident’s care profile. Undo the edit or choose a profile or None.'],
   ['legacy_lighting_transitions', 'Nothing saved. This edit could erase older lighting schedule entries. Undo the lighting change before saving other edits.'],

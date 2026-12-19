@@ -304,6 +304,7 @@ describe('Settings save contract', () => {
 
   it.each([
     ['legacy_lighting_transitions', 'lighting schedule'],
+    ['primary_alias_conflict', 'conflicting saved details'],
     ['care_profile_assignment', 'available care profile'],
     ['care_profile_reassignment', 'switch a resident’s care profile'],
     ['care_sheet_divergence', 'different guidance'],

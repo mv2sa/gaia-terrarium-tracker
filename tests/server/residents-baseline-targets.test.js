@@ -43,6 +43,95 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
     const originalBaseline = fs.readFileSync(baselineFile);
     beforeEach(() => fs.writeFileSync(baselineFile, originalBaseline));
     const save = async data => request(app).post(url).set('X-Baseline-Revision', await baselineRevision(request(app), url)).send(data);
+    it.each(['explicit', 'implicit', 'reordered'])('sparse edits preserve the %s primary alias independently of its roster row', async shape => {
+      const primary = { id: 'fern', name: 'Fern', species: 'Synthetic', active: true, care_profile_id: '' };
+      const other = { id: 'fern-2', name: 'Other', species: 'Different', active: true, care_profile_id: '' };
+      const alias = { ...primary, identity_notes: '  Original notes  ', extra: { keep: [1, 2] },
+        care_overrides: { diet: ['Supplement'], health_notes: 'Before', handling_notes: 'Gentle', extra: { saved: true } } };
+      const rows = shape === 'explicit' ? [primary, other] : [other, primary];
+      const initial = { resident: alias, residents: rows };
+      if (shape !== 'implicit') initial.primary_resident_id = primary.id;
+      fs.writeFileSync(baselineFile, JSON.stringify(initial));
+      const edit = rows.map(({ id }) => id === other.id ? { id, name: 'Changed' } : { id, active: true });
+      if (shape === 'reordered') edit.reverse();
+      const first = await save({ residents: edit });
+      expect(first.status).toBe(200);
+      const stored = JSON.parse(fs.readFileSync(baselineFile));
+      expect(stored.resident).toEqual(alias);
+      expect(stored.residents.find(row => row.id === primary.id)).toEqual(primary);
+      expect(stored.residents.find(row => row.id === other.id)).toEqual({ ...other, name: 'Changed' });
+      const change = { name: 'New name', care_overrides: { health_notes: 'After' } };
+      const second = await save({ residents: edit.map(row => row.id === primary.id ? { ...row, ...change } : row) });
+      expect(second.status).toBe(200);
+      const updated = JSON.parse(fs.readFileSync(baselineFile));
+      expect(updated.resident).toEqual({ ...alias, name: change.name, care_overrides: { ...alias.care_overrides, health_notes: 'After' } });
+      expect(updated.residents.find(row => row.id === primary.id)).toEqual({ ...primary, ...change });
+      expect((await save({ resident: { id: primary.id, care_overrides: { handling_notes: '' } } })).status).toBe(200);
+      expect(JSON.parse(fs.readFileSync(baselineFile)).resident.care_overrides).toEqual({ ...alias.care_overrides, health_notes: 'After', handling_notes: '' });
+    });
+
+    it.each(['profile', 'head'])('a legacy alias keeps other details but cannot revive a removed %s assessment', async slot => {
+      const primary = { id: 'fern', active: true, species: 'Synthetic', photo: 'residents/fern/profile.jpg',
+        reference_photos: { head: 'residents/fern/head.jpg' } };
+      const alias = { id: primary.id, extra: { keep: true }, care_overrides: { diet: ['Keep'] },
+        reference_photo_scores: { profile: { overall: 85 }, head: { overall: 60 } },
+        reference_photo_quality: { profile: 'excellent', head: 'usable' } };
+      fs.writeFileSync(baselineFile, JSON.stringify({ resident: alias, residents: [primary], primary_resident_id: primary.id }));
+      const change = slot === 'profile' ? { photo: '' } : { reference_photos: {} };
+      expect((await save({ residents: [{ id: primary.id, ...change }] })).status).toBe(200);
+      const stored = JSON.parse(fs.readFileSync(baselineFile));
+      expect(stored.resident).toMatchObject({ ...change, extra: alias.extra, care_overrides: alias.care_overrides });
+      for (const key of ['reference_photo_scores', 'reference_photo_quality']) {
+        const kept = { ...alias[key] };
+        delete kept[slot];
+        expect(stored.resident[key]).toEqual(kept);
+        expect(stored.residents[0]).not.toHaveProperty(key);
+      }
+    });
+
+    it('an older full roster echo cannot turn display defaults into clears of the primary alias', async () => {
+      const first = { id: 'a', active: true, species: 'Synthetic', name: 'First', care_profile_id: '' };
+      const other = { id: 'b', active: true, species: 'Other', name: 'Second', care_profile_id: '' };
+      const alias = { ...first, identity_notes: 'Only on alias', care_overrides: { handling_notes: 'Gentle', extra: { keep: true } },
+        photo: 'residents/a/profile.jpg', reference_photo_quality: { profile: 'excellent' },
+        reference_photo_scores: { profile: { overall: 80, recognition_namespace: 'original', extra: 1 } } };
+      fs.writeFileSync(baselineFile, JSON.stringify({ residents: [first, other], resident: alias, primary_resident_id: first.id }));
+      const { body } = await request(app).get(url).expect(200);
+      body.residents[1].name = 'Edited';
+      expect((await save(body)).status).toBe(200);
+      const disk = JSON.parse(fs.readFileSync(baselineFile));
+      expect(disk.resident).toEqual(alias);
+      expect(disk.residents[1].name).toBe('Edited');
+    });
+
+    it('a primary handoff keeps the outgoing alias-only details with their owner', async () => {
+      const first = { id: 'a', active: true, species: 'Synthetic', care_profile_id: '', care_overrides: { diet: ['Keep'] } };
+      const other = { id: 'b', active: true, species: 'Other', care_profile_id: '' };
+      const alias = { id: first.id, extra: { keeper: true }, care_overrides: { health_notes: 'Only for first' } };
+      fs.writeFileSync(baselineFile, JSON.stringify({ residents: [first, other], resident: alias, primary_resident_id: first.id }));
+      const result = await save({ primary_resident_id: 'b', residents: [{ id: 'b' }, { id: 'a' }] });
+      expect(result.status).toBe(200);
+      const stored = JSON.parse(fs.readFileSync(baselineFile));
+      expect(stored.resident).toEqual(other);
+      expect(stored.residents[1]).toEqual({ ...first, extra: alias.extra, care_overrides: { ...first.care_overrides, ...alias.care_overrides } });
+      expect(result.body.baseline.resident).not.toHaveProperty('extra');
+      expect(result.body.baseline.resident.care_overrides.health_notes).toBe('');
+    });
+
+    it.each(['nested', 'scalar', 'assignment', 'photo'])('a handoff cannot silently resolve conflicting %s alias data', async kind => {
+      const first = { id: 'a', active: true, species: 'Synthetic', care_profile_id: '', identity_notes: 'Roster note',
+        care_overrides: { health_notes: 'Roster override' } };
+      const other = { id: 'b', active: true, species: 'Other', care_profile_id: '' };
+      const extra = { nested: { care_overrides: { health_notes: 'Alias override' } }, scalar: { identity_notes: 'Alias note' },
+        assignment: { care_profile_id: 'missing' }, photo: { photo: 'residents/a/profile.jpg' } }[kind];
+      const bytes = JSON.stringify({ residents: [first, other], resident: { id: first.id, ...extra }, primary_resident_id: first.id });
+      fs.writeFileSync(baselineFile, bytes);
+      const result = await save({ primary_resident_id: 'b', residents: [{ id: 'a' }, { id: 'b' }] });
+      expect(result.status).toBe(409);
+      expect(result.body.reason).toBe('primary_alias_conflict');
+      expect(fs.readFileSync(baselineFile, 'utf8')).toBe(bytes);
+    });
+
     const slotCases = ['profile', 'head', 'body', 'side'].flatMap(slot =>
       ['singleton', 'alias', 'roster', 'secondary', 'canonical', 'canonical alias'].map(shape => [shape, slot]));
     it.each(slotCases)('a sparse %s removal cannot transfer an assessment to a replacement %s photo', async (shape, slot) => {

@@ -57,6 +57,12 @@ at the same path must not restore an old assessment. Check both `photo` and
 `reference_photos.profile` for the profile image. Preserve the remaining slots and their
 attribution, including when a sparse edit omits both assessment maps.
 
+An older primary `resident` record can contain details absent from its matching `residents`
+row. Apply edits by resident ID to each saved copy without replacing either with the other.
+Echoed display defaults are not instructions to clear alias-only details. On a primary change,
+keep compatible notes and extensions with the outgoing resident. Refuse a handoff that would
+discard conflicting details or silently activate hidden profile or photo links.
+
 After Archive replaces the primary, Settings and Markdown can recognize a stale enclosure sheet
 only when the outgoing primary's archived period ends at the start of the replacement's primary
 period and the outgoing profile still holds the exact text. Show the replacement's own guidance
@@ -84,7 +90,9 @@ lock through journal removal and directory sync. Failed finalization leaves the 
 in place across restarts and ordinary lease expiry. If removal succeeded but its sync was
 interrupted, the last appended registry entry locates the reservation. Recovery repeats the
 sync, confirms the journal is absent and verifies all published bytes before releasing the
-reservation. It never recreates missing files or reapplies the seed after registration.
+reservation. Check the enclosure directory itself before looking for the lock and again after
+the sync. A symlink or non-directory blocks recovery and registry writes; it does not mean the
+reservation is absent. Never recreate missing files or reapply the seed after registration.
 
 A new or edited saved care profile requires a nonblank species or common name. A generated ID,
 source selection or care-sheet prose is not a substitute for identity. Care-sheet text, source
