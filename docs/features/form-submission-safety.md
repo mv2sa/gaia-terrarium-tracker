@@ -12,6 +12,12 @@ collecting edits and targeting actions. Reserve active and archived IDs before g
 ones. When older versions could have conflated two IDs, prompt for review of historical notes and
 measurements. Never redistribute records by matching names.
 
+For detach, the displayed resident ID must match the stored ID on the same row. A generated
+ID can also displace the displayed ID of a later resident. Neither projection authorizes a
+write, even if both residents share the profile. Count references by the original resident ID.
+When a stored profile ID is projected differently, refuse edits, assignment, detach and deletion
+through the ambiguous ID. This is distinct from creating a first card where none was stored.
+
 Changing the primary resident's assignment derives the legacy care-sheet alias from the selected
 profile. Choosing None clears that alias. If the alias holds the only copy, keep it with its former
 profile verbatim before changing the link. If the alias and its profile have different nonblank
@@ -162,6 +168,9 @@ the revision under the mutation lock and returns 409 for a stale edit. Read the 
 review differences before trying again. Never retry an old full form with a new revision. Only an
 explicit legacy initial roster can seed an absent record without a revision. A concurrent seed
 cannot overwrite the winner. An unreadable baseline is unavailable, never an empty draft.
+For `DELETE /api/residents/:residentId/care-profile` and `DELETE /api/care-profiles/:profileId`,
+legacy clients must send the same GET revision. Canonical clients supply `context_epoch` as
+before. The server checks the confirmation against the locked record, including after restore.
 Keep edits on an incomplete success response; check the same enclosure before retrying an uncertain
 write. A failure after configuration file replacement reports `CONFIG_SAVE_UNCONFIRMED`.
 Temperature Unit and Overview Reading check that enclosure without using cached data. An unreadable

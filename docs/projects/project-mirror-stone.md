@@ -162,6 +162,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   origin, diet or individual care overrides from Markdown. Both storage modes now project only
   missing details from the matching primary for Settings and Markdown. Tests cover partial
   overrides, explicit clears, text diets, a full-form echo and stale aliases.
+- **PR #87 · Profile action identity.** Detaching a projected `fern` could clear a different
+  resident's stored `fern` assignment. The locked mutation now checks the original row, profile
+  and confirmation version. Six browser journeys covered both sides of a collision, retirement,
+  a lone projection, a changed roster during confirmation and a valid detach. The five rejected
+  actions left both files intact. A reload verified each result without a second DELETE.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

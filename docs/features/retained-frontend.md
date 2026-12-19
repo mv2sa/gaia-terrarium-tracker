@@ -76,9 +76,11 @@ history, notes and photos are not deleted. Protected archived-resident profiles 
 resource and their deletion endpoint is never used here. New unsaved profiles have no delete action.
 
 Unsaved baseline edits require saving first; no draft is silently discarded. Actions capture the
-explicit enclosure, profile/assignment and `currentBaseline.context_epoch` before confirmation.
-Requests use DELETE with `{confirmed:true, context_epoch}` (epoch omitted without authority), plus
-`profile_id` for detach. Cancellation makes no request. The baseline form is temporarily inert during
+explicit enclosure, profile/assignment and saved version before confirmation. Requests use DELETE
+with `{confirmed:true}` and `profile_id` for detach. Canonical records require `context_epoch` in
+the body; legacy records require the loaded `X-Baseline-Revision` header. If an ID cannot be
+matched to the original record, keep both assignments and ask the Owner to check the IDs.
+Cancellation makes no request. The baseline form is temporarily inert during
 the request and canonical reload. A successful reload updates roster, profiles and the clean snapshot,
 then restores focus; an empty profile array stays empty. Errors remain inline with a reload action.
 Conflicts or uncertain results block further destructive actions and baseline saves until canonical

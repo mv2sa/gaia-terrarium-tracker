@@ -1,8 +1,8 @@
 import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
-import { loadedRevision } from '../settings/baseline-patch.js';
+import { loadedRevision, revisionHeader } from '../settings/baseline-patch.js';
 import {
   isSettingsFormDirty, hasPendingSettingsWrite, beginSettingsWrite, finishSettingsWrite,
-  captureSettingsContext, settingsContextIsCurrent, markSettingsFormClean, snapshotFormFields, lockBaselineForm
+  captureSettingsContext, settingsContextIsCurrent, markSettingsFormClean, snapshotFormFields, lockBaselineForm, loadedBaselineForms
 } from '../settings/state.js';
 
 export function profileResidents(baseline, profileId) {
@@ -53,6 +53,7 @@ function ready(ctx, card, refresh) {
 }
 
 function errorCopy(response, result) {
+  if (result.code === 'CARE_PROFILE_IDENTITY_CONFLICT') return 'Nothing changed. Ask the Owner to check the saved resident and profile IDs.';
   if (result.code === 'CARE_PROFILE_GUIDANCE_CONFLICT') return 'The profile and the enclosure have different guidance. Review both care sheets before detaching.';
   if (result.code === 'CARE_PROFILE_IN_USE') return 'This profile is assigned to an active or retired resident. Reload saved profiles to review its assignments.';
   if (response.status === 401 || response.status === 403) return 'Your session or permissions do not allow this change. Sign in with the required access and try again.';
@@ -105,10 +106,10 @@ async function recoverProfiles(ctx, card, captured) {
     if (!confirmed || !settingsContextIsCurrent(captured) || baselineDraft(ctx) !== discardDraft) return;
   }
   if (!settingsContextIsCurrent(captured) || !ready(ctx, card, true)) return;
-  return performAction(ctx, card, captured, 'refresh', undefined, undefined, discardDraft);
+  return performAction(ctx, card, captured, 'refresh', { discardDraft });
 }
 
-async function performAction(ctx, card, captured, action, endpoint, body, discardDraft) {
+async function performAction(ctx, card, captured, action, { endpoint, body, headers, discardDraft }) {
   beginSettingsWrite(captured.terrarium);
   const request = captureSettingsContext(['terrarium']);
   const form = ctx.deps.document.getElementById('baseline-form');
@@ -119,7 +120,7 @@ async function performAction(ctx, card, captured, action, endpoint, body, discar
   try {
     if (action !== 'refresh') {
       const response = await ctx.deps.fetch(ctx.deps.apiPathForTerrarium(endpoint, captured.terrarium), {
-        method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        method: 'DELETE', headers, body: JSON.stringify(body)
       });
       const result = await response.json().catch(() => ({}));
       if (!settingsContextIsCurrent(request)) return;
@@ -168,6 +169,15 @@ export async function runCareProfileAction(ctx, button) {
   if (action === 'delete' && residents.length) { message(card, 'This profile is still assigned. Detach its active and retired residents before deleting it.', true); return; }
   if (action !== 'delete' && (action !== 'detach' || !resident)) { message(card, 'That assignment changed. Reload the saved profiles before continuing.', true); return; }
   const label = profile.common_name || profile.species || profile.id;
+  const headers = { 'Content-Type': 'application/json' };
+  if (!baseline.context_epoch) {
+    const loaded = loadedBaselineForms.get(ctx.deps.document.getElementById('baseline-form'));
+    if (!loaded?.revision || loaded.saved !== baseline || loaded.terrarium !== captured.terrarium) {
+      message(card, 'Reload saved profiles to verify this assignment before making changes.', true);
+      return;
+    }
+    headers[revisionHeader] = loaded.revision;
+  }
   const body = { confirmed: true, ...(action === 'detach' ? { profile_id: profileId } : {}), ...(baseline.context_epoch ? { context_epoch: baseline.context_epoch } : {}) };
   const endpoint = action === 'delete' ? `/api/care-profiles/${encodeURIComponent(profileId)}` : `/api/residents/${encodeURIComponent(resident.id)}/care-profile`;
   const confirmed = await ctx.deps.showConfirmDialog({
@@ -178,7 +188,7 @@ export async function runCareProfileAction(ctx, button) {
     confirmLabel: action === 'delete' ? 'Delete care profile' : 'Detach profile', cancelLabel: 'Cancel', variant: 'danger'
   });
   if (!confirmed || !settingsContextIsCurrent(captured) || ctx.state.currentBaseline !== baseline || !ready(ctx, card, false)) return;
-  return performAction(ctx, card, captured, action, endpoint, body);
+  return performAction(ctx, card, captured, action, { endpoint, body, headers });
 }
 
 export function bindCareProfileActions(ctx, container) {

@@ -83,11 +83,39 @@ it('last detach preserves unused profile; a separate confirmation deletes only t
 
 it('deletes last profile without resurrecting a fallback card; legacy requests omit epoch', async () => {
   delete baseline.context_epoch;
+  const { populateBaselineForm } = await import('../../public/app/features/settings/baseline.js');
+  document.body.innerHTML = new DOMParser().parseFromString(shell, 'text/html').body.innerHTML;
+  populateBaselineForm(baseline, '1'.repeat(64));
+  state.markSettingsFormClean('enclosureBaseline');
   ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true })).mockResolvedValueOnce(versioned({ ...baseline, care_profiles: [] }, '2'.repeat(64)));
   await run(ctx, control('unused', 'delete'));
   expect(JSON.parse(ctx.deps.fetch.mock.calls[0][1].body)).toEqual({ confirmed: true });
+  expect(ctx.deps.fetch.mock.calls[0][1].headers['X-Baseline-Revision']).toBe('1'.repeat(64));
   expect(document.querySelectorAll('.care-profile-card')).toHaveLength(0);
   expect(document.getElementById('care-profiles').textContent).toBe('No saved profiles.');
+});
+
+it('a legacy detach uses the displayed revision and explains an unverified ID without retrying', async () => {
+  delete baseline.context_epoch;
+  const { populateBaselineForm } = await import('../../public/app/features/settings/baseline.js');
+  document.body.innerHTML = new DOMParser().parseFromString(shell, 'text/html').body.innerHTML;
+  populateBaselineForm(baseline, 'a'.repeat(64));
+  state.markSettingsFormClean('enclosureBaseline');
+  ctx.deps.fetch.mockResolvedValueOnce(reply({ code: 'CARE_PROFILE_IDENTITY_CONFLICT' }, 409));
+  await run(ctx, control('shared', 'detach', 'retired'));
+  expect(ctx.deps.fetch.mock.calls[0][1].headers['X-Baseline-Revision']).toBe('a'.repeat(64));
+  expect(card('shared').querySelector('[role="alert"]').textContent).toContain('resident and profile IDs');
+  expect(control('shared', 'refresh')).not.toBeNull();
+  await run(ctx, control('shared', 'detach', 'active'));
+  expect(ctx.deps.fetch).toHaveBeenCalledOnce();
+});
+
+it('blocks a legacy action before confirmation when the saved revision is missing', async () => {
+  delete baseline.context_epoch;
+  await run(ctx, control('shared', 'detach', 'active'));
+  expect(ctx.deps.fetch).not.toHaveBeenCalled();
+  expect(ctx.deps.showConfirmDialog).not.toHaveBeenCalled();
+  expect(control('shared', 'refresh')).not.toBeNull();
 });
 
 it('explains why detach cannot remove a distinct copy of the primary guidance', async () => {
@@ -116,9 +144,10 @@ function versioned(body, revision) {
 }
 
 it.each([null, 'malformed', '3'.repeat(64)])('blocks edits when a profile reload has no usable revision (%s)', async revision => {
-  if (revision === null) delete baseline.context_epoch;
+  const refreshed = { ...baseline, care_profiles: [baseline.care_profiles[0]] };
+  if (revision === null) delete refreshed.context_epoch;
   ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true, profile_id: 'unused' }))
-    .mockResolvedValueOnce(versioned({ ...baseline, care_profiles: [baseline.care_profiles[0]] }, revision));
+    .mockResolvedValueOnce(versioned(refreshed, revision));
   await run(ctx, control('unused', 'delete'));
   expect(ctx.state.baselineFormTerrarium).toBeNull();
   expect(ctx.actions.populateBaselineForm).not.toHaveBeenCalled();

@@ -338,6 +338,145 @@ describe('manual care profiles', () => {
     expect(sourceSnapshot()).toEqual(before);
   });
 
+  const detach = async (id, profile_id, version) => request(app).delete(`/api/residents/${id}/care-profile?terrarium=primary`)
+    .set('X-Baseline-Revision', version ?? await revision()).send({ confirmed: true, profile_id });
+  const remove = async (id, version) => request(app).delete(`/api/care-profiles/${id}?terrarium=primary`)
+    .set('X-Baseline-Revision', version ?? await revision()).send({ confirmed: true });
+  const pair = () => ({
+    residents: [
+      { id: 'Old_ID', name: 'Fern', species: 'First', active: true, care_profile_id: 'first' },
+      { id: 'fern', name: 'Moss', species: 'Second', active: true, care_profile_id: 'second' }
+    ],
+    care_profiles: [{ id: 'first', species: 'First' }, { id: 'second', species: 'Second' }],
+    care_sheet: 'Only copy of the primary guidance'
+  });
+
+  test.each(['collision', 'shared', 'retired', 'suffix', 'no collision', 'singleton', 'implicit', 'chain'])(
+    'a projected ID cannot authorize legacy detach (%s)', async kind => {
+      const data = pair();
+      const [old, other] = data.residents;
+      if (kind === 'shared') other.care_profile_id = old.care_profile_id;
+      if (kind === 'retired') old.active = false;
+      if (kind === 'no collision') other.id = 'other';
+      if (kind === 'singleton') { data.resident = old; delete data.residents; }
+      if (kind === 'implicit') delete old.care_profile_id;
+      if (kind === 'chain') data.residents.push({ ...other, id: 'fern-2', name: 'Third' });
+      const raw = JSON.stringify(data);
+      fs.writeFileSync(baselineFile, raw);
+      fs.writeFileSync(markdownFile, 'Previous text');
+      const before = (await load().expect(200)).body;
+      const index = ['suffix', 'chain'].includes(kind) ? 1 : 0;
+      const shown = before.residents[index];
+      expect(shown.id).toBe(index ? 'fern-2' : 'fern');
+      const response = await detach(shown.id, shown.care_profile_id);
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('CARE_PROFILE_IDENTITY_CONFLICT');
+      expect(fs.readFileSync(baselineFile, 'utf8')).toBe(raw);
+      expect(fs.readFileSync(markdownFile, 'utf8')).toBe('Previous text');
+      expect((await load().expect(200)).body).toEqual(before);
+    });
+
+  test.each(['profile', 'alias', 'inferred primary'])('detach refuses a conflicting stored %s', async kind => {
+    const data = pair();
+    const [old, target] = data.residents;
+    old.name = 'Historical';
+    if (kind === 'profile') target.care_profile_id = 'Saved_ID';
+    if (kind === 'alias') data.resident = { id: target.id, care_profile_id: old.care_profile_id };
+    if (kind === 'inferred primary') { data.residents.reverse(); data.primary_resident_id = old.id; }
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const shown = (await load().expect(200)).body.residents.find(row => row.id === target.id);
+    expect(shown.care_profile_id).toBe('second');
+    expect((await detach(shown.id, shown.care_profile_id)).status).toBe(409);
+    expect(JSON.parse(fs.readFileSync(baselineFile))).toEqual(data);
+  });
+
+  test('stable IDs still detach, and shared usage counts each stored resident once', async () => {
+    const data = pair();
+    const [old, other] = data.residents;
+    old.name = 'Historical';
+    old.care_profile_id = other.care_profile_id;
+    data.residents.reverse();
+    data.primary_resident_id = other.id;
+    data.resident = { ...other };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const usage = await remove('second');
+    expect(usage.status).toBe(409);
+    expect(usage.body).toMatchObject({ reference_count: 2, resident_ids: ['fern', 'Old_ID'] });
+    const result = await detach('fern', 'second');
+    expect(result.status).toBe(200);
+    expect(result.body.remaining_reference_count).toBe(1);
+    const after = JSON.parse(fs.readFileSync(baselineFile));
+    expect(after.residents).toEqual([{ ...other, care_profile_id: '' }, old]);
+    expect(after.resident.care_profile_id).toBe('');
+    expect((await load()).body.residents.map(row => row.care_profile_id)).toEqual(['', 'second']);
+    expect((await remove('second')).body).toMatchObject({ reference_count: 1, resident_ids: ['Old_ID'] });
+  });
+
+  test.each(['detach', 'delete'])('a legacy %s cannot retarget a reused display ID after confirmation', async action => {
+    const data = pair();
+    data.care_profiles.push({ id: 'unused', species: 'Other' });
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const prior = await revision();
+    data.residents.shift();
+    data.residents[0].care_profile_id = action === 'detach' ? 'first' : 'second';
+    data.care_profiles[2].care_sheet = 'A new keeper record';
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const send = version => action === 'detach' ? detach('fern', 'first', version) : remove('unused', version);
+    const response = await send(prior);
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('BASELINE_EPOCH_CONFLICT');
+    expect(JSON.parse(fs.readFileSync(baselineFile))).toEqual(data);
+    expect((await send(await revision())).status).toBe(200);
+  });
+
+  test.each(['delete', 'detach', 'edit', 'assign', 'hidden'])('a generated profile ID cannot authorize %s', async action => {
+    const data = { residents: [{ id: 'fern', active: true, species: 'First' }], primary_resident_id: 'fern',
+      care_profiles: [{ id: 'Card_Old', species: 'First', care_sheet: 'Keep me', notes: ['First'] }] };
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    fs.writeFileSync(markdownFile, 'Before');
+    const before = (await load().expect(200)).body;
+    const [card] = before.care_profiles;
+    expect(card.id).toBe('first');
+    const result = await {
+      delete: () => remove(card.id), detach: () => detach('fern', card.id),
+      edit: () => save({ care_profiles: [{ id: card.id, care_sheet: 'New' }] }),
+      assign: () => save({ resident: { id: 'fern', care_profile_id: card.id } }),
+      hidden: () => save({ resident: { id: 'fern', care_profile_id: 'Card_Old' } })
+    }[action]();
+    expect(result.status).toBe(409);
+    expect(JSON.parse(fs.readFileSync(baselineFile))).toEqual(data);
+    expect(fs.readFileSync(markdownFile, 'utf8')).toBe('Before');
+    expect((await load()).body).toEqual(before);
+  });
+
+  test.each([false, true])('detach cannot guess which inferred profile should receive the only sheet (ambiguous=%s)', async ambiguous => {
+    const data = pair();
+    data.residents.shift();
+    delete data.residents[0].care_profile_id;
+    if (ambiguous) data.care_profiles[0].species = 'Second';
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const before = (await load().expect(200)).body;
+    const response = await detach('fern', before.resident.care_profile_id);
+    if (ambiguous) {
+      expect(response.status).toBe(409);
+      expect(JSON.parse(fs.readFileSync(baselineFile))).toEqual(data);
+    } else {
+      expect(response.status).toBe(200);
+      expect((await load()).body.resident.care_profile_id).toBe('');
+      expect(JSON.parse(fs.readFileSync(baselineFile)).care_profiles[1].care_sheet).toBe(data.care_sheet);
+    }
+  });
+
+  test('an old canonical confirmation cannot detach a restored legacy assignment', async () => {
+    const data = pair();
+    data.residents.shift();
+    fs.writeFileSync(baselineFile, JSON.stringify(data));
+    const response = await request(app).delete('/api/residents/fern/care-profile?terrarium=primary')
+      .send({ confirmed: true, profile_id: 'second', context_epoch: '1'.repeat(64) });
+    expect(response.status).toBe(409);
+    expect(JSON.parse(fs.readFileSync(baselineFile))).toEqual(data);
+  });
+
   test.each(['active', 'retired', 'sole'])('primary detach retains alias-only keeper guidance across GET/save with %s reference', async sharing => {
     const crypto = require('crypto');
     const primary = { ...resident, care_profile_id: 'shared', photo: 'residents/picasso/profile.jpg', care_overrides: { health_notes: 'manual override' } };
@@ -352,7 +491,7 @@ describe('manual care profiles', () => {
     files.forEach((file, index) => fs.writeFileSync(file, index === 1 ? Buffer.from([255, 216, 255, 0]) : '\n{malformed\n{"manual":"keep"}\n'));
     const hashes = () => files.map(file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
     const before = hashes();
-    const response = await request(app).delete('/api/residents/picasso/care-profile?terrarium=primary').send({ confirmed: true, profile_id: 'shared' });
+    const response = await detach('picasso', 'shared');
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ profile_removed: false, remaining_reference_count: sharing === 'sole' ? 0 : 1 });
     const raw = JSON.parse(fs.readFileSync(baselineFile));
@@ -378,13 +517,13 @@ describe('manual care profiles', () => {
       care_profiles: [{ id: 'crestie', species: resident.species, care_sheet: 'Shared manual care', source: 'keeper' }],
       care_sheet: 'Shared manual care' };
     fs.writeFileSync(baselineFile, JSON.stringify(data));
-    const denied = await request(app).delete('/api/care-profiles/crestie?terrarium=primary').send({ confirmed: true });
+    const denied = await remove('crestie');
     expect(denied.status).toBe(409); expect(denied.body.resident_ids).toEqual(['picasso', 'former']);
     for (const id of ['picasso', 'former']) {
-      const detached = await request(app).delete(`/api/residents/${id}/care-profile?terrarium=primary`).send({ confirmed: true, profile_id: 'crestie' });
+      const detached = await detach(id, 'crestie');
       expect(detached.status).toBe(200); expect(detached.body.profile_removed).toBe(false);
     }
-    const deleted = await request(app).delete('/api/care-profiles/crestie?terrarium=primary').send({ confirmed: true });
+    const deleted = await remove('crestie');
     expect(deleted.status).toBe(200);
     const loaded = await load(); expect(loaded.body.care_profiles).toEqual([]); expect(loaded.body.care_sheet).toBe('');
     expect(loaded.body.residents.every(r => r.care_profile_id === '')).toBe(true);

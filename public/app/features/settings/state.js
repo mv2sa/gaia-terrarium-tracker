@@ -34,6 +34,8 @@ export function registerDirtySnapshotProvider(key, providerFn) {
 }
 
 const baselineLocks = new WeakMap();
+// Profile actions and the shared editor must use the same saved snapshot.
+export const loadedBaselineForms = new WeakMap();
 
 function baselineUpdatePending() {
   return baselineLocks.has(settingsDirtyContainer('enclosureBaseline')) && hasPendingSettingsWrite();

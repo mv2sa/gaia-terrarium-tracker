@@ -51,8 +51,12 @@ function createBaselineRouter(deps) {
       return res.status(400).json({ error: 'An explicit terrarium is required.', code: 'TERRARIUM_SCOPE_REQUIRED' });
     }
     if (!req.tPaths || req.tPaths.terrariumId !== scope) return res.status(404).json({ error: 'Terrarium not found.', code: 'TERRARIUM_NOT_FOUND' });
+    // Canonical actions already carry the saved epoch. Legacy confirmations
+    // need the GET revision too: a display ID may be reused after a reload.
+    const revision = req.get(REVISION);
+    if (!revision && req.body?.context_epoch == null) return res.status(428).json(revisionRequired);
     try {
-      return res.json(await baselineService.mutateCareProfile(req.tPaths, { operation, id, body: req.body }));
+      return res.json(await baselineService.mutateCareProfile(req.tPaths, { operation, id, body: req.body, revision }));
     } catch (error) {
       const conflict = ['BASELINE_EPOCH_CONFLICT', 'FILE_LOCK_BUSY', 'LIFECYCLE_REPAIR_PENDING', 'LIFECYCLE_LOCK_BUSY', 'DEMO_WORKSPACE_STALE'].includes(error.code);
       const status = error.status || (conflict ? 409 : error.code === 'ENOENT' ? 404 : 503);

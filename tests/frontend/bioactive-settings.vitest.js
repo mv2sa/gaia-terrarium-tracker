@@ -306,6 +306,7 @@ describe('Settings save contract', () => {
     ['legacy_lighting_transitions', 'lighting schedule'],
     ['primary_alias_conflict', 'conflicting saved details'],
     ['resident_identity', 'resident ID'],
+    ['profile_identity', 'care profile IDs'],
     ['care_profile_assignment', 'available care profile'],
     ['care_profile_reassignment', 'switch a resident’s care profile'],
     ['care_sheet_divergence', 'different guidance'],

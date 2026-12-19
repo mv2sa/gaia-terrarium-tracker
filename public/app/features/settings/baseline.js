@@ -14,6 +14,7 @@ import {
   captureSettingsContext,
   finishSettingsWrite,
   hasPendingSettingsWrite,
+  loadedBaselineForms as loadedForms,
   lockBaselineForm,
   markSettingsFormClean,
   reapplyBaselinePanelControlState,
@@ -47,7 +48,6 @@ import {
 
 let activeCtx = null;
 let scheduleAddBound = false;
-const loadedForms = new WeakMap();
 const displayedTemperatures = new WeakMap();
 
 export function init(ctx) {

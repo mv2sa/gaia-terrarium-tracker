@@ -111,6 +111,7 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     checkPair();
     expect(saved().care_profiles).toEqual(initial.care_profiles);
     const deletion = await http.delete('/api/care-profiles/other?terrarium=test-habitat')
+      .set(revision, result.headers['x-baseline-revision'])
       .send({ confirmed: true, ...(current ? { context_epoch: saved().context_epoch } : {}) });
     expect(deletion.status).toBe(200);
     checkPair();

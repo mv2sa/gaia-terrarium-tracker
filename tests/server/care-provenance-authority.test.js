@@ -73,6 +73,23 @@ describe('production authority care provenance', () => {
     expect(JSON.parse(fs.readFileSync(file)).residents).toEqual(initial.residents);
   });
 
+  test('after canonical reassignment the roster permits detach even if the old display alias remains', async () => {
+    seed();
+    const data = JSON.parse(fs.readFileSync(file));
+    data.resident = { ...data.residents[0] };
+    data.care_profiles.push(destination);
+    data.context_epoch = contextEpoch(data);
+    fs.writeFileSync(file, JSON.stringify(data));
+    expect((await save({ resident: { id: 'resident', care_profile_id: 'other' } })).status).toBe(200);
+    const read = (await load().expect(200)).body.data;
+    expect(read.resident.care_profile_id).toBe('other');
+    const action = await request(app).delete('/api/residents/resident/care-profile?terrarium=primary')
+      .send({ confirmed: true, profile_id: 'other', context_epoch: read.context_epoch });
+    expect(action.status).toBe(200);
+    expect((await load()).body.data.resident.care_profile_id).toBe('');
+    expect(JSON.parse(fs.readFileSync(file)).care_profiles).toEqual(data.care_profiles);
+  });
+
   test('score edits can retain only the saved attribution for the same photo', async () => {
     seed();
     const initial = JSON.parse(fs.readFileSync(file));
