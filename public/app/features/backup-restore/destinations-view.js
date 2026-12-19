@@ -282,25 +282,28 @@ export function destinationAttemptRequestBinding(value) {
   });
 }
 
-const DEFINITIVE_PRE_ATTEMPT_CODES = new Set([
-  'BACKUP_DELIVERY_INVALID_INPUT',
-  'BACKUP_DELIVERY_AUTHORITY_REQUIRED',
-  'BACKUP_DELIVERY_CONFIG_STALE',
-  'BACKUP_DELIVERY_CONFIG_UNAVAILABLE',
-  'BACKUP_DELIVERY_DESTINATION_UNAVAILABLE',
-  'BACKUP_DELIVERY_FILESYSTEM_UNSUPPORTED',
-  'BACKUP_DELIVERY_SOURCE_UNAVAILABLE',
-  'BACKUP_DELIVERY_SOURCE_MISMATCH',
-  'BACKUP_DELIVERY_CAPACITY_INSUFFICIENT'
+// These refusals occur after the server checks for an existing request key.
+// Recorded attempts instead return their status, including any cleanup hold.
+const PRE_ATTEMPT_REFUSALS = new Map([
+  ['BACKUP_DELIVERY_CONFIG_STALE', 409],
+  ['BACKUP_DELIVERY_CONFIG_UNAVAILABLE', 503],
+  ['BACKUP_DELIVERY_DESTINATION_UNAVAILABLE', 503],
+  ['BACKUP_DELIVERY_FILESYSTEM_UNSUPPORTED', 503],
+  ['BACKUP_DELIVERY_SOURCE_UNAVAILABLE', 409],
+  ['BACKUP_DELIVERY_SOURCE_MISMATCH', 409],
+  ['BACKUP_DELIVERY_CAPACITY_INSUFFICIENT', 507]
 ]);
 
-export function isDefinitivePreAttemptRejection(error) {
-  return Boolean(error && typeof error.code === 'string' && DEFINITIVE_PRE_ATTEMPT_CODES.has(error.code));
+export function isDefinitivePreAttemptRejection(error, replay = false) {
+  if (PRE_ATTEMPT_REFUSALS.has(error?.code)) return PRE_ATTEMPT_REFUSALS.get(error.code) === error.status;
+  // An authorization or parsing error on replay says nothing about the first POST.
+  return !replay && ((error?.code === 'BACKUP_DELIVERY_INVALID_INPUT' && error.status === 400)
+    || (error?.code === 'BACKUP_DELIVERY_AUTHORITY_REQUIRED' && error.status === 403));
 }
 
 export function isExpiredSourceRefusal(error) {
-  return error?.code === 'BACKUP_DELIVERY_SOURCE_UNAVAILABLE'
-    || error?.code === 'BACKUP_DELIVERY_SOURCE_MISMATCH';
+  return error?.status === 409 && (error.code === 'BACKUP_DELIVERY_SOURCE_UNAVAILABLE'
+    || error.code === 'BACKUP_DELIVERY_SOURCE_MISMATCH');
 }
 
 export function isDestinationConfigurationRefusal(code) {

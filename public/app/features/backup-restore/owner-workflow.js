@@ -436,6 +436,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
         if (action.kind === 'operation') {
           status = null;
           freshness = 'unavailable';
+          ports.onStatusChange();
         }
         if (restoreAction) action.reject(error?.safeCopy === true ? error : safeError('BACKUP_KEY_CONFIRM_UNAVAILABLE', 500));
         render();

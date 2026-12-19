@@ -793,6 +793,12 @@ async function refreshAfterStagedRestore(data) {
   syncRetention();
 }
 
+function syncManagedKeyStatus() {
+  selectiveExport?.sync();
+  stagedRestore?.sync();
+  backupHealth?.syncKeyStatus();
+}
+
 function setupSelectiveBackupControls(signal) {
   const ctx = activeCtx;
   if (!backupKeyWorkflow) {
@@ -801,7 +807,7 @@ function setupSelectiveBackupControls(signal) {
       fetch: (...args) => fetch(...args), currentRole: experimentalRole,
       isExperimentalEnabled: () => experimentalAllowed(),
       isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
-      onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); backupHealth?.syncKeyStatus(); }
+      onStatusChange: syncManagedKeyStatus
     });
     backupKeyWorkflow?.bind({ signal });
   } else {
@@ -922,7 +928,7 @@ function setupStagedRestoreRecoveryControls(signal) {
       fetch: (...args) => fetch(...args), currentRole: experimentalRole,
       isExperimentalEnabled: () => experimentalAllowed(),
       isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
-      onStatusChange: () => { selectiveExport?.sync(); stagedRestore?.sync(); backupHealth?.syncKeyStatus(); }
+      onStatusChange: syncManagedKeyStatus
     });
     backupKeyWorkflow?.bind({ signal });
   }

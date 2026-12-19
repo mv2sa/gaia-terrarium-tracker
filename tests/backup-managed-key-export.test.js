@@ -337,6 +337,42 @@ test('managed reserve uncertainty after selection never queues or invokes the ar
   expect(writer).not.toHaveBeenCalled();
 });
 
+test.each(['scope', 'enclosures', 'categories'])('a managed manifest mismatch (%s) preserves evidence and fences the next export', async kind => {
+  const keys = createStrictManagedBackupKeys({ selection, passphrase });
+  const dispatch = createExportDispatchQueue();
+  const writer = jest.fn(async options => {
+    const result = await createBackupArchiveToFile(options);
+    const manifest = { ...result.manifest, selection: { ...result.manifest.selection } };
+    if (kind === 'scope') manifest.archive_scope = 'keeper_continuity';
+    if (kind === 'enclosures') manifest.selection.terrariums = ['camera-off'];
+    if (kind === 'categories') manifest.selection.categories = ['core', 'uploads'];
+    return { ...result, manifest };
+  });
+  const { client, router } = mountOwnerBackup(fixtures, { backupKeys: keys.service,
+    createBackupArchiveToFile: writer, setImmediateFn: dispatch.setImmediateFn });
+  const queued = await exportRequest(client);
+  expect(queued.status).toBe(202);
+  await dispatch.settle();
+  const id = queued.body.job_id;
+  const job = router.backupExportJobs.get(id);
+  const { archivePath, receiptPath } = router.managedExportStaging.filePaths(id);
+  expect(job).toMatchObject({ status: 'failed', preserveArtifactEvidence: true, path: archivePath });
+  expect(job.exportArtifactEvidence).toBeUndefined();
+  expect(router.managedExportStaging.state()).toMatchObject({ blocked: true, activeJobs: 0, settledJobs: 0 });
+  expect(fs.existsSync(archivePath)).toBe(true);
+  expect(fs.existsSync(receiptPath)).toBe(false);
+  const download = await client.get(`/api/backup/export/jobs/${id}/download`).set('x-c07-test-owner', 'owner');
+  expect(download.status).toBe(409);
+  expect(download.body).toMatchObject({ code: 'BACKUP_EXPORT_JOB_NOT_READY', job: { status: 'failed' } });
+  const second = await exportRequest(client);
+  expect(second.status).toBe(503);
+  expect(second.body.code).toBe('BACKUP_EXPORT_COMPLETION_UNCERTAIN');
+  expect(writer).toHaveBeenCalledTimes(1);
+  expect(keys.state.calls.withExportMaterial).toHaveLength(1);
+  expect(keys.state.leaseActive).toBe(false);
+  expect(fs.existsSync(archivePath)).toBe(true);
+}, 15000);
+
 test('managed archive evidence is preserved when a producer reports unsettled output cleanup', async () => {
   const keys = createStrictManagedBackupKeys({ selection, passphrase });
   const dispatch = createExportDispatchQueue();

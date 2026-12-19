@@ -108,6 +108,8 @@ function destinationPreparationHelpCopy({ sensorHistorySelected, preparationStat
   switch (preparationState?.reason) {
     case 'retention-busy':
       return 'Wait for retention to finish before preparing an archive for a destination.';
+    case 'preparing':
+      return 'Preparing the archive. No destination copy has started.';
     case 'busy':
       return 'A destination copy is in progress. Wait for it to finish before preparing another archive.';
     case 'unresolved-attempt':
@@ -141,6 +143,8 @@ export function createSelectiveExportController(ctx, capabilities) {
   let controller;
   let observer;
   let disposed = false;
+  let selectionFingerprint;
+  let selectionRevision = 0;
   const surfaceAllowed = () => !disposed && ctx.state.backupAvailabilityKnown === true
     && ctx.state.demoModeActive !== true && ports.currentRole() === 'owner';
   const allowed = () => surfaceAllowed() && (ports.isExperimentalEnabled() || Boolean(model.operation));
@@ -169,10 +173,11 @@ export function createSelectiveExportController(ctx, capabilities) {
   }
 
   function render() {
-    const busy = Boolean(ctx.state.dataProtectionBusy || ctx.state.retentionWriteBusy) || ports.isRestoreActive();
+    const busy = Boolean(model.operation || ctx.state.dataProtectionBusy || ctx.state.retentionWriteBusy) || ports.isRestoreActive();
     const encryptionMode = currentEncryptionMode();
     const managedSelection = encryptionMode === 'managed-key' ? ports.getManagedSelection() : null;
     const managedAvailable = Boolean(ports.getManagedSelection());
+    if (el.encryption) el.encryption.disabled = busy;
     const managedRadio = el.encryption?.querySelector('[name="backup-encryption-mode"][value="managed-key"]');
     if (managedRadio) managedRadio.disabled = !managedAvailable || busy;
     if (el.encryptionSummary) {
@@ -202,13 +207,25 @@ export function createSelectiveExportController(ctx, capabilities) {
     const hideRetry = model.status !== 'error';
     if (el.retry.hidden !== hideRetry) el.retry.hidden = hideRetry;
     el.retry.disabled = busy;
+    // Both Owner status callbacks, registry resets, reloaded choices and form
+    // controls converge here. Publish before notifying: the destination panel
+    // can synchronously call sync() while it clears the old acknowledgement.
+    const fingerprint = buildSelectionFingerprint(model.terrariums, model.categories, encryptionMode, managedSelection);
+    if (fingerprint !== selectionFingerprint) {
+      selectionFingerprint = fingerprint;
+      selectionRevision++;
+      ports.onSelectionChanged?.({ reason: 'selection', fingerprint });
+    }
   }
 
-  function reset() {
+  function reset({ loading = false } = {}) {
+    const interruptedPreparation = model.operation === 'destination-export';
     model.generation++;
     controller?.abort();
     model.metadata = null;
-    model.status = 'idle';
+    // Clearing a source can synchronously re-enter sync(). Claim this load
+    // before notifying the other controller to avoid a second options read.
+    model.status = loading ? 'loading' : 'idle';
     model.terrariums.clear(); model.categories.clear();
     model.registry = ctx.state.terrariumsRegistry;
     el.enclosures.replaceChildren(); el.categories.replaceChildren();
@@ -218,14 +235,17 @@ export function createSelectiveExportController(ctx, capabilities) {
     if (model.operation === 'export' || model.operation === 'destination-export') ctx.state.dataProtectionBusy = false;
     model.operation = null;
     el.button.textContent = 'Create & download backup';
+    if (interruptedPreparation) {
+      if (el.prepare) el.prepare.textContent = 'Prepare for a registered destination';
+      ports.onDestinationPreparationState?.('unavailable');
+    }
     el.progress.hidden = true;
     render();
   }
 
   async function load() {
     if (!ports.isExperimentalEnabled() || !allowed() || model.status === 'loading' || ctx.state.dataProtectionBusy) return;
-    reset();
-    model.status = 'loading';
+    reset({ loading: true });
     const generation = model.generation;
     controller = new AbortController();
     render();
@@ -307,6 +327,7 @@ export function createSelectiveExportController(ctx, capabilities) {
     render();
     const sourceButtonDisabled = el.prepare?.disabled === true;
     if (forDestination ? sourceButtonDisabled : el.button.disabled) return;
+    const originalSelection = selectionRevision;
     if (forDestination && typeof ports.onDestinationPreparationState !== 'function') {
       el.progress.hidden = false;
       el.progress.textContent = 'The registered-destination workflow is unavailable. No archive was started or downloaded.';
@@ -342,7 +363,7 @@ export function createSelectiveExportController(ctx, capabilities) {
         if (!encryption) throw new Error('Managed encryption is no longer available. No archive was started and no plaintext fallback was sent. Refresh key status or explicitly choose unencrypted export.');
         request.encryption = encryption;
       }
-      const selectionFingerprint = buildSelectionFingerprint(request.terrariums, request.categories, encryptionMode, request.encryption || null);
+      const fingerprint = buildSelectionFingerprint(request.terrariums, request.categories, encryptionMode, request.encryption || null);
       if (ctx.state.retentionWriteBusy) throw new Error('Wait for retention to finish before starting a backup.');
       const response = await ports.fetch('/api/backup/export/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal });
       const data = await response.json().catch(() => ({}));
@@ -369,9 +390,12 @@ export function createSelectiveExportController(ctx, capabilities) {
       }
       if (!current(generation)) return;
       if (forDestination) {
+        if (originalSelection !== selectionRevision || fingerprint !== currentSelectionFingerprint()) {
+          throw new Error('Backup selection changed. Prepare a new archive before copying.');
+        }
         const source = settledDestinationSource(job, request);
         if (job.job_id !== acceptedJobId) throw new Error('The server returned a different backup job than requested. No source was attached.');
-        const accepted = ports.onSettledDestinationSource?.(source, preparedSourceMeta(source, request, selectionFingerprint));
+        const accepted = ports.onSettledDestinationSource?.(source, preparedSourceMeta(source, request, fingerprint));
         if (!accepted) {
           throw new Error('The registered-destination controller did not accept this exact settled source. No browser download was started.');
         }
@@ -429,15 +453,11 @@ export function createSelectiveExportController(ctx, capabilities) {
       if (!tid && (!cid || !model.metadata?.categories.some(c => c.id === cid && c.available && !c.mandatory))) return;
       if (input.checked) set.add(tid || cid); else set.delete(tid || cid);
       render();
-      ports.onSelectionChanged?.({ reason: 'selection', fingerprint: currentSelectionFingerprint() });
     }, options);
-    el.encryption?.addEventListener('change', () => {
-      render();
-      ports.onSelectionChanged?.({ reason: 'selection', fingerprint: currentSelectionFingerprint() });
-    }, options);
+    el.encryption?.addEventListener('change', render, options);
     observer = new ports.window.MutationObserver(sync);
     observer.observe(d.getElementById('tab-settings') || el.root.parentElement, { attributes: true, attributeFilter: ['hidden', 'class'], subtree: true });
-    const dispose = () => { reset(); disposed = true; binding.abort(); observer.disconnect(); bindings.delete(el.root); };
+    const dispose = () => { disposed = true; reset(); binding.abort(); observer.disconnect(); bindings.delete(el.root); };
     bindings.set(el.root, { dispose });
     signal?.addEventListener('abort', dispose, { once: true });
     if (signal?.aborted) dispose(); else sync();

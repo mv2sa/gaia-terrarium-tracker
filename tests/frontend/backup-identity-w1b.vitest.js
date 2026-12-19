@@ -283,6 +283,28 @@ describe('MS-12 · honest encryption receipt for managed and plain exports', () 
 });
 
 describe('MS-14 · honest destination preparation reason states (clean install, checking, disabled, busy, unresolved)', () => {
+  it.each(['initial', 'refresh', 'unlisted hold'])('blocks preparation until the live catalog rules out holds (%s)', async phase => {
+    let resolve;
+    const pending = new Promise(done => { resolve = done; });
+    const h = mountSelectiveWithDestinations({ destinationFetchImpl: () => phase === 'initial' ? pending : jsonResponse(catalog()) });
+    await h.selective.load();
+    await vi.waitFor(() => expect(h.destinations.model.catalogFreshness).toBe(phase === 'initial' ? 'loading' : 'fresh'));
+    if (phase !== 'initial') {
+      h.destinationFetch.mockReturnValueOnce(pending);
+      void h.destinations.loadCatalog();
+    }
+    const button = document.getElementById('btn-prepare-backup-destination');
+    expect(button.disabled).toBe(true);
+    expect(h.destinations.beginSourcePreparation()).toBe(false);
+    await h.selective.prepareForDestination();
+    const held = attempt({ status: 'completion-uncertain', reconciliationRequired: true, cancelAvailable: false });
+    resolve(jsonResponse(catalog({ state: 'reconciliation-required', attempts: phase === 'unlisted hold' ? [] : [held] })));
+    await vi.waitFor(() => expect(h.destinations.model.catalogFreshness).toBe('fresh'));
+    expect(button.disabled).toBe(true);
+    expect(h.destinations.beginSourcePreparation()).toBe(false);
+    expect(h.exportFetch.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false);
+  });
+
   it('does not claim an unresolved attempt on a clean install with Local Auth disabled', async () => {
     const h = mountSelectiveWithDestinations({
       state: ownerState({ auth: { enabled: false, authenticated: false, role: 'owner', userId: null } })
@@ -341,7 +363,7 @@ describe('MS-14 · honest destination preparation reason states (clean install, 
 
   it('renders distinct preparation help and blocked notices for checking, retention-busy, invalid-configuration, inactive, and unresolved states', async () => {
     const mounted = mountDestinationDom({ state: ownerState() });
-    let stateValue = { blocked: false, reason: 'checking' };
+    let stateValue = { blocked: true, reason: 'checking' };
     const fetchMock = vi.fn(async () => jsonResponse(selectiveMetadata()));
     const sel = createSelectiveExportController(mounted.ctx, {
       document, window, currentRole, fetch: fetchMock, isExperimentalEnabled: () => true,
@@ -352,7 +374,7 @@ describe('MS-14 · honest destination preparation reason states (clean install, 
     registerDestinationDisposer(sel.bind());
     await sel.load();
     const cases = [
-      [{ blocked: false, reason: 'checking' }, 'Checking registered destinations'],
+      [{ blocked: true, reason: 'checking' }, 'Checking registered destinations'],
       [{ blocked: true, reason: 'retention-busy' }, 'Wait for retention'],
       [{ blocked: true, reason: 'invalid-configuration' }, 'configuration is invalid'],
       [{ blocked: true, reason: 'inactive' }, 'Open Data & Support'],
@@ -378,13 +400,14 @@ describe('MS-14 · honest destination preparation reason states (clean install, 
 });
 
 describe('MS-59 · frozen source naming, obsolete selection invalidation, and changed risk re-confirmation', () => {
-  async function prepareEastAndAcknowledge(h) {
+  async function prepareEastAndAcknowledge(h, encryption) {
     await h.selective.load();
     await vi.waitFor(() => expect(h.destinations.model.catalogFreshness).toBe('fresh'));
     document.querySelector('[data-backup-terrarium="west"]').click();
     document.querySelector('[data-backup-category="reports"]').click();
     document.querySelector('[data-backup-category="sensor_cache"]').click();
-    h.exportFetch.mockResolvedValueOnce(jsonResponse(readyJob()));
+    if (encryption) document.querySelector('[name="backup-encryption-mode"][value="managed-key"]').click();
+    h.exportFetch.mockResolvedValueOnce(jsonResponse(readyJob({ encryption })));
     await h.selective.prepareForDestination();
     await vi.waitFor(() => expect(h.destinations.model.catalogFreshness).toBe('fresh'));
     const select = document.getElementById('backup-destination-select');
@@ -394,6 +417,102 @@ describe('MS-59 · frozen source naming, obsolete selection invalidation, and ch
     ack.checked = true;
     ack.dispatchEvent(new Event('change', { bubbles: true }));
   }
+
+  it.each(['revision', 'key', 'unavailable', 'reload', 'registry'])(
+    'non-form changes invalidate an acknowledged source even after switching back (%s)', async kind => {
+      let key = MANAGED_SELECTION;
+      const h = mountSelectiveWithDestinations({ managedSelection: () => key,
+        managedSummary: () => key && { generation: 1, fingerprint: key.fingerprint, expectedRevision: key.expectedRevision } });
+      await prepareEastAndAcknowledge(h, MANAGED_SELECTION);
+      const copy = document.getElementById('backup-destination-copy');
+      expect(copy.disabled).toBe(false);
+      if (kind === 'reload' || kind === 'registry') {
+        const choices = selectiveMetadata();
+        for (const category of choices.categories) {
+          if (['reports', 'sensor_cache'].includes(category.id)) category.selected_by_default = false;
+        }
+        h.exportFetch.mockResolvedValueOnce(jsonResponse(choices));
+        if (kind === 'registry') { h.ctx.state.terrariumsRegistry = []; h.selective.sync(); }
+        await h.selective.load();
+        document.querySelector('[data-backup-terrarium="west"]').click();
+      } else {
+        key = { revision: { ...key, expectedRevision: 6 }, key: { ...key, keyId: MODEL_ID }, unavailable: null }[kind];
+        h.selective.sync();
+        key = MANAGED_SELECTION;
+        h.selective.sync();
+      }
+      expect(copy.disabled).toBe(true);
+      expect(h.destinations.model.source).toBeNull();
+      expect(document.getElementById('backup-destination-risk-ack').checked).toBe(false);
+      await h.destinations.copy();
+      expect(h.destinationFetch.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false);
+    });
+
+  it.each(['download', 'prepare'])('locks both encryption choices through a managed %s', async action => {
+    const h = mountSelectiveWithDestinations({ managedSelection: () => MANAGED_SELECTION,
+      managedSummary: () => ({ generation: 1, fingerprint: FINGERPRINT, expectedRevision: 5 }) });
+    await prepareEastAndAcknowledge(h, MANAGED_SELECTION);
+    let complete;
+    h.exportFetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const operation = h.selective.start({ forDestination: action === 'prepare' });
+    const plain = document.querySelector('[name="backup-encryption-mode"][value="plain"]');
+    const managed = document.querySelector('[name="backup-encryption-mode"][value="managed-key"]');
+    expect(plain.matches(':disabled')).toBe(true);
+    expect(managed.matches(':disabled')).toBe(true);
+    plain.click();
+    expect(managed.checked).toBe(true);
+    complete(jsonResponse({ code: 'BACKUP_EXPORT_JOB_ACTIVE' }, { status: 409, ok: false }));
+    await operation;
+    expect(plain.matches(':disabled')).toBe(false);
+    expect(managed.checked).toBe(true);
+  });
+
+  it.each(['registry', 'key'])('a %s change during preparation discards the late result and allows a new preparation', async kind => {
+    let key = MANAGED_SELECTION;
+    const h = mountSelectiveWithDestinations({ managedSelection: () => key,
+      managedSummary: () => key && { generation: 1, fingerprint: key.fingerprint, expectedRevision: key.expectedRevision } });
+    await prepareEastAndAcknowledge(h, key);
+    let finish;
+    h.exportFetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = h.selective.prepareForDestination();
+    expect(h.destinations.model.sourceState).toBe('preparing');
+    expect(document.getElementById('backup-destination-preparation-help').textContent).toContain('No destination copy has started');
+    if (kind === 'registry') h.ctx.state.terrariumsRegistry = [];
+    else key = null;
+    h.selective.sync();
+    key = MANAGED_SELECTION;
+    h.selective.sync();
+    finish(jsonResponse(readyJob({ encryption: key })));
+    await pending;
+    expect(h.destinations.model.source).toBeNull();
+    expect(h.destinations.model.sourceState).not.toBe('preparing');
+    await h.selective.load();
+    await vi.waitFor(() => expect(document.getElementById('btn-prepare-backup-destination').disabled).toBe(false));
+    expect(document.getElementById('btn-prepare-backup-destination').textContent).not.toContain('Preparing source');
+    expect(h.destinations.beginSourcePreparation()).toBe(true);
+  });
+
+  it('managed status loss clears the next Copy, not the unanswered delivery key', async () => {
+    installDestinationCrypto();
+    let key = MANAGED_SELECTION;
+    const h = mountSelectiveWithDestinations({ managedSelection: () => key,
+      managedSummary: () => key && { generation: 1, fingerprint: key.fingerprint, expectedRevision: key.expectedRevision } });
+    await prepareEastAndAcknowledge(h, key);
+    h.destinationFetch.mockRejectedValueOnce(new Error('Lost reply'));
+    await h.destinations.copy();
+    const original = h.destinations.model.requestBinding;
+    key = null;
+    h.selective.sync();
+    expect(h.destinations.model.source).toBeNull();
+    expect(h.destinations.model.requestBinding).toEqual(original);
+    key = MANAGED_SELECTION;
+    h.selective.sync();
+    h.destinationFetch.mockResolvedValueOnce(jsonResponse(attempt({ status: 'verified', cancelAvailable: false })));
+    await h.destinations.reconcile();
+    expect(JSON.parse(h.destinationFetch.mock.calls.at(-1)[1].body)).toEqual(original);
+    expect(h.destinations.model.currentAttempt.status).toBe('verified');
+    expect(document.getElementById('backup-destination-copy').disabled).toBe(true);
+  });
 
   it.each(['ready', 'expired', 'offline'])('a late %s catalog for a discarded source cannot strand Refresh', async outcome => {
     const h = mountSelectiveWithDestinations();

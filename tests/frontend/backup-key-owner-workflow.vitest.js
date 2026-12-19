@@ -67,6 +67,24 @@ describe('C07 public status and explicit key selection', () => {
 });
 
 describe('Owner-confirmed key lifecycle', () => {
+  it('notifies prepared-copy consumers when a failed operation invalidates the active selection', async () => {
+    installBrowserCrypto();
+    const status = activeStatus(9);
+    const onStatusChange = vi.fn();
+    const h = mountOwner({ state: status, onStatusChange, fetchImpl: async path => {
+      if (path === '/api/backup/keys/status') return response(status);
+      if (path === '/api/backup/keys/confirm') return response({ grant: 'synthetic-grant', expiresAt: new Date(Date.now() + 300000).toISOString() });
+      return response({ code: 'BACKUP_KEY_RECOVERY_REQUIRED' }, false, 409);
+    } });
+    await waitForStatus('An active key is available');
+    expect(h.controller.getManagedSelection()).not.toBeNull();
+    onStatusChange.mockClear();
+    findButton(document.getElementById('backup-key-actions'), 'Create rotation candidate').click();
+    await submitOwnerConfirmation();
+    expect(h.controller.getManagedSelection()).toBeNull();
+    expect(onStatusChange).toHaveBeenCalled();
+  });
+
   it('initializes, creates, publishes, downloads, acknowledges, activates, and rotates through fresh exact requests', async () => {
     installBrowserCrypto();
     let status = emptyStatus('not-initialized', { revision: null });

@@ -52,6 +52,8 @@ function isTerminalSourceReleaseHold(attempt) {
 }
 
 function preparationBlockedNotice(reason) {
+  if (reason === 'checking') return 'Wait for the destination check to finish before preparing an archive.';
+  if (reason === 'preparing') return 'An archive is already being prepared.';
   if (reason === 'unresolved-attempt') {
     return 'An earlier delivery attempt is still unresolved. Refresh or reconcile that same attempt before preparing another source.';
   }
@@ -271,8 +273,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
       && model.currentAttempt.attempt_id !== attempt.attempt_id;
     if (!switchingSourceReleaseHold && model.requestBinding
         && !destinationAttemptMatchesBinding(attempt, model.requestBinding)) return null;
-    model.pollController?.abort();
-    model.attemptController?.abort();
+    invalidateRequests({ keepBinding: true });
     const previousCurrent = switchingSourceReleaseHold ? model.currentAttempt : null;
     model.currentAttempt = attempt;
     model.requestBinding = binding;
@@ -289,15 +290,17 @@ export function createBackupDestinationsController(ctx, capabilities) {
 
   function sourcePreparationState() {
     if (ctx.state.retentionWriteBusy) return Object.freeze({ blocked: true, reason: 'retention-busy' });
+    if (model.sourceState === 'preparing') return Object.freeze({ blocked: true, reason: 'preparing' });
     if (model.busy || model.cancelBusy) return Object.freeze({ blocked: true, reason: 'busy' });
     if (hasUnresolvedAttempt() || model.requestBinding !== null) return Object.freeze({ blocked: true, reason: 'unresolved-attempt' });
-    if (!ports.isExperimentalEnabled() && model.sourceState !== 'preparing') return Object.freeze({ blocked: true, reason: 'unavailable' });
+    if (!ports.isExperimentalEnabled()) return Object.freeze({ blocked: true, reason: 'unavailable' });
     if (!allowed()) return Object.freeze({ blocked: true, reason: 'unavailable' });
     if (!model.surfaceActive) return Object.freeze({ blocked: true, reason: 'inactive' });
-    if (model.catalog?.state === 'disabled') return Object.freeze({ blocked: true, reason: 'disabled' });
-    if (model.catalog?.state === 'invalid-configuration') return Object.freeze({ blocked: true, reason: 'invalid-configuration' });
     if (model.catalogFreshness === 'unavailable') return Object.freeze({ blocked: true, reason: 'unavailable' });
-    if (model.catalogFreshness === 'loading') return Object.freeze({ blocked: false, reason: 'checking' });
+    if (model.catalogFreshness !== 'fresh' || !model.catalog) return Object.freeze({ blocked: true, reason: 'checking' });
+    if (model.catalog.state === 'reconciliation-required') return Object.freeze({ blocked: true, reason: 'unresolved-attempt' });
+    if (model.catalog.state === 'invalid-configuration') return Object.freeze({ blocked: true, reason: 'invalid-configuration' });
+    if (model.catalog.state !== 'available' || !model.catalog.enabled) return Object.freeze({ blocked: true, reason: 'disabled' });
     return Object.freeze({ blocked: false, reason: 'ready' });
   }
 
@@ -305,8 +308,24 @@ export function createBackupDestinationsController(ctx, capabilities) {
     return sourcePreparationState().blocked;
   }
 
+  // The last visible hold settling does not establish that the journal is
+  // clear. Refresh its aggregate status before allowing a new preparation.
+  function refreshSettledCatalog() {
+    // An older catalog can still list the just-settled attempt as pending.
+    if (model.catalogFreshness === 'loading') {
+      model.catalogController?.abort();
+      model.catalogFreshness = 'idle';
+      void loadCatalog();
+      return;
+    }
+    if (model.catalog?.state === 'reconciliation-required' && !hasUnresolvedAttempt() && !model.requestBinding) {
+      void loadCatalog();
+    }
+  }
+
   function render() {
     const prepState = sourcePreparationState();
+    el.attemptRefresh.disabled = model.busy || model.cancelBusy;
     renderDestinationPanel(d, el, model, {
       allowed,
       currentReconciliationBinding,
@@ -399,7 +418,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
     if (model.surfaceActive && !active) pauseForViewChange();
     model.surfaceActive = active;
     if (identityChanged || previouslyAllowed !== permitted || wasActive !== active) render();
-    if (!active) return;
+    if (!active || model.cancelBusy) return;
     if (model.catalogFreshness === 'idle') void loadCatalog();
     if (model.currentAttempt && attemptIsUnresolved(model.currentAttempt)
         && !model.busy && !model.attemptController && !model.pollController) startPolling(model.currentAttempt.attempt_id, model.generation);
@@ -537,12 +556,13 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   function failSourcePreparation() {
-    if (model.disposed) return;
-    invalidateRequests();
+    if (model.disposed || model.sourceState !== 'preparing') return;
+    invalidateRequests({ keepBinding: true });
     clearPreparedSource('unavailable');
-    model.catalogFreshness = model.catalog ? 'fresh' : 'idle';
+    model.catalogFreshness = 'idle';
     model.notice = '';
     render();
+    void loadCatalog();
   }
 
   function selectDestination() {
@@ -569,7 +589,8 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   function recordAttempt(attempt, binding = model.requestBinding) {
-    if (binding && !destinationAttemptMatchesBinding(attempt, binding)) {
+    if ((binding && !destinationAttemptMatchesBinding(attempt, binding)) ||
+        (model.requestBinding && !destinationAttemptMatchesBinding(attempt, model.requestBinding))) {
       throw new Error('The server returned a delivery for different source or destination bindings. Keep the current attempt for reconciliation.');
     }
     verifySourceEncryption(attempt);
@@ -585,7 +606,29 @@ export function createBackupDestinationsController(ctx, capabilities) {
     model.notice = '';
     model.remoteAttempts = remoteAttempts;
     model.knownAttempts = knownAttempts;
-    if (!attemptIsUnresolved(attempt) && model.requestBinding) model.requestBinding = null;
+    if (!attemptIsUnresolved(attempt) && destinationAttemptMatchesBinding(attempt, model.requestBinding)) model.requestBinding = null;
+    render();
+  }
+
+  async function handleUnstartedCopy(error, generation) {
+    model.requestBinding = null;
+    model.submissionUncertain = false;
+    submittedSource = null;
+    if (isExpiredSourceRefusal(error)) {
+      clearPreparedSource('unavailable');
+      const refreshed = await loadCatalog({ allowExpiredSourceRecovery: false });
+      if (!refreshed || !current(generation) || refreshed.state !== 'available') return;
+      model.notice = 'The prepared archive expired or is no longer available. Prepare a new archive before copying.';
+    } else if (isDestinationConfigurationRefusal(error.code)) {
+      clearRiskAcknowledgement();
+      model.catalogFreshness = 'unavailable';
+      model.catalogSourceKey = '';
+      model.notice = 'The destination configuration or availability changed. Refresh destinations before trying again.';
+    } else if (error.code === 'BACKUP_DELIVERY_CAPACITY_INSUFFICIENT') {
+      model.notice = 'Not enough free space at this destination. No copy was started.';
+    } else {
+      model.notice = 'The copy request could not start. Refresh status before trying again.';
+    }
     render();
   }
 
@@ -636,29 +679,16 @@ export function createBackupDestinationsController(ctx, capabilities) {
         model.catalogFreshness = 'idle';
         render();
         void loadCatalog();
+        return attempt;
       }
       if (attemptIsUnresolved(attempt)) startPolling(attempt.attempt_id, generation);
+      else refreshSettledCatalog();
       return attempt;
     } catch (error) {
       if (!current(generation)) return null;
-      if (!reconciliationKind && !model.currentAttempt && isDefinitivePreAttemptRejection(error)) {
-        model.requestBinding = null;
-        model.submissionUncertain = false;
-        if (isExpiredSourceRefusal(error)) {
-          clearPreparedSource('unavailable');
-          model.catalogFreshness = 'idle';
-          model.notice = 'The prepared archive expired or is no longer available. Prepare a new archive before copying.';
-        } else if (isDestinationConfigurationRefusal(error?.code)) {
-          clearRiskAcknowledgement();
-          model.catalogFreshness = 'idle';
-          model.catalogSourceKey = '';
-          model.notice = error?.message && !String(error.message).includes('/')
-            ? error.message : 'The destination configuration changed. Refresh status before trying again.';
-        } else {
-          model.notice = error?.message && !String(error.message).includes('/')
-            ? error.message : 'The copy request could not start. Refresh status before trying again.';
-        }
-        render();
+      if (!model.currentAttempt && model.requestBinding === binding && reconciliationKind !== 'source-release'
+          && isDefinitivePreAttemptRejection(error, reconciliationKind === 'same-attempt')) {
+        await handleUnstartedCopy(error, generation);
         return null;
       }
       model.submissionUncertain = true;
@@ -689,6 +719,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
     if (!canReconcile()) return null;
     const binding = currentReconciliationBinding();
     if (!binding) return null;
+    invalidateRequests({ keepBinding: true });
     model.requestBinding = binding;
     const reconciliationKind = model.currentAttempt?.source_release_reconciliation_required
       ? 'source-release' : 'same-attempt';
@@ -706,6 +737,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
       return null;
     }
     if (!nextBinding) return null;
+    invalidateRequests();
     model.currentAttempt = null;
     submittedSource = model.source;
     model.requestBinding = nextBinding;
@@ -732,7 +764,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   async function refreshAttempt(attemptId = model.currentAttempt?.attempt_id, { generation = model.generation, binding: suppliedBinding } = {}) {
-    if (!attemptId || !allowed() || !model.surfaceActive) return null;
+    if (!attemptId || !allowed() || !model.surfaceActive || model.busy || model.cancelBusy) return null;
     const known = model.knownAttempts.get(attemptId);
     const currentAttempt = model.currentAttempt?.attempt_id === attemptId ? model.currentAttempt : null;
     const previous = known?.attempt || currentAttempt || model.remoteAttempts.find(item => item.attempt_id === attemptId);
@@ -752,8 +784,6 @@ export function createBackupDestinationsController(ctx, capabilities) {
       render();
       return null;
     }
-    const promoteToCurrent = Boolean(currentAttempt
-      || (model.requestBinding && destinationAttemptMatchesBinding(previous, model.requestBinding)));
     model.attemptController?.abort();
     const controller = new AbortController();
     model.attemptController = controller;
@@ -762,13 +792,13 @@ export function createBackupDestinationsController(ctx, capabilities) {
         cache: 'no-store', signal: controller.signal
       });
       const data = await readDestinationResponse(response);
-      if (!current(generation)) return null;
+      if (!current(generation) || controller.signal.aborted) return null;
       if (!response.ok) throw destinationResponseFailure(response, data);
       const attempt = validateDestinationAttempt(data);
+      const promoteToCurrent = model.requestBinding
+        ? destinationAttemptMatchesBinding(attempt, model.requestBinding)
+        : model.currentAttempt?.attempt_id === attemptId;
       const updated = updateAttempt(attempt, attemptId, expectedBinding, { promoteToCurrent });
-      if (!attemptIsUnresolved(updated) && model.requestBinding && destinationAttemptMatchesBinding(updated, model.requestBinding)) {
-        model.requestBinding = null;
-      }
       if (updated.source_release_reconciliation_required && isDestinationConfigurationRefusal(updated.error?.code)) {
         model.catalogFreshness = 'idle';
         model.catalogSourceKey = '';
@@ -782,9 +812,10 @@ export function createBackupDestinationsController(ctx, capabilities) {
         model.notice = 'This same attempt needs reconciliation. Its source, destination, and request key remain unchanged.';
       }
       render();
+      if (!attemptIsUnresolved(updated)) refreshSettledCatalog();
       return updated;
     } catch (error) {
-      if (isDestinationAbortError(error) || !current(generation)) return null;
+      if (controller.signal.aborted || isDestinationAbortError(error) || !current(generation)) return null;
       if (expectedBinding && model.currentAttempt?.attempt_id === attemptId) model.submissionUncertain = true;
       const currentAttempt = model.currentAttempt?.attempt_id === attemptId ? model.currentAttempt
         : model.remoteAttempts.find(item => item.attempt_id === attemptId);
@@ -844,9 +875,9 @@ export function createBackupDestinationsController(ctx, capabilities) {
       requestBinding: model.requestBinding, allowed: true, busy: model.busy, cancelBusy: model.cancelBusy })) return null;
     const originalAttempt = trusted.attempt;
     const originalBinding = trusted.binding;
-    model.pollController?.abort();
-    model.attemptController?.abort();
-    model.cancelController?.abort();
+    const catalogPending = model.catalogFreshness === 'loading';
+    invalidateRequests({ keepBinding: true });
+    if (catalogPending) model.catalogFreshness = 'idle';
     const controller = new AbortController();
     model.cancelController = controller;
     const generation = model.generation;
@@ -863,6 +894,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
       const updated = validateDestinationAttempt(data);
       updateAttempt(updated, originalAttempt.attempt_id, originalBinding, { promoteToCurrent: true });
       if (attemptIsUnresolved(updated)) startPolling(updated.attempt_id, generation);
+      else refreshSettledCatalog();
       return updated;
     } catch (error) {
       if (!current(generation)) return null;
@@ -879,6 +911,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
       if (current(generation)) {
         model.cancelBusy = false;
         render();
+        if (catalogPending && model.catalogFreshness === 'idle') void loadCatalog();
       }
     }
   }

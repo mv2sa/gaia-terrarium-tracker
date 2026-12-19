@@ -13,7 +13,7 @@ several short confirmations leave out exactly what is saved or shared.
 
 ## Implementation evidence
 
-### W1 · Backup creation and storage
+### W1 · Settings, resident setup, photos and backup
 
 | IDs | Decision and proof |
 | --- | --- |
