@@ -28,24 +28,51 @@ test('manual resident artifact preserves original bytes and exposes no analysis 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('artifact cleanup tolerates unlink and timestamp failures without mutating the source', () => {
-  const logger = { error: jest.fn() };
-  const filesystem = { existsSync: jest.fn(() => true), mkdirSync: jest.fn(), copyFileSync: jest.fn(),
-    unlinkSync: jest.fn(() => { throw new Error('cleanup'); }),
-    utimesSync: jest.fn(() => { throw new Error('timestamp'); }) };
-  const create = createResidentUploadArtifact({ fs: filesystem, path, getLocalDateStr: () => 'today',
-    moveUploadWithoutOverwrite: () => ({ path: '/photos/copied.jpg', filename: 'copied.jpg' }), logger });
-  const result = create({ tPaths: { photosDir: '/photos', terrariumId: 'arbitrary' }, residentPhotoPath: '/resident/original.jpg' });
-  expect(result.date).toBe('today');
-  expect(filesystem.mkdirSync).not.toHaveBeenCalled();
-  expect(filesystem.copyFileSync).toHaveBeenCalledWith('/resident/original.jpg', expect.stringContaining('/photos/.resident-upload-'));
-  expect(logger.error).toHaveBeenCalledWith('[resident upload artifact] Failed to set utimes on file:', expect.any(Error));
-});
+describe('resident artifact failures', () => {
+  let root, tPaths, source;
+  const bytes = Buffer.from('synthetic original bytes');
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'resident-artifact-'));
+    tPaths = { photosDir: path.join(root, 'arbitrary', 'photos'), terrariumId: 'arbitrary' };
+    fs.mkdirSync(tPaths.photosDir, { recursive: true });
+    source = path.join(root, 'arbitrary', 'original.jpg');
+    fs.writeFileSync(source, bytes);
+  });
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-test('failed artifact publication removes only its temporary copy and propagates the failure', () => {
-  const filesystem = { existsSync: () => true, copyFileSync: jest.fn(), unlinkSync: jest.fn() };
-  const create = createResidentUploadArtifact({ fs: filesystem, path, getLocalDateStr: jest.fn(),
-    moveUploadWithoutOverwrite: () => { throw new Error('no destination'); } });
-  expect(() => create({ tPaths: { photosDir: '/photos' }, residentPhotoPath: '/original.jpg' })).toThrow('no destination');
-  expect(filesystem.unlinkSync).toHaveBeenCalledWith(expect.stringContaining('/photos/.resident-upload-'));
+  test('artifact cleanup tolerates unlink and timestamp failures without mutating the source', () => {
+    const logger = { error: jest.fn() };
+    const filesystem = { ...fs, mkdirSync: jest.fn(fs.mkdirSync), copyFileSync: jest.fn(fs.copyFileSync),
+      unlinkSync: jest.fn(() => { throw new Error('cleanup'); }),
+      utimesSync: jest.fn(() => { throw new Error('timestamp'); }) };
+    const create = createResidentUploadArtifact({ fs: filesystem, path, notesDir: root, getLocalDateStr: () => 'today',
+      moveUploadWithoutOverwrite: (file, dir) => {
+        const target = path.join(dir, 'copied.jpg');
+        fs.linkSync(file, target);
+        return { path: target, filename: 'copied.jpg' };
+      }, logger });
+    const result = create({ tPaths, residentPhotoPath: source });
+    expect(result.date).toBe('today');
+    expect(filesystem.mkdirSync).not.toHaveBeenCalled();
+    expect(filesystem.copyFileSync).toHaveBeenCalledWith(source, expect.stringContaining('/photos/.resident-upload-'));
+    expect(filesystem.unlinkSync).toHaveBeenCalledWith(filesystem.copyFileSync.mock.calls[0][1]);
+    expect(logger.error).toHaveBeenCalledWith('[resident upload artifact] Failed to set utimes on file:', expect.any(Error));
+    expect(fs.readFileSync(result.path)).toEqual(bytes);
+    expect(fs.readFileSync(source)).toEqual(bytes);
+  });
+
+  test('failed artifact publication removes only its temporary copy and propagates the failure', () => {
+    const filesystem = { ...fs, unlinkSync: jest.fn(fs.unlinkSync) };
+    const existing = path.join(tPaths.photosDir, 'existing.jpg');
+    fs.writeFileSync(existing, 'unrelated');
+    const publish = jest.fn(() => { throw new Error('no destination'); });
+    const create = createResidentUploadArtifact({ fs: filesystem, path, notesDir: root,
+      getLocalDateStr: jest.fn(), moveUploadWithoutOverwrite: publish });
+    expect(() => create({ tPaths, residentPhotoPath: source })).toThrow('no destination');
+    expect(filesystem.unlinkSync).toHaveBeenCalledTimes(1);
+    expect(filesystem.unlinkSync).toHaveBeenCalledWith(publish.mock.calls[0][0]);
+    expect(fs.readdirSync(tPaths.photosDir)).toEqual(['existing.jpg']);
+    expect(fs.readFileSync(existing, 'utf8')).toBe('unrelated');
+    expect(fs.readFileSync(source)).toEqual(bytes);
+  });
 });
