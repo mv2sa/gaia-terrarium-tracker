@@ -103,6 +103,10 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   replacement reproduced 409 on a subsequent Settings save and detach. The reader now recognizes
   a stale alias only with a matching handoff and an exact retained copy. A gap in the periods or
   a distinct keeper note still blocks overwriting conflicting guidance.
+- **PR #87 · Assignment destinations.** An unknown profile ID could clear the displayed sheet
+  while leaving a dangling link. Both storage modes now check the merged roster before deriving
+  display profiles. Tests cover primary, single-resident, secondary and archived edits, duplicate
+  and malformed IDs, selecting a newly submitted profile, explicit None and legacy import.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

@@ -296,6 +296,9 @@ describe('manual care profiles', () => {
     const response = await load();
     expect(response.status).toBe(200);
     expect(response.body.care_profiles).toHaveLength(1);
+    const seeded = JSON.parse(fs.readFileSync(baselineFile));
+    expect(seeded.care_profiles).toMatchObject([{ id: 'crestie', species: resident.species, care_sheet: 'Shared crested gecko care guidance.' }]);
+    expect(seeded.residents.map(row => row.care_profile_id)).toEqual(['crestie', 'crestie']);
     expect(response.body.care_profiles[0]).toMatchObject({ species: resident.species, care_sheet: 'Shared crested gecko care guidance.' });
     expect(response.body.residents.map(r => r.care_profile_id)).toEqual([response.body.care_profiles[0].id, response.body.care_profiles[0].id]);
     expect(response.body.care_sheet).toBe('Shared crested gecko care guidance.');

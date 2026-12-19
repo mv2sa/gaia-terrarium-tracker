@@ -17,6 +17,9 @@ profile. Choosing None clears that alias. If the alias holds the only copy, keep
 profile verbatim before changing the link. If the alias and its profile have different nonblank
 guidance, refuse both reassignment and detach until the Owner reconciles them. A legacy import
 with a roster and a sheet but no profile collection can still seed a matching shared profile.
+Check changed assignments against retained and newly submitted profiles before deriving any
+display defaults. A missing or ambiguous destination rejects the entire save, including edits
+to secondary or archived residents. Only an explicit None detaches a profile.
 When the next primary has no explicit link, preserve the former resident's sheet before resolving
 the destination by species. Do not seed a different species with the old primary's guidance.
 Keep the alias identical to the retained primary profile, including Markdown indentation and line

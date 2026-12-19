@@ -224,6 +224,52 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     expect(saved().care_sheet).toBe('');
   });
 
+  test.each(['primary', 'alias', 'secondary', 'archived', 'duplicate', 'no collection', 'blank ID', 'non-string'])(
+    'an unresolved %s assignment refuses the entire save before publishing any files', async kind => {
+      const initial = aliasFixture(current, 'linked');
+      const sibling = ['secondary', 'archived'].includes(kind);
+      if (sibling) {
+        const active = kind === 'secondary';
+        initial.residents.push({ id: 'second', active, name: 'Second', species: 'Other', care_profile_id: 'other' });
+        if (current) initial.periods.push({ resident_id: 'second', start_at: '2020-01-02T00:00:00.000Z',
+          end_at: active ? null : '2020-02-01T00:00:00.000Z' });
+      }
+      if (kind === 'duplicate') initial.care_profiles.push({ ...initial.care_profiles[0] });
+      if (kind === 'no collection') delete initial.care_profiles;
+      if (current) initial.context_epoch = contextEpoch(initial);
+      const bytes = JSON.stringify(initial, null, 2);
+      fs.writeFileSync(paths.baselineJsonFile, bytes);
+      fs.writeFileSync(paths.baselineFile, 'Unchanged keeper instructions');
+      const { http, alias } = setup(current);
+      const id = sibling ? 'second' : 'r';
+      const link = { duplicate: 'other', 'blank ID': '  ', 'non-string': 42 }[kind] ?? 'missing';
+      const residents = initial.residents.map(row => ({ id: row.id, active: row.active, ...(row.id === id ? { care_profile_id: link } : {}) }));
+      const edit = kind === 'alias' ? { resident: { id, care_profile_id: link } } : { residents };
+      const refused = await update(http, { ...edit, enclosure: { door: 'Edited' }, care_sheet: initial.care_sheet });
+      expect(refused.status).toBe(409);
+      expect(refused.body).toMatchObject({ code: 'BASELINE_TOPOLOGY_CONFLICT', reason: 'care_profile_assignment' });
+      expect(fs.readFileSync(paths.baselineJsonFile, 'utf8')).toBe(bytes);
+      expect(fs.readFileSync(paths.baselineFile, 'utf8')).toBe('Unchanged keeper instructions');
+      expect(alias).not.toHaveBeenCalled();
+    });
+
+  test('a new profile can be linked in the same request, then explicitly unlinked', async () => {
+    const initial = aliasFixture(current, 'linked');
+    const { http } = setup(current);
+    const profile = { id: 'keeper--42', species: 'Synthetic', care_sheet: 'New profile instructions' };
+    const change = care_profile_id => ({ residents: [{ id: 'r', active: true, care_profile_id }] });
+    expect((await update(http, { ...change(profile.id), care_profiles: [profile] })).status).toBe(200);
+    const fresh = await http.get(url).expect(200);
+    for (const data of [saved(), current ? fresh.body.data : fresh.body]) {
+      expect(data.residents[0].care_profile_id).toBe(profile.id);
+      expect(data.care_sheet).toBe(profile.care_sheet);
+      expect(data.care_profiles.find(row => row.id === 'old').care_sheet).toBe(initial.care_sheet);
+    }
+    expect((await update(http, change(''))).status).toBe(200);
+    expect(saved().care_sheet).toBe('');
+    expect(saved().care_profiles.find(row => row.id === profile.id)).toMatchObject(profile);
+  });
+
   test('a missing explicit owner cannot transfer guidance to a different saved profile', async () => {
     const initial = aliasFixture(current, 'linked');
     initial.care_profiles.pop();
