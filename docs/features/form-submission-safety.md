@@ -51,6 +51,12 @@ Generated IDs can collide or change with roster order. On either storage format,
 primary's saved species before resolving the first card. Changing sheet text alone, including
 clearing it, does not change the assignment.
 
+Photo scores and quality ratings belong to a specific resident and image. Removing the last
+reference to an image clears both assessments from the saved record. Attaching a replacement
+at the same path must not restore an old assessment. Check both `photo` and
+`reference_photos.profile` for the profile image. Preserve the remaining slots and their
+attribution, including when a sparse edit omits both assessment maps.
+
 After Archive replaces the primary, Settings and Markdown can recognize a stale enclosure sheet
 only when the outgoing primary's archived period ends at the start of the replacement's primary
 period and the outgoing profile still holds the exact text. Show the replacement's own guidance

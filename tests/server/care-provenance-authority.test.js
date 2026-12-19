@@ -50,6 +50,70 @@ describe('production authority care provenance', () => {
 
   const card = { id: 'keeper-42', species: 'Gecko', source: 'keeper', care_sheet: 'New instructions' };
   const destination = { id: 'other', species: 'Different', care_sheet: 'Other instructions' };
+
+  test('score edits can retain only the saved attribution for the same photo', async () => {
+    seed();
+    const initial = JSON.parse(fs.readFileSync(file));
+    const [row] = initial.residents;
+    row.reference_photos = { body: 'residents/resident/body.jpg', head: 'residents/resident/head.jpg' };
+    row.reference_photo_scores = { body: { overall: 85, generation_source: 'llm', oracle_provider: { id: 'saved' }, recognition_namespace: 'body' } };
+    initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(file, JSON.stringify(initial));
+    const score = { overall: 70, generation_source: 'llm', oracle_provider: { id: 'unverified' }, recognition_namespace: 'other' };
+    const result = await save({ resident: { id: row.id, reference_photo_scores: { body: score, head: score } } });
+    expect(result.status).toBe(200);
+    for (const data of [JSON.parse(fs.readFileSync(file)), (await load()).body.data]) {
+      expect(data.residents[0].reference_photo_scores).toEqual({ body: { ...row.reference_photo_scores.body, overall: 70 }, head: { overall: 70 } });
+    }
+  });
+
+  test.each(['omit', 'echo', 'orphan'])('a cleared or replaced canonical photo cannot retain an old assessment (%s)', async mode => {
+    seed();
+    const original = JSON.parse(fs.readFileSync(file));
+    const score = { overall: 84, recognition_namespace: 'prior' };
+    const pathName = 'residents/resident/head.jpg';
+    const assessments = { reference_photo_scores: { head: score }, reference_photo_quality: { head: 'usable' } };
+    Object.assign(original.residents[0], assessments, { reference_photos: mode === 'orphan' ? {} : { head: pathName } });
+    original.context_epoch = contextEpoch(original);
+    fs.writeFileSync(file, JSON.stringify(original));
+    if (mode !== 'orphan') {
+      const removal = await save({ resident: { id: 'resident', reference_photos: {}, ...(mode === 'echo' ? assessments : {}) } });
+      expect(removal.status).toBe(200);
+      expect(JSON.parse(fs.readFileSync(file)).residents[0].reference_photo_scores.head).toBeUndefined();
+      expect(removal.body.data.resident.reference_photo_quality.head).toBeUndefined();
+    } else expect((await load()).body.data.resident.reference_photos).toEqual({});
+    const result = await save({ residents: [{ id: 'resident', active: true, reference_photos: { head: pathName } }] });
+    expect(result.status).toBe(200);
+    for (const data of [JSON.parse(fs.readFileSync(file)), result.body.data, (await load()).body.data]) {
+      expect(data.residents[0].reference_photos.head).toBe(pathName);
+      expect(data.residents[0].reference_photo_quality.head).toBeUndefined();
+      expect(data.residents[0].reference_photo_scores.head).toBeUndefined();
+      expect(data.context_epoch).not.toBe(original.context_epoch);
+    }
+  });
+
+  test('a canonical file retaining a primary alias cannot keep a second copy of a removed assessment', async () => {
+    seed();
+    const initial = JSON.parse(fs.readFileSync(file));
+    const [row] = initial.residents;
+    row.photo = 'residents/resident/profile.jpg';
+    row.reference_photos = { side: 'residents/resident/side.jpg' };
+    row.reference_photo_scores = { profile: { overall: 90 }, side: { overall: 70 } };
+    row.reference_photo_quality = { profile: 'excellent', side: 'usable' };
+    initial.resident = { ...row, alias_extension: 'keep' };
+    initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(file, JSON.stringify(initial));
+    const result = await save({ residents: [{ id: row.id, active: true, photo: '' }] });
+    expect(result.status).toBe(200);
+    const stored = JSON.parse(fs.readFileSync(file));
+    expect(stored.resident.alias_extension).toBe('keep');
+    for (const copy of [stored.resident, stored.residents[0], result.body.data.resident]) {
+      expect(copy.photo).toBe('');
+      expect(copy.reference_photo_scores).toEqual({ side: { overall: 70 } });
+      expect(copy.reference_photo_quality).toEqual({ side: 'usable' });
+    }
+    expect(stored.context_epoch).toBe(contextEpoch(stored));
+  });
   function seedReservedProfile(active, species, id, collection) {
     const initial = seedUnlinked();
     const other = { id: 'other', active, species, care_profile_id: id };

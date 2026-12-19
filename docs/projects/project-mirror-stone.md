@@ -137,6 +137,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   save and reload confirmed the second resident retained its link without receiving the sheet.
   Four Main Lights and UVB cases reproduced a saved percentage label returning as “Lights ON” or
   “UVB ON”. Settings now retains the explicit label for receipt and recovery checks.
+- **PR #87 · Photo assessments.** A sparse removal hid the old assessment on read but retained
+  it on disk. Removal and reattachment now invalidate the affected slot in both storage formats.
+  Regression cases check all four slots, the singleton and primary aliases, other residents,
+  orphaned assessments, same-path reattachment, and competing revisions. See
+  `tests/server/residents-baseline-targets.test.js` and `tests/server/care-provenance-authority.test.js`.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

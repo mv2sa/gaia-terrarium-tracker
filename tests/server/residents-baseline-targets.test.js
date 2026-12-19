@@ -24,6 +24,7 @@ const {
   installServerTestHooks
 } = require('./helpers');
 const { baselineRevision } = require('../helpers/baseline-revision');
+const { createOccupancyAuthority } = require('../../lib/occupancy-authority');
 
 describe('Gaia Terrarium Tracker Test Suite', () => {
   const primaryDir = path.join(process.env.NOTES_DIR, 'primary');
@@ -39,6 +40,92 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
   describe('Multi-Terrarium Support', () => {
     const url = '/api/baseline?terrarium=primary';
     const save = async data => request(app).post(url).set('X-Baseline-Revision', await baselineRevision(request(app), url)).send(data);
+    const slotCases = ['profile', 'head', 'body', 'side'].flatMap(slot =>
+      ['singleton', 'alias', 'roster', 'secondary', 'canonical', 'canonical alias'].map(shape => [shape, slot]));
+    it.each(slotCases)('a sparse %s removal cannot transfer an assessment to a replacement %s photo', async (shape, slot) => {
+      const file = path.join(primaryDir, 'enclosure_baseline.json');
+      const resident = id => {
+        const photo = key => `residents/${id}/${key}.jpg`;
+        const slots = ['profile', 'head', 'body', 'side'];
+        return { id, name: id, species: 'Synthetic', active: true, photo: photo('profile'), care_profile_id: '',
+          reference_photos: Object.fromEntries(slots.slice(1).map(key => [key, photo(key)])),
+          reference_photo_quality: Object.fromEntries(slots.map(key => [key, 'excellent'])),
+          reference_photo_scores: Object.fromEntries(slots.map(key => [key, { overall: 85, notes: `${id} ${key}`, generation_source: 'demo_simulator', demo: true,
+            scored_at: '2026-01-01T00:00:00.000Z', recognition_namespace: `saved-${id}`, extension: { keep: key } }])) };
+      };
+      const first = resident('first');
+      const other = resident('second');
+      const target = shape === 'secondary' ? other : first;
+      let initial = { resident: first, residents: [first, other], primary_resident_id: first.id };
+      if (shape === 'singleton') initial = { resident: first };
+      if (shape.startsWith('canonical')) {
+        initial.periods = initial.residents.map(row => ({ resident_id: row.id, primary: row === first,
+          start_at: '2026-01-01T00:00:00.000Z', end_at: null }));
+        initial = createOccupancyAuthority({ baseline: initial, installationTimezone: 'UTC' });
+      }
+      fs.writeFileSync(file, JSON.stringify(initial));
+      const submit = attached => {
+        const references = { ...target.reference_photos };
+        if (!attached) delete references[slot];
+        const change = slot === 'profile' ? { photo: attached ? target.photo : '' } : { reference_photos: references };
+        if (['singleton', 'alias', 'canonical alias'].includes(shape)) return save({ resident: { id: target.id, ...change } });
+        return save({ residents: initial.residents.map(row => ({ id: row.id, active: true, ...(row.id === target.id ? change : {}) })) });
+      };
+      for (const attached of [false, true]) {
+        const result = await submit(attached);
+        expect(result.status).toBe(200);
+        const disk = JSON.parse(fs.readFileSync(file));
+        for (const data of [disk, result.body.baseline, (await request(app).get(url).expect(200)).body]) {
+          const row = data.residents?.find(item => item.id === target.id) || data.resident;
+          const photo = slot === 'profile' ? row.photo : row.reference_photos[slot];
+          expect(photo || '').toBe(attached ? `residents/${target.id}/${slot}.jpg` : '');
+          expect(row.reference_photo_quality[slot]).toBeUndefined();
+          expect(row.reference_photo_scores[slot]).toBeUndefined();
+          const primary = data.resident ?? data.residents.find(item => item.id === first.id);
+          expect(primary.reference_photo_quality[slot]).toBe(target === first ? undefined : 'excellent');
+          expect(primary.reference_photo_scores[slot]?.notes).toBe(target === first ? undefined : `first ${slot}`);
+        }
+        const row = disk.residents?.find(item => item.id === target.id) || disk.resident;
+        for (const key of ['reference_photo_quality', 'reference_photo_scores']) {
+          const expected = { ...target[key] };
+          delete expected[slot];
+          expect(row[key]).toEqual(expected);
+          const siblings = doc => doc.residents?.filter(item => item.id !== target.id).map(item => item[key]);
+          expect(siblings(disk)).toEqual(siblings(initial));
+        }
+      }
+    });
+
+    it.each(['profile', 'head'])('attaching a %s image cannot reactivate a previously orphaned legacy assessment', async slot => {
+      const file = path.join(primaryDir, 'enclosure_baseline.json');
+      const row = { id: 'fern', active: true, species: 'Synthetic', reference_photo_scores: { [slot]: { overall: 85 } },
+        reference_photo_quality: { [slot]: 'usable' } };
+      fs.writeFileSync(file, JSON.stringify({ residents: [row], primary_resident_id: row.id }));
+      const change = slot === 'profile' ? { photo: 'residents/fern/profile.jpg' } : { reference_photos: { head: 'residents/fern/head.jpg' } };
+      const result = await save({ resident: { ...change, id: row.id } });
+      expect(result.status).toBe(200);
+      for (const data of [JSON.parse(fs.readFileSync(file)), result.body.baseline, (await request(app).get(url)).body]) {
+        expect(data.resident).toMatchObject(change);
+        expect(data.resident.reference_photo_quality[slot]).toBeUndefined();
+        expect(data.residents[0].reference_photo_scores[slot]).toBeUndefined();
+      }
+    });
+
+    it('keeps a profile assessment until the last reference to that slot is cleared', async () => {
+      const file = path.join(primaryDir, 'enclosure_baseline.json');
+      const photo = 'residents/fern/profile.jpg';
+      const row = { id: 'fern', active: true, species: 'Synthetic', photo, reference_photos: { profile: photo },
+        reference_photo_scores: { profile: { overall: 85, recognition_namespace: 'retained' } }, reference_photo_quality: { profile: 'excellent' } };
+      fs.writeFileSync(file, JSON.stringify({ residents: [row], primary_resident_id: row.id }));
+      expect((await save({ resident: { id: row.id, photo: '' } })).status).toBe(200);
+      expect(JSON.parse(fs.readFileSync(file)).residents[0]).toMatchObject({ photo: '', reference_photos: row.reference_photos,
+        reference_photo_scores: row.reference_photo_scores, reference_photo_quality: row.reference_photo_quality });
+      expect((await save({ resident: { id: row.id, reference_photos: {} } })).status).toBe(200);
+      const stored = JSON.parse(fs.readFileSync(file));
+      expect(stored.residents[0].reference_photo_quality).toEqual({});
+      expect(stored.resident.reference_photo_scores).toEqual({});
+    });
+
     it('should save up to five active residents while preserving the primary resident alias', async () => {
       const longIdentityNotes = `Bright dorsal markings ${'x'.repeat(1200)}`;
       const saveResponse = await save({

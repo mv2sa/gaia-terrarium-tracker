@@ -5,7 +5,7 @@ const { randomUUID } = require('crypto');
 const { withFileMutationLock } = require('../lib/fs-mutation-lock');
 const { bioactiveState } = require('../lib/bioactive');
 const { contextEpoch } = require('../lib/occupancy-authority');
-const { checkBaselineRevision, readLegacySettings, assertReadableLegacyUpdate } = require('../lib/baseline-settings');
+const { checkBaselineRevision, readLegacySettings, assertReadableLegacyUpdate, submittedPhotoScores } = require('../lib/baseline-settings');
 const { ARCADIA_DEMO_ACTIVE } = require('../lib/middleware/arcadia-scope-policy');
 
 const REVISION = 'X-Baseline-Revision';
@@ -74,36 +74,22 @@ function createBaselineRouter(deps) {
   // editable score fields, so accepting their attribution would let a client forge a provider tag.
   // Preserve existing normalized provenance only when the same resident still owns the same photo
   // slot; uploading/replacing/removing a photo clears the association until it is scored again.
-  function preserveResidentScoreProvenance(nextBaseline, previousBaseline, sparse = false) {
-    if (!Array.isArray(nextBaseline.residents)) return nextBaseline;
+  function preserveResidentScoreProvenance(nextBaseline, previousBaseline, submitted) {
+    const roster = Array.isArray(nextBaseline.residents);
+    const rows = roster ? nextBaseline.residents : [nextBaseline.resident].filter(Boolean);
     const priorResidents = new Map((previousBaseline?.residents || []).map(resident => [resident.id, resident]));
-    const residents = (nextBaseline.residents || []).map(resident => {
-      if (sparse && !Object.hasOwn(resident, 'reference_photo_scores')) return resident;
+    const primaryId = nextBaseline.primary_resident_id ?? nextBaseline.resident?.id;
+    const edits = new Map((submitted?.residents || []).map(row => [row.id, row]));
+    const residents = rows.map(resident => {
+      if (!Object.hasOwn(resident, 'reference_photo_scores')) return resident;
       const prior = priorResidents.get(resident.id);
-      const priorScores = prior?.reference_photo_scores || {};
-      const nextScores = resident.reference_photo_scores || {};
-      const scores = {};
-      for (const [slot, score] of Object.entries(nextScores)) {
-        const scoreOnly = { ...(score || {}) };
-        delete scoreOnly.generation_source;
-        delete scoreOnly.oracle_provider;
-        delete scoreOnly.safety_outcome;
-        delete scoreOnly.cached;
-        delete scoreOnly.demo;
-        const sameProfile = prior && slot === 'profile' && resident.photo && resident.photo === prior.photo;
-        const sameReference = prior && slot !== 'profile' && resident.reference_photos?.[slot] && resident.reference_photos[slot] === prior.reference_photos?.[slot];
-        const provenance = priorScores[slot] && {
-          generation_source: priorScores[slot].generation_source,
-          oracle_provider: priorScores[slot].oracle_provider,
-          safety_outcome: priorScores[slot].safety_outcome,
-          recognition_namespace: priorScores[slot].recognition_namespace
-        };
-        scores[slot] = (sameProfile || sameReference) && provenance
-          ? { ...scoreOnly, ...Object.fromEntries(Object.entries(provenance).filter(([, value]) => value !== undefined)) }
-          : scoreOnly;
-      }
-      return { ...resident, reference_photo_scores: scores };
+      // A sparse edit must not round-trip other slots through the display
+      // projection. Only skip attribution checks for untouched saved records.
+      const edit = submitted?.residents ? edits.get(resident.id) : resident.id === primaryId ? submitted?.resident : {};
+      if (submitted && prior && edit && !Object.hasOwn(edit, 'reference_photo_scores')) return resident;
+      return { ...resident, reference_photo_scores: submittedPhotoScores(prior, resident) };
     });
+    if (!roster) return residents.length ? { ...nextBaseline, resident: residents[0] } : nextBaseline;
     const primary = residents.find(resident => resident.id === nextBaseline.primary_resident_id) || nextBaseline.resident;
     return { ...nextBaseline, residents, resident: primary };
   }
@@ -146,7 +132,7 @@ function createBaselineRouter(deps) {
     const candidate = baselineService.prepareLegacyBaselineMutation(previous || {}, data, canonicalizeBaselineSchedules,
       { terrariumId: req.tPaths.terrariumId, versioned });
     const priorWire = previous && legacyWire(previous);
-    const prepared = data.residents || data.resident ? preserveResidentScoreProvenance(candidate, priorWire, versioned) : candidate;
+    const prepared = data.residents || data.resident ? preserveResidentScoreProvenance(candidate, priorWire, versioned && data) : candidate;
     const authority = attachEnclosureChangeLog(prepared, previous, new Date().toISOString());
     if (versioned) assertReadableLegacyUpdate(authority);
     const envelope = versioned ? legacyWire(authority) : authority;
