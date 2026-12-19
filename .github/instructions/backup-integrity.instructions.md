@@ -1,5 +1,5 @@
 ---
-applyTo: "lib/backup-*.js,lib/services/backup-*.js,routes/backup-*.js,tools/blue-whale/**/*.js"
+applyTo: "lib/backup-*.js,lib/services/backup-*.js,routes/backup-*.js,tools/blue-whale/**/*.js,scripts/blue-whale-*.js"
 ---
 
 # Backup and restore integrity instructions

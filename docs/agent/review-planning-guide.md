@@ -84,28 +84,20 @@ check, then broaden only when risk or integration requires it.
 
 - Keep each PR at or under **4,000 changed lines** (`additions + deletions`, including tests;
   lockfiles and generated/vendored artifacts `public/index.html`, `public/index.css`, and
-  `public/vendor/` excluded). Decompose larger features or project waves into independently
-  reviewable, shippable PR slices **during planning** before coding starts.
+  `public/vendor/` excluded), aiming for **1,500–2,000 production lines** so Round 1 stays inside
+  single-pass reviewer recall. Decompose larger work into shippable slices **during planning**.
 - Treat `> 4,000`-line PRs as rare exceptions reserved for changes that genuinely cannot be split
-  safely (for example, an atomic schema/protocol cutover or indivisible removal of a coupled
-  subsystem). State the split rationale in the plan and the PR's `## Size exception` section.
-- `pr-intake.yml` applies the advisory `needs:split` label and breakdown comment on non-draft PRs
-  over 4,000 lines (never blocks merge). Agents must not remove `needs:split` without explicit
-  maintainer confirmation.
+  safely (state the rationale in the plan and `## Size exception`). `pr-intake.yml` applies the
+  advisory `needs:split` label and comment (never blocks merge); agents must not remove
+  `needs:split` without explicit maintainer confirmation.
 
-### Pre-PR deep review & fix-round sibling sweep
+### Pre-PR deep review, sibling sweeps, and bounded convergence
 
-- **Milestone PRs (`>1,500` LOC or safety-critical changes):** Before opening or pushing a PR for
-  review, run **both** `@reviewer` and `@security-reviewer` (using parallel per-module review
-  fan-out across disjoint modules on rare `> 4,000`-line exception diffs), applying
-  `.github/skills/code-review/SKILL.md` and all matching `.github/instructions/*.instructions.md`.
-  Optionally run the local `copilot` CLI `/review` pass documented in
-  [`docs/agent/gate-ladder.md`](gate-ladder.md) before pushing.
-- **Fix-round sibling sweep (keep milestone PRs intact):** When addressing review findings, classify
-  each defect by bug class (e.g., abort/EOF guard, pre-serialization redaction, flag parsing,
-  restore-verifier parity), grep/audit every sibling path in the PR diff before editing, trace
-  cross-stage interactions introduced by the fix, add regression tests for both the reported bug
-  and its siblings, and run a focused local review on the fix commit before re-requesting Copilot.
+Follow [`docs/agent/review-convergence.md`](review-convergence.md) to prevent multi-round AI review churn while keeping safety strict:
+
+- **Draft-first local gate & invariant matrices:** Keep PRs in Draft until local `@reviewer` / `@security-reviewer` (module-sharded across disjoint areas on `>1,500`-LOC milestones) and tests pass. For dual-format migrations, state machines, locks, or crash-recovery changes, build a state-transition matrix + parameterized test suite locally before leaving Draft.
+- **Coordinated Round 1, delta-only Round 2+:** On Ready, wait for both Copilot (Round 1 only by default) and exhaustive `/review` (`mode: full`) on the same HEAD, batch fixes with a **defect-class sibling sweep** and **Disposition Ledger**, then use `/review` (`delta` mode) on Round 2+ without re-requesting Copilot unless Round 1 had `>=5` High findings or a structural rewrite.
+- **Threat-model proportionality & 4-round hard cap:** Scope findings to the component's real trust boundary (never demand hardware leak canaries on local repo linters or iterate custom regex redactors — reuse `tools/shared/cli-redaction.js`). Halt autonomous fix→review pushes at **Round 4** (or earlier on non-convergence / `>150`-LOC subsystem additions) and escalate a Convergence Checkpoint.
 
 ### Scope control and follow-up todos
 
