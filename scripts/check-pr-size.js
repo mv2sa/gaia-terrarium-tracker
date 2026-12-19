@@ -7,7 +7,7 @@
 //   - additions + deletions > 4,000 triggers an advisory warning
 //   - tests and docs are included
 //   - lockfiles and Gaia generated/vendored artifacts are excluded
-//   - never fails a run on size (exits 0; only CLI/git/redaction errors exit 1)
+//   - never fails a run on size (exits 0; only CLI/git errors exit 1)
 
 const { execFileSync } = require('child_process');
 
@@ -21,85 +21,6 @@ const EXTRA_SIZE_EXCLUDES = Object.freeze([
   'public/index.css',
   'public/vendor/'
 ]);
-
-const IPV4_SEGMENT = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
-const IPV4_CORE = `(?:${IPV4_SEGMENT}\\.){3}${IPV4_SEGMENT}`;
-const IPV4_RE = new RegExp(`(?<![0-9]|\\d\\.)${IPV4_CORE}(?!\\d|\\.\\d)`);
-const IPV6_TOKEN_RE = new RegExp(
-  `(^|[^0-9A-Fa-f:])((?:[0-9a-f]{0,4}:){2,8}(?:${IPV4_CORE}|[0-9a-f]{0,4})(?:%(?:25)?[A-Za-z0-9_-]+(?:\\.\\d+)*)?)(?=$|[^0-9A-Fa-f:.]|(?:\\.(?!\\d)))`,
-  'gi'
-);
-const MAC_RE = /(^|[^0-9A-Fa-f:])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?=$|[^0-9A-Fa-f:])/i;
-const EXACT_COLON_MAC_RE = /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
-const SHELLY_DEVICE_ID_RE = /(^|[^A-Za-z0-9])shelly[a-z0-9-]*-[0-9a-f]{6,24}(?=$|[^A-Za-z0-9])/i;
-const SERIAL_OR_DEVICE_KV_RE = /(^|[^A-Za-z0-9])(?:serial|sn|device[_-]?id)(?:["']|\\")?\s*[:=]\s*\S/i;
-const AUTH_HEADER_RE = /(^|[^A-Za-z0-9])(?:Digest|Bearer|Basic)\s+\S/i;
-const CREDENTIAL_KV_RE = /(^|[^A-Za-z0-9])(?:password|passwd|passphrase|secret|token|api[_-]?key)(?:["']|\\")?\s*[:=]\s*\S/i;
-const KNOWN_TOKEN_RE = /(^|[^A-Za-z0-9])(?:(?:github_pat|ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z_]{20,}|sk-(?:or-v1-)?[0-9A-Za-z_-]{20,}|AIza[0-9A-Za-z_-]{20,}|sntry[us]_[0-9A-Za-z_.-]{16,})(?=$|[^A-Za-z0-9])/;
-const POSIX_ABSOLUTE_PATH_RE = /(^|[^A-Za-z0-9.-])\/{1,2}[^\s/"'\\]+\/[^\r\n]+|(^|["'(=])\/[^\s/"'\\]+/;
-const WINDOWS_PATH_RE = /(^|[^A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\)[^\r\n]+/;
-const LOCAL_HOST_RE = /(^|[^A-Za-z0-9])[a-z0-9-]+\.local(?=$|[^A-Za-z0-9])/i;
-
-function looksLikeIpv6Token(addr) {
-  const base = String(addr || '').split('%')[0];
-  return (base.includes('::') && /[0-9a-f]/i.test(base)) || base.split(':').filter(Boolean).length >= 4;
-}
-
-function findSensitiveLeaks(text) {
-  const source = String(text ?? '');
-  const leaks = [];
-  if (IPV4_RE.test(source)) leaks.push('ipv4');
-  const ipv6Re = new RegExp(IPV6_TOKEN_RE.source, 'gi');
-  let match;
-  while ((match = ipv6Re.exec(source)) !== null) {
-    if (!EXACT_COLON_MAC_RE.test(match[2]) && looksLikeIpv6Token(match[2])) {
-      leaks.push('ipv6');
-      break;
-    }
-  }
-  if (MAC_RE.test(source)) leaks.push('mac');
-  if (SHELLY_DEVICE_ID_RE.test(source) || SERIAL_OR_DEVICE_KV_RE.test(source)) leaks.push('device-id');
-  if (AUTH_HEADER_RE.test(source)) leaks.push('auth-header');
-  if (CREDENTIAL_KV_RE.test(source) || KNOWN_TOKEN_RE.test(source)) leaks.push('credential');
-  if (WINDOWS_PATH_RE.test(source) || POSIX_ABSOLUTE_PATH_RE.test(source)) leaks.push('local-path');
-  if (LOCAL_HOST_RE.test(source)) leaks.push('local-host');
-  return [...new Set(leaks)];
-}
-
-// Fail-closed whole-field redaction: if a single ref or filename contains any sensitive
-// indicator, replace the entire metadata value with a typed placeholder so whitespace suffixes,
-// unclosed quotes, escaped tails, or address fragments can never leak into JSON or text output.
-function redactMetadataText(input) {
-  const text = String(input ?? '');
-  const leaks = findSensitiveLeaks(text);
-  if (leaks.length === 0) return text;
-  if (leaks.includes('credential') || leaks.includes('auth-header')) return '[REDACTED]';
-  if (leaks.includes('device-id')) return '<REDACTED_DEVICE_ID>';
-  if (leaks.includes('local-path')) return '<REDACTED_PATH>';
-  if (leaks.includes('ipv6') || leaks.includes('ipv4')) return '<REDACTED_IP>';
-  if (leaks.includes('mac')) return '<REDACTED_MAC>';
-  return '<REDACTED_HOST>';
-}
-
-function assertNoSensitiveLeaks(text) {
-  const leaks = findSensitiveLeaks(text);
-  if (leaks.length > 0) {
-    const err = new Error(`Refused to emit unredacted PR size output (${leaks.join(', ')})`);
-    err.code = 'REDACTION_LEAK';
-    throw err;
-  }
-}
-
-function sanitizeReport(result) {
-  return {
-    ...result,
-    base: redactMetadataText(result.base),
-    head: redactMetadataText(result.head),
-    topFiles: Array.isArray(result.topFiles)
-      ? result.topFiles.map(item => ({ ...item, file: redactMetadataText(item.file) }))
-      : []
-  };
-}
 
 function validateGitRef(ref, label) {
   if (typeof ref !== 'string' || !ref || ref.startsWith('-') || ref.includes('..') || !VALID_REF_PATTERN.test(ref)) {
@@ -116,7 +37,7 @@ function isSoftLimitExcluded(file, extraExcludes = EXTRA_SIZE_EXCLUDES) {
   const normalized = normalizePath(file).replace(/\\/g, '/');
   if (!normalized) return false;
   if (LOCKFILE_PATTERN.test(normalized)) return true;
-  return extraExcludes.some(ex => normalized === ex || normalized.startsWith(ex));
+  return extraExcludes.some(ex => (ex.endsWith('/') ? normalized.startsWith(ex) : normalized === ex));
 }
 
 function parseNumstatZ(raw) {
@@ -225,35 +146,29 @@ function formatCount(n) {
   return Number(n || 0).toLocaleString('en-US');
 }
 
-function printResult(result, { logger = console, json = false, leakCheck = assertNoSensitiveLeaks } = {}) {
-  const safeResult = sanitizeReport(result);
+function printResult(result, { logger = console, json = false } = {}) {
   if (json) {
-    const serialized = JSON.stringify(safeResult, null, 2);
-    leakCheck(serialized);
-    logger.log(serialized);
+    logger.log(JSON.stringify(result, null, 2));
     return;
   }
-  const summary = `${formatCount(safeResult.countedLines)} counted changed lines (+${formatCount(safeResult.additions)} / -${formatCount(safeResult.deletions)}) vs ${formatCount(safeResult.limit)}-line soft limit`;
-  const excludedNote = safeResult.excludedLines > 0
-    ? ` (excluded ${formatCount(safeResult.excludedLines)} lockfile/generated lines)`
+  const summary = `${formatCount(result.countedLines)} counted changed lines (+${formatCount(result.additions)} / -${formatCount(result.deletions)}) vs ${formatCount(result.limit)}-line soft limit`;
+  const excludedNote = result.excludedLines > 0
+    ? ` (excluded ${formatCount(result.excludedLines)} lockfile/generated lines)`
     : '';
-  if (safeResult.exceedsLimit) {
+  if (result.exceedsLimit) {
     const lines = [
-      `\nWARN: PR diff (${safeResult.base}...${safeResult.head}) exceeds the soft size limit: ${summary}${excludedNote}.`
+      `\nWARN: PR diff (${result.base}...${result.head}) exceeds the soft size limit: ${summary}${excludedNote}.`
     ];
-    if (safeResult.topFiles.length > 0) {
+    if (result.topFiles.length > 0) {
       lines.push('Largest counted files:');
-      for (const f of safeResult.topFiles) {
+      for (const f of result.topFiles) {
         lines.push(`  - ${f.file} (+${formatCount(f.additions)} / -${formatCount(f.deletions)})`);
       }
     }
     lines.push('Split into smaller PRs if possible, or document the exception rationale in the PR description (advisory; does not block push or merge).');
-    leakCheck(lines.join('\n'));
     for (const line of lines) logger.warn(line);
   } else {
-    const line = `PR size check (${safeResult.base}...${safeResult.head}): ${summary}${excludedNote} — within soft limit.`;
-    leakCheck(line);
-    logger.log(line);
+    logger.log(`PR size check (${result.base}...${result.head}): ${summary}${excludedNote} — within soft limit.`);
   }
 }
 
@@ -336,9 +251,9 @@ function main({
     printResult(result, { logger, json: options.json });
     exit(0);
   } catch (error) {
-    let reason = 'unable to read git diff for the requested refs';
-    if (error && error.code === 'ENOBUFS') reason = 'git diff output exceeded buffer limit';
-    else if (error && error.code === 'REDACTION_LEAK') reason = 'refused to emit unredacted output';
+    const reason = error && error.code === 'ENOBUFS'
+      ? 'git diff output exceeded buffer limit'
+      : 'unable to read git diff for the requested refs';
     logger.error(`check:pr-size failed: ${reason}`);
     exit(1);
   }
@@ -351,10 +266,6 @@ if (require.main === module) {
 module.exports = {
   SOFT_SIZE_LIMIT,
   EXTRA_SIZE_EXCLUDES,
-  redactMetadataText,
-  findSensitiveLeaks,
-  assertNoSensitiveLeaks,
-  sanitizeReport,
   isSoftLimitExcluded,
   parseNumstatZ,
   evaluateEntries,
