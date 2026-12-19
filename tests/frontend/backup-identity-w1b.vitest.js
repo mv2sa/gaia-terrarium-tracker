@@ -395,6 +395,95 @@ describe('MS-59 · frozen source naming, obsolete selection invalidation, and ch
     ack.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  it.each(['ready', 'expired', 'offline'])('a late %s catalog for a discarded source cannot strand Refresh', async outcome => {
+    const h = mountSelectiveWithDestinations();
+    await prepareEastAndAcknowledge(h);
+    let finish;
+    h.destinationFetch.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finish = () => outcome === 'offline' ? reject(new Error('Offline')) : resolve(outcome === 'expired'
+        ? jsonResponse({ code: 'BACKUP_DELIVERY_SOURCE_UNAVAILABLE' }, { ok: false, status: 409 })
+        : jsonResponse(catalog({ state: 'disabled', enabled: false, destinations: [] })));
+    }));
+    const pending = h.destinations.loadCatalog();
+    const refresh = document.getElementById('backup-destinations-refresh');
+    expect(refresh.disabled).toBe(true);
+    document.querySelector('[data-backup-terrarium="west"]').click();
+    finish();
+    await pending;
+    await vi.waitFor(() => expect(refresh.disabled).toBe(false));
+    expect(h.destinations.model.source).toBeNull();
+    expect(h.destinations.model.catalogFreshness).not.toBe('unavailable');
+    expect(document.getElementById('backup-destination-status').textContent).not.toMatch(/expired|could not be checked/i);
+    refresh.click();
+    await vi.waitFor(() => expect(h.destinations.model.catalogFreshness).toBe('fresh'));
+    expect(h.destinationFetch.mock.calls.at(-1)[0]).toBe('/api/backup/destinations');
+    expect(document.getElementById('backup-destination-copy').disabled).toBe(true);
+  });
+
+  it.each(['in flight', 'lost response'])('a scope round trip keeps only the original delivery binding (%s)', async phase => {
+    installDestinationCrypto();
+    const h = mountSelectiveWithDestinations();
+    await prepareEastAndAcknowledge(h);
+    let finish;
+    const observed = [];
+    const accepted = binding => jsonResponse(attempt({ status: 'verified', cancelAvailable: false,
+      idempotencyKey: binding.idempotency_key, sourceRecord: source({ encryption: 'plain' }) }));
+    h.destinationFetch.mockImplementationOnce((_url, init) => new Promise((resolve, reject) => {
+      observed.push(JSON.parse(init.body));
+      finish = () => phase === 'in flight' ? resolve(accepted(observed[0])) : reject(new Error('Lost response'));
+    }));
+    const pending = h.destinations.copy();
+    const original = h.destinations.model.requestBinding;
+    if (phase === 'lost response') { finish(); await pending; }
+    const west = document.querySelector('[data-backup-terrarium="west"]');
+    west.click(); west.click();
+    if (phase === 'in flight') { finish(); await pending; }
+    else {
+      h.destinationFetch.mockImplementationOnce(async (_url, init) => {
+        observed.push(JSON.parse(init.body));
+        return accepted(observed[1]);
+      });
+      await h.destinations.reconcile();
+    }
+    expect(observed).toEqual(phase === 'in flight' ? [original] : [original, original]);
+    expect(h.destinations.model.currentAttempt?.status).toBe('verified');
+    expect(document.getElementById('backup-destination-risk-ack').checked).toBe(false);
+    expect(document.getElementById('backup-destination-copy').disabled).toBe(true);
+    expect(h.destinations.model.source).toBeNull();
+    expect(document.getElementById('btn-prepare-backup-destination').disabled).toBe(false);
+  });
+
+  it.each(['reply', 'catalog'])('a separate download keeps the original delivery encryption check on a late %s', async channel => {
+    installDestinationCrypto();
+    const h = mountSelectiveWithDestinations();
+    await prepareEastAndAcknowledge(h);
+    let finish;
+    h.destinationFetch.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = h.destinations.copy();
+    const original = h.destinations.model.requestBinding;
+    h.exportFetch.mockResolvedValueOnce(jsonResponse(readyJob()));
+    mockZipDownload(h.exportFetch);
+    await h.selective.start();
+    expect(h.destinations.model.source).toBeNull();
+    const wrong = attempt({ status: 'verified', cancelAvailable: false, sourceRecord: source({ encryption: 'managed' }) });
+    finish(channel === 'reply' ? jsonResponse(wrong) : jsonResponse({}, { status: 502, ok: false }));
+    await pending;
+    if (channel === 'catalog') {
+      h.destinationFetch.mockResolvedValueOnce(jsonResponse(catalog({ attempts: [wrong] })));
+      await h.destinations.loadCatalog();
+    }
+    expect(h.destinations.model.currentAttempt).toBeNull();
+    expect(h.destinations.model.requestBinding).toEqual(original);
+    expect(h.destinations.model.submissionUncertain).toBe(true);
+    expect(document.getElementById('backup-destination-attempt-receipt').textContent).toContain('No receipt');
+    await h.destinations.loadCatalog();
+    h.destinationFetch.mockResolvedValueOnce(jsonResponse({ ...wrong, source: source({ encryption: 'plain' }) }));
+    await h.destinations.reconcile();
+    expect(JSON.parse(h.destinationFetch.mock.calls.at(-1)[1].body)).toEqual(original);
+    expect(h.destinations.model.currentAttempt?.status).toBe('verified');
+    expect(document.getElementById('backup-destination-copy').disabled).toBe(true);
+  });
+
   it('names the frozen source on the Copy control and invalidates prepared East when scope, category, encryption, or a West download occurs', async () => {
     const h = mountSelectiveWithDestinations({
       managedSelection: () => MANAGED_SELECTION,

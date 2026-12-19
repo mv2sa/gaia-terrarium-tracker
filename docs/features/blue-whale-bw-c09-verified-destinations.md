@@ -257,6 +257,10 @@ Retain only a validated current producer result, not an unrelated active job con
 Name the frozen scope on Copy. Changing enclosures, categories or encryption, starting a separate
 download or losing the prepared source requires new preparation. A changed destination, registry
 revision or risk condition also requires fresh acknowledgement.
+Discard a pending catalog read with its prepared source. Late results cannot block Refresh or
+report an error for the new selection. Changing the selection during a delivery invalidates
+the next copy, even if the keeper switches back. Keep the submitted request and its encryption
+choice for checking the original receipt and reconciling that attempt.
 
 Show configured/disabled/unavailable, source preparing/ready, copy/verifying, verified,
 cancel-requested/cancelled, failed and uncertain/reconciliation states distinctly. The checkbox states

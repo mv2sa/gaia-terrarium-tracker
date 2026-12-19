@@ -83,19 +83,8 @@ function acknowledgementMatches(binding, { source, catalog, selected }) {
     && binding.kind === selected.kind);
 }
 
-export function createBackupDestinationsController(ctx, capabilities) {
-  const ports = Object.freeze({
-    ...requirePorts('backup-destinations', capabilities, ['fetch', 'currentRole', 'isExperimentalEnabled']),
-    document: capabilities.document,
-    window: capabilities.window,
-    onStateChange: capabilities.onStateChange,
-    getSelectionFingerprint: capabilities.getSelectionFingerprint,
-    isExperimentalEnabled: capabilities.isExperimentalEnabled,
-    pollIntervalMs: Number.isSafeInteger(capabilities.pollIntervalMs) && capabilities.pollIntervalMs >= 0
-      ? capabilities.pollIntervalMs : 750
-  });
-  const d = ports.document;
-  const el = Object.fromEntries(Object.entries({
+function destinationElements(d) {
+  return Object.fromEntries(Object.entries({
     root: 'backup-destinations', status: 'backup-destination-status', sourceStatus: 'backup-destination-source-status',
     sourceDetails: 'backup-destination-source-details', sourceJob: 'backup-destination-source-job',
     sourceHash: 'backup-destination-source-hash', sourceBytes: 'backup-destination-source-bytes',
@@ -111,6 +100,21 @@ export function createBackupDestinationsController(ctx, capabilities) {
     progressBar: 'backup-destination-progress-bar', progressText: 'backup-destination-progress-text',
     pending: 'backup-destination-pending-attempts'
   }).map(([key, id]) => [key, d.getElementById(id)]));
+}
+
+export function createBackupDestinationsController(ctx, capabilities) {
+  const ports = Object.freeze({
+    ...requirePorts('backup-destinations', capabilities, ['fetch', 'currentRole', 'isExperimentalEnabled']),
+    document: capabilities.document,
+    window: capabilities.window,
+    onStateChange: capabilities.onStateChange,
+    getSelectionFingerprint: capabilities.getSelectionFingerprint,
+    isExperimentalEnabled: capabilities.isExperimentalEnabled,
+    pollIntervalMs: Number.isSafeInteger(capabilities.pollIntervalMs) && capabilities.pollIntervalMs >= 0
+      ? capabilities.pollIntervalMs : 750
+  });
+  const d = ports.document;
+  const el = destinationElements(d);
   if (!el.root) return null;
   el.pollNote = el.root.querySelector('.backup-destination-poll-note');
 
@@ -145,6 +149,9 @@ export function createBackupDestinationsController(ctx, capabilities) {
     lastAllowed: null
   };
   let scopeIdentity = '';
+  // Changing the next export invalidates Copy, but not the identity of a
+  // delivery already sent. Keep its immutable source for receipt checks.
+  let submittedSource = null;
   const access = createBackupOwnerAccess(ctx, ports, el.root);
 
   const allowed = () => !model.disposed && access.allowed()
@@ -185,6 +192,11 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   function clearPreparedSource(nextState = 'empty') {
+    if (model.source && model.catalogController) {
+      model.catalogController.abort();
+      model.catalogController = null;
+      model.catalogFreshness = 'idle';
+    }
     model.source = null;
     model.sourceScope = null;
     model.sourceState = nextState;
@@ -328,6 +340,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
     model.reconciliationKind = '';
     model.cancelBusy = false;
     if (!keepBinding) {
+      submittedSource = null;
       model.requestBinding = null;
       model.submissionUncertain = false;
     }
@@ -402,6 +415,13 @@ export function createBackupDestinationsController(ctx, capabilities) {
     return `/api/backup/destinations?${query.toString()}`;
   }
 
+  function verifySourceEncryption(attempt) {
+    const source = model.source || submittedSource;
+    if (source && destinationSourceKey(attempt.source) === destinationSourceKey(source) && attempt.source.encryption !== source.encryption) {
+      throw new Error('The returned delivery does not match the prepared source. Keep this attempt for reconciliation.');
+    }
+  }
+
   async function loadCatalog({ allowExpiredSourceRecovery = true } = {}) {
     if (!ports.isExperimentalEnabled() || !allowed() || !model.surfaceActive || model.catalogFreshness === 'loading') return null;
     model.catalogController?.abort();
@@ -415,10 +435,11 @@ export function createBackupDestinationsController(ctx, capabilities) {
     try {
       const response = await ports.fetch(catalogPath(), { cache: 'no-store', signal: controller.signal });
       const data = await readDestinationResponse(response);
-      if (!current(generation)) return null;
+      if (!current(generation) || controller.signal.aborted) return null;
       if (!response.ok) throw destinationResponseFailure(response, data);
       const catalog = validateDestinationCatalog(data);
       if (!current(generation) || requestedSourceKey !== destinationSourceKey(model.source)) return null;
+      catalog.attempts.forEach(verifySourceEncryption);
       const attempts = mergeDestinationCatalogAttempts({ incoming: catalog.attempts,
         knownAttempts: model.knownAttempts, currentAttempt: model.currentAttempt,
         remoteAttempts: model.remoteAttempts, requestBinding: model.requestBinding });
@@ -452,7 +473,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
       render();
       return catalog;
     } catch (error) {
-      if (isDestinationAbortError(error) || !current(generation)) return null;
+      if (controller.signal.aborted || isDestinationAbortError(error) || !current(generation)) return null;
       if (allowExpiredSourceRecovery && requestedSourceKey && isExpiredSourceRefusal(error)) {
         clearPreparedSource('unavailable');
         model.catalogFreshness = 'idle';
@@ -551,11 +572,9 @@ export function createBackupDestinationsController(ctx, capabilities) {
     if (binding && !destinationAttemptMatchesBinding(attempt, binding)) {
       throw new Error('The server returned a delivery for different source or destination bindings. Keep the current attempt for reconciliation.');
     }
-    const source = model.source;
+    verifySourceEncryption(attempt);
     const selected = model.catalog?.destinations.find(item => item.id === attempt.destination.id);
-    if ((source && attempt.source.job_id === source.job_id && attempt.source.sha256 === source.sha256
-        && attempt.source.bytes === source.bytes && attempt.source.encryption !== source.encryption)
-        || (selected && (attempt.destination.label !== selected.label || attempt.destination.kind !== selected.kind))) {
+    if (selected && (attempt.destination.label !== selected.label || attempt.destination.kind !== selected.kind)) {
       throw new Error('The server returned a delivery that does not match the prepared source or registered destination. Keep this attempt for reconciliation.');
     }
     const remoteAttempts = model.remoteAttempts.filter(item => item.attempt_id !== attempt.attempt_id);
@@ -688,6 +707,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
     }
     if (!nextBinding) return null;
     model.currentAttempt = null;
+    submittedSource = model.source;
     model.requestBinding = nextBinding;
     return sendBoundRequest();
   }
@@ -697,6 +717,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
   }
 
   function updateAttempt(attempt, attemptId, binding, { promoteToCurrent = false } = {}) {
+    verifySourceEncryption(attempt);
     const updated = updateDestinationAttempt({ attempt, attemptId, binding, promoteToCurrent,
       currentAttempt: model.currentAttempt, remoteAttempts: model.remoteAttempts,
       knownAttempts: model.knownAttempts, requestBinding: model.requestBinding });
@@ -864,10 +885,13 @@ export function createBackupDestinationsController(ctx, capabilities) {
 
   function handleSelectiveSelectionChange({ reason = 'selection', fingerprint = '' } = {}) {
     if (!model.source || model.sourceState !== 'ready') return;
-    if (model.busy || model.cancelBusy || hasUnresolvedAttempt() || model.requestBinding !== null) return;
     if (reason === 'download'
         || (model.sourceScope?.selectionFingerprint && fingerprint && model.sourceScope.selectionFingerprint !== fingerprint)) {
       clearPreparedSource('empty');
+      if (model.busy || model.cancelBusy || hasUnresolvedAttempt() || model.requestBinding) {
+        render();
+        return;
+      }
       model.notice = reason === 'download'
         ? 'A separate browser download started. The earlier prepared archive was cleared; prepare a new archive before copying.'
         : 'Backup selection changed. The earlier prepared archive was cleared; prepare a new archive before copying.';

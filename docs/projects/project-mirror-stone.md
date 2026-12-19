@@ -188,6 +188,10 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   selections, encryption and download receipts, expired sources, changed risk, lost acknowledgements
   and separate reconciliation holds in `tests/frontend/backup-identity-w1b.vitest.js` and
   `tests/routes-backup-v2-export-jobs.test.js`.
+- **MS-59–60 · Delayed destination responses.** Changing scope during a catalog read could leave
+  Refresh disabled. Switching back during a delivery could reuse the earlier acknowledgement.
+  Five cases reproduced these failures. Seven regression cases now cover late success, expiry,
+  network loss, same-request reconciliation and mismatched encryption in replies and catalog reads.
 
 - **MS-60, scheduled storage:** the mounted route initially returned the parent filesystem's free bytes
   when the registered directory was removed. Health now measures the pinned destination only after
