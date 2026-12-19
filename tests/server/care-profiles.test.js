@@ -21,6 +21,44 @@ describe('manual care profiles', () => {
   const singletonJson = path.join(secondaryDir, 'enclosure_baseline.json');
   const singletonMarkdown = path.join(secondaryDir, 'enclosure_baseline.txt');
   const readSingleton = () => request(app).get(singletonUrl).expect(200);
+  test.each([true, false])('an unlinked legacy primary cannot populate another resident’s missing card by species (active=%s)', async active => {
+    const primary = { id: 'fern', species: 'Synthetic', active: true };
+    const second = { id: 'other', species: 'Synthetic', active, care_profile_id: 'synthetic' };
+    const initial = { residents: [second, primary], primary_resident_id: primary.id, care_sheet: 'Primary guidance' };
+    fs.writeFileSync(singletonJson, JSON.stringify(initial));
+    const before = await readSingleton();
+    const id = before.body.resident.care_profile_id;
+    expect(id).not.toBe('synthetic');
+    expect(before.body.care_profiles.find(row => row.id === 'synthetic').care_sheet).toBe('');
+    const post = body => request(app).post(singletonUrl).set('X-Baseline-Revision', before.headers['x-baseline-revision']).send(body);
+    const collision = await post({ residents: [{ id: second.id }, { id: primary.id, care_profile_id: 'synthetic' }],
+      care_profiles: [{ id: 'synthetic', species: primary.species, care_sheet: 'Edited' }] });
+    expect(collision.status).toBe(409);
+    expect(JSON.parse(fs.readFileSync(singletonJson))).toEqual(initial);
+    const result = await post({ care_profiles: [{ id, care_sheet: 'Edited' }] });
+    expect(result.status).toBe(200);
+    const stored = JSON.parse(fs.readFileSync(singletonJson));
+    expect(stored.residents).toEqual(initial.residents);
+    expect(stored.care_profiles).toMatchObject([{ id, care_sheet: 'Edited' }]);
+    const after = await readSingleton();
+    expect(after.body.resident.care_profile_id).toBe(id);
+    expect(after.body.care_profiles.find(row => row.id === 'synthetic').care_sheet).toBe('');
+  });
+
+  test('legacy ID-less cards cannot take historical links or the ID of a later saved card', async () => {
+    const primary = { id: 'fern', species: 'Synthetic', active: true };
+    const other = { id: 'other', species: 'Another', active: false, care_profile_id: 'synthetic' };
+    const initial = { residents: [other, primary], primary_resident_id: primary.id, care_profiles: [
+      { species: 'Synthetic', care_sheet: 'For primary' }, { id: 'synthetic-2', species: 'Third', care_sheet: 'Unrelated' }
+    ] };
+    fs.writeFileSync(singletonJson, JSON.stringify(initial));
+    const { body } = await readSingleton();
+    expect(body.resident.care_profile_id).toBe('synthetic-3');
+    expect(body.care_profiles.find(row => row.id === other.care_profile_id).care_sheet).toBe('');
+    expect(body.care_profiles.find(row => row.id === 'synthetic-2').care_sheet).toBe('Unrelated');
+    expect(JSON.parse(fs.readFileSync(singletonJson))).toEqual(initial);
+  });
+
   test('renaming the first inferred card cannot duplicate its guidance onto a replacement fallback', async () => {
     const row = { id: 'fern', active: true, species: 'Synthetic' };
     const bytes = JSON.stringify({ residents: [row], primary_resident_id: row.id, care_sheet: 'Only copy' });

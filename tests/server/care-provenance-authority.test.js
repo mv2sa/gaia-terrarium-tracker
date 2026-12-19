@@ -50,6 +50,53 @@ describe('production authority care provenance', () => {
 
   const card = { id: 'keeper-42', species: 'Gecko', source: 'keeper', care_sheet: 'New instructions' };
   const destination = { id: 'other', species: 'Different', care_sheet: 'Other instructions' };
+  function seedReservedProfile(active, species, id, collection) {
+    const initial = seedUnlinked();
+    const other = { id: 'other', active, species, care_profile_id: id };
+    initial.residents.unshift(other);
+    initial.periods[0].primary = true;
+    initial.periods.push({ resident_id: other.id, start_at: '2025-01-01T00:00:00Z', end_at: active ? null : '2025-12-01T00:00:00Z' });
+    if (collection) initial.care_profiles = collection;
+    initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(file, JSON.stringify(initial));
+    return initial;
+  }
+
+  test.each([true, false].flatMap(active => ['card only', 'bind primary', 'echo both', 'same species', 'empty', 'partial']
+    .map(shape => [active, shape])))('a new card cannot take another resident’s historical ID (active=%s, %s)', async (active, shape) => {
+    const id = shape === 'partial' ? 'care-profile-2' : 'primary-care';
+    const initial = seedReservedProfile(active, shape === 'same species' ? card.species : 'Other', id,
+      shape === 'partial' ? [destination] : shape === 'empty' ? [] : undefined);
+    const markdown = path.join(primaryDir, 'enclosure_baseline.txt');
+    fs.writeFileSync(markdown, 'Before');
+    const patch = { care_profiles: [{ ...card, id }], general_instructions: 'Another edit' };
+    if (shape !== 'card only') patch.residents = initial.residents.map(row => ({ id: row.id, active: row.active,
+      ...(row.id === 'resident' || shape === 'echo both' ? { care_profile_id: id } : {}) }));
+    const refused = await save(patch);
+    expect(refused.status).toBe(409);
+    expect(refused.body.reason).toBe('care_sheet_owner');
+    expect(fs.readFileSync(file, 'utf8')).toBe(JSON.stringify(initial));
+    expect(fs.readFileSync(markdown, 'utf8')).toBe('Before');
+    const fresh = (await load().expect(200)).body.data;
+    expect(fresh.residents).toEqual(initial.residents);
+    expect(fresh.care_sheet).toBe(initial.care_sheet);
+  });
+
+  test.each([true, false])('retaining the old sheet on None cannot fill a historical link (active=%s)', async active => {
+    const initial = seedReservedProfile(active, card.species, 'gecko');
+    const result = await save({ resident: { id: 'resident', care_profile_id: '' } });
+    expect(result.status).toBe(200);
+    for (const data of [result.body.data, JSON.parse(fs.readFileSync(file)), (await load()).body.data]) {
+      expect(data.residents[0]).toEqual(initial.residents[0]);
+      expect(data.resident?.care_profile_id ?? data.residents[1].care_profile_id).toBe('');
+      expect(data.care_profiles).toHaveLength(1);
+      expect(data.care_profiles[0].id).not.toBe('gecko');
+      expect(data.care_profiles[0].care_sheet).toBe(initial.care_sheet);
+      expect(data.care_sheet).toBe('');
+    }
+    expect(fs.readFileSync(path.join(primaryDir, 'enclosure_baseline.txt'), 'utf8')).not.toContain(initial.care_sheet);
+  });
+
   test.each([undefined, null].flatMap(link => ['resident', 'residents', 'with cards', 'saved cards', 'empty collection']
     .map(shape => [link, shape])))('species edits cannot detach implicit primary guidance (%p, %s)', async (link, shape) => {
     const initial = seedUnlinked(link);

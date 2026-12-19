@@ -38,6 +38,10 @@ includes the displayed card and its ID. For older card-only submissions, resolve
 primary's **saved** species. Refuse ambiguous ownership. An explicit None is not a missing link.
 Assigning an inferred card to another resident also saves that card, even when its text is
 unchanged. Use only a choice offered by the original read and retain the original line endings.
+Every historical link reserves its ID, including links on archived residents. Inferred cards,
+manual additions and staged care drafts skip those IDs. If a card is missing, show **Saved
+profile unavailable** on the affected resident instead of treating that link as None. Reject a
+new card that would give the primary's guidance to another resident through an old link.
 An unrelated enclosure edit must not create a profile or an assignment.
 If editing the species on a card or resident would silently switch an inferred assignment to
 or from saved guidance, reject the save before writing. Keep the draft and ask for an explicit
@@ -149,7 +153,8 @@ legacy lighting rows by their original IDs through sorting and pairing. Preserve
 and intensity steps when editing an independent interval. Refuse edits that would discard hidden
 steps, keeping the draft available. A save or recovery receipt may reorder lights or supply the
 deterministic label for a blank input, but must confirm the submitted identity, timing, visibility
-and explicit labels.
+and explicit labels. Return the saved label even when it contains a percentage that the chart
+reader uses to infer intensity.
 
 New Main Lights, UVB, fogger and mist rows keep one ID through edits and retries. Reserve saved
 IDs first, even when a label or time changes or two new rows look identical. New fan timing IDs

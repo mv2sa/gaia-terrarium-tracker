@@ -4,7 +4,7 @@ description: "Keeper experience, visual consistency and data-loss audit with an 
 status: active
 current: "W1: Settings, resident setup and photo preservation integrated."
 next: "Verify backup selection, encryption, downloads and storage."
-updated: "2026-12-18"
+updated: "2026-12-19"
 availability: "partial"
 availability_note: "W1: Settings, resident setup and photo preservation integrated. The audit describes the original snapshot."
 ---
@@ -132,6 +132,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   expanded checks include matching generated IDs, reordered residents, creating and clearing
   the first sheet, and the first card save. Five browser journeys exercised refusal, retained
   drafts, explicit sharing or None, and reload in both formats.
+- **PR #87 · Reserved links and lighting receipts.** A new primary card could reuse an active or
+  archived resident's missing profile ID. Reserve those IDs on input and allocation. A browser
+  save and reload confirmed the second resident retained its link without receiving the sheet.
+  Four Main Lights and UVB cases reproduced a saved percentage label returning as “Lights ON” or
+  “UVB ON”. Settings now retains the explicit label for receipt and recovery checks.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After
@@ -313,6 +318,11 @@ the full CI queue has one slot. This plan does not authorize changes to live dat
 Rows in the same wave can run concurrently, subject to the four-writer cap. Integrate and verify a
 wave before the next. A batch may use several small sequential PRs. A split package closes after all
 its slices and shared checks pass. HTML numbers refer to the editable `public/html/` partials.
+
+Plan subsequent PRs against the 4,000-line soft limit. PR #87 predates it: the Owner selected
+three W1 slices and kept all five changed storage writers in one reviewed C20 source basis.
+Splitting that first slice would require additional intermediate source bases. Ship the revision
+protocol with its callers and the complete writer evidence; keep exports and restore separate.
 
 | Wave | Batch | Package | Issues (MS) | Copy (TB) | Exclusive work and first proof |
 | --- | --- | --- | --- | --- | --- |

@@ -1085,6 +1085,24 @@ describe.each(['main_lights', 'uvb_lights'])('legacy paired %s', key => {
     return transitions;
   }
 
+  test.each([true, false])('explicit percentage labels survive the save receipt and fresh read (paired siblings=%s)', async paired => {
+    const original = seedTransitions();
+    if (!paired) {
+      const data = saved();
+      data.schedules[key] = group([original[3]]);
+      fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(data));
+    }
+    const { http } = setup(false);
+    const label = 'Afternoon 45%';
+    const changes = rows((await http.get(url)).body).map(row => row.id === 'lamp-a' ? { ...row, label } : row);
+    const result = await update(http, { schedules: { [key]: group(changes) } });
+    expect(result.status).toBe(200);
+    expect(rows(saved()).find(row => row.id === 'lamp-a').label).toBe(label);
+    for (const data of [result.body.baseline, (await http.get(url)).body]) {
+      expect(rows(data).find(row => row.id === 'lamp-a')).toMatchObject({ label, start_time: '13:00', end_time: '15:00' });
+    }
+  });
+
   test('preserves exact paired transitions, intensity, stray rows and colliding IDs when editing a sibling', async () => {
     const original = seedTransitions();
     const { http } = setup(false);

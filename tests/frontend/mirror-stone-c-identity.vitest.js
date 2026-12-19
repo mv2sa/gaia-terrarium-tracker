@@ -8,6 +8,7 @@ import {
   renderResidentRoster, setupResidentRosterControls, updateCareSheetLabels
 } from '../../public/app/features/residents/index.js';
 import { normalizedCareProfilesForClient, normalizedResidentRosterForClient } from '../../public/app/features/residents/model.js';
+import { stageKeeperCareDraft } from '../../public/app/features/residents/care-profiles.js';
 import { setup as setupNotes, history as noteHistory, ready as notesReady, edit, el, submit as submitNote } from './notes-fixture.js';
 import { setupLengths, lengthHistory, lengthReady, fillLength, submitLength } from './length-fixture.js';
 import { epoch, fill, history as weightHistory, ready as weightReady, response, row, submit as submitWeight } from './weight-fixture.js';
@@ -83,6 +84,34 @@ it('reserves saved IDs before assigning new IDs and preserves trailing hyphens',
   const expected = ['rex-a-2', 'rex-a', 'rex-a-'];
   expect(normalizedResidentRosterForClient({ residents: source }).residents.map(row => row.id)).toEqual(expected);
   expect(normalizedCareProfilesForClient({ care_profiles: source }).map(row => row.id)).toEqual(expected);
+});
+
+it('reserves active and archived links before generating fallback or missing profile IDs', () => {
+  const resident = { id: 'owner', species: 'Synthetic' };
+  const residents = [{ id: 'past', active: false, care_profile_id: 'primary-care-2' }, resident,
+    { id: 'other', active: true, care_profile_id: 'primary-care' }];
+  const data = { resident, residents, primary_resident_id: resident.id, care_sheet: 'Guidance' };
+  expect(normalizedCareProfilesForClient(data)).toMatchObject([{ id: 'primary-care-3', care_sheet: data.care_sheet }]);
+  expect(normalizedCareProfilesForClient({ ...data, care_profiles: [{ species: 'Primary care' }] })[0].id).toBe('primary-care-3');
+  resident.care_profile_id = 'keeper--choice';
+  expect(normalizedCareProfilesForClient(data)[0].id).toBe('keeper--choice');
+});
+
+it('staging an unassigned care draft cannot reuse a missing historical card', () => {
+  mount(pair);
+  const baseline = appState.currentBaseline;
+  baseline.care_profiles = [];
+  baseline.residents[0].care_profile_id = 'care-profile-1';
+  baseline.residents[0].species = 'Other';
+  baseline.residents.push({ id: 'former', active: false, species: 'Former', care_profile_id: 'care-profile-2' });
+  renderResidentRoster(baseline);
+  renderCareProfiles(baseline);
+  const { id, species } = baseline.residents[1];
+  const staged = stageKeeperCareDraft(ctx, { action: 'draft', disposition: 'draft_ready', species, content: 'Synthetic guidance' },
+    { scopeId: 'custom', baseline, resident_id: id, species });
+  expect(staged).toBe(true);
+  const [profile] = collectCareProfilesForBaseline();
+  expect(baseline.residents.map(row => row.care_profile_id)).not.toContain(profile.id);
 });
 
 it.each(orders)('submits notes and both measurements to the named resident with $first first', async ({ residents }) => {

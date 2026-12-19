@@ -1,5 +1,5 @@
 /* v8 ignore start -- Care profile DOM orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
-import { normalizedCareProfilesForClient } from './model.js';
+import { normalizedCareProfilesForClient, reservedCareProfileIds } from './model.js';
 import { bindCareProfileActions, profileUsageMarkup } from './care-profile-actions.js';
 import { careCandidates, speciesKey } from './keeper-care-model.js';
 import { refreshKeeperCare } from './keeper-care.js';
@@ -177,7 +177,7 @@ export function stageKeeperCareDraft(ctx, result, captured) {
     if (!sheet || sheet.value.trim()) return false;
     sheet.value = canonicalCareSheet(result.content);
   } else {
-    const used = new Set(profiles.map(profile => profile.id));
+    const used = reservedCareProfileIds(captured.baseline, profiles);
     let suffix = profiles.length + 1;
     while (used.has(`care-profile-${suffix}`)) suffix += 1;
     const id = `care-profile-${suffix}`;

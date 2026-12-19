@@ -114,6 +114,42 @@ test('assigning the unchanged inferred profile to a second resident saves both l
   await expect(page.locator('[data-care-profile-field="care_sheet"]')).toHaveValue(original.care_sheet.replaceAll('\r\n', '\n'));
 });
 
+test('a first care card cannot activate another resident’s historical link on save or reload', async ({ page, request }) => {
+  seedTrendsWorkspace();
+  const baseline = JSON.parse(fs.readFileSync(getOldFile(), 'utf8'));
+  delete baseline.care_profiles;
+  const [primary] = baseline.residents;
+  delete primary.care_profile_id;
+  baseline.care_sheet = 'Original primary instructions';
+  const second = { id: 'second', name: 'Second', species: 'Other species', active: true, care_profile_id: 'primary-care' };
+  baseline.residents.unshift(second);
+  baseline.periods.push({ resident_id: second.id, start_at: '2021-01-01T00:00:00.000Z', end_at: null });
+  const original = createOccupancyAuthority({ baseline, installationTimezone: 'Etc/UTC' });
+  fs.writeFileSync(getOldFile(), JSON.stringify(original));
+  await page.route('**/api/sensors/**', route => route.fulfill({ json: { probes: [], channels: [] } }));
+  await page.goto(`/?terrarium=${oldId}&tab=tab-settings&settings=residents-care&section=settings-care-profiles-section`, { waitUntil: 'domcontentloaded' });
+  const picker = id => page.locator(`[data-resident-id="${id}"] [data-resident-field="care_profile_id"]`);
+  const field = page.locator('[data-care-profile-field="care_sheet"]');
+  await expect(field).toHaveValue(baseline.care_sheet);
+  const link = await picker(primary.id).inputValue();
+  expect(link).toBeTruthy();
+  expect(link).not.toBe(second.care_profile_id);
+  const text = 'Only for the primary';
+  await field.fill(text);
+  await save(page);
+  for (const doc of [JSON.parse(fs.readFileSync(getOldFile(), 'utf8')), await saved(request, oldId)]) {
+    expect(doc.care_profiles).toMatchObject([{ id: link, species: primary.species, care_sheet: text }]);
+    expect(doc.residents[0]).toEqual(original.residents[0]);
+    expect(doc.residents[1].care_profile_id).toBe(link);
+    expect(doc.care_sheet).toBe(text);
+  }
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(field).toHaveValue(text);
+  await expect(picker(primary.id)).toHaveValue(link);
+  await expect(picker(second.id)).toHaveValue(second.care_profile_id);
+  await expect(picker(second.id).locator('option:checked')).toHaveText('Saved profile unavailable');
+});
+
 test('a health-note edit submits only that override and preserves the others on disk and reload', async ({ page, request }) => {
   seedTrendsWorkspace();
   const original = JSON.parse(fs.readFileSync(getOldFile(), 'utf8'));

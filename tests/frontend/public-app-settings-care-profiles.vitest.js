@@ -33,6 +33,16 @@ describe('manual care profiles', () => {
     expect(document.querySelector('[data-care-profile-field="care_sheet"]').value).toBe('    Keeper draft\nSecond line  \n');
     expect([...document.querySelectorAll('[data-resident-field="care_profile_id"] option')].map(option => option.value)).toContain('care-profile-2');
   });
+  it('manual creation reserves active and archived links even when their cards are absent', async () => {
+    const { addCareProfile, baseline, renderResidentRoster, collectCareProfilesForBaseline } = await setup();
+    baseline.residents.push({ id: 'second', active: true, species: 'Other', care_profile_id: 'care-profile-2' },
+      { id: 'former', active: false, species: 'Former', care_profile_id: 'care-profile-2-2' });
+    renderResidentRoster(baseline);
+    addCareProfile();
+    const [{ id }, added] = collectCareProfilesForBaseline();
+    expect(id).toBe('profile-1');
+    expect(baseline.residents.map(row => row.care_profile_id)).not.toContain(added.id);
+  });
   it('keeps explicit no-profile selection and preserves historical target metadata on manual edits', async () => {
     const { collectResidentsForBaseline, collectCareProfilesForBaseline, baseline } = await setup();
     document.querySelector('[data-resident-field="care_profile_id"]').value = '';

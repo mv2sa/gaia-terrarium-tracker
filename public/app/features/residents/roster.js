@@ -9,6 +9,7 @@ import {
   hasLifecycleAuthority,
   normalizedCareProfilesForClient,
   normalizedResidentRosterForClient,
+  reservedCareProfileIds,
   uniqueResidentId
 } from './model.js';
 import {
@@ -175,6 +176,10 @@ export function renderResidentRoster(data = {}) {
   ].join('');
   container.innerHTML = reviewNotice + active.map((resident, index) => {
     const selectedProfileId = inferred && resident.id === primaryId ? careProfiles[0].id : resident.care_profile_id;
+    const selected = `value="${escapeAttr(selectedProfileId)}"`;
+    const options = selectedProfileId && !careProfiles.some(profile => profile.id === selectedProfileId)
+      ? `${profileOptions}<option ${selected} selected>Saved profile unavailable</option>`
+      : profileOptions.replace(selected, () => `${selected} selected`);
     return `
       <div class="resident-card" data-resident-id="${escapeAttr(resident.id)}">
         ${residentCardHeaderHtml(resident, index, primaryId, lifecycleReady)}
@@ -190,7 +195,7 @@ export function renderResidentRoster(data = {}) {
           <div class="form-group">
             <label for="resident-care-profile-${index}">Care Profile</label>
             <select id="resident-care-profile-${index}" class="custom-select" data-resident-field="care_profile_id">
-              ${profileOptions.replace(`value="${escapeAttr(selectedProfileId)}"`, `value="${escapeAttr(selectedProfileId)}" selected`)}
+              ${options}
             </select>
           </div>
           <div class="form-group">
@@ -404,7 +409,7 @@ export function collectCareProfilesForBaseline() {
 export function addCareProfile() {
   const residents = collectResidentsForBaseline(appState.currentBaseline);
   const profiles = collectCareProfilesForBaseline();
-  const used = new Set(profiles.map(profile => profile.id));
+  const used = reservedCareProfileIds(appState.currentBaseline, profiles);
   const newId = uniqueResidentId(`care-profile-${profiles.length + 1}`, used);
   profiles.push({
     id: newId,
