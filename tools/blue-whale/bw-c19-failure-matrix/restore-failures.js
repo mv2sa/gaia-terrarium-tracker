@@ -440,10 +440,10 @@ async function runRestoreDiskFullDriftAndCameraFaultsDrill({ terrariums = {} } =
     // B4b: External target drift on interrupted job fails closed (409 RESTORE_CONFLICT) keeping lock, then explicit abort releases lock safely without removing on-disk files.
     const driftEnv = createNativeDataEnvironment(driftTargetRoot, { PI_API_URL: unreachablePiUrl });
     let driftWrites = 0;
-    let firstWrittenTarget = null;
+    let firstWrittenDigest;
     const driftWrite = (target, content) => {
       driftWrites += 1;
-      if (driftWrites === 1) firstWrittenTarget = target;
+      if (driftWrites === 1) firstWrittenDigest = sha256Hex(content);
       if (driftWrites === 2) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
       privateFile(target, content);
     };
@@ -462,7 +462,20 @@ async function runRestoreDiskFullDriftAndCameraFaultsDrill({ terrariums = {} } =
       mode: 'additive', sha256: driftUp.body.sha256
     });
     assert.equal(driftInt.body?.code, 'RESTORE_DISK_FULL');
-    assert.ok(firstWrittenTarget && fs.existsSync(firstWrittenTarget));
+    // The writer can receive a temporary sibling. Use the published path in
+    // the durable checkpoint and verify its bytes before simulating drift.
+    const { recordPath } = restoreJobPaths(driftEnv.BACKUP_RESTORE_STAGING_DIR, driftUp.body.id);
+    const checkpoint = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+    assert.equal(checkpoint.id, driftUp.body.id);
+    assert.equal(checkpoint.status, 'interrupted');
+    assert.equal(driftWrites, 2);
+    // Baseline publication uses its own writer and may also be checkpointed.
+    const manifest = await readBackupManifest(fiveCatBytes);
+    const published = manifest.files.filter(file => file.sha256 === firstWrittenDigest && checkpoint.filesWritten.includes(file.path));
+    assert.equal(published.length, 1, 'Expected one checkpoint matching the first completed writer');
+    const firstWrittenTarget = fileTargetPath(driftEnv.NOTES_DIR, published[0].path);
+    driftMount1.deps.assertNoSymlinkPathComponents(driftEnv.NOTES_DIR, firstWrittenTarget);
+    assert.equal(sha256Hex(fs.readFileSync(firstWrittenTarget)), firstWrittenDigest);
 
     // Mutate the checkpointed file externally while interrupted.
     const driftedContent = Buffer.from('{"externally_drifted":true}\n', 'utf8');
@@ -473,6 +486,7 @@ async function runRestoreDiskFullDriftAndCameraFaultsDrill({ terrariums = {} } =
     });
     assert.equal(driftResume.status, 409);
     assert.equal(driftResume.body?.code, 'RESTORE_CONFLICT');
+    assert.ok(driftResume.body.file_conflicts.includes(published[0].path));
     assert.equal(fs.existsSync(restoreLockPath(driftEnv.BACKUP_RESTORE_STAGING_DIR)), true);
 
     const driftAbort = await driftMount2.client.post(`/api/backup/restore/jobs/${driftUp.body.id}/abort`).send({});
