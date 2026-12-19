@@ -372,6 +372,10 @@ on their respective reviewed heads. The restore cut starts at `330adf9`.
   Interrupted and uninterrupted sensor-authority jobs report identical counts and dates for
   existing and newly restored logs. A kept Room Reference JSON retains its inode when restoring
   a missing text companion. Text-only readiness now checks a non-following open and read.
+- **Room Reference restart.** After a successful companion write, Resume returned 409 because
+  it compared generated Markdown with the archived text used by Apply. Both paths now derive the
+  same text. The v1 and selective restart cases preserve both file identities and refuse edits
+  to either sibling, including a JSON edit during lock acquisition.
 
 ## Original audit
 

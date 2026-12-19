@@ -86,7 +86,9 @@ known conflict prevents the chosen mode. Warn that overwriting other files may r
 A precisely matching Room Reference can be kept in an additive restore. A different role or changed
 assignment is not a match. An animal enclosure still requires its baseline.
 If the reference JSON already matches and only its Markdown is missing, verify the JSON again
-under the mutation lock and publish just the missing companion.
+under the mutation lock and publish just the missing companion. Apply and Resume use the same
+read-only JSON and frozen migration time to derive that text. The retained JSON does not supply
+a new registry alias, lifecycle epoch or file checkpoint.
 
 Each accepted file write is atomic, with a durable journal for resume and registry publication
 last; there is no request-wide rollback. Interrupted jobs retain recovery controls. Cancelling an

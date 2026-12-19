@@ -22,15 +22,16 @@ const save = (name, bytes) => {
   fs.writeFileSync(local(name), bytes);
 };
 
-function authorityRestore(beforeLockedWrite) {
+function authorityRestore(beforeLockedWrite, { generateBaselineMarkdown, applyRestore } = {}) {
   return mountedBackup({
     evergreenCutover: { baseline_migration: true },
+    generateBaselineMarkdown,
     mutateRegistryDurably: async mutate => {
       const next = await mutate(loadRegistry());
       writeRegistry(next);
       return next;
     },
-    lifecycleRestoreHooks: { withRestoreLocks: async (options, run) => {
+    lifecycleRestoreHooks: { applyRestore, withRestoreLocks: async (options, run) => {
       beforeLockedWrite?.();
       return run({ baselineLocksHeld: new Set(options.terrariumIds) });
     } }
@@ -137,6 +138,50 @@ test.each(['missing', 'edited', 'appeared', 'edited under lock', 'appeared under
   } else {
     expect(fs.existsSync(local(text)) && fs.readFileSync(local(text), 'utf8')).toBe(state.startsWith('appeared') ? 'newer local notes' : false);
   }
+});
+
+const companionRestarts = ['selective', 'v1'].flatMap(version =>
+  ['intact', 'room only', 'changed text', 'changed JSON', 'changed JSON under lock'].map(state => [version, state]));
+test.each(companionRestarts)('%s Room Reference companion checkpoint after restart: %s', async (version, state) => {
+  cleanTestDir();
+  writeRegistry({ default_terrarium: null, terrariums: [room] });
+  const json = 'notes/studio/enclosure_baseline.json', text = 'notes/studio/enclosure_baseline.txt';
+  const roomBaseline = Buffer.from(state === 'room only' ? '{ "bioactive": false }\n' : '{ "bioactive": false, "residents": [] }\n');
+  const roomText = Buffer.from('Archived text\n');
+  const generateBaselineMarkdown = (authority, zone) => `${zone.name} · ${authority.context_epoch ?? 'no roster'}\n`;
+  save(json, roomBaseline);
+  const inode = fs.statSync(local(json)).ino;
+  const first = authorityRestore(null, { generateBaselineMarkdown, applyRestore: () => { throw new Error('interrupt after checkpoint'); } });
+  const archive = version === 'selective' ? await mixedArchive({ roomBaseline, roomText })
+    : (await archiveFor({ terrariums: [room], defaultTerrarium: null, files: [
+      { path: json, buffer: roomBaseline }, { path: text, buffer: roomText }
+    ] })).buffer;
+  const job = await stage(first.client, archive);
+  expect(job.review.status).toBe(200);
+  const failed = await job.apply('additive');
+  expect(failed.body.code).toBe('RESTORE_APPLY_INTERRUPTED');
+  const saved = first.router.restoreJobs.get(job.id);
+  expect(saved.filesWritten).toContain(text);
+  expect(saved.filesWritten).not.toContain(json);
+  expect(saved.restoredEpochs.studio).toBeUndefined();
+  const checkpoint = fs.readFileSync(local(text));
+  const textInode = fs.statSync(local(text)).ino;
+  if (state === 'changed text') save(text, 'keeper edit');
+  if (state === 'changed JSON') save(json, '{"bioactive":true,"residents":[]}');
+  const restart = authorityRestore(() => {
+    if (state === 'changed JSON under lock') save(json, '{"bioactive":true,"residents":[]}');
+  }, { generateBaselineMarkdown });
+  const result = await restart.client.post(`${jobUrl}/${job.id}/apply`).send({
+    mode: 'additive', sha256: job.review.body.sha256, review_id: job.review.body.review_id
+  });
+  const success = !state.startsWith('changed');
+  expect(result.status).toBe(success ? 200 : 409);
+  expect(checkpoint.toString()).toMatch(state === 'room only' ? /^Room Reference · no roster\n$/ : /^Room Reference · [a-f0-9]{64}\n$/);
+  expect(fs.readFileSync(local(text))).toEqual(state === 'changed text' ? Buffer.from('keeper edit') : checkpoint);
+  expect(fs.statSync(local(text)).ino).toBe(textInode);
+  expect(fs.readFileSync(local(json))).toEqual(state.startsWith('changed JSON') ? Buffer.from('{"bioactive":true,"residents":[]}') : roomBaseline);
+  expect(fs.statSync(local(json)).ino).toBe(inode);
+  expect(restart.router.restoreLockState.activeJobId).toBe(success ? null : job.id);
 });
 
 test('a correction that would change an identical log is refused before recording a write', async () => {
