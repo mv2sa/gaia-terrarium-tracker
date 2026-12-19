@@ -3,7 +3,7 @@ import { appState } from '../../app-state.js';
 import * as environmentTargets from '../../domain/environment-targets.js';
 import * as scheduleTime from '../../domain/schedule-time.js';
 import { inventoryDraft, populateInventoryGroup, soilFields, crewFields, plantFields } from './inventory-editor.js';
-import { baselinePatch, loadedRevision, rememberScheduleRow, savedSettings, revisionHeader, unknownSave, conflictingSave } from './baseline-patch.js';
+import { baselinePatch, loadedRevision, rememberScheduleRow, scheduleRowsForDraft, savedSettings, revisionHeader, unknownSave, conflictingSave } from './baseline-patch.js';
 import { classifyResidentContext, residentContextErrorCopy } from '../../domain/resident-context.js';
 import {
   applyFieldValidity
@@ -440,12 +440,6 @@ function attachSchedulePreview(tr, row) {
   schedulePreviewText(tr);
 }
 
-function scheduleIdForRow(tr, fallbackPrefix) {
-  const label = tr.querySelector('.input-label')?.value || tr.querySelector('.input-desc')?.value || fallbackPrefix;
-  const start = tr.querySelector('.input-start')?.value || 'time';
-  return `${fallbackPrefix}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}-${start.replace(':', '')}`;
-}
-
 // Repeater Row Manipulation Functions (bound to window for onclick callbacks)
 export function addLightsRow(tableId, row = {}) {
   const entry = scheduleEntryForForm(row);
@@ -516,9 +510,10 @@ function fieldValue(id) {
 }
 
 export function collectBaselineDraftForSave(previousBaseline = appState.currentBaseline, { snapshot = false } = {}) {
+  const scheduleRows = tableId => scheduleRowsForDraft(tableId, previousBaseline?.schedules);
   const getLightsData = (tableId) => {
-    return Array.from(document.querySelectorAll(`#${tableId} tbody tr`)).map(tr => ({
-      id: scheduleIdForRow(tr, tableId.replace(/^table-/, '')),
+    return scheduleRows(tableId).map(({ tr, id }) => ({
+      id,
       label: tr.querySelector('.input-label').value.trim(),
       start_time: tr.querySelector('.input-start').value,
       end_time: tr.querySelector('.input-end').value,
@@ -530,8 +525,8 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
 
   const getDescData = (tableId) => {
     const isFan = tableId === 'table-ventilation';
-    return Array.from(document.querySelectorAll(`#${tableId} tbody tr`)).map(tr => ({
-      ...(isFan ? (tr.dataset.fanTimingId ? { id: tr.dataset.fanTimingId } : {}) : { id: scheduleIdForRow(tr, tableId.replace(/^table-/, '')) }),
+    return scheduleRows(tableId).map(({ tr, id }) => ({
+      ...(id ? { id } : {}),
       label: tr.querySelector('.input-label').value.trim(),
       start_time: tr.querySelector('.input-start').value,
       end_time: tr.querySelector('.input-end').value,
@@ -543,8 +538,8 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
   };
 
   const getMistData = (tableId) => {
-    return Array.from(document.querySelectorAll(`#${tableId} tbody tr`)).map(tr => ({
-      id: scheduleIdForRow(tr, tableId.replace(/^table-/, '')),
+    return scheduleRows(tableId).map(({ tr, id }) => ({
+      id,
       label: tr.querySelector('.input-label').value.trim(),
       start_time: tr.querySelector('.input-start').value,
       end_time: tr.querySelector('.input-end').value,

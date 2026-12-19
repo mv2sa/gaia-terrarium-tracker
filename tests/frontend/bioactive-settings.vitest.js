@@ -349,6 +349,81 @@ describe('Settings save contract', () => {
     expect(appState.currentBaseline.resident).toEqual(updated);
   });
 
+  it.each(['main_lights', 'uvb_lights', 'fogger', 'mist_king'])(
+    'retains existing %s IDs and allocates distinct new IDs across edits, removal and interrupted save recovery', async key => {
+      const prefix = key.replaceAll('_', '-');
+      const table = `table-${prefix}`;
+      const group = rows => key === 'uvb_lights' ? { timer: rows } : rows;
+      const rows = schedules => key === 'uvb_lights' ? schedules[key].timer : schedules[key];
+      const previous = { id: `${prefix}-day-0800`, label: 'Day', start_time: '08:00', end_time: '09:00', desc: 'Original', extra: 'keep' };
+      const data = { ...empty, schedules: { [key]: group([previous]) } };
+      const mock = await load(data);
+      settings.activateSettingsSubPage('environmental-setup');
+      const before = baseline.collectBaselineDraftForSave(data, { snapshot: true });
+      const body = document.querySelector(`#${table} tbody`);
+      body.querySelector('.input-label').value = 'Dawn';
+      const add = () => {
+        document.querySelector(`[data-schedule-add="${table}"]`).click();
+        const tr = body.lastElementChild;
+        tr.querySelector('.input-label').value = 'Day';
+        tr.querySelector('.input-start').value = '08:00';
+        tr.querySelector('.input-end').value = '10:00';
+        const desc = tr.querySelector('.input-desc');
+        if (desc) desc.value = 'Second';
+        return tr;
+      };
+      const removed = add();
+      const kept = add();
+      expect(body.rows).toHaveLength(3);
+      const collect = () => rows(baseline.collectBaselineDraftForSave(data).schedules).map(row => row.id);
+      const ids = collect();
+      expect(rows(baselinePatch({ saved: data, before }, baseline.collectBaselineDraftForSave(data)).schedules)
+        .filter(row => row.id === previous.id)).toHaveLength(1);
+      expect(ids[0]).toBe(previous.id);
+      expect(new Set(ids).size).toBe(3);
+      removed.remove();
+      kept.querySelector('.input-label').value = 'Later';
+      kept.querySelector('.input-start').value = '08:30';
+      expect(collect()).toEqual([previous.id, ids[2]]);
+      mock.mockRejectedValueOnce(new Error('lost receipt'));
+      await baseline.saveBaseline();
+      const payload = JSON.parse(mock.mock.calls[0][1].body);
+      const posted = rows(payload.schedules);
+      expect(posted[0]).toEqual({ ...previous, label: 'Dawn' });
+      expect(posted[1]).toMatchObject({ id: ids[2], label: 'Later', start_time: '08:30' });
+      mock.mockResolvedValueOnce(response({ ...empty, schedules: payload.schedules }, next));
+      await baseline.saveBaseline();
+      expect(mock.mock.calls.map(([, opts]) => opts.method || 'GET')).toEqual(['POST', 'GET']);
+      expect(collect()).toEqual([previous.id, ids[2]]);
+      expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(false);
+    });
+
+  it('reserves retained IDs and already allocated sibling IDs even if the generator repeats', async () => {
+    const day = { id: 'main-lights-0-0-0', label: 'Day', start_time: '08:00', end_time: '20:00' };
+    const data = { ...empty, schedules: { main_lights: [day] } };
+    await load(data);
+    const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation(bytes => bytes.fill(0));
+    try {
+      const body = document.querySelector('#table-main-lights tbody');
+      const add = () => {
+        baseline.addLightsRow('table-main-lights');
+        body.lastElementChild.querySelector('.input-start').value = '08:00';
+        return body.lastElementChild;
+      };
+      const ids = () => baseline.collectBaselineDraftForSave(data).schedules.main_lights.map(row => row.id);
+      const first = add();
+      const [savedId, firstId] = ids();
+      expect(savedId).toBe(day.id);
+      expect(firstId).not.toBe(savedId);
+      const second = add();
+      body.prepend(second);
+      expect(new Set(ids()).size).toBe(3);
+      expect(ids().slice(1)).toEqual([savedId, firstId]);
+      first.remove();
+      expect(ids()[0]).not.toBe(firstId);
+    } finally { random.mockRestore(); }
+  });
+
   it('retains exact schedule identities, visibility, duration and unknown fields after sibling removal and editing', async () => {
     const day = { id: 'day-lights', label: 'Day', start_time: '08:00', end_time: '20:00', chart_visible: false, extra: 'keep' };
     const mist = { id: 'fine', label: 'Fine', start_time: '09:00', duration_minutes: 0.25, timing_mode: 'duration', desc: 'Fine mist' };

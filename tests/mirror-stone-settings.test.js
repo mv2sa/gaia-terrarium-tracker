@@ -734,6 +734,31 @@ test.each(['singleton', 'roster', 'roster with alias'].flatMap(shape => ['', 'ne
     }
   });
 
+test.each(['temperature_day', 'temperature_night', 'temperature_basking', 'humidity', 'humidity_day', 'humidity_night'])(
+  'an explicit null clears the incomplete legacy profile range %s, but a full read echo does not', async group => {
+    const resident = { id: 'r', active: true, species: 'Synthetic', care_profile_id: 'p' };
+    const temperature = group.startsWith('temperature');
+    const partial = temperature ? { min_c: 17.691 } : { max_pct: 74.625 };
+    const empty = temperature ? { min_c: null, max_c: null } : { min_pct: null, max_pct: null };
+    const sibling = temperature ? { humidity_day: { min_pct: 51.789, max_pct: 80, extra: 'keep' } }
+      : { temperature_day: { min_c: 20.387, max_c: 25.609, extra: 'keep' } };
+    const targets = { ...sibling, [group]: partial, source: 'keeper', future: { keep: true } };
+    const profile = { id: 'p', species: resident.species, environment_targets: targets };
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({ resident, care_profiles: [profile] }));
+    const { http } = setup(false);
+    const before = await http.get(url).expect(200);
+    expect(before.body.care_profiles[0].environment_targets[group]).toEqual(empty);
+    const echo = await update(http, { care_profiles: before.body.care_profiles });
+    expect(echo.status).toBe(200);
+    expect(saved().care_profiles).toEqual([profile]);
+    const clear = await http.post(url).set(revision, echo.headers['x-baseline-revision']).send({
+      care_profiles: [{ id: profile.id, environment_targets: { [group]: null } }]
+    });
+    expect(clear.status).toBe(200);
+    expect(saved().care_profiles[0].environment_targets).toEqual({ ...targets, [group]: empty });
+    expect((await http.get(url).expect(200)).body.care_profiles[0].environment_targets[group]).toEqual(empty);
+  });
+
 test.each([false, true])('a legacy profile humidity edit preserves precise and incomplete raw sibling ranges (full projection=%s)', async full => {
   const resident = { id: 'r', active: true, species: 'Synthetic', care_profile_id: 'p' };
   const targets = { temperature_day: { min_c: 20.387, max_c: 25.609, extra: { nested: true } },

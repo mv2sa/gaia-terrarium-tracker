@@ -134,6 +134,10 @@ steps, keeping the draft available. A save or recovery receipt may reorder light
 deterministic label for a blank input, but must confirm the submitted identity, timing, visibility
 and explicit labels.
 
+New Main Lights, UVB, fogger and mist rows keep one ID through edits and retries. Reserve saved
+IDs first, even when a label or time changes or two new rows look identical. New fan timing IDs
+remain server-assigned.
+
 Schedules must be objects. A read or save with ambiguous saved row identities returns 409
 `BASELINE_SCHEDULE_AMBIGUOUS`. Have the Owner check the saved schedule IDs before retrying.
 
@@ -146,6 +150,8 @@ stand-in for missing evidence. Stored temperature targets remain Celsius.
 Care-profile edits follow the same bounds, units and ordering as enclosure targets. Send both
 endpoints of each edited range or clear both. An invalid range rejects the whole request before
 publication. Omitted groups retain their stored precision and any incomplete historical evidence.
+Sending a literal `null` for a profile range clears both endpoints even when the previous read
+displayed an incomplete stored range as empty. Returning the unchanged read does not clear it.
 
 ## Intentional empty operations
 

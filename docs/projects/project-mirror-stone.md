@@ -112,6 +112,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   card on the first assignment; the legacy reader resolves only cards in its original projection.
   The two-resident regression checks the request, both links on disk, exact guidance including
   line endings, occupancy history and a fresh page load. Unknown destinations still fail.
+- **PR #87 · Range clears and schedule identity.** Explicit `null` now clears an incomplete range
+  on disk without turning an unchanged form into a clear. Six target groups exercise both cases,
+  including one-sided humidity pairs. Renaming a saved timer and adding its former label and
+  time reproduced duplicate IDs. Main Lights, UVB, fogger and mist now keep distinct IDs across
+  collection, removal of another row, edits and recovery from a lost acknowledgement.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

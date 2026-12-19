@@ -3,11 +3,36 @@
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const scheduleOrigins = new WeakMap();
+const newScheduleIds = new WeakMap();
 
 // Row identity belongs to the element, not the label, a generated ID, or its position
 // after a sibling has been removed. Keep the exact timing representation for text edits.
 export function rememberScheduleRow(tr, source) {
   if (Object.keys(source).length) scheduleOrigins.set(tr, { source, before: scheduleFields(tr) });
+}
+
+// Reserve saved (even just removed) IDs and previously collected drafts before
+// allocating any new ones. Opaque row IDs don't depend on editable labels or
+// times, and avoid reusing the predictable IDs of hidden lighting transitions.
+export function scheduleRowsForDraft(tableId, schedules) {
+  const elements = Array.from(document.querySelectorAll(`#${tableId} tbody tr`));
+  if (tableId === 'table-ventilation') return elements.map(tr => ({ tr, id: tr.dataset.fanTimingId }));
+  const prefix = tableId.slice('table-'.length);
+  const group = schedules?.[prefix.replaceAll('-', '_')];
+  const saved = group?.timer || group;
+  const reserved = new Set(Array.isArray(saved) ? saved.map(row => row?.id) : []);
+  const knownId = tr => scheduleOrigins.get(tr)?.source.id ?? newScheduleIds.get(tr);
+  for (const tr of elements) reserved.add(knownId(tr));
+  return elements.map(tr => {
+    if (scheduleOrigins.has(tr) || newScheduleIds.has(tr)) return { tr, id: knownId(tr) };
+    const token = Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(36)).join('-');
+    const base = `${prefix}-${token}`;
+    let id = base;
+    for (let suffix = 2; reserved.has(id); suffix++) id = `${base}-${suffix}`;
+    reserved.add(id);
+    newScheduleIds.set(tr, id);
+    return { tr, id };
+  });
 }
 
 function scheduleFields(tr) {
