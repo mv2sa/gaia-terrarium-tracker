@@ -82,6 +82,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   Markdown; a deliberate sparse clear still wins. Both configuration editors check the saved value
   after an unreadable 502 or 504. When the first check fails, the next attempt reads again and
   the other editor cannot repeat the write.
+- **PR #87 · First care profile.** Removing the preassigned ID from the browser fixture reproduced
+  conflicting guidance: the edited card used its own ID and the server looked for a species slug.
+  The browser now sends the card's actual ID with the first edit. Tests cover missing and custom
+  links, another Settings save, simultaneous reassignment or clearing, and ambiguous submissions.
+  They compare the saved roster, profile, alias, fresh read and generated Markdown.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

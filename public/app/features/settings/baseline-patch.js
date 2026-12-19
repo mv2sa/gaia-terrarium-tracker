@@ -78,6 +78,27 @@ function changedProfiles(saved, before, draft) {
   });
 }
 
+// Once the first collection is saved, the editor no longer projects the legacy
+// card. Include it even when only a sibling was added, preserving raw line endings.
+function bindInferredProfile(patch, saved, before, draft) {
+  const id = before.resident?.care_profile_id;
+  if (!id || Array.isArray(saved.care_profiles)) return;
+  const original = before.care_profiles.find(row => row.id === id);
+  const card = draft.care_profiles.find(row => row.id === id);
+  if (!original || !card) return;
+  const unchanged = original.care_sheet === card.care_sheet && typeof saved.care_sheet === 'string';
+  const owner = unchanged ? { ...card, care_sheet: saved.care_sheet } : card;
+  patch.care_profiles = [owner, ...patch.care_profiles.filter(row => row.id !== id)];
+
+  // A new selection (including None) is already represented by changedResidents.
+  const primary = saved.residents?.find(row => row.id === saved.primary_resident_id);
+  if (!primary || primary.care_profile_id != null || card.species !== original.species ||
+      draft.resident?.id !== primary.id || draft.resident.care_profile_id !== id ||
+      draft.resident.species !== before.resident.species) return;
+  patch.residents ??= changedResidents(saved.residents, before.residents, draft.residents);
+  patch.residents.find(row => row.id === primary.id).care_profile_id = id;
+}
+
 export function baselinePatch({ saved, before }, draft, initialHardware) {
   const patch = changedFields(before, draft);
   if (Object.hasOwn(draft, 'hardware')) {
@@ -108,6 +129,7 @@ export function baselinePatch({ saved, before }, draft, initialHardware) {
   if (patch.care_profiles) {
     patch.care_profiles = changedProfiles(saved.care_profiles, before.care_profiles, draft.care_profiles);
     if (!patch.care_profiles.length) delete patch.care_profiles;
+    else bindInferredProfile(patch, saved, before, draft);
   }
   // The primary alias is derived from the ordered roster. Never post a second, possibly
   // lossy projection that can overwrite the retained fields of that same resident.

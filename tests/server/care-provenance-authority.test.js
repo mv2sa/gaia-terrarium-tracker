@@ -35,6 +35,97 @@ describe('production authority care provenance', () => {
   const save = async body => request(app).post('/api/baseline?terrarium=primary')
     .set('X-Baseline-Revision', (await load()).headers['x-baseline-revision']).send(body);
 
+  function seedUnlinked(link) {
+    seed();
+    const data = JSON.parse(fs.readFileSync(file));
+    delete data.care_profiles;
+    if (link === undefined) delete data.residents[0].care_profile_id;
+    else data.residents[0].care_profile_id = link;
+    data.care_sheet = 'Original instructions';
+    data.context_epoch = contextEpoch(data);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return data;
+  }
+
+  const card = { id: 'keeper-42', species: 'Gecko', source: 'keeper', care_sheet: 'New instructions' };
+  const destination = { id: 'other', species: 'Different', care_sheet: 'Other instructions' };
+  test.each([undefined, null])('first card-only edit binds its submitted ID to an implicit primary link %p', async link => {
+    seedUnlinked(link);
+    const result = await save({ care_profiles: [destination, card] });
+    expect(result.status).toBe(200);
+    const fresh = await load().expect(200);
+    for (const doc of [result.body.data, JSON.parse(fs.readFileSync(file)), fresh.body.data]) {
+      expect(doc.residents[0].care_profile_id).toBe(card.id);
+      expect(doc.care_sheet).toBe(card.care_sheet);
+      expect(doc.care_profiles).toEqual([destination, card]);
+    }
+    const again = await save({ care_profiles: [{ id: card.id, care_sheet: 'Second edit' }] });
+    expect(again.status).toBe(200);
+    expect((await load()).body.data.care_sheet).toBe('Second edit');
+    expect(fs.readFileSync(path.join(primaryDir, 'enclosure_baseline.txt'), 'utf8')).toContain('Second edit');
+  });
+
+  test.each(['', destination.id].flatMap(link => [card.care_sheet, ''].flatMap(text => [true, false].map(alias => [link, text, alias]))))(
+    'first edit plus assignment to %p retains %p on exactly one former profile (alias=%s)', async (link, text, alias) => {
+      seedUnlinked();
+      const owner = { ...card, care_sheet: text };
+      const result = await save({ residents: [{ id: 'resident', active: true, care_profile_id: link }],
+        care_profiles: [destination, owner], ...(alias ? { care_sheet: link ? destination.care_sheet : '' } : {}) });
+      expect(result.status).toBe(200);
+      const fresh = await load().expect(200);
+      for (const doc of [result.body.data, JSON.parse(fs.readFileSync(file)), fresh.body.data]) {
+        expect(doc.residents[0].care_profile_id).toBe(link);
+        expect(doc.care_sheet).toBe(link ? destination.care_sheet : '');
+        expect(doc.care_profiles).toEqual([destination, owner]);
+      }
+      const markdown = fs.readFileSync(path.join(primaryDir, 'enclosure_baseline.txt'), 'utf8');
+      expect(markdown).not.toMatch(/Original instructions|New instructions/);
+      expect(markdown.includes(destination.care_sheet)).toBe(!!link);
+    });
+
+  test.each([{ profiles: [card, { ...card, id: 'another' }] }, { profiles: [{ ...destination, id: 'gecko' }] }])(
+    'ambiguous or mismatched first cards cannot claim guidance by order or generated ID %#', async ({ profiles }) => {
+      const initial = seedUnlinked();
+      const markdown = path.join(primaryDir, 'enclosure_baseline.txt');
+      fs.writeFileSync(markdown, 'Original instructions');
+      const refused = await save({ care_profiles: profiles });
+      expect(refused.status).toBe(409);
+      expect(refused.body.reason).toBe('care_sheet_owner');
+      expect(JSON.parse(fs.readFileSync(file))).toEqual(initial);
+      expect(fs.readFileSync(markdown, 'utf8')).toBe(initial.care_sheet);
+    });
+
+  test('first metadata-only edit keeps the exact alias, and conflicting explicit sheets leave both files alone', async () => {
+    const initial = seedUnlinked();
+    const markdown = path.join(primaryDir, 'enclosure_baseline.txt');
+    fs.writeFileSync(markdown, initial.care_sheet);
+    const conflict = await save({ care_profiles: [card], care_sheet: 'Conflicting instructions' });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.reason).toBe('care_sheet_divergence');
+    expect(JSON.parse(fs.readFileSync(file))).toEqual(initial);
+    expect(fs.readFileSync(markdown, 'utf8')).toBe(initial.care_sheet);
+    const metadataOnly = { id: card.id, species: 'gecko', common_name: 'A keeper label' };
+    expect((await save({ care_profiles: [metadataOnly] })).status).toBe(200);
+    const fresh = (await load()).body.data;
+    expect(fresh.resident.care_profile_id).toBe(metadataOnly.id);
+    expect(fresh.care_profiles).toEqual([{ ...metadataOnly, source: 'keeper', care_sheet: initial.care_sheet }]);
+    expect(fresh.care_sheet).toBe(initial.care_sheet);
+    expect(fs.readFileSync(markdown, 'utf8')).toContain(initial.care_sheet);
+  });
+
+  test('explicit None is not an inferred link and unrelated saves do not materialize a card', async () => {
+    seedUnlinked();
+    expect((await save({ bioactive: true })).status).toBe(200);
+    const untouched = JSON.parse(fs.readFileSync(file));
+    expect(untouched).not.toHaveProperty('care_profiles');
+    expect(untouched.residents[0]).not.toHaveProperty('care_profile_id');
+    seedUnlinked('');
+    expect((await save({ care_profiles: [card] })).status).toBe(200);
+    const detached = (await load()).body.data;
+    expect(detached.residents[0].care_profile_id).toBe('');
+    expect(detached.care_sheet).not.toBe(card.care_sheet);
+  });
+
   function seedLinkedSheet() {
     seed();
     const data = JSON.parse(fs.readFileSync(file));

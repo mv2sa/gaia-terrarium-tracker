@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '../../public/app/app-state.js';
 import * as baseline from '../../public/app/features/settings/baseline.js';
-import { savedSettings } from '../../public/app/features/settings/baseline-patch.js';
+import { baselinePatch, savedSettings } from '../../public/app/features/settings/baseline-patch.js';
 import * as settings from '../../public/app/features/settings/state.js';
 import { initHardwareCards, syncHardwareCardsSurface } from '../../public/app/features/settings/hardware-cards.js';
 import { renderErrorState } from '../../public/components.js';
@@ -170,6 +170,24 @@ describe('Settings save contract', () => {
     await baseline.saveBaseline();
     expect(JSON.parse(mock.mock.calls[0][1].body).care_profiles).toEqual([profile]);
     expect(ctx.deps.showToast).toHaveBeenCalledWith(expect.any(String), 'success');
+  });
+
+  it('preserves the original inferred card when adding a sibling but never attaches it on an unrelated edit', () => {
+    const raw = { id: 'fern', active: true, species: 'Synthetic' };
+    const saved = { resident: raw, residents: [raw], primary_resident_id: raw.id, care_sheet: '    First  \r\nSecond\r\n' };
+    const profile = { id: 'inferred', species: raw.species, care_sheet: '    First  \nSecond\n' };
+    const sibling = { id: 'sibling', species: 'Other', care_sheet: 'Other guidance' };
+    const resident = { ...raw, care_profile_id: profile.id };
+    const before = { ...saved, resident, residents: [resident], care_sheet: profile.care_sheet, care_profiles: [profile] };
+    expect(baselinePatch({ saved, before }, { ...before, bioactive: false })).toEqual({ bioactive: false });
+    const patch = baselinePatch({ saved, before }, { ...before, care_profiles: [profile, sibling] });
+    expect(patch.care_profiles).toEqual([{ ...profile, care_sheet: saved.care_sheet }, sibling]);
+    expect(patch.residents).toEqual([{ id: raw.id, active: true, care_profile_id: profile.id }]);
+    const detached = { ...resident, care_profile_id: '' };
+    const unlink = baselinePatch({ saved, before }, { ...before, resident: detached, residents: [detached],
+      care_profiles: [{ ...profile, care_sheet: 'Updated' }], care_sheet: '' });
+    expect(unlink.residents[0].care_profile_id).toBe('');
+    expect(unlink.care_profiles[0].care_sheet).toBe('Updated');
   });
 
   it('reports conflicting schedule IDs at load and refuses the save without entering uncertain recovery', async () => {

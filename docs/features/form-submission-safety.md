@@ -26,6 +26,12 @@ unlinking a resident while echoing the original alias and a blank profile. A she
 linked profile with its metadata intact and detaches citations for changed text. Refuse two
 different edits to the same sheet in one request.
 
+An imported roster can have primary guidance without a profile collection. Show the existing
+profile ID when present. If the primary has no saved link, the first profile save includes the
+displayed card and its ID. For older card-only submissions, resolve a unique match against the
+primary's **saved** species. Refuse ambiguous ownership. An explicit None is not a missing link.
+An unrelated enclosure edit must not create a profile or an assignment.
+
 During occupied setup, Create waits for the current care-sheet file to finish loading. A new file,
 manual edit or discarded setup cancels the pending read. Creation keeps the draft on a lost or
 ambiguous response. A confirmed new enclosure retains the submitted resident details, confirmation

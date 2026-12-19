@@ -26,11 +26,12 @@ async function save(page) {
   await expect(page.locator('#settings-dirty-status')).toBeHidden();
 }
 
-test('first edit of inferred care guidance and a migrated numeric target survives a fresh read', async ({ page, request }) => {
+async function editInferredGuidance(page, request, link) {
   seedTrendsWorkspace();
   const original = JSON.parse(fs.readFileSync(getOldFile(), 'utf8'));
   delete original.care_profiles;
-  original.residents[0].care_profile_id = 'primary-care';
+  if (link) original.residents[0].care_profile_id = link;
+  else delete original.residents[0].care_profile_id;
   original.care_sheet = 'Old guidance';
   original.environment_targets = { temperature_day: { min_c: '20.38', max_c: '28.71' } };
   original.context_epoch = contextEpoch(original);
@@ -41,12 +42,22 @@ test('first edit of inferred care guidance and a migrated numeric target survive
   await expect(page.locator('#btn-save-baseline')).toBeEnabled();
   const sheet = page.locator('[data-care-profile-field="care_sheet"]');
   await expect(sheet).toHaveValue('Old guidance');
+  const expectedId = link || 'primary-care';
+  await expect(page.locator('[data-resident-field="care_profile_id"]')).toHaveValue(expectedId);
   const edited = '    Edited guidance\n\nSecond line  \n';
   await sheet.fill(edited);
+  const submitted = page.waitForRequest(r => r.url().includes('/api/baseline?') && r.method() === 'POST');
   await save(page);
+  const patch = (await submitted).postDataJSON();
+  expect(patch.care_profiles).toMatchObject([{ id: expectedId, care_sheet: edited }]);
+  if (!link) expect(patch.residents).toEqual([{ id: original.primary_resident_id, active: true, care_profile_id: expectedId }]);
   const updated = await saved(request, oldId);
-  expect(updated.care_profiles).toMatchObject([{ id: 'primary-care', species: original.residents[0].species, care_sheet: edited }]);
+  expect(updated.residents[0].care_profile_id).toBe(expectedId);
+  expect(updated.care_profiles).toMatchObject([{ id: expectedId, species: original.residents[0].species, care_sheet: edited }]);
   expect(updated.care_sheet).toBe(edited);
+  const markdown = () => fs.readFileSync(path.join(getSmokeNotesDir(), oldId, 'enclosure_baseline.txt'), 'utf8');
+  expect(markdown()).toContain(`<untrusted_care_sheet>\n${edited.trim()}\n</untrusted_care_sheet>`);
+  expect(markdown()).not.toContain('Old guidance');
   await page.goto(`${settings}environmental-setup&section=settings-environment-targets`, { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#btn-save-baseline')).toBeEnabled();
   await expect(page.locator('#target-temp-day-max')).toHaveValue('28.7');
@@ -55,6 +66,21 @@ test('first edit of inferred care guidance and a migrated numeric target survive
   const fresh = await saved(request, oldId);
   expect(fresh.environment_targets.temperature_day).toMatchObject({ min_c: 21, max_c: 28.71 });
   expect(fresh.care_profiles).toEqual(updated.care_profiles);
+  expect(fresh.care_sheet).toBe(edited);
+  expect(markdown()).toContain(edited.trim());
+  expect(markdown()).not.toContain('Old guidance');
+}
+
+test('first edit of inferred care guidance and a migrated numeric target survives a fresh read', async ({ page, request }) => {
+  await editInferredGuidance(page, request, 'primary-care');
+});
+
+test('first edit of inferred care guidance without a saved link updates the rendered sheet', async ({ page, request }) => {
+  await editInferredGuidance(page, request);
+});
+
+test('first edit of inferred care guidance retains a custom historical profile ID', async ({ page, request }) => {
+  await editInferredGuidance(page, request, 'custom-keeper-42');
 });
 
 test('delayed Settings receipt protects submitted dimensions and unlocks the next draft', async ({ page, request }) => {

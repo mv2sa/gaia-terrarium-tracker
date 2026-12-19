@@ -150,7 +150,9 @@ export function renderResidentRoster(data = {}) {
   const reviewNotice = needsHistoryReview(residents)
     ? '<p class="section-desc">Check older notes or measurements against your records. Earlier versions may have linked them to another resident.</p>'
     : '';
-  const careProfiles = Array.isArray(data.care_profiles) && !data.care_profiles.length ? [] : normalizedCareProfilesForClient(data);
+  const careProfiles = normalizedCareProfilesForClient(data);
+  const inferred = !Array.isArray(data.care_profiles) && data.resident?.id === primaryId &&
+    data.resident?.care_profile_id == null && careProfiles.length === 1;
   const lifecycleReady = hasLifecycleAuthority(data);
   // Evergreen EV-01A2/B: zero active residents is a real, calm roster state -- never a fabricated
   // blank resident card. `renderEmptyState()` is the shared "nothing here yet" component; the add
@@ -172,9 +174,7 @@ export function renderResidentRoster(data = {}) {
       `<option value="${escapeAttr(profile.id)}">${escapeHtml(careProfileOptionLabel(profile, profileIndex))}</option>`)
   ].join('');
   container.innerHTML = reviewNotice + active.map((resident, index) => {
-    const selectedProfileId = Object.prototype.hasOwnProperty.call(resident, 'care_profile_id')
-      ? resident.care_profile_id
-      : (careProfiles.find(profile => profile.species && profile.species === resident.species)?.id || careProfiles[0]?.id || '');
+    const selectedProfileId = inferred && resident.id === primaryId ? careProfiles[0].id : resident.care_profile_id;
     return `
       <div class="resident-card" data-resident-id="${escapeAttr(resident.id)}">
         ${residentCardHeaderHtml(resident, index, primaryId, lifecycleReady)}

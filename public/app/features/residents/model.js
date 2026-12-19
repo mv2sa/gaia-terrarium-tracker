@@ -151,7 +151,7 @@ export function normalizedCareProfilesForClient(data = {}) {
   const source = Array.isArray(data.care_profiles)
     ? data.care_profiles
     : (hasLegacyIdentity || hasLegacyGuidance
-      ? [{ id: 'primary-care', species: legacySpecies, care_sheet: legacyCareSheet, source: data.care_sheet ? 'keeper' : 'missing' }]
+      ? [{ id: data.resident?.care_profile_id || 'primary-care', species: legacySpecies, care_sheet: legacyCareSheet, source: data.care_sheet ? 'keeper' : 'missing' }]
       : []);
   const used = new Set(source.map(profile => profile.id));
   return source.map((profile, index) => normalizeCareProfileForClient(profile, index, used));
