@@ -117,6 +117,11 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   including one-sided humidity pairs. Renaming a saved timer and adding its former label and
   time reproduced duplicate IDs. Main Lights, UVB, fogger and mist now keep distinct IDs across
   collection, removal of another row, edits and recovery from a lost acknowledgement.
+- **PR #87 · Clearing during reassignment.** A legacy card can display instructions stored only
+  in the primary alias. Comparing a cleared card to the blank raw row restored the removed text.
+  Four regressions exercise explicit and inferred owners, a different profile or None, and
+  switching back. They check the submitted edit against the original display, saved JSON, response,
+  Markdown and a fresh read while retaining the unchanged-echo cases above.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

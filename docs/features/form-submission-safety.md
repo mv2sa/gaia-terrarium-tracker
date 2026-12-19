@@ -25,7 +25,9 @@ the destination by species. Do not seed a different species with the old primary
 Keep the alias identical to the retained primary profile, including Markdown indentation and line
 endings. An explicit sparse clear of the displayed sheet also clears its legacy alias; sending an
 unchanged form must not erase guidance stored only in the alias. This includes reassigning or
-unlinking a resident while echoing the original alias and a blank profile. A sheet-only edit updates the
+unlinking a resident while echoing the original alias and a blank profile. If a keeper clears the
+displayed legacy card while switching profiles, keep the former card empty and display the selected
+profile's guidance. A sheet-only edit updates the
 linked profile with its metadata intact and detaches citations for changed text. Refuse two
 different edits to the same sheet in one request.
 

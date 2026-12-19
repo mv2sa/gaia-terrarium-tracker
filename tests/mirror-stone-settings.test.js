@@ -734,6 +734,34 @@ test.each(['singleton', 'roster', 'roster with alias'].flatMap(shape => ['', 'ne
     }
   });
 
+test.each(['linked', 'inferred'].flatMap(kind => ['other', ''].map(link => [kind, link])))(
+  'legacy browser clear of a displayed %s sheet survives reassignment to %p and switching back', async (kind, link) => {
+    const initial = aliasFixture(false, kind);
+    const { http } = setup(false);
+    const read = await http.get(url).expect(200);
+    const former = read.body.care_profiles.find(row => row.id === 'old');
+    expect(former.care_sheet).toBe(initial.care_sheet);
+    const destination = link ? initial.care_profiles[0].care_sheet : '';
+    const result = await http.post(url).set(revision, read.headers['x-baseline-revision']).send({
+      residents: [{ id: 'r', active: true, care_profile_id: link }],
+      care_profiles: [{ id: former.id, care_sheet: '' }], care_sheet: destination
+    });
+    expect(result.status).toBe(200);
+    const fresh = await setup(false).http.get(url).expect(200);
+    for (const doc of [saved(), result.body.baseline, fresh.body]) {
+      expect(doc.resident.care_profile_id).toBe(link);
+      expect(doc.care_sheet).toBe(destination);
+      expect(doc.care_profiles[0]).toMatchObject(initial.care_profiles[0]);
+      expect(doc.care_profiles[1]).toMatchObject({ id: former.id, care_sheet: '', notes: initial.care_profiles[1].notes });
+    }
+    const markdown = fs.readFileSync(paths.baselineFile, 'utf8');
+    expect(markdown).not.toContain(initial.care_sheet);
+    expect(markdown.includes('Other guidance')).toBe(Boolean(link));
+    expect((await update(http, { residents: [{ id: 'r', active: true, care_profile_id: former.id }] })).status).toBe(200);
+    expect(saved().care_sheet).toBe('');
+    expect((await http.get(url).expect(200)).body.care_sheet).toBe('');
+  });
+
 test.each(['temperature_day', 'temperature_night', 'temperature_basking', 'humidity', 'humidity_day', 'humidity_night'])(
   'an explicit null clears the incomplete legacy profile range %s, but a full read echo does not', async group => {
     const resident = { id: 'r', active: true, species: 'Synthetic', care_profile_id: 'p' };
