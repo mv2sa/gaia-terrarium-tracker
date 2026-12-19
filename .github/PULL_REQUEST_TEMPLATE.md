@@ -13,6 +13,13 @@ Use synthetic data only: never include real photos, animal-care records, backups
 <!-- What was broken or missing, what changed, and why this approach (what the diff alone can't say).
      Link the related issue here, e.g. `Fixes #12` or `Part of #12`. -->
 
+## Scope & Non-goals
+
+<!-- Bounds what automated and human review may require in this PR; out-of-scope improvements become follow-up issues. -->
+
+- In scope:
+- Non-goals:
+
 ## Validation
 
 <!-- Exact commands you ran and their results. For bug fixes, note what failed before your change.
@@ -33,6 +40,4 @@ Use synthetic data only: never include real photos, animal-care records, backups
 Why this change cannot be split safely into smaller PRs, and how reviewers should navigate the diff.
 
 ## Breaking changes / compatibility
-
-## Out of scope / known limitations
 -->

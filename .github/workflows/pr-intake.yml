@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   intake:
-    uses: mv2sa/.github/.github/workflows/pr-intake.yml@17790d8c365a771972f6b5d8abd5d0bd6b2172e8
+    uses: mv2sa/.github/.github/workflows/pr-intake.yml@bc17c1b0e61f1196bfd4088647c1f8204eeb5654
     with:
       pr-number: ${{ fromJSON(format('{0}', github.event.pull_request.number || inputs.pr-number)) }}
       invalidate-approval: ${{ inputs.invalidate-approval == true || inputs.invalidate-approval == 'true' }}

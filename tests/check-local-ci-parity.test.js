@@ -269,6 +269,8 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       ['unapproved secret', wf => { wf.jobs.review.secrets.DEPLOY_KEY = '${{ secrets.DEPLOY_KEY }}'; }],
       ['bracket secret access', wf => { wf.jobs.review.secrets.OPENCODE_API_KEY = "${{ secrets['OPENCODE_API_KEY'] }}"; }],
       ['unapproved var', wf => { wf.jobs.review.with.models = '${{ vars.OTHER_VAR }}'; }],
+      ['unapproved delta-models var', wf => { wf.jobs.review.with['delta-models'] = '${{ vars.OTHER_VAR }}'; }],
+      ['disabled convergence-cap', wf => { wf.jobs.review.with['convergence-cap'] = 0; }],
       ['weakened trigger condition', wf => { wf.jobs.review.if = 'true'; }],
       ['contents write', wf => { wf.permissions.contents = 'write'; }],
       ['issues write', wf => { wf.permissions.issues = 'write'; }],
@@ -276,6 +278,7 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       ['pull_request_target trigger', wf => { wf.on.pull_request_target = {}; }],
       ['weakened sensitive-path-regex', wf => { wf.jobs.review.with['sensitive-path-regex'] = '^$'; }],
       ['sensitive-path-regex missing .github/skills/', wf => { wf.jobs.review.with['sensitive-path-regex'] = wf.jobs.review.with['sensitive-path-regex'].replace('\\.github/skills/|', ''); }],
+      ['sensitive-path-regex missing review-convergence.md', wf => { wf.jobs.review.with['sensitive-path-regex'] = wf.jobs.review.with['sensitive-path-regex'].replace('docs/agent/review-convergence\\.md$|', ''); }],
       ['inline run step', wf => { wf.jobs.review.steps = [{ run: 'echo bad' }]; }]
     ])('rejects %s in pr-review.yml', (_name, mutate) => {
       const workflow = YAML.parse(fs.readFileSync(prReviewPath, 'utf8'));
@@ -285,10 +288,12 @@ describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', 
       expect(result.errors.length).toBeGreaterThan(0);
     });
 
-    it('matches .github/skills/ files in GAIA_SENSITIVE_PATH_REGEX', () => {
+    it('matches .github/skills/, instructions, and review-convergence.md in GAIA_SENSITIVE_PATH_REGEX', () => {
       const pattern = new RegExp(GAIA_SENSITIVE_PATH_REGEX);
       expect(pattern.test('.github/skills/code-review/SKILL.md')).toBe(true);
       expect(pattern.test('.github/instructions/tools-and-cli.instructions.md')).toBe(true);
+      expect(pattern.test('.github/instructions/repo-scripts.instructions.md')).toBe(true);
+      expect(pattern.test('docs/agent/review-convergence.md')).toBe(true);
       expect(pattern.test('lib/services/sensors.js')).toBe(false);
     });
   });

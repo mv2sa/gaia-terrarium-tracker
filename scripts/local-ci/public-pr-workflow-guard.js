@@ -4,15 +4,15 @@ const { PUBLIC_PR_FEEDBACK_COMMANDS } = require('./command-manifest');
 
 const PINNED_CHECKOUT_ACTION = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
 const PINNED_SETUP_NODE_ACTION = 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce';
-const PINNED_GOVERNANCE_SHA = '17790d8c365a771972f6b5d8abd5d0bd6b2172e8';
+const PINNED_GOVERNANCE_SHA = 'bc17c1b0e61f1196bfd4088647c1f8204eeb5654';
 const PUBLIC_PR_WORKFLOW_NAME = 'public-pr.yml';
 const PR_INTAKE_WORKFLOW_NAME = 'pr-intake.yml';
 const ISSUE_TRIAGE_WORKFLOW_NAME = 'issue-triage.yml';
 const PR_REVIEW_WORKFLOW_NAME = 'pr-review.yml';
 const ALLOWED_AI_SECRETS = new Set(['OPENCODE_API_KEY', 'AZURE_API_KEY', 'AZURE_RESOURCE_NAME', 'OPENAI_API_KEY']);
 const ALLOWED_TRIAGE_VARS = new Set(['ISSUE_TRIAGE_MODELS']);
-const ALLOWED_REVIEW_VARS = new Set(['PR_REVIEW_MODELS', 'ISSUE_TRIAGE_MODELS']);
-const GAIA_SENSITIVE_PATH_REGEX = '(^|/)AGENTS\\.md$|(^|/)CLAUDE\\.md$|^(CONTRIBUTING\\.md$|\\.github/workflows/|\\.github/PULL_REQUEST_TEMPLATE\\.md$|\\.github/copilot-instructions\\.md$|\\.github/instructions/|\\.github/skills/|\\.github/local-merge-policy\\.json$|\\.opencode/agent/|docs/agent/review-planning-guide\\.md$|docs/agent/label-workflow\\.md$|scripts/check-local-ci-parity\\.js$|scripts/local-ci/public-pr-workflow-guard\\.js$)';
+const ALLOWED_REVIEW_VARS = new Set(['PR_REVIEW_MODELS', 'PR_REVIEW_DELTA_MODELS', 'ISSUE_TRIAGE_MODELS']);
+const GAIA_SENSITIVE_PATH_REGEX = '(^|/)AGENTS\\.md$|(^|/)CLAUDE\\.md$|^(CONTRIBUTING\\.md$|\\.github/workflows/|\\.github/PULL_REQUEST_TEMPLATE\\.md$|\\.github/copilot-instructions\\.md$|\\.github/instructions/|\\.github/skills/|\\.github/local-merge-policy\\.json$|\\.opencode/agent/|docs/agent/review-planning-guide\\.md$|docs/agent/review-convergence\\.md$|docs/agent/label-workflow\\.md$|scripts/check-local-ci-parity\\.js$|scripts/local-ci/public-pr-workflow-guard\\.js$)';
 
 const PUBLIC_PR_SCHEMA = {
   name: 'Public PR Feedback',
@@ -99,6 +99,8 @@ const PR_REVIEW_SCHEMA = {
       'author-association': '${{ github.event.comment.author_association }}',
       'comment-body': '${{ github.event.comment.body }}',
       models: '${{ vars.PR_REVIEW_MODELS || vars.ISSUE_TRIAGE_MODELS }}',
+      'delta-models': '${{ vars.PR_REVIEW_DELTA_MODELS }}',
+      'convergence-cap': 4,
       'sensitive-path-regex': GAIA_SENSITIVE_PATH_REGEX
     },
     secrets: {
