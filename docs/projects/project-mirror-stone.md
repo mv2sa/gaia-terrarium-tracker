@@ -73,6 +73,10 @@ implementation status; a planned fix or a passing pre-existing test does not clo
   disposable writer immediately after the baseline, manifest or registry write. Startup recovers
   once with both original locks still unexpired, leaves a live or unverifiable owner alone and
   refuses a second creation under the same ID.
+- **PR #87 · Sparse Markdown.** Saving dimensions dropped the primary resident and guidance from
+  the generated text when only the roster and linked profile were stored. Regressions check the
+  JSON and Markdown after the save and after deleting an unused profile in both storage modes.
+  A secondary resident's sole profile stays separate from an unassigned primary.
 - **C · MS-34–35.** Both baseline modes retain wizard details. Import cannot finish over newer typing
   or race Create. A fresh occupied seed, its derived text and the matching registration share one
   recovery record. Fault injection before the journal previously left an orphan directory. After

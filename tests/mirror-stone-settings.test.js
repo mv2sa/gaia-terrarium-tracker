@@ -82,6 +82,73 @@ function aliasFixture(current, kind) {
 }
 
 describe.each([true, false])('baseline mutation (current=%s)', current => {
+  test('a sparse enclosure edit renders the linked primary without persisting display aliases', async () => {
+    const initial = aliasFixture(current, 'linked');
+    delete initial.resident;
+    delete initial.care_sheet;
+    initial.care_profiles[1].care_sheet = 'Guidance for Fern';
+    initial.residents[0].diet = ['Fixture diet'];
+    if (current) initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+    const { http } = setup(current);
+    const result = await update(http, { enclosure: { dimensions: '60x45x90' } });
+    expect(result.status).toBe(200);
+    expect(result.body.baseline_markdown_status).toBe(current ? undefined : 'current');
+    const checkPair = () => {
+      const data = saved();
+      expect(data).not.toHaveProperty('resident');
+      expect(data).not.toHaveProperty('care_sheet');
+      expect(data.residents).toEqual(initial.residents);
+      expect(data.enclosure.dimensions).toBe('60x45x90');
+      const markdown = fs.readFileSync(paths.baselineFile, 'utf8');
+      expect(markdown).toContain('##Primary resident - Synthetic##');
+      expect(markdown).toContain('Name: Fern');
+      expect(markdown).toContain('Fixture diet');
+      expect(markdown).toContain('<untrusted_care_sheet>\nGuidance for Fern\n</untrusted_care_sheet>');
+      expect(markdown).toContain('60x45x90');
+      expect(markdown).not.toContain('Other guidance');
+    };
+    checkPair();
+    expect(saved().care_profiles).toEqual(initial.care_profiles);
+    const deletion = await http.delete('/api/care-profiles/other?terrarium=test-habitat')
+      .send({ confirmed: true, ...(current ? { context_epoch: saved().context_epoch } : {}) });
+    expect(deletion.status).toBe(200);
+    checkPair();
+    expect(saved().care_profiles).toEqual(initial.care_profiles.slice(1));
+  });
+
+  test('a sole secondary profile keeps its own heading when the primary is unassigned', async () => {
+    const initial = aliasFixture(current, 'linked');
+    initial.residents[0].care_profile_id = '';
+    initial.residents.push({ id: 'second', name: 'Second', species: 'Different', active: true, care_profile_id: 'other' });
+    if (current) {
+      initial.periods.push({ resident_id: 'second', start_at: '2020-01-02T00:00:00.000Z', end_at: null });
+      initial.context_epoch = contextEpoch(initial);
+    }
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+    const { http } = setup(current);
+    expect((await update(http, { bioactive: true })).status).toBe(200);
+    const markdown = fs.readFileSync(paths.baselineFile, 'utf8');
+    expect(markdown).toContain('Name: Fern');
+    expect(markdown).toContain('##Care Profiles##\n\n###Different###');
+    expect(markdown).toContain('Other guidance');
+    expect(markdown).not.toMatch(/Fern Care Sheet|Only copy of old guidance/);
+    expect(saved().care_sheet).toBe(initial.care_sheet);
+  });
+
+  test('a sparse edit cannot create a primary or assign an unused profile to an empty enclosure', async () => {
+    const initial = seed(current);
+    initial.care_profiles = [{ id: 'unused', species: 'Synthetic', care_sheet: 'Unassigned guidance' }];
+    if (current) initial.context_epoch = contextEpoch(initial);
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+    const { http } = setup(current);
+    expect((await update(http, { enclosure: { dimensions: '60x45x90' } })).status).toBe(200);
+    expect(saved().residents).toEqual([]);
+    const markdown = fs.readFileSync(paths.baselineFile, 'utf8');
+    expect(markdown).not.toMatch(/Primary resident|Unassigned guidance/);
+    expect(markdown).toContain('60x45x90');
+  });
+
   test.each([null, [], 1, 'invalid'])('rejects an invalid schedule collection %j without making Settings unreadable', async schedules => {
     const original = seed(current);
     const { http, alias } = setup(current);
@@ -135,6 +202,10 @@ describe.each([true, false])('baseline mutation (current=%s)', current => {
     expect(saved().residents).toEqual([{ ...initial.residents[0], name: 'New name' }, other]);
     const fresh = await http.get(url);
     expect((current ? fresh.body.data : fresh.body).resident.name).toBe('New name');
+    const markdown = fs.readFileSync(paths.baselineFile, 'utf8');
+    expect(markdown).toContain('##New name Care Sheet##');
+    expect(markdown).toContain(initial.care_sheet);
+    expect(markdown).not.toContain('Former');
   });
 
   test('detaching from a historical link with no stored profiles keeps the only sheet', async () => {
@@ -537,6 +608,19 @@ test('only the first of two competing explicit legacy seeds can publish', async 
   expect(alias).toHaveBeenCalledTimes(1);
 });
 
+test('a canonical roster takes precedence over a former primary’s display aliases in Markdown', async () => {
+  const initial = aliasFixture(true, 'linked');
+  initial.resident = { id: 'former', name: 'Former', species: 'Different' };
+  initial.context_epoch = contextEpoch(initial);
+  fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(initial));
+  const { http } = setup(false);
+  expect((await update(http, { enclosure: { dimensions: '60x45x90' } })).status).toBe(200);
+  const markdown = fs.readFileSync(paths.baselineFile, 'utf8');
+  expect(markdown).toContain('Name: Fern');
+  expect(markdown).not.toMatch(/Former|Only copy of old guidance|Other guidance/);
+  expect(saved().care_sheet).toBe(initial.care_sheet);
+});
+
 test('legacy explicit creation and supported pre-roster reads are distinct from failed saves', async () => {
   const { http } = setup(false);
   const resident = { name: 'Resident', species: 'Synthetic' };
@@ -549,6 +633,7 @@ test('legacy explicit creation and supported pre-roster reads are distinct from 
     expect(read.status).toBe(200);
     expect((await http.post(url).set(revision, read.headers['x-baseline-revision']).send({ soil: { leaf_litter: 'Oak' } })).status).toBe(200);
     expect(saved()).toMatchObject(data);
+    expect(fs.readFileSync(paths.baselineFile, 'utf8').includes('##Primary resident')).toBe(!!data.resident);
   }
 });
 

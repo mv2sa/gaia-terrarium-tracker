@@ -78,6 +78,8 @@ target field on a supported partial update means preserve the saved value, not s
 replacement. Explicit supported clearing remains distinct from omission. Fresh enclosure seeding
 continues to use its existing empty scaffold; that scaffold is not an implicit reset command for an
 existing baseline. Invalid requests cannot replace the roster or clear unrelated fields.
+Generate Markdown from the active roster and linked care profiles even when the stored JSON omits
+display aliases. A partial edit must neither persist those aliases nor invent a primary resident.
 
 Every client updating an existing baseline must read `GET /api/baseline` for that enclosure and
 send its `X-Baseline-Revision` response header unchanged on `POST /api/baseline`. Send only the
