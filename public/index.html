@@ -1149,7 +1149,7 @@
                     <span class="switch-state" aria-hidden="true"></span>
                   </label>
                   <div class="buzz-push-copy">
-                    <p id="buzz-settings-push-desc" class="section-desc">Send a generic alert when all Gaia tabs are closed. Enclosure names, readings, and notes stay inside Gaia.</p>
+                    <p id="buzz-settings-push-desc" class="section-desc">Send a generic alert on this browser when all Gaia tabs are closed. Enclosure names, readings, and notes stay inside Gaia.</p>
                     <p id="buzz-settings-push-state" class="evidence-meta buzz-push-meta" hidden></p>
                     <p id="buzz-settings-push-help" class="evidence-meta buzz-delivery-help" aria-live="polite"></p>
                     <div class="buzz-push-actions">
@@ -1490,7 +1490,7 @@
               <div id="timelapse-controls-container" class="timelapse-controls-panel">
                 <div>
                   <p class="timelapse-intro">
-                    Create a timelapse from FTP camera frames or download an FFmpeg file list. Original frames stay untouched.
+                    Original camera frames stay unchanged.
                   </p>
                   <!-- Selection Controls -->
                   <div class="timelapse-source-field">
@@ -1500,18 +1500,17 @@
                       <option value="all">All Photos on FTP (High frequency)</option>
                     </select>
                   </div>
-                  <p id="timelapse-auto-quality-note" class="section-desc" hidden>Daily Best automatically selects each day's crispest clear frame.</p>
+                  <p id="timelapse-auto-quality-note" class="section-desc" hidden>Selects one clear frame per day.</p>
                   <div class="timelapse-output-field">
                     <label for="timelapse-output" class="form-label">Output File:</label>
                     <select id="timelapse-output" class="custom-select form-full-width">
-                      <option value="overwrite">Overwrite Single File (Save Disk Space)</option>
-                      <option value="dated">Keep Dated Backup (e.g. timelapse_YYYY-MM-DD.mp4)</option>
+                      <option value="overwrite">Replace timelapse.mp4</option>
+                      <option value="dated">Keep a new dated video (UTC)</option>
                     </select>
                   </div>
                   <label class="timelapse-toggle-row">
                     <span class="timelapse-toggle-copy">
-                      <strong>Downscale to HD</strong>
-                      <small>Check to downscale to 1080p.</small>
+                      <strong>Downscale to 1080p</strong>
                     </span>
                     <span class="switch-control">
                       <input type="checkbox" id="timelapse-downscale-hd" class="switch-input" role="switch">
@@ -1521,7 +1520,6 @@
                   <label class="timelapse-toggle-row">
                     <span class="timelapse-toggle-copy">
                       <strong>Cinematic cross-fade</strong>
-                      <small>Smoothly dissolve between frames.</small>
                     </span>
                     <span class="switch-control">
                       <input type="checkbox" id="timelapse-crossfade" class="switch-input" role="switch" checked>
@@ -1531,7 +1529,7 @@
                   <label class="timelapse-toggle-row">
                     <span class="timelapse-toggle-copy">
                       <strong id="timelapse-stabilize-label">Stabilize timelapse</strong>
-                      <small id="timelapse-stabilize-help">Align small framing shifts. Uses original framing when alignment is unavailable.</small>
+                      <small id="timelapse-stabilize-help">Uses original framing if alignment fails.</small>
                     </span>
                     <span class="switch-control">
                       <input type="checkbox" id="timelapse-stabilize" class="switch-input" role="switch" checked data-dirty-ignore="true" data-draft-policy="ignore" aria-labelledby="timelapse-stabilize-label" aria-describedby="timelapse-stabilize-help">
@@ -1595,7 +1593,7 @@
                         <span class="data-report-progress-pct" id="timelapse-progress-pct">0%</span>
                         <span class="data-report-progress-elapsed" id="timelapse-progress-elapsed">0s elapsed</span>
                       </div>
-                      <div class="data-report-progress-desc" id="timelapse-progress-desc">Starting render…</div>
+                      <div class="data-report-progress-desc" id="timelapse-progress-desc" role="status">Starting render…</div>
                       <div class="data-report-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                         <div class="data-report-progress-fill" id="timelapse-progress-fill"></div>
                       </div>
@@ -1616,10 +1614,10 @@
                         </div>
                         <div class="timelapse-speed-controls" role="group" aria-label="Playback speed">
                           <span>Speed</span>
-                          <button type="button" class="timelapse-speed-btn" data-speed="0.5">0.5×</button>
-                          <button type="button" class="timelapse-speed-btn active" data-speed="1">1×</button>
-                          <button type="button" class="timelapse-speed-btn" data-speed="1.5">1.5×</button>
-                          <button type="button" class="timelapse-speed-btn" data-speed="2">2×</button>
+                          <button type="button" class="timelapse-speed-btn" data-speed="0.5" aria-pressed="false">0.5×</button>
+                          <button type="button" class="timelapse-speed-btn active" data-speed="1" aria-pressed="true">1×</button>
+                          <button type="button" class="timelapse-speed-btn" data-speed="1.5" aria-pressed="false">1.5×</button>
+                          <button type="button" class="timelapse-speed-btn" data-speed="2" aria-pressed="false">2×</button>
                         </div>
                       </div>
                       <p id="timelapse-playback-buffer-status" class="timelapse-playback-buffer-status visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -1640,7 +1638,7 @@
                       </div>
                     </div>
                     <a id="link-ffmpeg-list" href="/api/timelapse-candidates/ffmpeg-list" class="btn secondary timelapse-ffmpeg-link" aria-describedby="timelapse-ffmpeg-note"><span class="icon ph ph-file-text" aria-hidden="true"></span> Download FFmpeg File List</a>
-                    <small id="timelapse-ffmpeg-note" class="section-desc">The file list uses original photos. Stabilization applies only to generated videos.</small>
+                    <small id="timelapse-ffmpeg-note" class="section-desc">Only videos are stabilized. File lists use original photos.</small>
                   </div>
                   <div id="timelapse-troubleshoot-action" class="troubleshooter-launch-row" hidden>
                     <button type="button" id="btn-timelapse-troubleshoot" class="btn tertiary small">Troubleshoot in Reports</button>
@@ -1651,7 +1649,7 @@
                 <div class="timelapse-quality-cache-row">
                   <div class="timelapse-quality-cache-copy">
                     <strong id="timelapse-quality-cache-title">Photo quality cache</strong>
-                    <p id="timelapse-quality-cache-help">After clearing, the next quality-filtered request re-evaluates photos. Original photos and saved videos stay unchanged.</p>
+                    <p id="timelapse-quality-cache-help">Photos and videos stay intact. The next filtered request rechecks quality.</p>
                   </div>
                   <button type="button" id="btn-clear-timelapse-quality-cache" class="btn secondary" aria-describedby="timelapse-quality-cache-help" data-draft-policy="ignore" data-dirty-ignore="true">Clear quality cache</button>
                 </div>
@@ -2586,12 +2584,12 @@
                 </div>
                 <div id="terrarium-remove-panel" class="danger-zone terrarium-remove-panel" hidden>
                   <h4><span class="icon ph ph-trash" aria-hidden="true"></span> Remove Terrarium</h4>
-                  <p class="section-desc section-desc-spaced">Remove this terrarium from the switcher. Keep data checked to preserve notes, photos, reports, and settings on disk.</p>
+                  <p class="section-desc section-desc-spaced" id="terrarium-removal-effect">Keep notes, photos, reports, settings and generated videos on disk. Clear the checkbox to delete them.</p>
                   <label class="form-check section-desc-spaced">
-                    <input type="checkbox" id="preserve-terrarium-data" data-draft-policy="ignore" data-draft-owner="settings" data-draft-surface="lifecycle" checked>
+                    <input type="checkbox" id="preserve-terrarium-data" aria-describedby="terrarium-removal-effect" data-draft-policy="ignore" data-draft-owner="settings" data-draft-surface="lifecycle" checked>
                     Preserve terrarium data
                   </label>
-                  <button type="button" id="btn-remove-terrarium" class="btn danger full-width">Remove Current Terrarium</button>
+                  <button type="button" id="btn-remove-terrarium" class="btn danger full-width">Remove from list</button>
                 </div>
               </div>
             </div>

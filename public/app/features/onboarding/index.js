@@ -1,5 +1,6 @@
 /* v8 ignore start -- Onboarding and setup-validation DOM orchestration extracted from public/app.js; covered by smoke and app integration tests. */
 import { appState } from '../../app-state.js';
+import { captureRegistryWrite } from '../terrarium-manager/registry.js';
 import * as onboarding from '../core/onboarding.js';
 import * as modalFocus from '../core/modal-focus.js';
 import * as setupValidation from '../setup-validation.js';
@@ -560,17 +561,23 @@ async function submitOnboarding() {
   clearOnboardingError();
 
   try {
+    const previous = appState.activeTerrarium;
+    const { sameActor, publish } = captureRegistryWrite(appState, () => call('replaceRemovedSelection'));
     const proceed = await confirmDiscardSettingsChanges({
       reason: 'create a new enclosure',
       resetOnConfirm: false
     });
-    if (proceed !== true) return;
-
+    if (proceed !== true || !sameActor() || previous !== appState.activeTerrarium) return;
     const data = await createOnboardingTerrarium(payload);
-    call('invalidateEvidenceViews');
-    appState.terrariumsRegistry = data.terrariums;
-    appState.defaultTerrarium = data.default_terrarium || appState.defaultTerrarium;
-    appState.activeTerrarium = data.created;
+    if (!await publish(data) || !appState.terrariumsRegistry.some(row => row.id === data.created)) {
+      throw new Error('The enclosure list changed. Check the list before trying again.');
+    }
+    const followCreation = previous === appState.activeTerrarium &&
+      appState.terrariumsRegistry.some(row => row.id === data.created && row.role !== 'reference');
+    if (followCreation) {
+      call('invalidateEvidenceViews');
+      appState.activeTerrarium = data.created;
+    }
     // The create response does not carry the registry's authoritative needs_setup/scope fields.
     // Retire the installation-only card and fence its outstanding reads until the next trusted
     // registry response publishes readiness; never infer completion from an enclosure list.
@@ -586,9 +593,11 @@ async function submitOnboarding() {
     if (checklistCard) { checklistCard.hidden = true; delete checklistCard.dataset.hasTasks; }
     settleChecklist(activeCtx);
     appState.onboardingPreviousTheme = null;
-    invalidateSettingsForms({ resetOverviewReading: true });
-    call('syncStateToUrl', appState.selectedDate, getActiveTabId(), appState.activeTerrarium);
-    setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
+    if (followCreation) {
+      invalidateSettingsForms({ resetOverviewReading: true });
+      call('syncStateToUrl', appState.selectedDate, getActiveTabId(), appState.activeTerrarium);
+      setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
+    }
 
     appState.onboardingInitial = false; // allow the modal to close now that a terrarium exists
     document.body.classList.remove('onboarding-initial');
@@ -602,18 +611,7 @@ async function submitOnboarding() {
     appState.onboardingPreviousFocus = null; // focus now moves into the freshly loaded dashboard
 
     populateSwitcher(appState.activeTerrarium);
-    applyTerrariumSettings();
-    fetchConfig();
-    fetchData();
-    loadOnboardingChecklist();
-    // The "Enclosure changes" (vision review) panel ships as a static aria-busy spinner and is
-    // otherwise only resolved by the deferred boot pass. Refresh it here so the first terrarium
-    // created inside mandatory onboarding leaves the loading state without a manual page reload.
-    if (getActiveTabId() === 'tab-settings') {
-      loadBaseline();
-      loadCameraLiveConfig();
-    }
-    loadSensorAssignment();
+    if (followCreation) loadCreatedTerrarium();
     showToast(
       data.restoredData
         ? `Created ${payload.name} and restored its preserved data.`
@@ -626,6 +624,20 @@ async function submitOnboarding() {
     submitInFlight = false;
     if (createBtn) { createBtn.disabled = false; createBtn.textContent = 'Create Terrarium'; }
   }
+}
+
+function loadCreatedTerrarium() {
+  applyTerrariumSettings();
+  fetchConfig();
+  fetchData();
+  loadOnboardingChecklist();
+  // A first enclosure created during mandatory onboarding needs the same
+  // deferred panels as an enclosure selected during normal startup.
+  if (getActiveTabId() === 'tab-settings') {
+    loadBaseline();
+    loadCameraLiveConfig();
+  }
+  loadSensorAssignment();
 }
 
 // A keeper can permanently dismiss a checklist item only when it is an incomplete, purely

@@ -77,6 +77,25 @@ function pickSheet(text) {
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+it('reconciles a late creation without restoring a removed enclosure or changing the newer selection', async () => {
+  const east = { id: 'east', name: 'East' }, west = { id: 'west', name: 'West' };
+  Object.assign(appState, { activeTerrarium: 'east', defaultTerrarium: 'east', terrariumsRegistry: [east, west] });
+  const pending = Promise.withResolvers();
+  post.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ ok: true,
+    json: async () => ({ scope: 'real', default_terrarium: 'west', terrariums: [west, created] }) });
+  enterResident(false);
+  el('onboarding-create').click();
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+  Object.assign(appState, { activeTerrarium: 'west', defaultTerrarium: 'west', terrariumsRegistry: [west] });
+  pending.resolve({ ok: true, json: async () => ({ ...receipt, default_terrarium: 'east', terrariums: [east, west, created] }) });
+  await vi.waitFor(() => expect(el('onboarding-overlay').hidden).toBe(true));
+  expect(post.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['POST', 'GET']);
+  expect(appState.terrariumsRegistry).toEqual([west, created]);
+  expect(appState.activeTerrarium).toBe('west');
+  expect(appState.defaultTerrarium).toBe('west');
+  expect(toast).toHaveBeenCalledWith('Created Canopy.', 'success');
+});
+
 it('blocks Create while importing and submits only the latest completed selection', async () => {
   enterResident(false);
   pickSheet('Earlier selection');

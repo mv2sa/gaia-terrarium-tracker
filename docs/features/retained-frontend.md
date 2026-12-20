@@ -139,10 +139,22 @@ Progress separates preparation/encoding; additive server quality counts include 
 frames omitted from output. Active rendering locks all generation inputs (source mode, output,
 downscale, crossfade, filter switches/sliders and custom date/time) with `disabled` and
 `aria-disabled="true"`; the container exposes `aria-busy="true"`.
-A cancel action in the progress container allows keepers to abort in-flight rendering with a confirmation
-dialog, safely terminating the FFmpeg process, unlinking temporary scratch files, and resetting the UI to
-idle. Deleting a generated video uses `showConfirmDialog()` naming the specific file and confirming that
-original photos remain untouched. Originals are never changed.
+The dated option uses the UTC day and preserves each completed render. It requires hard-link
+publication on the output filesystem; a name collision never replaces an existing dated video.
+The single-file option explicitly replaces `timelapse.mp4`. Original camera frames stay unchanged.
+
+Cancellation stays pending until the worker exits and cleanup settles. Failed cleanup remains
+visible and blocks enclosure removal. Editing the next render cannot hide the active job. Video
+deletion names the enclosure and file, checks the selected file version and retires the review on
+a scope change. The player clears stale links, poster and resolution when playback changes. Each
+new enclosure removal defaults to keeping data, including after a cancelled or failed review.
+When a removal leaves no default, select the first remaining non-reference enclosure. If a
+creation, removal or dashboard edit completes against an older list, refresh the registry before
+publishing it. Keep the newer selection and its drafts; never replay the write. On short screens
+the confirmation card scrolls so the target, consequences and both actions remain reachable.
+The winning response also switches away from a previously registered enclosure that disappeared,
+even if another request removed it. An explicit unknown ID stays unresolved. Registry reads and
+write responses identify legacy Room Reference entries without changing their stored records.
 
 ## Visual and historical-media regression coverage
 

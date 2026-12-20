@@ -347,13 +347,21 @@ for (const mode of ['daily-best', 'all']) for (const width of [320, 390, 412, 14
       await expect(page.locator('#link-watch-timelapse')).toHaveAttribute('target', '_blank');
       await expect(page.locator('#link-download-timelapse')).toHaveAttribute('download', '');
       await page.locator('#timelapse-mode').focus();
-      await expectVisualComparison(page.locator('.timelapse-player-actions'), 'visual:settings-followup:timelapse-player-actions', `${screenshotPrefix}-actions-${width}.png`, { animations: 'disabled' });
+      // Daily Best at 390px: shorter configuration help moves both controls by
+      // -84.890625px. The predecessor (75bc11ed) measured 1879 + 59/64 and
+      // 1939 + 59/64. Content, attributes, settled styles and relative geometry match.
+      const dailyMobile = mode === 'daily-best' && width === 390;
+      const actions = page.locator('.timelapse-player-actions');
+      const compareActions = () => expectVisualComparison(actions, 'visual:settings-followup:timelapse-player-actions', `${screenshotPrefix}-actions-${width}.png`, { animations: 'disabled' });
+      if (dailyMobile) await expectAppCapture(actions, `${screenshotPrefix}-actions-${width}`, 59 / 64, info, compareActions);
+      else await compareActions();
       const ffmpegLink = page.locator('#link-ffmpeg-list');
       const compareFfmpeg = () => expectVisualComparison(ffmpegLink, 'visual:settings-followup:timelapse-ffmpeg-link', `${screenshotPrefix}-ffmpeg-${width}.png`, { animations: 'disabled' });
       // a2cd4c1c06f9 HTML/CSS reproduces the unchanged All Photos 320px golden pixel-for-pixel.
       // Moving status near Generate changes only this downstream link's document phase:
       // 2684 + 3/64 → 2721 + 27/64; its DOM, resolved styles and relative geometry match exactly.
       if (mode === 'all' && width === 320) await expectAppCapture(ffmpegLink, `${screenshotPrefix}-ffmpeg-${width}`, 3 / 64, info, compareFfmpeg);
+      else if (dailyMobile) await expectAppCapture(ffmpegLink, `${screenshotPrefix}-ffmpeg-${width}`, 59 / 64, info, compareFfmpeg);
       else await compareFfmpeg();
       const summary = range.locator('summary');
       for (const scale of [0.75, 2]) {

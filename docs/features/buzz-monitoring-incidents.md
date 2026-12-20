@@ -225,6 +225,9 @@ Gaia checks browser-retained endpoints against current bindings across the insta
 including shared browsers. If the endpoint is expired or no binding remains, Gaia requests
 a fresh subscription once, while the account is still authorized.
 The account can remove saved browsers even when this browser cannot register for push.
+**Remove all my browsers** asks for confirmation and explains that every linked browser will
+need to opt in again. Cancel or Escape sends no removal. Disabling only the current browser
+remains a separate control. Incident history and open-tab alerts remain available.
 Revoking a subscription cancels pending and in-flight requests for that endpoint; it cannot
 recall a push already accepted by a provider. Web Locks serialize local subscription changes
 and status checks across supporting tabs. When the signed-in account's endpoint hash

@@ -46,9 +46,65 @@ function state() {
   return featureCtx?.state || defaultAppState;
 }
 
+async function deleteSelectedVideo() {
+  const binding = currentBinding;
+  const selected = timelapseVideoSelect?.selectedOptions[0];
+  const filename = selected?.value;
+  const terrarium = state().activeTerrarium;
+  if (!binding || binding.deleting || !terrarium || (binding.terrarium && binding.terrarium !== terrarium)) return;
+  if (!filename) {
+    featurePorts.showToast('Select a specific video from the list to delete.', 'info');
+    return;
+  }
+  const review = new AbortController();
+  binding.deleting = review;
+  const current = () => currentBinding === binding && !review.signal.aborted && state().activeTerrarium === terrarium;
+  try {
+    const confirmed = await binding.services.showConfirmDialog({
+      title: 'Delete video?', scrollable: true, reviewLabel: 'Video removal',
+      message: `Delete ${filename} from ${binding.services.getTerrariumName()} (${terrarium})? Original photos stay unchanged.`,
+      confirmLabel: 'Delete video', cancelLabel: 'Cancel', variant: 'danger', icon: '🗑️', signal: review.signal
+    });
+    if (!confirmed || !current() || timelapseVideoSelect.value !== filename
+      || timelapseVideoSelect.selectedOptions[0]?.dataset.version !== selected.dataset.version) return;
+    if (!selected.dataset.version) {
+      binding.services.showToast('Could not verify this video. Refresh the list before deleting.', 'error');
+      return;
+    }
+    const res = await fetch(binding.services.apiPathForTerrarium(`/api/timelapse/videos/${encodeURIComponent(filename)}`, terrarium), {
+      method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: selected.dataset.version })
+    });
+    const data = await res.json();
+    if (!current()) return;
+    if (res.ok && data.deleted === true && data.filename === filename) {
+      binding.services.showToast('Timelapse video deleted.', 'info');
+    } else {
+      binding.services.showToast(data.error || 'Deletion could not be verified. Check the video list.', 'error');
+    }
+    if (res.ok || [404, 409].includes(res.status)) {
+      resetVideoSelection();
+      await checkRenderStatus();
+    }
+  } catch {
+    if (current()) {
+      binding.services.showToast('Deletion could not be verified. Check the video list.', 'error');
+      resetVideoSelection();
+      await checkRenderStatus();
+    }
+  } finally {
+    if (binding.deleting === review) binding.deleting = null;
+  }
+}
+
+function resetVideoSelection() {
+  setTimelapsePlayerVisible(false);
+  if (timelapseVideoSelect) timelapseVideoSelect.innerHTML = '<option value="">Latest timelapse</option>';
+}
+
 export function init(ctx, ports, { signal } = {}) {
   const services = requirePorts('render-status', ports, REQUIRED_PORTS);
   if (signal?.aborted) return ctx;
+  currentBinding?.deleting?.abort();
   if (currentBinding) clearTimelapseStorageRecovery(currentBinding.ctx?.state || defaultAppState);
   featureCtx = ctx;
   featurePorts = services;
@@ -58,6 +114,7 @@ export function init(ctx, ports, { signal } = {}) {
   if (signal) {
     signal.addEventListener('abort', () => {
       if (currentBinding !== binding) return;
+      binding.deleting?.abort();
       currentBinding = null;
       clearTimelapseStorageRecovery(ctx?.state || defaultAppState);
       clearTimelapseRenderBlock(ctx?.state || defaultAppState);
@@ -85,37 +142,7 @@ export function init(ctx, ports, { signal } = {}) {
   const listenerOptions = signal ? { signal } : undefined;
 
   if (btnDeleteTimelapse && btnDeleteTimelapse !== attachedDeleteBtn) {
-    btnDeleteTimelapse.addEventListener('click', async () => {
-      const filename = timelapseVideoSelect?.value;
-      if (!filename) {
-        featurePorts.showToast('Select a specific video from the list to delete.', 'info');
-        return;
-      }
-      const confirmed = await featurePorts.showConfirmDialog({
-        title: 'Delete video?',
-        message: `Delete generated video ${filename}? Original photos will not be affected.`,
-        confirmLabel: 'Delete video',
-        cancelLabel: 'Cancel',
-        variant: 'danger',
-        icon: '🗑️'
-      });
-      if (!confirmed) return;
-      try {
-        const appState = state();
-        const res = await fetch(featurePorts.apiPathForTerrarium(`/api/timelapse/videos/${encodeURIComponent(filename)}`, appState.activeTerrarium), {
-          method: 'DELETE'
-        });
-        const data = await res.json();
-        if (res.ok) {
-          featurePorts.showToast('Timelapse video deleted.', 'info');
-          await checkRenderStatus();
-        } else {
-          featurePorts.showToast(data.error || 'Failed to delete video.', 'error');
-        }
-      } catch (_) {
-        featurePorts.showToast('Error deleting timelapse video.', 'error');
-      }
-    }, listenerOptions);
+    btnDeleteTimelapse.addEventListener('click', deleteSelectedVideo, listenerOptions);
     attachedDeleteBtn = btnDeleteTimelapse;
   }
 
@@ -179,31 +206,41 @@ async function fetchSavedVideos(renderStatusTerrarium, binding, request, revisio
     if (!res.ok) return;
     const data = await res.json();
     if (!statusScopeIsCurrent(binding, request, renderStatusTerrarium, revision)) return;
+    const previous = select.selectedOptions[0];
     const currentVal = select.value;
     select.innerHTML = '<option value="">Latest timelapse</option>';
     for (const v of (data.videos || [])) {
       const opt = document.createElement('option');
       opt.value = v.filename;
       opt.dataset.videoUrl = v.videoUrl || '';
+      opt.dataset.version = v.version || '';
       const dateLabel = v.filename.replace(/^timelapse_?/, '').replace(/\.mp4$/, '') || 'Default';
       const sizeMB = (v.size / (1024 * 1024)).toFixed(1);
       opt.textContent = `${dateLabel} (${sizeMB} MB)`;
       select.appendChild(opt);
     }
-    if (currentVal && [...select.options].some(o => o.value === currentVal)) {
+    if (currentVal && [...select.options].some(o => o.value === currentVal && o.dataset.version === previous.dataset.version)) {
       select.value = currentVal;
+    } else if (currentVal) {
+      binding.deleting?.abort();
+      setTimelapsePlayerVisible(false);
+      void checkRenderStatus();
     }
   } catch (_) {}
 }
 
 function updateRenderingProgressUI(statusData, appState) {
   appState.timelapseRendering = true;
+  appState.timelapseRenderId = statusData.renderId;
+  appState.timelapseFinishing = ['cancelling', 'cleanup'].includes(statusData.phase);
+  const cancel = document.getElementById('btn-cancel-timelapse');
+  if (cancel) cancel.disabled = appState.timelapseFinishing;
   setTimelapseControlsLocked(true, appState);
   if (btnGenerateTimelapse) {
     btnGenerateTimelapse.disabled = true;
     btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Rendering Video...';
   }
-  setTimelapsePlayerVisible(false);
+  resetVideoSelection();
 
   if (timelapseProgressContainer) {
     timelapseProgressContainer.hidden = false;
@@ -242,6 +279,8 @@ function clearTimelapseRenderBlock(appState) {
   // The unload guard and the 2s poll must never outlive our ability to confirm a render. Every
   // path that is not an actively-rendering status releases both.
   appState.timelapseRendering = false;
+  appState.timelapseRenderId = undefined;
+  appState.timelapseFinishing = false;
   if (appState.checkRenderInterval) {
     clearInterval(appState.checkRenderInterval);
     appState.checkRenderInterval = null;
@@ -305,7 +344,8 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
   if (statusData.videoExists) {
     const videoUrl = statusData.videoUrl;
     if (!timelapseVideoSelect?.value) {
-      updateTimelapsePlayer(videoUrl, statusData.videoStats, statusData.downscaleHd, statusData.posterUrl,
+      const published = !isUnpublishedResult(statusData);
+      updateTimelapsePlayer(videoUrl, statusData.videoStats, published ? statusData.videoDownscaleHd ?? null : null, published ? statusData.posterUrl : null,
         isUnpublishedResult(statusData) ? null : statusData.coverage,
         isUnpublishedResult(statusData) ? null : statusData.quality);
     }
@@ -320,8 +360,25 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
     }
     fetchSavedVideos(renderStatusTerrarium, binding, request, revision);
   } else {
-    setTimelapsePlayerVisible(false);
+    resetVideoSelection();
   }
+}
+
+function syncRenderScope(binding, appState, terrarium) {
+  if (binding.terrarium === terrarium) return;
+  binding.deleting?.abort();
+  if (binding.terrarium !== null) {
+    clearTimelapseStorageRecovery(appState, { retire: false });
+    clearTimelapseRenderBlock(appState);
+  }
+  binding.terrarium = terrarium;
+  syncTimelapseFfmpegLink(binding.services, appState);
+  resetVideoSelection();
+  if (timelapseRenderStatus) {
+    timelapseRenderStatus.hidden = false;
+    timelapseRenderStatus.textContent = 'Loading timelapse status…';
+  }
+  if (timelapseProgressContainer) timelapseProgressContainer.hidden = true;
 }
 
 export async function checkRenderStatus() {
@@ -332,20 +389,10 @@ export async function checkRenderStatus() {
   if (!appState.terrariumsRegistry?.length) return;
   const request = ++binding.request;
   const revision = appState.timelapseRenderRevision || 0;
+  const inputRevision = appState.timelapseInputRevision;
   syncTimelapseStabilizationPreference(appState);
   const renderStatusTerrarium = appState.activeTerrarium;
-  if (binding.terrarium !== renderStatusTerrarium) {
-    if (binding.terrarium !== null) clearTimelapseStorageRecovery(appState, { retire: false });
-    binding.terrarium = renderStatusTerrarium;
-    syncTimelapseFfmpegLink(binding.services, appState);
-    setTimelapsePlayerVisible(false);
-    if (timelapseVideoSelect) timelapseVideoSelect.innerHTML = '<option value="">Latest timelapse</option>';
-    if (timelapseRenderStatus) {
-      timelapseRenderStatus.hidden = false;
-      timelapseRenderStatus.textContent = 'Loading timelapse status…';
-    }
-    if (timelapseProgressContainer) timelapseProgressContainer.hidden = true;
-  }
+  syncRenderScope(binding, appState, renderStatusTerrarium);
   const renderStatusTerrariumEntry = binding.services.getActiveTerrarium();
   if (renderStatusTerrariumEntry?.has_camera === false && !renderStatusTerrariumEntry?.camera_prefix) {
     clearTimelapseStorageRecovery(appState);
@@ -368,6 +415,8 @@ export async function checkRenderStatus() {
     if (!res.ok) throw new Error('Render status could not be loaded.');
     const statusData = await res.json();
     if (!statusScopeIsCurrent(binding, request, renderStatusTerrarium, revision)) return;
+    if (statusData.status === 'error' && statusData.storage && inputRevision !== appState.timelapseInputRevision
+      && !appState.timelapseRendering) return;
     const currentT = binding.services.getActiveTerrarium();
     if (currentT?.has_camera === false && !currentT?.camera_prefix) return;
 

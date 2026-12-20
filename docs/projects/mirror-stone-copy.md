@@ -63,6 +63,14 @@ measured controls stayed within the viewport horizontally at 320px and 390px, wi
 | TB-51–52 | Both measurement tabs explain eligible dates in one sentence. Weight targets remain reference values. The day log, Weight and Length smoke tests cover the displayed copy at narrow widths and enlarged text. |
 | MS-63, MS-88 | Keep the enclosure and date inside the log. Reopening an unconfirmed note shows the same text, retry instructions and a confirmed discard option. |
 
+### W3 · Timelapse, browser removal and retention
+
+| IDs | Decision and proof |
+| --- | --- |
+| TB-40–46 | A dated video gets a new UTC-based name. The other option names the file it replaces. The shorter labels retain the original-photo guarantee, stabilization fallback and the cost of rechecking photo quality. |
+| MS-06, MS-17, MS-56 | Distinguish removing an enclosure from deleting its files. Name the enclosure and selected video before deletion. Account-wide browser removal explains how to restore alerts and what remains available. |
+| TB-60–61 | Keep the all-destinations scope, explicit acknowledgement and per-destination coverage warnings. Sensor history remains preview-only. |
+
 ## Where shortening helps
 
 | Task at 390 × 844 | Words before control: current → trial | Control position: current → trial | Decision |

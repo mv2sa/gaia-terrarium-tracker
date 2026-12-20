@@ -23,7 +23,7 @@ export function createRetentionController(ctx, capabilities) {
   let identity, registry, archive, sensor, work, disposed = false, denial;
   const contention = 'Finish current backup, delivery or restore work first.';
   let interrupted = false;
-  let pendingAudit;
+  let pendingReview;
   const allowed = () => !disposed && access.allowed() && access.active() && experimentalLocalOwner(ctx)
     && ctx.state.restoredReadOnly === false && experimentalRecoveryAuthorityVerified(ctx)
     && experimentalFeatureEnabled(ctx, 'blue_whale');
@@ -37,7 +37,7 @@ export function createRetentionController(ctx, capabilities) {
   }
 
   function reset() {
-    pendingAudit = null;
+    pendingReview = null;
     const previous = work;
     if (previous?.sent) {
       previous.detached = true;
@@ -59,19 +59,21 @@ export function createRetentionController(ctx, capabilities) {
       && !decision.scopeChanged && access.allowed() && ctx.state.restoredReadOnly === false
       && ctx.state.activeSettingsSubPage === 'data-support'
       && document.getElementById('tab-settings')?.classList.contains('active') !== false;
-    // The feature refresh can hide the entire backup section. Retain only the
-    // audit text, never a preview or confirmation, until the same scope returns.
-    if (probing && !work?.sent && archive?.audit.childElementCount
+    // A focus probe temporarily hides the whole section. Only form values and
+    // audit text can return; the preview, confirmation and recovery choices expire.
+    if (probing && !work?.sent && archive
         && identity === access.identity() && registry === ctx.state.terrariumsRegistry) {
-      const saved = { identity, registry, lines: Array.from(archive.audit.children, p => p.textContent) };
+      const saved = { identity, registry, lines: Array.from(archive.audit.children, p => p.textContent),
+        forms: [archive, sensor].map(ui => ({ fields: new window.FormData(ui.form),
+          open: ui.form.querySelector('details').open, reviewed: Boolean(ui.binding) })) };
       reset();
-      pendingAudit = saved;
+      pendingReview = saved;
       return;
     }
-    if (pendingAudit && probing && pendingAudit.identity === access.identity()
-        && pendingAudit.registry === ctx.state.terrariumsRegistry) return;
-    const saved = pendingAudit;
-    pendingAudit = null;
+    if (pendingReview && probing && pendingReview.identity === access.identity()
+        && pendingReview.registry === ctx.state.terrariumsRegistry) return;
+    const saved = pendingReview;
+    pendingReview = null;
     // A focus refresh briefly withdraws admission. Keep the dispatched write
     // single-flight, but don't publish its result until the grant is verified.
     if (work?.sent && !work.detached && probing && identity === access.identity()
@@ -97,10 +99,26 @@ export function createRetentionController(ctx, capabilities) {
     registry = ctx.state.terrariumsRegistry;
     archive = createCard(host, false, registry);
     sensor = createCard(host, true, registry || []);
-    if (saved && saved.identity === identity && saved.registry === registry) showAudit(saved.lines);
+    if (saved && saved.identity === identity && saved.registry === registry) {
+      showAudit(saved.lines);
+      [archive, sensor].forEach((ui, index) => restorePolicy(ui, saved.forms[index]));
+    }
     else if (interrupted) showAudit([work?.sent ? 'Retention is still running. Keep this page open.' : errorCopy('', true)]);
     root.hidden = false;
     controls();
+  }
+
+  function restorePolicy(ui, { fields, open, reviewed }) {
+    const selected = new Set(fields.getAll('scope'));
+    for (const field of ui.form.elements) {
+      if (!field.name) continue;
+      if (field.name === 'scope') field.checked = selected.has(field.value);
+      else if (field.name === 'all') field.checked = fields.has('all');
+      else field.value = fields.get(field.name) ?? '';
+      if (['all', 'rule'].includes(field.name)) edit({ target: field });
+    }
+    ui.form.querySelector('details').open = open;
+    if (reviewed) ui.status.textContent = 'Settings refreshed. Preview again to review current coverage.';
   }
 
   function controls() {

@@ -189,6 +189,30 @@ test('executes all categories, verifies both tracks, computes conservative cutof
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a successful scheduled archive supplies the published receipt with captured membership only', async () => {
+  const dir = mkTempDir('bw-cycle-membership-');
+  try {
+    const opts = cycleOptions(dir);
+    const record = jest.fn();
+    const generated = await opts.createBackupArchiveToFile();
+    const { BACKUP_WIRE_FORMAT } = require('../lib/backup-manifest-v2');
+    Object.assign(generated.manifest, { format: BACKUP_WIRE_FORMAT, version: 2, archive_scope: 'selective',
+      selection: { terrariums: ['t'], categories: [...CATEGORY_IDS] }, terrariums: [{ id: 't', role: 'animal' }] });
+    const receipt = Buffer.from('synthetic scheduled receipt');
+    const publishFn = async options => {
+      const result = await opts.publishFn(options);
+      generated.manifest.terrariums[0].id = 'changed-after-publication';
+      options.recordCoverage(receipt);
+      return result;
+    };
+    const result = await runner.executeScheduledCycle({ ...opts, publishFn, archiveCoverage: { record } });
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(receipt, { terrarium_ids: ['t'], reference_ids: [] });
+    expect(result.track1.status).toBe('verified');
+    expect(result.track1).not.toHaveProperty('terrarium_ids');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('cycle failures preserve correct track state and remove staging', async () => {
   const dir = mkTempDir('bw-cycle-');
   try {

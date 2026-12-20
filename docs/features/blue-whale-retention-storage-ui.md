@@ -19,6 +19,11 @@ individual sizes need not add up to the estimated reclaimable bytes. Preview met
 establish that surviving archive content is readable. Any policy edit requires another preview.
 Blocked scopes and missing anchor inspection prevent Apply.
 
+The preview and confirmation name any enclosures or Room References that would lose known
+coverage at each destination. When coverage cannot be established, both warn that an enclosure's
+last backup may be removed. Returning to the same eligible account keeps the rule and pins but
+requires another preview. Losing authority clears the draft and review.
+
 **Apply retention** opens a separate destructive review. Check the selected destinations, rule,
 count, estimated bytes and SHA-256. Only explicit acknowledgement and confirmation submit the
 original request with its digest and exact resolved cutoff. The server rechecks evidence, access,

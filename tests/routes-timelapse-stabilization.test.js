@@ -377,13 +377,15 @@ describe('routes/timelapse.js stabilization contract', () => {
       const postPromise = client.post('/api/timelapse/render').send({}).then(r => r, err => err);
       await enteringRetry;
 
-      const cancelRes = await client.post('/api/timelapse/cancel').send({});
-      expect(cancelRes.status).toBe(200);
-      expect(cancelRes.body.message).toBe('Timelapse generation cancelled.');
-
-      resolveCleanup();
+      try {
+        const cancelRes = await client.post('/api/timelapse/cancel').send({});
+        expect(cancelRes.status).toBe(200);
+        expect(cancelRes.body.message).toBe('Cancelling generation…');
+        expect(state.renderActive).toBe(true);
+      } finally { resolveCleanup(); }
       const postRes = await postPromise;
-      expect(postRes.status).toBe(500);
+      expect(postRes.status).toBe(409);
+      expect(state.renderActive).toBe(false);
 
       const nextRes = await client.post('/api/timelapse/render').send({});
       expect(nextRes.status).toBe(200);
@@ -473,13 +475,14 @@ describe('routes/timelapse.js stabilization contract', () => {
       const postPromise = client.post('/api/timelapse/render').send({}).then(r => r, err => err);
       await enteringRetry;
 
-      expect(state.renderPublished).toBe(false);
-
-      const cancelRes = await client.post('/api/timelapse/cancel').send({});
-      expect(cancelRes.body.message).toBe('Timelapse generation cancelled.');
-
-      resolveCleanup();
-      await postPromise;
+      try {
+        expect(state.renderPublished).toBe(false);
+        const cancelRes = await client.post('/api/timelapse/cancel').send({});
+        expect(cancelRes.body.message).toBe('Cancelling generation…');
+        expect(state.renderActive).toBe(true);
+      } finally { resolveCleanup(); }
+      expect((await postPromise).status).toBe(409);
+      expect(state.renderActive).toBe(false);
     });
 
     test('synchronous throw after await in render route passes error to Express next without unhandled hang', async () => {

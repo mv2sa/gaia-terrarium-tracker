@@ -56,7 +56,7 @@ describe('stabilization preference and render contract', () => {
     expect(input().closest('#timelapse-threshold-controls')).toBeNull();
     expect(input().nextElementSibling.classList.contains('switch-state')).toBe(true);
     expect(document.getElementById(input().getAttribute('aria-labelledby')).textContent).toBe('Stabilize timelapse');
-    expect(document.getElementById(input().getAttribute('aria-describedby')).textContent).toBe('Align small framing shifts. Uses original framing when alignment is unavailable.');
+    expect(document.getElementById(input().getAttribute('aria-describedby')).textContent).toBe('Uses original framing if alignment fails.');
   });
 
   it('persists false across remounts without borrowing any default ID key', async () => {
@@ -231,7 +231,7 @@ describe('stabilization preference and render contract', () => {
     mount();
     const link = document.getElementById('link-ffmpeg-list');
     expect(link.href).not.toContain('stabiliz');
-    expect(document.getElementById(link.getAttribute('aria-describedby')).textContent).toBe('The file list uses original photos. Stabilization applies only to generated videos.');
+    expect(document.getElementById(link.getAttribute('aria-describedby')).textContent).toBe('Only videos are stabilized. File lists use original photos.');
   });
 
   it('does not report a delayed render start as success after the user cancels', async () => {
@@ -240,7 +240,7 @@ describe('stabilization preference and render contract', () => {
     fetch.mockImplementationOnce(() => new Promise(resolve => { resolveStart = resolve; }));
     document.getElementById('btn-generate-timelapse').click();
     document.getElementById('btn-cancel-timelapse').click();
-    await vi.waitFor(() => expect(ports.showToast).toHaveBeenCalledWith('Timelapse generation cancelled.', 'info'));
+    await vi.waitFor(() => expect(ports.showToast).toHaveBeenCalledWith('Cancellation requested. Checking progress…', 'info'));
     resolveStart(response({ status: 'started' }));
     await Promise.resolve();
     await Promise.resolve();

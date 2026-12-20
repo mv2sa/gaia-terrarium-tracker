@@ -73,6 +73,24 @@ describe('EX03 registry publication and demo projection edge cases', () => {
     expect(service.updateTerrarium('first', { name: 'Renamed' })).toMatchObject({ status: 409, body: { code: 'REGISTRY_CAS_MISMATCH' } });
     expect(registry.terrariums[0].name).toBe('first');
   });
+  test.each([true, false])('all registry responses distinguish a legacy reference without rewriting it (preserve=%s)', async preserveData => {
+    const reference = { id: 'ambient', name: 'Room Reference' };
+    registry = { default_terrarium: null, terrariums: [reference, animal('east'), animal('west')] };
+    deps.isReferenceZone = row => row === reference.id || row?.id === reference.id || row?.role === 'reference';
+    service = createTerrariumsService(deps);
+    const projected = { ...reference, role: 'reference' };
+    expect(service.registryPayload().body.terrariums[0]).toEqual(projected);
+    const removed = service.deleteTerrarium('east', { preserveData });
+    expect(removed.body).toMatchObject({ default_terrarium: null, removed: 'east', preservedData: preserveData });
+    expect(removed.body.terrariums[0]).toEqual(projected);
+    expect(removed.body.terrariums.filter(row => row.role !== 'reference').map(row => row.id)).toEqual(['west']);
+    const created = await service.createTerrarium({ name: 'Garden', species: 'fixture' });
+    expect(created.body.terrariums[0]).toEqual(projected);
+    const updated = service.updateTerrarium('west', { name: 'Western garden' });
+    expect(updated.body.terrariums[0]).toEqual(projected);
+    expect(registry.terrariums[0]).toStrictEqual({ id: 'ambient', name: 'Room Reference' });
+  });
+
   test.each([null, 42])('delete repairs a non-string default %j without deleting remaining data', defaultId => {
     registry.default_terrarium = defaultId;
     const result = service.deleteTerrarium('second');

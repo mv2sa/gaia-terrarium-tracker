@@ -790,7 +790,12 @@ describe('retained timelapse HTTP contract', () => {
     // Cancel while rendering
     const cancelRes = await request(app).post('/api/timelapse/cancel').send({});
     expect(cancelRes.status).toBe(200);
-    expect(cancelRes.body.message).toBe('Timelapse generation cancelled.');
+    expect(cancelRes.body.message).toBe('Cancelling generation…');
+    expect(state.renderActive).toBe(true);
+    expect((await request(app).get('/api/timelapse/render-status')).body).toMatchObject({ status: 'rendering', phase: 'cancelling' });
+    child.emit('close', null, 'SIGTERM');
+    await tick();
+    expect(state.renderActive).toBe(false);
     expect(state.status).toBe('idle');
     expect(state.action).toBe('Generation cancelled.');
   });

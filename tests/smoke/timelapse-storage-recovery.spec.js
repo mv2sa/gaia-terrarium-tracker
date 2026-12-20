@@ -4,6 +4,203 @@ const { test, expect } = require('./smoke-server-fixture');
 const { setupGhostEditsFixture, auditRuntimeGuards } = require('./ghost-edits-fixture');
 
 const GiB = 1024 ** 3;
+
+async function twoEnclosures(page) {
+  const writes = [];
+  await setupGhostEditsFixture(page, { timelapseVideos: { videos: [{ filename: 'timelapse_2026-10-01.mp4',
+    videoUrl: '/saved-timelapse.mp4', size: 1024, version: 'saved-version' }] } });
+  const terrariums = [{ id: 'example-treebark', name: 'East' }, { id: 'west', name: 'West' }]
+    .map(t => ({ ...t, has_camera: true, has_sensors: true }));
+  await page.route(url => url.pathname === '/api/terrariums', route => route.fulfill({ json: {
+    default_terrarium: terrariums[0].id, terrariums
+  } }));
+  await page.route(url => /^\/api\/(terrariums|timelapse\/videos)\//.test(url.pathname), route => {
+    writes.push(route.request().url());
+    return route.fulfill({ status: 409, json: { error: 'Busy' } });
+  });
+  return writes;
+}
+
+async function switchWest(page) {
+  await page.locator('#terrarium-switcher').selectOption('west', { force: true });
+  await expect(page.locator('#terrarium-logo-name')).toHaveText('West');
+}
+
+for (const [reviewLabel, title, message, confirmLabel] of [
+  ['Enclosure removal', 'Delete saved data and remove from list?', 'Remove East (east) and permanently delete its recordings? Original camera frames stay unchanged.', 'Delete data and remove'],
+  ['Video removal', 'Delete video?', 'Delete timelapse_2026-10-01.mp4 from East (east)? Original photos stay unchanged.', 'Delete video'],
+  ['Video cancellation', 'Cancel generation?', 'Cancel timelapse generation for East? The partial video will be discarded.', 'Cancel generation'],
+  ['Browser removal', 'Remove all my browsers?', 'Stop closed-tab alerts on every browser linked to your account. Incident history and open-tab alerts stay unchanged.', 'Remove all my browsers']
+]) {
+  test(`${reviewLabel} keeps the review and actions keyboard reachable at 240px height`, async ({ page }, info) => {
+    await twoEnclosures(page);
+    await page.setViewportSize({ width: 568, height: 240 });
+    await page.goto('/?tab=tab-settings&settings=timelapse-capture');
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    for (const scale of [100, 200]) {
+      await page.evaluate(options => {
+        document.documentElement.style.fontSize = `${options.scale}%`;
+        window.showConfirmDialog({ ...options, scrollable: true, cancelLabel: 'Cancel', variant: 'danger' });
+      }, { reviewLabel, title, message, confirmLabel, scale });
+      const review = page.getByRole('region', { name: reviewLabel });
+      await expect(review).toBeFocused();
+      await expect(review).toHaveText(message);
+      const geometry = await review.evaluate(el => {
+        const card = el.closest('.system-dialog-card');
+        const copy = el.closest('.system-dialog-copy');
+        const box = el.getBoundingClientRect(), frame = card.getBoundingClientRect();
+        return { visible: Math.min(box.bottom, frame.bottom, copy.getBoundingClientRect().bottom) - Math.max(box.top, frame.top, copy.getBoundingClientRect().top),
+          line: parseFloat(getComputedStyle(el.querySelector('p')).lineHeight), overflow: card.scrollWidth - card.clientWidth };
+      });
+      expect(geometry.visible).toBeGreaterThanOrEqual(geometry.line);
+      expect(geometry.overflow).toBeLessThanOrEqual(1);
+      await expect(review).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('End');
+      await expect.poll(() => review.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+      await page.keyboard.press('Home');
+      await expect.poll(() => review.evaluate(el => el.scrollTop)).toBe(0);
+      await page.screenshot({ path: info.outputPath(`review-${scale}.png`), animations: 'disabled' });
+      for (const id of ['cancel', 'confirm']) {
+        await page.keyboard.press('Tab');
+        const button = page.locator(`#system-dialog-${id}`);
+        await expect(button).toBeFocused();
+        await expect(button).toBeInViewport({ ratio: 1 });
+      }
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    }
+  });
+}
+
+test('an out-of-order removal receipt cannot resurrect an enclosure or move a newer selection', async ({ page }) => {
+  await setupGhostEditsFixture(page);
+  const east = { id: 'example-treebark', name: 'East' }, west = { id: 'west', name: 'West' };
+  const fern = { id: 'fern', name: 'Fern' }, moss = { id: 'moss', name: 'Moss' };
+  let rows = [east, west, fern, moss];
+  const writes = [];
+  const sent = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route(url => url.pathname === '/api/terrariums', route => route.fulfill({ json: {
+    scope: 'real', terrariums: rows, default_terrarium: null
+  } }));
+  await page.route('**/api/terrariums/*', async route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1);
+    writes.push([route.request().method(), id]);
+    rows = rows.filter(t => t.id !== id);
+    const receipt = { removed: id, preservedData: true, terrariums: rows, default_terrarium: null };
+    if (id === east.id) { sent.resolve(); await release.promise; }
+    await route.fulfill({ json: receipt });
+  });
+  await page.goto('/?tab=tab-settings&settings=setup-hardware&section=manage-terrariums-section');
+  const remove = page.locator('#btn-remove-terrarium'), confirm = page.locator('#system-dialog-confirm');
+  const picker = page.locator('#terrarium-switcher');
+  const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/terrariums' && writes.length === 2);
+  try {
+    await remove.click(); await confirm.click(); await sent.promise;
+    await switchWest(page);
+    await remove.click(); await confirm.click();
+    await expect(page.locator('#terrarium-logo-name')).toHaveText('Fern');
+    await picker.selectOption('moss', { force: true });
+    await expect(page.locator('#terrarium-logo-name')).toHaveText('Moss');
+  } finally { release.resolve(); }
+  await refreshed;
+  await expect(picker).toHaveValue('moss');
+  await expect(picker.locator('option')).toHaveText(['Fern', 'Moss']);
+  expect(new URL(page.url()).searchParams.get('terrarium')).toBe('moss');
+  expect(writes).toEqual([['DELETE', east.id], ['DELETE', west.id]]);
+});
+
+test('removal defaults to keeping data after Escape, switching and refusal', async ({ page }) => {
+  const writes = await twoEnclosures(page);
+  await page.goto('/?tab=tab-settings&settings=setup-hardware&section=manage-terrariums-section');
+  const preserve = page.locator('#preserve-terrarium-data');
+  const remove = page.locator('#btn-remove-terrarium');
+  await preserve.uncheck();
+  await remove.press('Enter');
+  await expect(page.locator('#system-dialog-modal')).toContainText('East');
+  await page.keyboard.press('Escape');
+  await expect(preserve).toBeChecked();
+  await preserve.uncheck();
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+  await expect(preserve).toBeChecked();
+  await preserve.uncheck();
+  await switchWest(page);
+  await expect(preserve).toBeChecked();
+  expect(writes).toEqual([]);
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await preserve.uncheck();
+  await remove.evaluate(el => { el.click(); el.click(); });
+  await expect(page.locator('#system-dialog-modal')).toContainText('West');
+  await expect(page.locator('#system-dialog-confirm')).toBeInViewport();
+  await page.locator('#system-dialog-confirm').click();
+  await expect(remove).toBeEnabled();
+  await expect(preserve).toBeChecked();
+  expect(writes.map(url => new URL(url).pathname)).toEqual(['/api/terrariums/west']);
+  await page.route('**/api/terrariums/west', route => {
+    expect(route.request().postDataJSON()).toEqual({ preserveData: true });
+    return route.fulfill({ json: { removed: 'west', preservedData: true, default_terrarium: 'example-treebark',
+      terrariums: [{ id: 'example-treebark', name: 'East', has_camera: true, has_sensors: true }] } });
+  });
+  await remove.click();
+  await expect(page.locator('#system-dialog-confirm')).toHaveText('Remove from list');
+  await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#terrarium-logo-name')).toHaveText('East');
+  await expect(preserve).toBeChecked();
+  await expect(remove).toBeHidden();
+});
+
+test('video deletion retires on Back despite identical names; success loads the surviving clip', async ({ page }) => {
+  const writes = await twoEnclosures(page);
+  const filename = 'timelapse_2026-10-01.mp4';
+  await page.goto('/?tab=tab-settings&settings=timelapse-capture');
+  await expect(page.locator('#timelapse-player-card')).toBeVisible();
+  await switchWest(page);
+  const select = page.locator('#timelapse-video-select');
+  const remove = page.locator('#btn-delete-timelapse');
+  await select.selectOption(filename);
+  await remove.click();
+  await expect(page.locator('#system-dialog-modal')).toContainText('West');
+  await page.goBack();
+  await expect(page.locator('#terrarium-logo-name')).toHaveText('East');
+  await expect(page.locator('#system-dialog-modal')).toBeHidden();
+  expect(writes).toEqual([]);
+  await select.selectOption(filename);
+  await page.route('**/api/timelapse/videos/*', route => {
+    expect(route.request().postDataJSON()).toEqual({ version: 'saved-version' });
+    writes.push(route.request().url());
+    return route.fulfill({ json: { deleted: true, filename } });
+  });
+  await page.route('**/api/timelapse/videos?*', route => route.fulfill({ json: { videos: [
+    { filename: 'timelapse.mp4', videoUrl: '/saved-timelapse.mp4?remaining', size: 1024 }
+  ] } }));
+  await page.route('**/api/timelapse/render-status?*', route => route.fulfill({ json: {
+    status: 'idle', videoExists: true, videoUrl: '/saved-timelapse.mp4?remaining'
+  } }));
+  await remove.click();
+  await page.locator('#system-dialog-confirm').click();
+  await expect(select).toHaveValue('');
+  for (const id of ['watch', 'download']) await expect(page.locator(`#link-${id}-timelapse`)).toHaveAttribute('href', /remaining/);
+  await expect(page.locator('#timelapse-player')).toHaveAttribute('src', /remaining/);
+  expect(writes.map(url => new URL(url).searchParams.get('terrarium'))).toEqual(['example-treebark']);
+});
+
+test('invalid hidden range reopens and focuses the field; speed follows playback', async ({ page }) => {
+  const { mutations } = await setupGhostEditsFixture(page);
+  await page.goto('/?tab=tab-settings&settings=timelapse-capture');
+  await expect(page.locator('#timelapse-player-card')).toBeVisible();
+  const summary = page.locator('.timelapse-range > summary');
+  await summary.click();
+  const start = page.locator('#timelapse-start-date');
+  await start.fill('2026-10-04');
+  await page.locator('#timelapse-end-date').fill('2026-10-01');
+  await summary.click();
+  await page.locator('#btn-generate-timelapse').click();
+  await expect(start).toBeFocused();
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  expect(mutations.filter(m => m.path === '/api/timelapse/render')).toEqual([]);
+  await page.locator('#timelapse-player').evaluate(el => { el.playbackRate = 2; });
+  await expect(page.locator('.timelapse-speed-btn[data-speed="2"]')).toHaveAttribute('aria-pressed', 'true');
+});
 const storage = overrides => ({ target: 'scratch', stage: 'selection', reason: 'staging_limit', availableBytes: 3 * GiB,
   reserveBytes: GiB, requestedBytes: 5 * GiB, reservedBytes: 0, limitBytes: 4 * GiB, ...overrides });
 const VIEWPORTS = [

@@ -537,7 +537,7 @@ describe('features/core/timelapse-controls', () => {
     });
     cancelBtn.click();
     await vi.waitFor(() => {
-      expect(ports.showToast).toHaveBeenCalledWith('Timelapse generation cancelled.', 'info');
+      expect(ports.showToast).toHaveBeenCalledWith('Cancellation requested. Checking progress…', 'info');
       expect(ports.checkRenderStatus).toHaveBeenCalled();
     });
   });
