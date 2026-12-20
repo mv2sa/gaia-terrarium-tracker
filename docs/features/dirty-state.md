@@ -56,6 +56,19 @@ Loading markup is not a deletion of every assignment. Failed loads and stale res
 discard or rebaseline newer keeper edits. Current authoritative response publication remains
 generation- and context-guarded. Scan annotations do not become assignment authority.
 
+Bind a pending reload to its source node and the draft it started with. A new detection result may
+update probe availability, but may not undo a removal or reset another row's connection or purpose.
+Keep the rescan confirmation. During confirmation, disable only the controls owned by the assignment
+operation and restore their previous availability and focus after a failure.
+
+Before starting a cross-node move, verify that an eligible destination exists and the operation can
+proceed. Recheck at submission. Source removal and destination assignment are separate operations:
+show the monitoring gap and identify the unfinished step if the second operation fails. Never merge
+histories or repeat a confirmed removal as a side effect of retrying assignment.
+The keeper's tab retains the exact pending move request across Close and reload until its outcome
+is known. If tab storage is unavailable, stop before sending. Check the operation ID and node
+before accepting a receipt. A successful retry must use the same request and operation ID.
+
 ## Independent unfinished operations
 
 Draft protection and operation protection are separate. An unchanged editor can be clean while

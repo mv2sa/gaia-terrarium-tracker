@@ -13,9 +13,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 if __package__:
-    from .sensor_config import normalize_sensor_map
+    from .sensor_config import normalize_sensor_map, review_marker
 else:
-    from sensor_config import normalize_sensor_map
+    from sensor_config import normalize_sensor_map, review_marker
 
 
 class PiMapUnavailable(ValueError):
@@ -26,6 +26,10 @@ class PiMapMissing(PiMapUnavailable):
     """No previous map exists at this path."""
 
 
+class CalibrationReviewRequired(PiMapUnavailable):
+    """The keeper must reconcile every shared label against the current map."""
+
+
 def _digest(parts):
     return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
 
@@ -34,7 +38,7 @@ def _scope(probe):
     return probe["channel"], probe["terrarium"], probe["label"]
 
 
-def read_pi_map(path, *, strict=True):
+def read_pi_map(path, *, strict=True, include_reviews=False):
     """Read channel selection and its capture binding from the same map snapshot."""
     try:
         with open(path, encoding="utf-8") as handle:
@@ -64,10 +68,47 @@ def read_pi_map(path, *, strict=True):
                 raise PiMapUnavailable("Pi assignment binding unavailable.")
             return normalize_sensor_map(entries)
         probe["pi_map_binding"] = token if valid else _digest([stat.st_dev, stat.st_ino, scope])[:32]
+        try:
+            review = review_marker(raw, probe)
+        except ValueError as exc:
+            if strict:
+                raise PiMapUnavailable('Calibration review unavailable.') from exc
+            probe['requires_confirmation'] = True
+            continue
+        if review:
+            probe['_review'] = review
+    if include_reviews:
+        return probes, raw.get('calibration_reviews', {}) if isinstance(raw, dict) else {}
     return probes
 
 
-def save_pi_map(path, probes):
+def _check_calibration_review(current, probes, confirmation, purge):
+    if any(p.get('requires_confirmation') for p in probes):
+        raise CalibrationReviewRequired()
+    pending = [p for p in current if p.get('requires_confirmation')]
+    if not pending:
+        if confirmation is not None:
+            raise CalibrationReviewRequired()
+        return
+    # Require an explicit choice for each affected physical input. A normal
+    # map save, including a round trip of the GET response, cannot resolve it.
+    proposed = {p['channel']: p for p in probes}
+    if purge or len(proposed) != len(current):
+        raise CalibrationReviewRequired()
+    expected = []
+    for old in current:
+        new = proposed.get(old['channel'])
+        if not new or new['terrarium'] != old['terrarium']:
+            raise CalibrationReviewRequired()
+        if old.get('requires_confirmation'):
+            expected.append({**new, 'previous_label': old['label']})
+        elif new['label'] != old['label']:
+            raise CalibrationReviewRequired()
+    if not isinstance(confirmation, list) or json.dumps(confirmation, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise CalibrationReviewRequired()
+
+
+def save_pi_map(path, probes, *, confirmation=None, purge=None):
     """Keep a binding across unrelated edits and replace it on removal or reassignment."""
     directory = os.path.dirname(path)
     os.makedirs(directory, exist_ok=True)
@@ -75,9 +116,18 @@ def save_pi_map(path, probes):
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         try:
-            previous = {_scope(probe): probe["pi_map_binding"] for probe in read_pi_map(path)}
+            current, reviews = read_pi_map(path, include_reviews=True)
         except PiMapMissing:
-            previous = {}
+            current, reviews = [], {}
+        _check_calibration_review(current, probes, confirmation, purge)
+        previous = {_scope(p): p['pi_map_binding'] for p in current if not p.get('requires_confirmation')}
+        # A second edit can retire both confirmed assignments before the next
+        # capture. Retain the original and chosen labels even on an empty map;
+        # only a new reading carrying its own marker can supersede that cache.
+        for item in confirmation or []:
+            group = reviews.setdefault(item['terrarium'], {})
+            group.setdefault(item['previous_label'], uuid.uuid4().hex)
+            group[item['label']] = uuid.uuid4().hex
         bindings = {}
         for probe in probes:
             scope = _scope(probe)
@@ -86,7 +136,10 @@ def save_pi_map(path, probes):
         handle = open(temp, "x", encoding="utf-8")
         try:
             with handle:
-                json.dump({"probes": probes, "buzz_bindings": bindings}, handle, indent=2)
+                document = {"probes": probes, "buzz_bindings": bindings}
+                if reviews:
+                    document['calibration_reviews'] = reviews
+                json.dump(document, handle, indent=2)
             os.replace(temp, path)
         finally:
             Path(temp).unlink(missing_ok=True)
@@ -179,7 +232,7 @@ def buzz_scopes(conn, assignments, scopes, pi_map_path):
     # The outbox generation belongs to the logical probe. Each authority separately
     # selects the physical channel, which must match the binding made at capture.
     authority = {(row["terrarium_id"], row["label"]): row for row in assignments}
-    bindings = ({_scope(probe): probe["pi_map_binding"] for probe in read_pi_map(pi_map_path)}
+    bindings = ({_scope(probe): probe["pi_map_binding"] for probe in read_pi_map(pi_map_path) if not probe.get('requires_confirmation')}
                 if pi_map_path else {(row["channel"], row["terrarium_id"], row["label"]): None for row in scopes})
     result = []
     for scope, binding in bindings.items():

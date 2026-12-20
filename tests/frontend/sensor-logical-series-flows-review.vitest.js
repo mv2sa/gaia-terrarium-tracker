@@ -49,7 +49,7 @@ describe('logical sensor assignment flows', () => {
     setupSensorAssignment();
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); });
 
 
   it('focuses the primary confirm action upon transitioning from Edit to Review in Rename and Reassign', async () => {
@@ -168,13 +168,20 @@ describe('logical sensor assignment flows', () => {
   it('ignores an in-flight cross-node clearance response after reset and reinitialization', async () => {
     let resolveStaleClearance;
     const staleClearanceResponse = new Promise(resolve => { resolveStaleClearance = resolve; });
-    let mapReads = 0;
+    const requests = [];
+    let removed = false;
+    const destination = { node_id: 'stale-node', node_version: 'b'.repeat(64), probes: [], unresolved_operation: null };
     vi.stubGlobal('fetch', vi.fn((url, options = {}) => {
       const path = String(url);
-      if (path === '/api/sensors/map' && options.method === 'PUT') return response({ result: 'transition' });
+      if (path === '/api/terrariums') return response({ terrariums: appState.terrariumsRegistry });
+      if (path === '/api/sensors/map' && options.method === 'PUT') {
+        removed = true;
+        requests.push(JSON.parse(options.body));
+        return response({ result: 'transition', operation_id: requests.at(-1).operation_id });
+      }
       if (path === '/api/sensors/map') {
-        mapReads += 1;
-        if (mapReads === 1) return response(map(), true, 200, { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' });
+        requests.push('GET map');
+        if (!removed) return response([...map(), destination], true, 200, { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' });
         return staleClearanceResponse;
       }
       if (path === '/api/sensors/logical-series') return response(logical);
@@ -183,9 +190,15 @@ describe('logical sensor assignment flows', () => {
     }));
 
     await loadSensorAssignment();
-    await vi.waitFor(() => expect(document.querySelector('[data-assignment-action="move-cross-node"]')).not.toBeNull());
+    const picker = document.querySelector('[data-canary-role="node-select"]');
+    picker.value = picker.options[1].value;
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    await vi.waitFor(() => expect(document.querySelector('[data-assignment-action="move-cross-node"]')?.disabled).toBe(false));
+    document.querySelector('[data-assignment-action="manage-toggle"]').click();
     document.querySelector('[data-assignment-action="move-cross-node"]').click();
     await vi.waitFor(() => expect(document.body.textContent).toContain('Source removal saved'));
+    expect(requests).toEqual(['GET map', 'GET map', expect.objectContaining({ node_id: 'node-1', base_version: HASH,
+      intent: 'save', probes: [], history_policy: 'preserve', confirm_remove_all: true }), 'GET map']);
 
     const ctxB = { deps: { escapeHtml, showToast: vi.fn(), showConfirmDialog: vi.fn().mockResolvedValue(true), getActiveTerrarium: () => ({ has_sensors: true }), getTerrariumName: () => 'Primary' }, actions: {} };
     init(ctxB);
@@ -200,18 +213,21 @@ describe('logical sensor assignment flows', () => {
       return response({});
     }));
 
-    await loadSensorAssignment();
+    const auth = appState.auth;
+    appState.auth = { userId: 'different-keeper' };
+    try { await loadSensorAssignment(); } finally { appState.auth = auth; }
     await vi.waitFor(() => expect(document.body.textContent).toContain('Fresh Name'));
 
     resolveStaleClearance(await response([
       { node_id: 'node-1', node_version: HASH, probes: [], unresolved_operation: null },
-      { node_id: 'stale-node', node_version: HASH, probes: [], unresolved_operation: null }
+      destination
     ]));
     await flush();
 
     expect(document.body.textContent).toContain('Fresh Name');
     expect(document.body.textContent).not.toContain('stale-node');
     expect(document.body.textContent).not.toContain('Choose destination');
+    expect(document.querySelector('[data-assignment-role="crossnode-dest-node"]')).toBeNull();
   });
 
   it('completes Rename from Manage and restores the updated authoritative summary', async () => {

@@ -256,8 +256,23 @@ describe('shared Pi checklist feedback', () => {
       evidence_counts: { fresh: 0, stale: 1, unavailable: 1 } });
     expect(check({ a: stale, b: { temp_c: 25 } })).toMatchObject({ status: 'warning', check_state: 'partial', code: 'PI_LATEST_PARTIAL',
       evidence_counts: { fresh: 1, stale: 1, unknown: 0, invalid: 0, unavailable: 0 } });
+    for (const mode of ['live', 'cycling']) {
+      expect(check({ a: { temp_c: 0, timestamp: ISO_NOW }, b: { humidity_pct: 42 } }, { mode })).toMatchObject({
+        check_state: 'partial', evidence_counts: { fresh: 1, unknown: 1 }
+      });
+    }
     expect(check({ a: { temp_c: 24 }, b: { humidity_pct: '60', timestamp: ISO_NOW } })).toMatchObject({ check_state: 'partial', evidence_counts: { fresh: 1, unavailable: 1 } });
     expect(check({ a: [] })).toMatchObject({ code: 'PI_LATEST_MALFORMED' });
+  });
+
+  test.each(['timestamp', 'observed_at'])('Setup respects descriptor %s when a sibling has no clock', key => {
+    const service = createSetupService(setupDeps());
+    for (const mode of ['live', 'cycling', undefined]) {
+      const payload = latestPayload('v2', { a: { temp_c: 0 }, b: { humidity_pct: 45 } }, { mode });
+      payload.probe_series[0][key] = ISO_NOW;
+      expect(service.liveSensorFreshnessEvidenceFromPayload(payload)).toMatchObject(mode
+        ? { check_state: 'partial', evidence_counts: { fresh: 1, unknown: 1 } } : { check_state: 'fresh' });
+    }
   });
 
   test('v2 ignores readings outside descriptors and flags duplicate descriptors or missing members', () => {

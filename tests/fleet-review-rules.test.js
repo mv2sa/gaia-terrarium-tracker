@@ -242,6 +242,19 @@ test('Buzz ownership suppresses telemetry fallback but not basking matching', as
   input.buzzFullyCovering = false;
   expect((await rules.evaluateEnclosureTriage(input)).items.some(item => item.issue_type === 'sensor_source_unavailable')).toBe(true);
 });
+test.each(['live', 'cycling'].flatMap(mode => ['reading', 'timestamp', 'observed_at'].map(key => [mode, key])))('fleet review does not lend the %s clock (%s) to an undated sibling', async (mode, key) => {
+  const input = fixture({ labels: ['canopy', 'floor'] });
+  const latest = input.latestSensors;
+  latest.mode = mode;
+  const [first, second] = latest.probe_series;
+  latest.readings = { [first.series_id]: { temp_c: 24 }, [second.series_id]: { humidity_pct: 43 } };
+  if (key === 'reading') latest.readings[first.series_id].timestamp = latest.timestamp;
+  else first[key] = latest.timestamp;
+  expect(rules.evaluateLatestSensorFreshness(latest, { nowMs: NOW })).toMatchObject({ liveStatus: 'stale', staleProbeCount: 1 });
+  const result = await rules.evaluateEnclosureTriage(input);
+  expect(result.conditionStates[`ka04:t:sensor_stale:${second.recorded_label}`]).toBe('active');
+  expect(result.conditionStates[`ka04:t:sensor_stale:${first.recorded_label}`]).toBe('resolved');
+});
 test('stale sensor, ambiguous probe and camera fault copy', async () => {
   const input = fixture({ labels: ['p', 'p'], baseline: { baskingProbes: [{ terrarium: 't', label: 'p' }] } });
   input.buzzActive = true;

@@ -200,6 +200,43 @@ describe('current logical series browser routes & service', () => {
     expect(res.status).toBe(503);
   });
 
+  const destination = { channel: 1, terrarium: 'ambient', name: 'Room', purpose: 'Room air' };
+  test.each([
+    ['assign', 'assign', { destination }],
+    ['reassign', 'reassign', { source: { terrarium: 'terra', label: 'Canopy' }, destination, confirm_remove_all: true }],
+    ['move/destination', 'moveDestination', { series_id: `series-${uuid}`, channel: 1, terrarium: 'ambient' }]
+  ])('%s provisions the reference zone only after fleet admission, before the mutation', async (path, method, fields) => {
+    const order = [];
+    const other = { node_id: 'node-b', node_version: 'b'.repeat(64), probes: [], unresolved_operation: { operation_id: 'competing', phase: 'requested' } };
+    const mutation = jest.fn(() => { order.push(method); return { operation_id: uuid, result: 'transition' }; });
+    const domain = {
+      listNodeMaps() {
+        order.push('fleet');
+        return [{ node_id: 'node-a', node_version: hash, probes: [{ channel: 0, terrarium: 'terra', label: 'Canopy' }] }, other];
+      },
+      [method]: mutation
+    };
+    const service = createSensorAssignmentBrowserService({
+      withAssignmentRequest: fn => fn(domain), controlsEnabled: true, referenceZoneId: 'ambient',
+      validateTerrarium: id => id === 'terra',
+      ensureReferenceZone: () => order.push('reference'), audit: () => order.push('audit')
+    });
+    const instance = app(service, 'v10', true);
+    const payload = { operation_id: uuid, node_id: 'node-a', base_version: hash, ...fields };
+    const submit = () => request(instance).post(`/api/sensors/${path}`).send(payload);
+    const denied = await submit();
+    expect(denied.status).toBe(409);
+    expect(denied.body).toEqual({ code: 'SENSOR_ASSIGNMENT_OPERATION_CONFLICT' });
+    expect(order).toEqual(['fleet']);
+    expect(mutation).not.toHaveBeenCalled();
+    other.unresolved_operation = null;
+    const admitted = await submit();
+    expect(admitted.status).toBe(201);
+    expect(admitted.body).toEqual({ operation_id: uuid, result: 'transition' });
+    expect(order).toEqual(['fleet', 'fleet', 'reference', method, 'audit']);
+    expect(mutation).toHaveBeenCalledWith(payload);
+  });
+
   test('validates assign, reassign, move, and rename inputs and handles validator branches and unavailable domain methods', async () => {
     let ensuredRef = 0;
     const mockValidator = jest.fn(id => {
@@ -213,8 +250,8 @@ describe('current logical series browser routes & service', () => {
       releaseMaintenance: jest.fn()
     };
 
-    // An empty domain object with no logical methods
-    const emptyDomain = {};
+    // An admitted node without logical mutation methods must not provision a zone.
+    const emptyDomain = { listNodeMaps: () => [{ node_id: 'node', node_version: hash, probes: [] }] };
     const service = createSensorAssignmentBrowserService({
       withAssignmentRequest: jest.fn(fn => fn(emptyDomain, authorityService)),
       withAssignmentReadOnlyRequest: jest.fn(fn => fn(emptyDomain, authorityService)),
@@ -252,9 +289,9 @@ describe('current logical series browser routes & service', () => {
     res = await request(instance).post('/api/sensors/assign').send({ destination: { terrarium: 'unknown' } });
     expect(res.status).toBe(400);
 
-    res = await request(instance).post('/api/sensors/assign').send({ destination: { terrarium: 'ref-zone' } });
+    res = await request(instance).post('/api/sensors/assign').send({ node_id: 'node', destination: { terrarium: 'ref-zone' } });
     expect(res.status).toBe(503);
-    expect(ensuredRef).toBe(1);
+    expect(ensuredRef).toBe(0);
 
     // 3. Reassign invalid inputs, terrarium checks, ensureReferenceZone, and missing method
     res = await request(instance).post('/api/sensors/reassign').send('invalid');
@@ -272,9 +309,9 @@ describe('current logical series browser routes & service', () => {
     res = await request(instance).post('/api/sensors/reassign').send({ destination: { terrarium: 'unknown' } });
     expect(res.status).toBe(400);
 
-    res = await request(instance).post('/api/sensors/reassign').send({ destination: { terrarium: 'ref-zone' } });
+    res = await request(instance).post('/api/sensors/reassign').send({ node_id: 'node', destination: { terrarium: 'ref-zone' } });
     expect(res.status).toBe(503);
-    expect(ensuredRef).toBe(2);
+    expect(ensuredRef).toBe(0);
 
     // 4. Move destination invalid inputs, terrarium checks, ensureReferenceZone, and missing method
     res = await request(instance).post('/api/sensors/move/destination').send('invalid');
@@ -289,9 +326,9 @@ describe('current logical series browser routes & service', () => {
     res = await request(instance).post('/api/sensors/move/destination').send({ terrarium: 'unknown' });
     expect(res.status).toBe(400);
 
-    res = await request(instance).post('/api/sensors/move/destination').send({ terrarium: 'ref-zone' });
+    res = await request(instance).post('/api/sensors/move/destination').send({ node_id: 'node', terrarium: 'ref-zone' });
     expect(res.status).toBe(503);
-    expect(ensuredRef).toBe(3);
+    expect(ensuredRef).toBe(0);
 
     // 5. Route 404 status mapping
     const notFoundDomain = {
@@ -557,6 +594,7 @@ describe('current logical series browser routes & service', () => {
       },
       withLogicalImportMaintenance: (_metadata, callback) => callback(),
       withAssignmentRequest: fn => fn({
+        listNodeMaps: () => [{ node_id: 'node-a', node_version: hash, probes: [{ channel: 0, terrarium: 'terra', label: 'temp' }] }],
         renameLogicalSeries: () => ({ result: 'renamed' }),
         reassign: () => ({ result: 'transition' }),
         assign: () => ({ result: 'transition' }),

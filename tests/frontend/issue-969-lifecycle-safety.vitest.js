@@ -28,6 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   stop?.(); stop = null;
   endSensorOperation('same-operation'); endSensorOperation('same-operation');
+  sessionStorage.clear();
   registerUnloadGuard('settings-unsaved', () => false);
   vi.unstubAllGlobals(); vi.restoreAllMocks();
   document.body.innerHTML = '';
@@ -214,20 +215,57 @@ it('a failed old logical reconciliation cannot erase a newer context draft', asy
   expect(sensorsState.assignmentMaps).toBeNull();
 });
 
-it('cross-node removal stays protected after reset and cannot revive its old view', async () => {
-  const removal = deferred();
+async function startDeferredMove(phase) {
+  const reply = deferred();
+  const destination = { node_id: 'node-destination', node_version: 'b'.repeat(64), probes: [], unresolved_operation: null };
+  const requests = [];
+  let removed = false;
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
-    if (options.method === 'PUT') return { ok: true, json: () => removal.promise };
-    if (String(url).endsWith('/map')) return response(map, { 'X-Sensor-Logical-Series': 'unavailable' });
+    const path = String(url);
+    if (path === '/api/terrariums') return response({ terrariums: appState.terrariumsRegistry });
+    if (path.includes('/map?operation_id=')) return response({ operation_id: path.split('=')[1], node_id: 'node-synthetic', phase: 'committed' });
+    if (path.endsWith('/move/destination')) {
+      requests.push({ path, method: options.method, body: JSON.parse(options.body) });
+      return { ok: true, json: () => reply.promise };
+    }
+    if (path.endsWith('/map') && options.method === 'PUT') {
+      expect(options.headers['X-Sensor-Move-Source']).toBe('synthetic');
+      requests.push({ path, method: options.method, body: JSON.parse(options.body) });
+      if (phase === 'removal') return { ok: true, json: () => reply.promise };
+      removed = true;
+      return response({ result: 'transition' });
+    }
+    if (path.endsWith('/map')) {
+      requests.push('GET map');
+      const source = removed ? { ...map[0], probes: [], node_version: 'c'.repeat(64) } : map[0];
+      return response([source, destination], { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' });
+    }
+    if (path.includes('/logical-series')) return response(projection);
     return response({ channels: [] });
   }));
   await loadSensorAssignment(); await settle();
+  const selector = document.querySelector('[data-canary-role="node-select"]');
+  selector.value = Array.from(selector.options).find(option => sensorsState.summary.nodeId(option.value) === 'node-synthetic').value;
+  selector.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(sensorsState.assignmentSelectedNodeId).toBe('node-synthetic');
   const controller = await crossNodeController();
   const moving = controller.startMove({ terrarium: 'synthetic', label: 'recorded' }, 'node-synthetic');
-  await settle();
+  await vi.waitFor(() => expect(requests[2]?.method).toBe('PUT'));
+  expect(requests.slice(0, 3)).toEqual(['GET map', 'GET map', {
+    path: '/api/sensors/map', method: 'PUT', body: {
+      operation_id: expect.any(String), node_id: 'node-synthetic', base_version: version, intent: 'save',
+      history_policy: 'preserve', probes: [], reset_scopes: [], confirm_remove_all: true
+    }
+  }]);
+  return { reply, moving, controller, requests };
+}
+
+it('cross-node removal stays protected after reset and cannot revive its old view', async () => {
+  const { reply, moving, controller, requests } = await startDeferredMove('removal');
   newContextDraft();
   const protectedAfterReset = blockingReasons().includes('sensor-operation');
-  removal.resolve({}); await moving;
+  reply.resolve({ result: 'transition' }); await moving;
+  expect(requests).toHaveLength(3);
   const retained = document.getElementById('retained-context-draft')?.value;
   controller.reset();
   expect(protectedAfterReset).toBe(true);
@@ -301,24 +339,24 @@ it('legacy publication rechecks context after a delayed UI import', async () => 
 });
 
 it('cross-node destination body reads stay protected after resetting the controller', async () => {
-  const body = deferred(); let removed = false;
-  const cleared = [{ ...map[0], probes: [] }, { ...map[0], node_id: 'node-destination', probes: [] }];
-  vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
-    const path = String(url);
-    if (path.endsWith('/move/destination')) return { ok: true, json: () => body.promise };
-    if (options.method === 'PUT') { removed = true; return response({}); }
-    if (path.endsWith('/map')) return response(removed ? cleared : map, { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' });
-    if (path.includes('/logical-series')) return response(projection);
-    return response({ channels: [] });
-  }));
-  await loadSensorAssignment(); await settle();
-  const controller = await crossNodeController();
-  await controller.startMove({ terrarium: 'synthetic', label: 'recorded' }, 'node-synthetic');
+  const { reply, moving, controller, requests } = await startDeferredMove('destination');
+  await moving;
+  expect(document.querySelector('[data-assignment-role="crossnode-dest-node"]').value).toBe('node-destination');
   await controller.openDestinationReview();
-  const adding = controller.confirmDestinationAdd(); await settle();
+  const adding = controller.confirmDestinationAdd();
+  await vi.waitFor(() => expect(requests[6]?.method).toBe('POST'));
+  // Clearance, destination review and final confirmation each require a fresh fleet read.
+  expect(requests.slice(3)).toEqual(['GET map', 'GET map', 'GET map', {
+    path: '/api/sensors/move/destination', method: 'POST', body: {
+      operation_id: expect.any(String), node_id: 'node-destination', base_version: 'b'.repeat(64),
+      series_id: 'series-synthetic', channel: 0, terrarium: 'synthetic'
+    }
+  }]);
+  expect(requests[6].body.operation_id).not.toBe(requests[2].body.operation_id);
   newContextDraft();
   const protectedAfterReset = blockingReasons().includes('sensor-operation');
-  body.resolve({}); await adding;
+  reply.resolve({ result: 'transition' }); await adding;
+  expect(requests).toHaveLength(7);
   expect(protectedAfterReset).toBe(true);
   expect(document.getElementById('retained-context-draft')?.value).toBe('Newer genuine draft');
   expect(blockingReasons()).not.toContain('sensor-operation');

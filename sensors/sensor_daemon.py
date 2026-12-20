@@ -815,6 +815,8 @@ def main():
                     except Exception as e:
                         logging.error(f"Failed to read {terrarium} probe '{label}' (channel {ch}): {e}")
                         readings[label] = {"temp_c": None, "humidity_pct": None}
+                    if entry.get('_review'):
+                        readings[label]['_review'] = entry['_review']
                 if readings:
                     last_read_timestamps[terrarium] = now_iso
                     LAST_READ_TIMESTAMPS[terrarium] = now_iso

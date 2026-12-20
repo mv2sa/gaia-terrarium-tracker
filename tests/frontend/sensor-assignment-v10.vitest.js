@@ -295,6 +295,27 @@ describe('V10 summary controllers', () => {
     expect(open).toBeNull();
   });
 
+  it('keeps legacy calibration holds visible without disabling detection for other probes', async () => {
+    document.body.innerHTML = '<div id="sensor-assignment-body"></div><div id="sensor-assignment-actions"><button id="btn-save-sensor-map"></button></div>';
+    const host = { escapeHtml, toast: vi.fn(), confirm: vi.fn(), markClean: vi.fn() };
+    const legacy = createLegacySensorAssignment(host);
+    const channels = [0, 1, 2].map(channel => ({ channel, terrarium: 'primary', label: channel ? 'Shared' : 'Cool',
+      requires_confirmation: channel !== 0, detected: true }));
+    legacy.render({ channels }); legacy.refreshDetection(channels);
+    expect(document.querySelector('[role="alert"]').textContent).toMatch(/verify.*calibration/i);
+    const rows = [...document.querySelectorAll('.sensor-probe-row')];
+    expect(rows[0].textContent).toContain('Live');
+    for (const row of rows.slice(1)) {
+      expect(row.textContent).toContain('Monitoring paused');
+      expect(row.textContent).not.toContain('Live');
+    }
+    vi.stubGlobal('fetch', vi.fn()); await legacy.save(); await legacy.remove(1);
+    expect(fetch).not.toHaveBeenCalled(); expect(host.confirm).not.toHaveBeenCalled();
+    expect(document.getElementById('btn-save-sensor-map').disabled).toBe(true);
+    legacy.render({ channels: [channels[0]] });
+    expect(document.getElementById('btn-save-sensor-map').disabled).toBe(false);
+  });
+
   it('covers legacy empty/render/save/remove and failure behavior through the extracted controller', async () => {
     document.body.innerHTML = '<div id="sensor-assignment-body"></div><div id="sensor-assignment-actions"></div><button id="btn-save-sensor-map"></button>';
     const toast = vi.fn();

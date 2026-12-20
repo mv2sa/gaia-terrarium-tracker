@@ -234,7 +234,6 @@ export async function crossNodeController() {
       beginOperation: beginSensorOperation,
       endOperation: endSensorOperation,
       assignmentApi,
-      setMaps: data => { sensorsState.assignmentMaps = data; },
       setView: view => { sensorsState.assignmentView = view; },
       captureFocus: captureAssignmentFocus,
       restoreFocus: restoreAssignmentFocus,
@@ -386,6 +385,15 @@ function extractPurposeActionDraft() {
   return null;
 }
 
+function connectionSnapshot(rows) {
+  return rows.filter(row => !row.removed).map(({ channel, terrarium, label }) => ({ channel, terrarium, label }))
+    .sort((a, b) => a.channel - b.channel);
+}
+
+export function markAuthoritativeConnectionsClean(probes) {
+  appState.settingsDirtyTrackers?.sensorAssignment?.markClean(connectionSnapshot(probes));
+}
+
 function sensorAssignmentDirtySnapshot() {
   if (sensorsState.assignmentLoading) {
     return getCleanSettingsSnapshot('sensorAssignment') ?? (sensorsState.assignmentV8Active ? [] : undefined);
@@ -393,12 +401,8 @@ function sensorAssignmentDirtySnapshot() {
   if (!sensorsState.assignmentV8Active) return undefined;
   if (sensorsState.assignmentView === 'crossnode') return { __sensorAssignmentCrossNodeInProgress: true };
 
-  const rows = sensorsState.assignmentView === 'editor-draft'
-    ? sensorsState.assignmentDraftRows.filter(row => !row.removed)
-    : sensorsState.assignmentView === 'editor'
-      ? readDraftRowsFromDom()
-      : (sensorsState.assignmentDraftRows?.length ? sensorsState.assignmentDraftRows : readDraftRowsFromDom());
-  const canonicalRows = rows.map(r => ({ channel: r.channel, terrarium: r.terrarium, label: r.label })).sort((a, b) => a.channel - b.channel);
+  const rows = sensorsState.assignmentView === 'editor' ? readDraftRowsFromDom() : sensorsState.assignmentDraftRows;
+  const canonicalRows = connectionSnapshot(rows);
 
   let actionDraft = null;
   if (sensorsState.assignmentView === 'logical-action') {
@@ -413,11 +417,31 @@ function sensorAssignmentDirtySnapshot() {
   return canonicalRows;
 }
 
-export function assignmentApi() {
-  const request = (url, body, method = 'POST') =>
-    fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+// A request can outlive the editor and the page. Keep the exact submitted
+// intent in this keeper's tab until a definitive response or durable receipt.
+export function moveReceipt() {
+  const key = `sensor.move.${appState.auth?.userId ?? 'local'}`;
   return {
+    read() {
+      try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+    },
+    save({ sourceNodeId, scope }, request, connecting = false) {
+      try { sessionStorage.setItem(key, JSON.stringify({ sourceNodeId, scope, request, connecting })); }
+      catch { throw new Error('Enable tab storage before moving a sensor. No request was sent.'); }
+    },
+    clear(id) {
+      if (this.read()?.request.operation_id === id) sessionStorage.removeItem(key);
+    }
+  };
+}
+
+export function assignmentApi() {
+  const request = (url, body, method = 'POST', headers = {}) =>
+    fetch(url, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  return {
+    fetchRegistry: () => fetch('/api/terrariums', { cache: 'no-store' }),
     fetchMap: () => fetch('/api/sensors/map'),
+    fetchOperation: id => fetch(`/api/sensors/map?operation_id=${encodeURIComponent(id)}`, { cache: 'no-store' }),
     fetchScan: () => fetch('/api/sensors/scan'),
     fetchLogicalSeries: (format = 'v1') => fetch(`/api/sensors/logical-series${format === 'v2' ? '?format=v2' : ''}`),
     renameSeries: (id, body) => request(`/api/sensors/logical-series/${encodeURIComponent(id)}/rename`, body),
@@ -425,7 +449,9 @@ export function assignmentApi() {
     reassignSeries: body => request('/api/sensors/reassign', body),
     assignSeries: body => request('/api/sensors/assign', body),
     moveDestination: body => request('/api/sensors/move/destination', body),
-    saveMap: body => request('/api/sensors/map', body, 'PUT'),
+    saveMap: (body, moveSource, seriesId) => request('/api/sensors/map', body, 'PUT', moveSource ? {
+      'X-Sensor-Move-Source': moveSource, 'X-Sensor-Move-Series': seriesId
+    } : {}),
     cancelOperation: operationId => request('/api/sensors/map/cancel', { operation_id: operationId }),
     ...(dep('sensorAssignmentApi') || {})
   };

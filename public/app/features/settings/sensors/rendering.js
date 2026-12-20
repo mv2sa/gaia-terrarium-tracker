@@ -1,6 +1,6 @@
 import { appState } from '../../../app-state.js';
 import * as sensorAssignment from '../../../domain/sensor-assignment.js';
-import { markSettingsFormClean } from '../state.js';
+import { isSettingsFormDirty, markSettingsFormClean } from '../state.js';
 import {
   sensorsState,
   escapeHtml,
@@ -17,11 +17,6 @@ function capabilityState() {
   return sensorsState.assignmentProjectionState === 'invalid' ? 'malformed' : sensorsState.assignmentProjectionState;
 }
 
-function readSummaryDraftRows() {
-  const removed = new Set(sensorsState.assignmentDraftRows.filter(row => row.removed).map(row => row.seriesId));
-  return sensorsState.summary.draftRows(document.getElementById('sensor-assignment-body')).filter(row => !removed.has(row.seriesId));
-}
-
 const summaryState = draft => ({
   draft,
   logicalMode: sensorsState.assignmentLogicalSeriesAvailable,
@@ -33,6 +28,11 @@ const summaryState = draft => ({
 });
 
 export function renderSummary({ markClean = false } = {}) {
+  if (sensorsState.assignmentProjectionUnavailable) return;
+  if (!markClean && (sensorsState.assignmentDraftRows.length || isSettingsFormDirty('sensorAssignment'))) {
+    renderEditorFromDraft();
+    return;
+  }
   const body = document.getElementById('sensor-assignment-body');
   const viewModel = currentAssignmentViewModel();
   if (!body) return;
@@ -76,6 +76,7 @@ export function renderAssignmentFull() {
   const focused = captureAssignmentFocus();
 
   if (sensorsState.assignmentProjectionUnavailable) {
+    sensorsState.assignmentView = 'projection-unavailable';
     body.innerHTML = '<div class="sensor-canary-panel" role="alert"><p class="section-desc">The saved request could not be confirmed. Retry before making another change.</p><button type="button" class="btn secondary" data-canary-action="retry-projection">Retry</button></div>';
   } else {
     const viewModel = currentAssignmentViewModel();
@@ -109,6 +110,7 @@ export function renderAssignmentFull() {
 }
 
 export function renderEditorFromDraft() {
+  if (sensorsState.assignmentProjectionUnavailable) return;
   const body = document.getElementById('sensor-assignment-body');
   if (!body) return;
   const viewModel = currentAssignmentViewModel();
@@ -117,7 +119,8 @@ export function renderEditorFromDraft() {
     return;
   }
   if (sensorsState.assignmentCapabilities?.logicalSeriesAvailable && sensorsState.assignmentProjectionState === 'ready') {
-    if (!sensorsState.assignmentDraftRows.length) sensorsState.assignmentDraftRows = readSummaryDraftRows();
+    // An empty draft explicitly removes all keeper-managed rows. The previous
+    // summary may still contain series that disappeared during a rebase.
     renderSummaryDraft();
     return;
   }
@@ -133,7 +136,7 @@ export function renderEditorFromDraft() {
 }
 
 export function refreshAssignmentDetectionAnnotations() {
-  if (sensorsState.assignmentView !== 'editor') return;
+  if (sensorsState.assignmentProjectionUnavailable || !['editor', 'editor-draft'].includes(sensorsState.assignmentView)) return;
   const viewModel = currentAssignmentViewModel();
   if (!viewModel.available || viewModel.pending) return;
   if (sensorsState.assignmentCapabilities?.logicalSeriesAvailable && sensorsState.assignmentProjectionState === 'ready') {
@@ -142,8 +145,7 @@ export function refreshAssignmentDetectionAnnotations() {
   }
   const body = document.getElementById('sensor-assignment-body');
   if (!body) return;
-  const detectionByChannel = {};
-  viewModel.probeRows.forEach(row => { detectionByChannel[row.channel] = row.detected; });
+  const detectionByChannel = viewModel.detectionByChannel;
 
   body.querySelectorAll('.sensor-assignment-editor-row').forEach(row => {
     const channelSelect = row.querySelector('[data-assignment-field="channel"]');
@@ -153,7 +155,7 @@ export function refreshAssignmentDetectionAnnotations() {
     const badgeHtml = detected === null ? '' : `<span class="setup-check-badge ${detected ? 'ok">Live' : 'warning">Not detected'}</span>`;
     if (badgeHtml) {
       if (badge) badge.outerHTML = badgeHtml;
-      else channelSelect?.insertAdjacentHTML('afterend', badgeHtml);
+      else row.querySelector('.sensor-assignment-status')?.insertAdjacentHTML('beforeend', badgeHtml);
     } else if (badge) {
       badge.remove();
     }

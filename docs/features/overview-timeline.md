@@ -34,23 +34,31 @@ states rather than fabricating freshness or claiming the resident was sighted.
 
 The Pi sensor cache payload exposes `mode: 'live' | 'cycling'` alongside `timestamp`, `heater_active`,
 `probes`, and `computed`. `timestamp` marks the instant of the last real hardware read. A missing
-`mode` field is treated as not-live for backwards compatibility.
+`mode` field is treated as not-live for backwards compatibility. In these legacy samples, a
+probe may override the shared acquisition time. An explicit blank or invalid time never falls
+back to the shared time. A missing reading has no capture time. When a live or cycling feed uses
+individual timestamps (on readings or the descriptor's `timestamp` or `observed_at`), a probe
+without its own time stays offline. Overview, diagnostic reports,
+Setup and Fleet Review use the same rule. A failed read with neither temperature nor humidity has
+no capture time, even if the feed has one. A finite zero or either metric alone is a measurement.
 
 - **Caching and coalescing:** `services.sensors.fetchLatest` wraps latest-reading fetches in an
   in-memory TTL cache (~30s default) keyed by `(terrariumParam, format)` so concurrent requests coalesce.
   Only successful results are cached; errors fail closed and are never cached.
-- **Live basis resolution:** The `sensorChannel` evaluates `live_basis` strictly:
-  - `'cycling'` when `mode === 'cycling'`.
+- **Live basis resolution:** Evaluate `live_basis` for the channel and separately for each probe.
+  A sibling's recent reading cannot make a stale or undated probe current. Check the timestamp
+  before classifying the sensor mode:
+  - `'offline'` for stale (>30m), unknown or invalid timestamps, including in cycling mode.
+  - else `'cycling'` when `mode === 'cycling'`.
   - else `'live'` when fresh within ~2 minutes (120,000 ms) and `mode === 'live'`.
-  - else `'logged'` when fresh within the 30-minute `maxAge` (1,800,000 ms).
-  - else `'offline'` (including stale >30m, unknown, or invalid timestamps).
+  - else `'logged'` within the 30-minute `maxAge` (1,800,000 ms).
 - **Status copy:** The Overview UI renders status copy per probe and selected reading:
   - Live probe: `Live probe · <time>`
   - Cycling probe: `Sensor cycling · last reading <time>`
   - Logged probe: `Last probe reading · <time>`
   - Offline sensors: `Sensors offline · last reading <time>`
 - **Cycling readings stay mean-eligible:** during the dry-down window the marker preserves the last
-  VALID pre-heater readings; they are shown per probe and remain eligible for the selected-probe mean
+  valid pre-heater readings; they are shown per probe and remain eligible for the selected-probe mean while fresh
   (they are not treated as heater-contaminated), while the status copy still reads `Sensor cycling`.
   `heater_active` only excludes readings actually captured while the heater was energized.
 - **Active tab polling:** While `tab-overview` is active, a 60-second background refresh polls

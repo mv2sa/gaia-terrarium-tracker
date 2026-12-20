@@ -133,6 +133,112 @@ async function openSensorAssignmentSection(page) {
 
 test.describe('Sensor Assignment Runtime Evidence', () => {
   for (const viewport of VIEWPORTS) {
+    test(`Shared label pauses only affected probes (${viewport.name})`, async ({}, testInfo) => {
+      const browser = await chromium.launch();
+      seedSmokeWorkspace();
+      const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL || process.env.SMOKE_BASE_URL, viewport });
+      await stubExternalAssets(context);
+      const page = await context.newPage();
+      const channels = ['Floor', 'Floor (ch2)', 'Floor (ch2)'].map((label, channel) => ({
+        channel, label, terrarium: smokeTerrarium.id, detected: true, requires_confirmation: channel > 0
+      }));
+      const writes = [];
+      await context.route(/\/api\/sensors\/(map|scan)(?:\?.*)?$/, route => {
+        if (route.request().method() !== 'GET') writes.push(route.request().method());
+        return route.fulfill({ json: route.request().url().includes('/scan') ? { channels } : { probes: channels } });
+      });
+      try {
+        await page.goto('/', { waitUntil: 'networkidle' });
+        await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+        await openSensorAssignmentSection(page);
+        const card = page.locator('#sensor-assignment-section');
+        await expect(card.locator('[data-calibration-hold]')).toContainText('Verify their labels and calibration');
+        const rows = card.locator('.sensor-probe-row');
+        await expect(rows.first()).toContainText('Live');
+        for (const channel of [1, 2]) {
+          await expect(rows.nth(channel)).toContainText('Monitoring paused');
+          await expect(rows.nth(channel)).not.toContainText('Live');
+        }
+        await expect(card.locator('#btn-save-sensor-map')).toBeDisabled();
+        expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await card.screenshot({ path: testInfo.outputPath(`label-review-${viewport.name}.png`), animations: 'disabled' });
+        expect(writes).toEqual([]);
+      } finally { await context.close(); await browser.close(); }
+    });
+
+    test(`Map save locks only the review and restores Back and focus on failure (${viewport.name})`, async ({}, testInfo) => {
+      const browser = await chromium.launch();
+      seedSmokeWorkspace();
+      const context = await browser.newContext({ baseURL: testInfo?.project?.use?.baseURL || process.env.SMOKE_BASE_URL, viewport });
+      await stubExternalAssets(context);
+      const page = await context.newPage();
+      const failures = [];
+      page.on('pageerror', error => failures.push(error.message));
+      let release;
+      const waiting = new Promise(resolve => { release = resolve; });
+      const saves = [];
+      const probes = [{ channel: 0, terrarium: smokeTerrarium.id, label: 'Canopy' }];
+      await context.route(/\/api\/sensors\/map(?:\?.*)?$/, async route => {
+        if (route.request().method() === 'PUT') {
+          saves.push(route.request().postDataJSON());
+          if (saves.length === 1) {
+            await waiting;
+            await route.fulfill({ status: 503, json: { error: 'Request unavailable' } });
+            return;
+          }
+          probes[0].channel = saves[1].probes[0].channel;
+          await route.fulfill({ status: 201, json: { result: 'transition' } });
+          return;
+        }
+        await route.fulfill({ status: 200, headers: { 'X-Sensor-Logical-Series': 'unavailable', 'X-Sensor-Assignment-Controls': 'enabled' },
+          json: [{ node_id: 'north', node_version: NODE_VERSION, probes, unresolved_operation: null }] });
+      });
+      await context.route(/\/api\/sensors\/history\/exists/, route => route.fulfill({ json: { probes: [] } }));
+      await context.route(/\/api\/sensors\/scan/, route => route.fulfill({ json: { channels: [{ channel: 4, detected: true }] } }));
+      const unaffected = async () => {
+        await expect(page.locator('#date-select')).toBeEnabled();
+        await expect(page.locator('#file-input')).toBeEnabled();
+      };
+      try {
+        await page.goto('/', { waitUntil: 'networkidle' });
+        await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+        await openSensorAssignmentSection(page);
+        const section = page.locator('#sensor-assignment-section');
+        const button = action => section.locator(`[data-assignment-action="${action}"]`);
+        const channel = section.locator('[data-assignment-field="channel"]');
+        await channel.selectOption('4');
+        await button('rescan').click();
+        await expect(page.locator('#system-dialog-message')).toContainText('Your edits are kept.');
+        await page.locator('#system-dialog-confirm').click();
+        await expect(channel).toHaveValue('4');
+        await expect(section.locator('.sensor-assignment-status')).toHaveText('Live');
+        await button('review-save').click();
+        const confirm = button('confirm-save');
+        await confirm.click();
+        await expect(confirm).toHaveText('Saving…');
+        await expect(button('review-back')).toBeDisabled();
+        await unaffected();
+        release();
+        await expect(confirm).toBeEnabled();
+        await expect(confirm).toBeFocused();
+        await expect(button('review-back')).toBeEnabled();
+        await unaffected();
+        await button('review-back').click();
+        await expect(channel).toHaveValue('4');
+        await button('review-save').click();
+        await confirm.click();
+        await expect(channel).toHaveValue('4');
+        await unaffected();
+        expect(saves).toHaveLength(2);
+        expect(saves[1].probes).toEqual([{ channel: 4, terrarium: smokeTerrarium.id, label: 'Canopy' }]);
+        expect(failures).toEqual([]);
+      } finally {
+        release();
+        await context.close();
+        await browser.close();
+      }
+    });
+
     test(`V8 map with exact headers proves persistent visible Channel/Terrarium/Label labels and invalid-label first focus (${viewport.name})`, async ({}, testInfo) => {
       const chromiumPath = chromium.executablePath();
       if (!fs.existsSync(chromiumPath)) {
@@ -522,6 +628,15 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
         await expect(reassignBtn).toBeVisible();
         await expect(changeConnBtn).toBeVisible();
         await expect(moveBtn).toBeVisible();
+        await expect(moveBtn).toBeDisabled();
+        await changeConnBtn.focus();
+        await page.keyboard.press('ArrowDown');
+        await expect(moveBtn).toBeFocused();
+        await expect(moveBtn).toHaveAccessibleDescription(/free channel/);
+        await page.keyboard.press('Enter');
+        await expect(moveBtn).toBeFocused();
+        const connections = row.locator('.sensor-manage-group').filter({ has: page.locator('[data-assignment-action="move-cross-node"]') });
+        await connections.screenshot({ path: testInfo.outputPath(`move-unavailable-${viewport.name}.png`), animations: 'disabled' });
         await expect(removeBtn).toBeVisible();
 
         // Regression: open Rename and click Back -> ensure state preservation and no mutations
@@ -584,6 +699,76 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
         await context.close();
         if (browser) await browser.close();
       }
+    });
+
+    test(`Cancel remains scoped to the pending move across Close and reload (${viewport.name})`, async ({}, testInfo) => {
+      const browser = await chromium.launch();
+      seedSmokeWorkspace();
+      const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL || process.env.SMOKE_BASE_URL, viewport });
+      await stubExternalAssets(context);
+      const page = await context.newPage();
+      const probes = [{ channel: 0, terrarium: smokeTerrarium.id, label: 'Canopy' }];
+      const north = { node_id: 'north', node_version: 'a'.repeat(64), probes, unresolved_operation: null };
+      const south = { node_id: 'south', node_version: 'b'.repeat(64), probes: [], unresolved_operation: null };
+      let offline = false;
+      const writes = [];
+      await context.route(/\/api\/sensors\//, async route => {
+        const req = route.request(), url = new URL(req.url());
+        if (req.method() !== 'GET') {
+          const body = req.postDataJSON(); writes.push({ path: url.pathname, body });
+          if (url.pathname.endsWith('/cancel')) {
+            north.unresolved_operation = null;
+            return route.fulfill({ json: { operation_id: body.operation_id, phase: 'cancelled' } });
+          }
+          north.unresolved_operation = { operation_id: body.operation_id, phase: 'requested', blocked_code: null, intent: 'save', desired_probes: [] };
+          return route.fulfill({ status: 201, json: { operation_id: body.operation_id, result: 'transition' } });
+        }
+        if (url.pathname.endsWith('/map') && offline) return route.fulfill({ status: 503, json: {} });
+        if (url.pathname.endsWith('/map')) return route.fulfill({ json: [north, south], headers: {
+          'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' } });
+        if (url.pathname.endsWith('/logical-series')) return route.fulfill({ json: { contract_version: 'sensor-logical-series-browser-v1',
+          series: [{ series_id: 'series-canopy', name: 'Canopy', status: 'active', terrarium_id: smokeTerrarium.id,
+            recorded_label: 'Canopy', name_version: 1, purpose: 'Air' }] } });
+        return route.fulfill({ json: { channels: [] } });
+      });
+      const open = async () => {
+        await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+        await openSensorAssignmentSection(page);
+      };
+      try {
+        await page.goto('/', { waitUntil: 'networkidle' }); await open();
+        const section = page.locator('#sensor-assignment-section');
+        const action = name => section.locator(`[data-assignment-action="${name}"]`);
+        await section.locator('#sensor-canary-node').selectOption({ index: 1 });
+        await action('manage-toggle').click(); await action('move-cross-node').click();
+        await page.locator('#system-dialog-confirm').click();
+        await expect(page.locator('#system-dialog-confirm')).toHaveText('Start the move');
+        await page.locator('#system-dialog-confirm').click();
+        await expect(action('crossnode-cancel')).toBeVisible();
+        await action('crossnode-close').click(); await expect(action('crossnode-close')).toHaveCount(0);
+        await expect(action('crossnode-cancel')).toBeVisible();
+        await page.reload({ waitUntil: 'networkidle' }); await open();
+        await expect(action('crossnode-cancel')).toHaveAccessibleName('Cancel removal on north');
+        await verifyNoHorizontalOverflow(page);
+        await expect(page.locator('.toast')).toHaveCount(0, { timeout: 8000 });
+        await section.screenshot({ path: testInfo.outputPath(`move-cancel-${viewport.name}.png`), animations: 'disabled' });
+        offline = true;
+        await action('crossnode-check-now').click();
+        await expect(section).toContainText('Could not check the move');
+        await expect(action('crossnode-cancel')).toHaveCount(0);
+        await action('crossnode-close').click();
+        await expect(action('crossnode-close')).toHaveCount(0);
+        await expect(section.locator('[aria-invalid="true"]')).toHaveCount(0);
+        await expect(action('crossnode-cancel')).toHaveCount(0);
+        await section.screenshot({ path: testInfo.outputPath(`move-offline-${viewport.name}.png`), animations: 'disabled' });
+        offline = false;
+        await action('crossnode-check-now').click();
+        await expect(action('crossnode-cancel')).toHaveAccessibleName('Cancel removal on north');
+        await action('crossnode-cancel').click();
+        await expect(section.locator('#sensor-canary-node')).toBeVisible();
+        expect(writes.map(w => w.path)).toEqual(['/api/sensors/map', '/api/sensors/map/cancel']);
+        expect(writes[1].body).toEqual({ operation_id: writes[0].body.operation_id });
+      } finally { await context.close(); await browser.close(); }
     });
 
     test(`V10 Purpose edit success, validation, stale review, exact requests, and focus (${viewport.name})`, async ({}, testInfo) => {

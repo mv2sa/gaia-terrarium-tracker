@@ -81,7 +81,7 @@ function createPurposeController(host) {
   }
   function back() { if (state) { state = { ...state, step: 'edit', error: null }; render('field'); } }
   function cancel() { if (!state) return; const key = state.originRowKey; state = null; ++generation; host.setView('editor'); host.unlock(lockOwner); host.renderSummary({ kind: 'manage', rowKey: key }); }
-  async function refetch({ stale = false } = {}) {
+  async function refetch({ stale = state?.stale } = {}) {
     const prior = state;
     if (!prior) return false;
     const opGen = ++generation;
@@ -103,7 +103,7 @@ function createPurposeController(host) {
       if (!latest || !Number.isInteger(latest.purpose_version)) throw new Error('This logical series is no longer available.');
       if (!isCurrent()) return false;
       host.applyProjection(parsed);
-      if (stale) {
+      if (stale || (prior.step === 'refetch-error' && latest.purpose !== capturedState.draft)) {
         state = { ...capturedState, step: 'stale', latestPurpose: latest.purpose, basePurpose: latest.purpose, basePurposeVersion: latest.purpose_version, canReview: latest.purpose !== capturedState.draft, busy: false, error: latest.purpose === capturedState.draft ? 'Your draft now matches the latest saved Purpose. Edit it or close.' : null };
         host.unlock(lockOwner);
         render();
@@ -116,7 +116,7 @@ function createPurposeController(host) {
       return true;
     } catch (error) {
       if (!isCurrent()) return false;
-      state = { ...capturedState, step: 'refetch-error', busy: false, error: error.message };
+      state = { ...capturedState, step: 'refetch-error', stale, busy: false, error: error.message };
       host.lock(lockOwner);
       render();
       return false;
@@ -160,7 +160,7 @@ function createPurposeController(host) {
       }
       host.toast(data.result === 'no_change' ? 'Purpose was already current.' : 'Purpose updated. Current descriptive metadata changed; history and saved reports are unchanged.', 'success');
       state = { ...capturedState, busy: false };
-      await refetch();
+      await refetch({ stale: false });
     } catch (error) {
       if (!isCurrent()) return;
       host.unlock(lockOwner);

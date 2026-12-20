@@ -4,6 +4,26 @@ const fs=require('fs');const os=require('os');const path=require('path');const D
 function fixture(){const root=fs.mkdtempSync(path.join(os.tmpdir(),'authority-group-v8-')),notesDir=path.join(root,'notes'),authorityDir=path.join(root,'authority'),authDir=path.join(notesDir,'auth');fs.mkdirSync(notesDir);fs.mkdirSync(authorityDir,{mode:0o700});const dbPath=path.join(authorityDir,'sensor-authority.db');let db=new Database(dbPath);createCurrentSensorAuthoritySchema(db);db.close();fs.chmodSync(dbPath,0o600);return{root,notesDir,authorityDir,authDir,dbPath};}
 const strictRegistry = value => ({ loadRegistry: jest.fn(options => { expect(options).toEqual({ strict: true }); return value; }), getRegistryTerrariums: jest.fn(registry => registry.terrariums) });
 afterEach(()=>jest.restoreAllMocks());
+test('fleet admission excludes another writer through a nested transaction and rolls back on refusal', () => {
+  const value = fixture();
+  let writer;
+  function TrackingDatabase(...args) { writer = new Database(...args); return writer; }
+  const group = createSensorAuthorityGroup({ env: { SENSOR_AUTHORITY_ENABLED: '1', SENSOR_AUTHORITY_DIR: value.authorityDir,
+    SENSOR_AUTHORITY_RUNTIME_SCHEMA: 'v10', SENSOR_ASSIGNMENT_CONTROLS_ENABLED: '1' },
+    notesDir: value.notesDir, authDir: value.authDir, fs, Database: TrackingDatabase, now: () => 1 });
+  const other = new Database(value.dbPath, { timeout: 0 });
+  try {
+    expect(() => group.withAssignmentRequest(domain => {
+      expect(domain.listNodeMaps()).toEqual([]);
+      expect(() => other.transaction(() => {}).immediate()).toThrow(expect.objectContaining({ code: 'SQLITE_BUSY' }));
+      writer.transaction(() => writer.exec('CREATE TABLE test_admission (id INTEGER)')).immediate();
+      throw new Error('Synthetic refusal');
+    }, { admission: true })).toThrow('Synthetic refusal');
+    expect(writer.open).toBe(false);
+    expect(other.prepare("SELECT name FROM sqlite_schema WHERE name='test_admission'").get()).toBeUndefined();
+    expect(other.transaction(() => true).immediate()).toBe(true);
+  } finally { other.close(); group.close(); fs.rmSync(value.root, { recursive: true, force: true }); }
+});
 test('disabled V10 group exposes unavailable request scope without authority storage IO',()=>{const value=fixture(),Spy=jest.fn(Database),group=createSensorAuthorityGroup({env:{SENSOR_AUTHORITY_ENABLED:'0'},notesDir:value.notesDir,authDir:value.authDir,fs,Database:Spy});expect(group.runtimeSchema).toBe('v10');expect(group.assignmentControlsEnabled).toBe(false);expect(group.assignmentPublishEnabled).toBe(false);expect(()=>group.withAssignmentRequest(()=>{})).toThrow(expect.objectContaining({code:'SENSOR_ASSIGNMENT_V8_UNAVAILABLE',retryable:true}));expect(Spy).not.toHaveBeenCalled();fs.rmSync(value.root,{recursive:true,force:true});});
 test('disabled authority with contradictory V8 flags never opens storage or enables controls',()=>{const value=fixture(),Spy=jest.fn(Database),group=createSensorAuthorityGroup({env:{SENSOR_AUTHORITY_ENABLED:'0',SENSOR_AUTHORITY_RUNTIME_SCHEMA:'v10',SENSOR_ASSIGNMENT_CONTROLS_ENABLED:'1',SENSOR_ASSIGNMENT_PUBLISH_ENABLED:'1'},notesDir:value.notesDir,authDir:value.authDir,fs,Database:Spy});expect(group).toMatchObject({runtimeSchema:'v10',assignmentControlsEnabled:false,assignmentPublishEnabled:false});expect(()=>group.withAssignmentRequest(()=>{})).toThrow(expect.objectContaining({code:'SENSOR_ASSIGNMENT_V8_UNAVAILABLE',retryable:true}));expect(()=>group.machineService.fetch({node_id:'node',allow_publish:false})).toThrow(expect.objectContaining({code:'SENSOR_ASSIGNMENT_V8_UNAVAILABLE',retryable:true}));expect(Spy).not.toHaveBeenCalled();fs.rmSync(value.root,{recursive:true,force:true});});
 test('current V10 opens one request DB/domain and closes on success and error',()=>{const value=fixture();const opened=[];function TrackingDatabase(...args){const db=new Database(...args);opened.push(db);return db;}const group=createSensorAuthorityGroup({env:{SENSOR_AUTHORITY_ENABLED:'1',SENSOR_AUTHORITY_DIR:value.authorityDir,SENSOR_AUTHORITY_RUNTIME_SCHEMA:'v10',SENSOR_ASSIGNMENT_CONTROLS_ENABLED:'1',SENSOR_ASSIGNMENT_PUBLISH_ENABLED:'1'},notesDir:value.notesDir,authDir:value.authDir,registryFile:path.join(value.notesDir,'terrariums.json'),fs,Database:TrackingDatabase,now:()=>1});expect(group).toMatchObject({runtimeSchema:'v10',assignmentControlsEnabled:true,assignmentPublishEnabled:true});expect(group.withAssignmentRequest(domain=>domain.listNodeMaps())).toEqual([]);expect(opened.at(-1).open).toBe(false);expect(()=>group.withAssignmentRequest(()=>{throw new Error('boom');})).toThrow('boom');expect(opened.at(-1).open).toBe(false);fs.rmSync(value.root,{recursive:true,force:true});});

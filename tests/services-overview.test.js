@@ -210,8 +210,14 @@ describe('overview service', () => {
     ['2026-09-07T12:04:00Z', 'fresh'], ['2026-09-07T11:29:59Z', 'stale'], ['2026-09-07T11:30:00Z', 'fresh']
   ])('reports honest sensor time %j as %s', async (timestamp, status) => {
     const data = telemetry(); data.timestamp = timestamp; data.readings['logical-b'].timestamp = '2026-09-07T12:00:00Z';
+    // Floor has no finite metric. Exercise the shared clock on a third, usable probe.
+    data.probe_series.push({ series_id: 'logical-c', name: 'Shelf' });
+    data.readings['logical-c'] = { humidity_pct: 0 };
     deps.readSensors.mockReturnValue(data); const sensors = (await list()).body.items[0].sensors;
-    expect(sensors.freshness).toBe(status); expect(sensors.probes[0].freshness).toBe('fresh'); expect(sensors.probes[1].freshness).toBe(status);
+    expect(sensors.freshness).toBe(status);
+    expect(sensors.probes[0].freshness).toBe('fresh');
+    expect(sensors.probes[1]).toMatchObject({ freshness: 'unknown', observed_at: null, live_basis: 'offline' });
+    expect(sensors.probes[2]).toMatchObject({ humidity_pct: 0, freshness: status });
   });
   it.each([null, {}, { ...telemetry(), probe_series: [null] }, { ...telemetry(), probe_series: [{ series_id: 'x' }, { series_id: 'x' }] },
     { ...telemetry(), readings: { 'logical-b': 2 } }])('rejects malformed sensor payload without fallback %j', async data => {

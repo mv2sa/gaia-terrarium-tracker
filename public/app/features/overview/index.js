@@ -34,8 +34,9 @@ function computeSensorsSnapshot(items) {
   if (!Array.isArray(items)) return '';
   return items.map(item => {
     const s = item.sensors || {};
+    // Live → logged can change for one probe while its value and 30-minute freshness stay the same.
     const probes = Array.isArray(s.probes)
-      ? s.probes.map(p => `${p.series_id || p.label || ''}:${p.temperature_c}:${p.humidity_pct}:${p.freshness}:${p.metadata_status}`).join(';')
+      ? s.probes.map(p => `${p.series_id || p.label || ''}:${p.temperature_c}:${p.humidity_pct}:${p.live_basis || ''}:${p.freshness}:${p.metadata_status}`).join(';')
       : '';
     return `${item.terrarium?.id || ''}:${s.status}:${s.live_basis}:${probes}`;
   }).join('|');

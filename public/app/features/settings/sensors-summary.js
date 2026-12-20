@@ -1,13 +1,17 @@
 import { appState } from '../../app-state.js';
 import {
   buildSensorScanSnapshot,
+  canaryScanDetectionByChannel,
   collectAssignedProbes,
   computeHistoryReuseConflicts,
   computeUnassignedSuggestions,
   formatHistoryConflictsList,
   HEATER_SCOPE_LABEL,
+  moveDestinations,
   selectValidCanaryNodeMaps,
   sensorAssignmentBodyHtml,
+  sensorFaultBannerHtml,
+  sensorRemoveButtonHtml,
   terrariumDisplayName
 } from '../../domain/sensor-assignment.js';
 
@@ -51,7 +55,8 @@ function menuGroup(row, label, items, escapeHtml) {
   const groupId = `${row.key}-manage-${label.toLowerCase()}`;
   return `<section class="sensor-manage-group" role="group" aria-labelledby="${groupId}">
     <h4 id="${groupId}" class="sensor-manage-group-title">${label}</h4>
-    <div class="sensor-manage-actions">${items.map(item => `<button type="button" role="menuitem" class="btn ${item.danger ? 'danger' : 'secondary'} small sensor-manage-item" data-assignment-action="${item.action}" aria-label="${escapeHtml(item.label)} for ${escapeHtml(row.accessibleName)}">${escapeHtml(item.label)}</button>`).join('')}</div>
+    <div class="sensor-manage-actions">${items.map(item => `<button type="button" role="menuitem" class="btn ${item.danger ? 'danger' : 'secondary'} small sensor-manage-item" data-assignment-action="${item.action}" aria-label="${escapeHtml(item.label)} for ${escapeHtml(row.accessibleName)}"${item.disabled ? ` aria-disabled="true" aria-describedby="${groupId}-reason"` : ''}>${escapeHtml(item.label)}</button>`).join('')}</div>
+    ${items.some(item => item.disabled) ? `<p id="${groupId}-reason" class="sensor-canary-note">Moving requires a known series, valid enclosure assignments and another idle node with a free channel.</p>` : ''}
   </section>`;
 }
 
@@ -67,7 +72,7 @@ function manageMenuHtml(row, escapeHtml) {
   }
   if (row.connectionActions) {
     connection.push({ action: 'change-connection', label: 'Change connection' });
-    connection.push({ action: 'move-cross-node', label: 'Move to another node' });
+    connection.push({ action: 'move-cross-node', label: 'Move to another node', disabled: !row.canMove });
   }
   const destructive = row.connectionActions
     ? [{ action: 'remove-row', label: 'Remove assignment', danger: true }]
@@ -142,15 +147,16 @@ function sensorSummaryHtml(model, { escapeHtml = String } = {}) {
     </select>
   </div>` : '';
   const rows = model.rows.map(row => seriesRowHtml(row, escapeHtml)).join('');
-  const detected = model.unassignedChannels.length ? `<div class="sensor-unassigned-summary" role="status"><strong>${model.unassignedChannels.length} detected ${model.unassignedChannels.length === 1 ? 'channel is' : 'channels are'} not assigned</strong><span>${pluralChannels(model.unassignedChannels)} can be selected after you choose Assign sensor.</span></div>` : '';
+  const detected = model.unassignedChannels.length ? `<div class="sensor-unassigned-summary" role="status"><strong>${model.unassignedChannels.length} detected ${model.unassignedChannels.length === 1 ? 'channel is' : 'channels are'} not assigned</strong><span>${pluralChannels(model.unassignedChannels)}${model.assignmentControlsEnabled ? ' can be selected after you choose Assign sensor' : ''}.</span></div>` : '';
   const actions = model.available ? `<div class="sensor-card-action-block"><div class="sensor-card-actions" role="group" aria-label="Sensor assignment actions">
     ${model.assignmentControlsEnabled ? '<button type="button" class="btn secondary small" data-assignment-action="assign-probe">+ Assign sensor</button>' : ''}
     <button type="button" class="btn secondary small" data-assignment-action="rescan">↻ Refresh detection</button>
   </div>${model.assignmentControlsEnabled ? '<button type="button" class="btn primary sensor-review-connections" data-assignment-action="review-save">Review connection changes</button>' : ''}</div>` : '';
   const empty = model.available && !model.rows.length ? '<p class="settings-capability-empty">No keeper-managed sensor series are assigned to this node.</p>' : '';
+  const unavailable = model.noNodes ? 'No sensor nodes available. Connect a sensor node to view assignments.' : 'Choose a sensor node to view its assignments.';
   return `${picker}
     ${model.capabilityMessage ? `<div class="sensor-capability-note ${model.capabilityTone || 'info'}" role="note"><strong>Sensor controls</strong><span>${escapeHtml(model.capabilityMessage)}</span></div>` : ''}
-    ${model.available ? `<section class="sensor-assigned-group" aria-labelledby="sensor-assigned-heading"><div class="sensor-summary-heading"><div><p class="sensor-canary-label" id="sensor-assigned-heading">Assigned series</p><p>Name and Purpose stay with the logical series; connection and detection describe its current hardware.</p></div></div><div id="sensor-assignment-rows">${rows}</div>${empty}</section>` : '<p class="section-desc">Choose a sensor node to view its assignments.</p>'}
+    ${model.available ? `<section class="sensor-assigned-group" aria-labelledby="sensor-assigned-heading"><div class="sensor-summary-heading"><div><p class="sensor-canary-label" id="sensor-assigned-heading">Assigned series</p>${rows ? '<p>Name and Purpose stay with the logical series; connection and detection describe its current hardware.</p>' : ''}</div></div><div id="sensor-assignment-rows">${rows}</div>${empty}</section>` : `<p class="section-desc">${unavailable}</p>`}
     ${detected}${heaterRowsHtml(model.heaters, escapeHtml)}${actions}${technicalDetailsHtml(model.technical, escapeHtml)}`;
 }
 
@@ -171,9 +177,10 @@ function assignmentPickerHtml({ channel, nextChannel = channel, nextTerrarium = 
   </div>`;
 }
 
-function purposeCapabilityMessage({ projectionState, assignmentControlsEnabled, purposeCapabilityState }) {
+function purposeCapabilityMessage({ projectionState, assignmentControlsEnabled, purposeCapabilityState, hasRows = true }) {
   if (projectionState === 'loading') return { tone: 'info', message: 'Loading logical sensor details…' };
   if (projectionState === 'invalid') return { tone: 'warning', message: 'Logical sensor identity or capability details could not be confirmed. Mutation controls stay unavailable.' };
+  if (!hasRows) return { tone: 'info', message: assignmentControlsEnabled ? '' : 'Assignment controls are off.' };
   if (purposeCapabilityState === 'enabled') return {
     tone: 'info',
     message: assignmentControlsEnabled
@@ -202,31 +209,99 @@ function menuNavigationTarget(items, current, key) {
 
 function createSensorSummaryController({ registry, escapeHtml }) {
   let epoch = 0, authorityRows = new Map(), authorityKeys = new Map(), nodeKeys = new Map(), openMenuKey = null, connectionEditKeys = new Set();
+  let rowSequence = 0;
   const opaqueKey = (prefix, index) => `${prefix}-${epoch}-${index}`;
   const nodeAliasForId = nodeId => { const index = Array.from(nodeKeys.values()).indexOf(nodeId); return `Sensor node ${index >= 0 ? index + 1 : 1}`; };
   const rebuildNodeAliases = maps => { nodeKeys = new Map(selectValidCanaryNodeMaps(maps).slice().sort((a, b) => a.node_id.localeCompare(b.node_id)).map((map, index) => [opaqueKey('sensor-node', index + 1), map.node_id])); };
-  const rowValue = (viewModel, probe, key) => Object.freeze({ key, seriesId: probe.series_id || probe.seriesId || null, name: probe.name || probe.label, purpose: probe.purpose || probe.label, purposeVersion: probe.purpose_version ?? probe.purposeVersion ?? null, nameVersion: probe.name_version ?? probe.nameVersion ?? null, terrarium: probe.terrarium, recordedLabel: probe.recordedLabel || probe.label, channel: probe.channel, nodeId: viewModel.nodeId, nodeVersion: viewModel.nodeVersion, nodeAlias: nodeAliasForId(viewModel.nodeId), detected: new Map(viewModel.probeRows.map(row => [`${row.terrarium}\0${row.label}`, row.detected])).get(`${probe.terrarium}\0${probe.recordedLabel || probe.label}`) ?? null });
+  function rowValue(viewModel, probe, key) {
+    const seriesId = probe.series_id || probe.seriesId || null;
+    const saved = viewModel.editableProbes.find(row => row.terrarium === probe.terrarium && row.label === probe.label);
+    return Object.freeze({
+      key, seriesId, name: saved?.name || probe.name || probe.label,
+      purpose: saved?.purpose ?? probe.purpose ?? probe.label,
+      purposeVersion: saved?.purpose_version ?? probe.purpose_version ?? probe.purposeVersion ?? null,
+      nameVersion: saved?.name_version ?? probe.name_version ?? probe.nameVersion ?? null,
+      terrarium: probe.terrarium, recordedLabel: probe.recordedLabel || probe.label,
+      channel: saved?.channel ?? probe.originalChannel ?? probe.channel, draftChannel: probe.channel,
+      nodeId: viewModel.nodeId, nodeVersion: viewModel.nodeVersion, nodeAlias: nodeAliasForId(viewModel.nodeId),
+      detected: viewModel.detectionByChannel?.[probe.channel] ?? viewModel.probeRows.find(row => row.channel === probe.channel)?.detected ?? null,
+      canMove: Boolean(seriesId && moveDestinations(viewModel.validMaps, viewModel.nodeId, probe, registry()).length)
+    });
+  }
   const rebuildAuthority = (viewModel, draft) => {
     const prior = authorityKeys, nextRows = new Map(), nextKeys = new Map();
-    (draft || viewModel.editableProbes).filter(row => !row.removed).forEach((probe, index) => {
+    (draft || viewModel.editableProbes || []).filter(row => !row.removed).forEach(probe => {
       const seriesId = probe.series_id || probe.seriesId || null;
-      const key = seriesId && prior.get(seriesId) || opaqueKey('sensor-row', index + 1);
+      const previous = seriesId ? prior.get(seriesId) : Array.from(authorityRows.values()).find(row =>
+        row.nodeId === viewModel.nodeId && row.terrarium === probe.terrarium && row.recordedLabel === probe.label)?.key;
+      const key = previous || opaqueKey('sensor-row', ++rowSequence);
       const row = rowValue(viewModel, probe, key); nextRows.set(key, row); if (seriesId) nextKeys.set(seriesId, key);
     });
     authorityRows = nextRows; authorityKeys = nextKeys;
-    if (draft) connectionEditKeys = new Set(Array.from(nextRows.values()).filter(row => { const item = draft.find(entry => entry.seriesId === row.seriesId); return item && item.channel !== item.originalChannel; }).map(row => row.key));
+    if (draft) connectionEditKeys = new Set(Array.from(nextRows.values())
+      .filter(row => connectionEditKeys.has(row.key) || row.channel !== row.draftChannel).map(row => row.key));
   };
   const technicalNodes = (viewModel, projection) => selectValidCanaryNodeMaps(viewModel.validMaps).slice().sort((a, b) => a.node_id.localeCompare(b.node_id)).map(map => ({ nodeId: map.node_id, nodeVersion: map.node_version, alias: nodeAliasForId(map.node_id), series: map.probes.filter(probe => probe.label !== HEATER_SCOPE_LABEL).map(probe => { const authority = Array.from(authorityRows.values()).find(row => row.nodeId === map.node_id && row.terrarium === probe.terrarium && row.recordedLabel === probe.label) || projection.find(row => row.terrarium_id === probe.terrarium && row.recorded_label === probe.label); return { seriesId: authority?.seriesId || authority?.series_id || null, recordedLabel: probe.label, nameVersion: authority?.nameVersion ?? authority?.name_version ?? null, purposeVersion: authority?.purposeVersion ?? authority?.purpose_version ?? null }; }) }));
   function model(viewModel, state) {
     rebuildNodeAliases(viewModel.validMaps); if (!state.draft) rebuildAuthority(viewModel);
     const controls = state.logicalMode > 0 && state.projectionState === 'ready' && state.projection?.valid === true && !state.locked;
-    const capability = purposeCapabilityMessage({ projectionState: state.projectionState, assignmentControlsEnabled: controls, purposeCapabilityState: state.capabilityState });
+    const capability = purposeCapabilityMessage({ projectionState: state.projectionState, assignmentControlsEnabled: controls, purposeCapabilityState: state.capabilityState, hasRows: authorityRows.size > 0 });
     const nodeOptions = Array.from(nodeKeys, ([key, nodeId]) => ({ key, nodeId, alias: nodeAliasForId(nodeId) }));
-    const rows = Array.from(authorityRows.values()).map(row => ({ ...row, accessibleName: `${row.name}, ${row.nodeAlias}, channel ${row.channel}`, connection: `${row.nodeAlias} · channel ${row.channel}`, menuOpen: openMenuKey === row.key, connectionEditing: connectionEditKeys.has(row.key), identityActions: controls && !!row.seriesId, connectionActions: controls, purposeEditEnabled: state.projection?.purposeEditEnabled === true && !state.locked && !!row.seriesId && Number.isInteger(row.purposeVersion) }));
+    const rows = Array.from(authorityRows.values()).map(row => ({
+      ...row, channel: row.draftChannel, accessibleName: `${row.name}, ${row.nodeAlias}, channel ${row.draftChannel}`,
+      connection: `${row.nodeAlias} · channel ${row.draftChannel}${row.draftChannel !== row.channel ? ' (unsaved)' : ''}`,
+      menuOpen: openMenuKey === row.key, connectionEditing: controls && connectionEditKeys.has(row.key),
+      identityActions: controls && !!row.seriesId, connectionActions: controls,
+      purposeEditEnabled: state.projection?.purposeEditEnabled === true && !state.locked && !!row.seriesId && Number.isInteger(row.purposeVersion)
+    }));
     const suggestions = computeUnassignedSuggestions({ heaterProbes: viewModel.heaterProbes, draftRows: rows.map(row => ({ channel: row.channel, terrarium: row.terrarium, label: row.recordedLabel })), detectedChannels: viewModel.detectedChannels });
-    return { available: viewModel.available, rows, unassignedChannels: suggestions, assignmentControlsEnabled: controls, capabilityMessage: capability.message, capabilityTone: capability.tone, nodeOptions: nodeOptions.length > 1 ? nodeOptions : [], selectedNodeKey: nodeOptions.find(node => node.nodeId === viewModel.nodeId)?.key || '', heaters: viewModel.heaterProbes.map(probe => ({ connection: `${nodeAliasForId(viewModel.nodeId)} · channel ${probe.channel}`, scope: `${terrariumDisplayName(probe.terrarium, registry(), value => value)} — ${probe.label}` })), technical: state.projectionState === 'ready' ? { nodes: technicalNodes(viewModel, state.projection?.series || []), logicalHeader: state.capabilities?.logicalHeader, controlsHeader: state.capabilities?.controlsHeader, purposeMapHeader: state.capabilities?.purposeHeader, contractVersion: state.projection?.contractVersion, purposeProjectionHeader: state.projection?.responsePurposeHeader } : null };
+    return {
+      available: viewModel.available, noNodes: !nodeOptions.length, rows, unassignedChannels: suggestions,
+      assignmentControlsEnabled: controls, capabilityMessage: capability.message, capabilityTone: capability.tone,
+      nodeOptions: nodeOptions.length > 1 ? nodeOptions : [], selectedNodeKey: nodeOptions.find(node => node.nodeId === viewModel.nodeId)?.key || '',
+      heaters: (viewModel.heaterProbes || []).map(probe => ({ connection: `${nodeAliasForId(viewModel.nodeId)} · channel ${probe.channel}`, scope: `${terrariumDisplayName(probe.terrarium, registry(), value => value)} — ${probe.label}` })),
+      technical: state.projectionState === 'ready' && nodeOptions.length ? {
+        nodes: technicalNodes(viewModel, state.projection?.series || []), logicalHeader: state.capabilities?.logicalHeader,
+        controlsHeader: state.capabilities?.controlsHeader, purposeMapHeader: state.capabilities?.purposeHeader,
+        contractVersion: state.projection?.contractVersion, purposeProjectionHeader: state.projection?.responsePurposeHeader
+      } : null
+    };
   }
-  return { reset(nextEpoch) { epoch = nextEpoch; authorityRows = new Map(); authorityKeys = new Map(); nodeKeys = new Map(); openMenuKey = null; connectionEditKeys = new Set(); }, render: (viewModel, state) => sensorSummaryHtml(model(viewModel, state), { escapeHtml }), authority: key => authorityRows.get(key) || null, keyForSeries: id => authorityKeys.get(id) || null, nodeId: key => nodeKeys.get(key) || null, draftRows: root => Array.from(authorityRows.values()).map(row => ({ channel: Number(root?.querySelector(`[data-sensor-row-key="${row.key}"] [data-assignment-field="channel"]`)?.value ?? row.channel), terrarium: row.terrarium, label: row.recordedLabel, originalChannel: row.channel, originalTerrarium: row.terrarium, originalLabel: row.recordedLabel, seriesId: row.seriesId, name: row.name, purpose: row.purpose, nameVersion: row.nameVersion, purposeVersion: row.purposeVersion })), applyDraft(viewModel, draft) { rebuildNodeAliases(viewModel.validMaps); rebuildAuthority(viewModel, draft); }, setMenu(key) { openMenuKey = openMenuKey === key ? null : key; return openMenuKey; }, closeMenu() { const key = openMenuKey; openMenuKey = null; return key; }, openMenuKey: () => openMenuKey, editConnection(key) { openMenuKey = null; connectionEditKeys.add(key); }, remove(key, draft) { const row = authorityRows.get(key); if (!row) return { draftRows: draft, index: -1 }; const index = Array.from(authorityRows.keys()).indexOf(key); authorityRows.delete(key); authorityKeys.delete(row.seriesId); openMenuKey = null; return { index, draftRows: [...draft.filter(item => item.seriesId !== row.seriesId), { ...row, label: row.recordedLabel, originalChannel: row.channel, originalTerrarium: row.terrarium, originalLabel: row.recordedLabel, removed: true }] }; } };
+  return {
+    reset(nextEpoch) {
+      epoch = nextEpoch;
+      rowSequence = 0;
+      authorityRows.clear(); authorityKeys.clear(); nodeKeys.clear(); connectionEditKeys.clear();
+      openMenuKey = null;
+    },
+    render: (viewModel, state) => sensorSummaryHtml(model(viewModel, state), { escapeHtml }),
+    authority: key => authorityRows.get(key) || null,
+    keyForSeries: id => authorityKeys.get(id) || null,
+    nodeId: key => nodeKeys.get(key) || null,
+    draftRows: root => Array.from(authorityRows.values()).map(row => ({
+      channel: Number(root?.querySelector(`[data-sensor-row-key="${row.key}"] [data-assignment-field="channel"]`)?.value ?? row.draftChannel),
+      terrarium: row.terrarium, label: row.recordedLabel,
+      originalChannel: row.channel, originalTerrarium: row.terrarium, originalLabel: row.recordedLabel,
+      seriesId: row.seriesId, name: row.name, purpose: row.purpose,
+      nameVersion: row.nameVersion, purposeVersion: row.purposeVersion
+    })),
+    applyDraft(viewModel, draft) { rebuildNodeAliases(viewModel.validMaps); rebuildAuthority(viewModel, draft); },
+    setMenu(key) { openMenuKey = openMenuKey === key ? null : key; return openMenuKey; },
+    closeMenu() { const key = openMenuKey; openMenuKey = null; return key; },
+    openMenuKey: () => openMenuKey,
+    editConnection(key) { openMenuKey = null; connectionEditKeys.add(key); },
+    remove(key, draft) {
+      const row = authorityRows.get(key);
+      if (!row) return { draftRows: draft, index: -1 };
+      const index = Array.from(authorityRows.keys()).indexOf(key);
+      authorityRows.delete(key);
+      authorityKeys.delete(row.seriesId);
+      openMenuKey = null;
+      const retained = draft.filter(item => item.terrarium !== row.terrarium || item.label !== row.recordedLabel);
+      return { index, draftRows: [...retained, { ...row, label: row.recordedLabel, originalChannel: row.channel,
+        originalTerrarium: row.terrarium, originalLabel: row.recordedLabel, removed: true }] };
+    }
+  };
 }
 
 function createSensorFocusController({ body, view }) {
@@ -250,9 +325,57 @@ function bindSensorSummaryEvents(body, host) {
 }
 
 function createLegacySensorAssignment(host) {
-  function render(scan) { const body = document.getElementById('sensor-assignment-body'), actions = document.getElementById('sensor-assignment-actions'); if (!body) return; const channels = Array.isArray(scan?.channels) ? scan.channels : []; appState.lastSensorScanByChannel = buildSensorScanSnapshot(channels); const html = sensorAssignmentBodyHtml(channels, appState.terrariumsRegistry, host.escapeHtml); if (html === null) { body.innerHTML = '<p class="section-desc">No probes detected on the sensor hub yet. Connect SHT31 probes to the multiplexer and they will appear here.</p>'; if (actions) actions.hidden = true; host.markClean(); return; } body.innerHTML = html; if (actions) actions.hidden = false; host.markClean(); }
+  const paused = new Set();
+  const guidance = 'Monitoring paused for probes sharing a label. Verify their labels and calibration on the sensor hub before resuming.';
+  function showHolds(body, channels) {
+    for (const entry of channels) if (entry.requires_confirmation === true) paused.add(entry.channel);
+    const button = document.getElementById('btn-save-sensor-map');
+    if (button) button.disabled = paused.size > 0;
+    if (!paused.size) return;
+    if (!body.querySelector('[data-calibration-hold]')) body.insertAdjacentHTML('afterbegin', `<p role="alert" data-calibration-hold>${guidance}</p>`);
+    for (const row of body.querySelectorAll('.sensor-probe-row')) {
+      row.querySelectorAll('select,input,.sensor-probe-remove').forEach(control => { control.disabled = true; });
+      if (!paused.has(Number(row.dataset.channel))) continue;
+      row.querySelectorAll('.sensor-probe-status,.sensor-probe-remove,.setup-check-badge').forEach(item => item.remove());
+      row.insertAdjacentHTML('beforeend', '<span class="setup-check-badge warning">Monitoring paused</span>');
+    }
+  }
+  function refreshDetection(channels) {
+    const body = document.getElementById('sensor-assignment-body');
+    const detection = canaryScanDetectionByChannel(channels);
+    const missing = [];
+    body.querySelector('.sensor-fault-banner')?.remove();
+    for (const row of body.querySelectorAll('.sensor-probe-row')) {
+      const channel = Number(row.dataset.channel);
+      const detected = detection[channel] ?? null;
+      row.querySelectorAll('.sensor-probe-status,.sensor-probe-remove,.setup-check-badge').forEach(item => item.remove());
+      row.classList.toggle('missing', detected === false);
+      row.insertAdjacentHTML('beforeend', detectionBadge(detected));
+      if (detected === false && row.querySelector('.sensor-probe-terrarium').value) {
+        missing.push({ detected });
+        row.insertAdjacentHTML('beforeend', sensorRemoveButtonHtml(channel));
+      }
+    }
+    body.insertAdjacentHTML('afterbegin', sensorFaultBannerHtml(missing));
+    showHolds(body, channels);
+  }
+  function render(scan) {
+    const body = document.getElementById('sensor-assignment-body');
+    const actions = document.getElementById('sensor-assignment-actions');
+    if (!body) return;
+    const channels = Array.isArray(scan?.channels) ? scan.channels : [];
+    appState.lastSensorScanByChannel = buildSensorScanSnapshot(channels);
+    const html = sensorAssignmentBodyHtml(channels, appState.terrariumsRegistry, host.escapeHtml);
+    body.innerHTML = html ?? '<p class="section-desc">No probes detected. Connect SHT31 probes to the multiplexer.</p>';
+    paused.clear();
+    if (channels.some(entry => entry.requires_confirmation)) refreshDetection(channels);
+    else showHolds(body, channels);
+    if (actions) actions.hidden = html === null;
+    host.markClean();
+  }
   async function resolveHistory(probes, snapshot = appState.lastSensorScanByChannel) { let normalized; try { const response = await fetch('/api/sensors/history/exists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ probes }) }); if (!response.ok) throw new Error('history existence check failed'); const data = await response.json(); normalized = Array.isArray(data?.probes) ? data.probes : []; } catch (_) { host.toast('Could not check for existing sensor history right now. Try saving again in a moment.', 'error'); return { proceed: false }; } const conflicts = computeHistoryReuseConflicts(normalized, snapshot); if (!conflicts.length) return { proceed: true }; const keep = await host.confirm({ title: conflicts.length > 1 ? 'Existing sensor histories found' : 'Existing sensor history found', message: `${conflicts.length > 1 ? 'These labels already have' : 'This label already has'} stored history:\n\n${formatHistoryConflictsList(conflicts)}\n\nKeep this data? New readings will continue the same series.`, icon: '🛰️', confirmLabel: 'Keep & save', cancelLabel: 'Cancel' }); if (!keep) { host.toast('Save cancelled. No sensor assignment changed.', 'info'); return { proceed: false }; } return { proceed: true }; }
   async function save() {
+    if (paused.size) return host.toast(guidance, 'error');
     const button = document.getElementById('btn-save-sensor-map');
     const saved = host.captureSaveSnapshot?.();
     const probes = collectAssignedProbes(Array.from(document.querySelectorAll('#sensor-assignment-body .sensor-probe-row')).map(row => ({
@@ -263,7 +386,7 @@ function createLegacySensorAssignment(host) {
     })));
     host.beginOperation?.();
     try {
-      if (!(await resolveHistory(probes)).proceed) return;
+      if (!(await resolveHistory(probes)).proceed || paused.size) return;
       if (button) { button.disabled = true; button.textContent = 'Saving…'; }
       const response = await fetch('/api/sensors/map', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ probes }) });
       if (!response.ok) {
@@ -277,11 +400,16 @@ function createLegacySensorAssignment(host) {
       host.toast(error.message, 'error');
     } finally {
       host.endOperation?.();
-      if (button) { button.disabled = false; button.textContent = 'Save Sensor Assignment'; }
+      if (button) { button.disabled = paused.size > 0; button.textContent = 'Save Sensor Assignment'; }
     }
   }
-  async function remove(channel) { const row = document.querySelector(`#sensor-assignment-body .sensor-probe-row[data-channel="${channel}"]`), label = (row?.querySelector('.sensor-probe-label')?.value || '').trim(); if (!await host.confirm({ title: `Remove ${label || `channel ${channel}`}?`, message: `Remove ${label ? `“${label}” (channel ${channel})` : `the probe on channel ${channel}`}? This clears its assignment. If the sensor is just unplugged, re-seat it instead — it will reconnect on its own.`, icon: '🛰️', confirmLabel: 'Remove assignment', cancelLabel: 'Cancel', variant: 'danger' })) return; row?.remove(); await save(); }
-  return { render, resolveHistory, save, remove };
+  async function remove(channel) {
+    if (paused.size) return host.toast(guidance, 'error');
+    const row = document.querySelector(`#sensor-assignment-body .sensor-probe-row[data-channel="${channel}"]`), label = (row?.querySelector('.sensor-probe-label')?.value || '').trim();
+    if (!await host.confirm({ title: `Remove ${label || `channel ${channel}`}?`, message: `Remove ${label ? `“${label}” (channel ${channel})` : `the probe on channel ${channel}`}? This clears its assignment. If the sensor is just unplugged, re-seat it instead — it will reconnect on its own.`, icon: '🛰️', confirmLabel: 'Remove assignment', cancelLabel: 'Cancel', variant: 'danger' })) return;
+    if (!paused.size) { row?.remove(); await save(); }
+  }
+  return { render, refreshDetection, resolveHistory, save, remove };
 }
 
 export {

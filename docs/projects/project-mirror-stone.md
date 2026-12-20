@@ -2,8 +2,8 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W2: Resident lifecycle and history actions check their original enclosure and roster revision."
-next: "Verify sensor assignment recovery, history and per-probe freshness."
+current: "W2: Resident actions and sensor assignment recovery are integrated."
+next: "Verify report scope, weekly consent and recovery from failed evidence reads."
 updated: "2026-12-20"
 availability: "partial"
 availability_note: "Wave 1 is verified locally. The original audit and local verification are not deployment evidence."
@@ -416,6 +416,13 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   opening revision against the returned history and block writes after a same-enclosure refresh,
   keeping the draft. Seven additional cases failed before integration and passed afterward. The two
   focused lifecycle suites passed 95 cases. The 23-case header suite passed at its original tolerances.
+- **S · MS-43–46, 49 · Initial fixture.** The legacy label collision yielded four distinct probe identities through
+  two save/load/capture cycles, with eight calibrated readings. A move needs an available destination
+  before removal. Rechecks guard each step and retries do not repeat removal. Review locks stay in
+  the editor. A delayed map read cannot undo a removal or replace another node's draft. The synthetic
+  sensor Python run passed 1,148 tests (92.96%); 35 sensor and Overview browser cases passed. No
+  physical equipment was exercised. Each probe carries its own reading status; the browser fixture
+  displays a fresh Canopy reading alongside a two-hour-old Floor reading without lending it live status.
 
 ### W2 · Independent review corrections
 
@@ -425,11 +432,54 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   appending. The Settings, Timeline and day editors retain copyable text. Exact committed retries
   still return 200. The [Notes contract](../features/resident-notes.md) distinguishes recipient
   identity from the last-write-wins rule for concurrent text edits in Logbook LB-09.
+- **Sensor identity.** Replaying a raw legacy map with `X`, `X`, `X (ch1)` changed which probe
+  received the saved offsets. This first revision preserved the original allocation and extended
+  unresolved collisions. The upgrade fixture checked calibrated history before and after without
+  rewriting the map. All 1,149 synthetic sensor tests passed (92.97%).
+- **Sensor recovery.** A move requires a valid source and complete destination. An interrupted
+  removal keeps its operation and series identity until the fleet confirms the result. The editor
+  keeps an empty draft, compares edits to the refreshed map and prevents old scans from restoring
+  stale controls. Assign, Rename and Reassign can all retry after refusal.
 - **TB-31 · Arcadia Residents, 2026-12-19.** The shorter five-resident limit moved the first
   mobile card up 41 px. Archive still prompts for a replacement when required. The Owner reviewed
   and approved the 390 × 844 and 1440 × 1000 Residents captures only. The other six Arcadia
   references and the comparison tolerances are unchanged. With snapshot updates disabled,
   `npm run test:arcadia:visual` passed both viewports and all six comparisons.
+
+### W2 · Sensor review · 2026-12-20
+
+The [owner decision on #95](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7879491215)
+supersedes the initial automatic split of a shared historical label. Replaying the single-suffix
+reader on four synthetic probes held channels 1 and 3 and retained 0 and 2. Ordinary save, purge,
+partial confirmation and stale confirmation were refused. After explicit label and calibration
+confirmation on the hub, two save/load cycles produced eight calibrated readings. The cache and
+dry-down markers cannot establish recovery from a pre-confirmation reading. Historical records
+stay in place. See [keeper reconciliation](../features/settings-and-demo.md#sensor-assignment-editor).
+
+The [first review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7879351291)
+also exposed a race after move preflight. A second database connection could not take the writer
+lock during admission, and a synthetic refusal rolled back the nested write. Recovery tests cover
+both lost replies, another keeper removing the same probe, exact retries, Close and reload. The
+editor retains unrelated channel changes, rechecks capabilities and follows detection by channel.
+An all-null daemon reading now has no capture time. A successful sibling can still report zero.
+All checks used synthetic inputs. No live hub, history rewrite or deployment was involved.
+
+The [second review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7879970681)
+identified three gaps. Eighteen new cases reproduced them before correction. Both move steps now
+show the matching request's phase and allow cancellation only before publication and while
+unblocked. An uncertain cancellation rechecks the same operation. Removing or renaming the reviewed
+probes before another sample cannot restore a shared reading or its aggregate. Both descriptor time
+fields now prevent an undated sibling from borrowing the live or cycling feed's time. Legacy shared
+clocks remain supported.
+
+The [third review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7880232438)
+found that a failed status check could leave Cancel visible. Sixteen regressions reproduced this
+across both steps. The editor now keeps the request but withdraws cancellation after a failed,
+redirected or mismatched check. Close cannot revive a previous result. A published operation
+remains read-only. Only fresh confirmation of an unblocked request restores Cancel. The mobile
+capture also revealed validation marking **Check now** invalid on blur, shifting **Close** during
+the click. Validation now applies only to fields. The browser checks that Close actually dismisses
+the expanded view and leaves no invalid control.
 
 ### W2 · Resident note and measurement review · 2026-12-20
 
@@ -468,6 +518,7 @@ Each change was built on the preceding one, starting at `c8202c2`. These focused
 disposable fixtures. Each final PR still requires full validation against its actual base.
 
 - Residents: 116 backend, 367 frontend and 56 smoke cases passed. Both Arcadia viewports passed all six comparisons with the approved references.
+- Sensors: 57 backend, 205 frontend, 24 synthetic Python and 10 smoke cases passed. These checks used simulated probes only.
 
 ## Original audit
 

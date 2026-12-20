@@ -153,6 +153,11 @@ describe('domain/sensor-assignment', () => {
       expect(html).toContain('removeSensorProbe(5)');
     });
 
+    it.each([null, '', -1, 2.5, 'unknown'])('never offers removal on an unverified channel %p', channel => {
+      const html = sensorProbeRowHtml({ channel, terrarium: 'primary', label: 'Upper', detected: false }, registry, escapeHtml);
+      expect(html).not.toContain('removeSensorProbe');
+    });
+
     it('escapes label values to prevent HTML injection', () => {
       const html = sensorProbeRowHtml({ channel: 1, terrarium: '', label: '<script>x</script>', detected: true }, registry, escapeHtml);
       expect(html).not.toContain('<script>x</script>');
