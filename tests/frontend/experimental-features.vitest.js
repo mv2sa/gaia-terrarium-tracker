@@ -117,7 +117,7 @@ describe('installation-wide experimental switches', () => {
     expect(ui('monitoring-incidents').status.textContent).toBe('Couldn’t verify the saved setting. Reload to check.');
   });
 
-  it('coalesces a foreground refresh behind a native save and never paints its stale result', async () => {
+  it('rechecks identity immediately and coalesces the flags refresh behind a native save without painting its result', async () => {
     const { ctx, fetch, load, probe } = fixture();
     fetch.mockResolvedValueOnce(decision(false, true));
     await load();
@@ -141,7 +141,9 @@ describe('installation-wide experimental switches', () => {
     backup.enabled.click();
     expect(experimentalFeatureEnabled(ctx, 'blue_whale')).toBe(false);
     expect(byId('data-protection-section').hidden).toBe(true);
-    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe.mock.calls.map(([path]) => path)).toEqual(['/api/auth/status', '/api/auth/status']);
+    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.recordCheckRequired).toBe(false));
+    expect(ctx.state.experimentalFeatures.authorityVerified).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch).toHaveBeenLastCalledWith('/api/experimental-features', expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ feature: 'keeper_ai', enabled: true }), cache: 'no-store'

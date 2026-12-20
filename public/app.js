@@ -80,6 +80,7 @@ import { stageKeeperCareDraft } from './app/features/residents/care-profiles.js'
 import { snapshotFormFields, switchSettingsSubPage } from './app/features/settings/state.js';
 import {
   initializeExperimentalFeatures,
+  recheckRecordAccount,
   syncExperimentalIdentity
 } from './app/features/experimental-features.js';
 import { bindBuzz, syncBuzz } from './app/features/buzz/index.js';
@@ -789,6 +790,7 @@ Object.assign(appContext.actions, {
       if (!appState.keeperSettings?.data) void loadKeeperSettings();
     },
     syncExperimentalIdentity: () => syncExperimentalIdentity(appContext),
+    recheckRecordAccount: () => recheckRecordAccount(appContext),
     enterKeeperCare: () => enterKeeperCare(appContext),
     invalidateKeeperCare: () => invalidateKeeperCare(appContext),
     invalidateKeeperReview: options => invalidateKeeperReview(appContext, options),

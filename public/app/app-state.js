@@ -44,6 +44,7 @@ export function createInitialAppState({ now = () => new Date() } = {}) {
     settingsFormGeneration: 0,
     demoModeActive: false,
     demoTerrariumId: null,
+    demoWorkspaceGeneration: null,
     dataProtectionBusy: false,
     retentionWriteBusy: false,
     auth: { role: null },

@@ -179,6 +179,13 @@ async function probeIdentity(ctx, fetchImpl, signal) {
       throw new Error('Demo Mode status unverified');
     }
     demoModeActive = demo.provisioned && !demo.expired && !demo.oversized;
+    // Demo-role accounts remain Demo-role when their workspace disappears.
+    // Compare actual availability and the workspace generation independently.
+    if (demoModeActive !== (ctx.state.demoModeActive === true)) return null;
+    if (demoModeActive) {
+      if (typeof demo.generation !== 'string' || !demo.generation.trim()) throw new Error('Demo generation unavailable');
+      if (demo.generation !== ctx.state.demoWorkspaceGeneration || demo.terrariumId !== ctx.state.demoTerrariumId) return null;
+    }
   }
   return experimentalIdentityKey({ state: { auth, demoModeActive } });
 }
@@ -197,7 +204,59 @@ function setReadError(s, message, kind = 'error') {
   s.errors = { keeper_ai: error, blue_whale: error };
 }
 
-async function requestDecision(ctx, feature, enabled) {
+// Record authority can settle while a settings PUT is still pending. Only the
+// latest visible check may release a hold; it never submits a record or setting.
+function checkRecordIdentity(ctx) {
+  const s = state(ctx);
+  if (!s?.bound || s.suspended || s.scopeChanged || doc(ctx)?.visibilityState === 'hidden') return Promise.resolve(false);
+  if (s.recordProbe) return s.recordProbe.result;
+  const probe = { controller: new AbortController() };
+  s.recordProbe = probe;
+  const timer = setTimeout(() => probe.controller.abort(), 30000);
+  const current = () => s.recordProbe === probe && s.bound && !s.suspended && !s.scopeChanged &&
+    !probe.controller.signal.aborted && doc(ctx)?.visibilityState !== 'hidden' && s.identity === experimentalIdentityKey(ctx);
+  const fetchImpl = ctx.deps?.fetch || ctx.deps?.window?.fetch || globalThis.fetch;
+  probe.result = probeIdentity(ctx, fetchImpl, probe.controller.signal).then(verified => {
+    if (!current()) return false;
+    if (verified !== s.identity) {
+      s.scopeChanged = true;
+      setReadError(s, SCOPE_CHANGE, 'blocked');
+      closeKeeperScope(ctx);
+      render(ctx);
+      return false;
+    }
+    s.recordCheckRequired = false;
+    return true;
+  }).catch(() => false).finally(() => {
+    clearTimeout(timer);
+    if (s.recordProbe === probe) s.recordProbe = null;
+  });
+  return probe.result;
+}
+
+export async function recheckRecordAccount(ctx) {
+  const s = state(ctx);
+  if (!s?.bound || !s.recordCheckRequired || s.recordPrompt || s.recordProbe || s.scopeChanged || s.suspended) return;
+  const prompt = new AbortController();
+  s.recordPrompt = prompt;
+  try {
+    const confirmed = await ctx.deps.showConfirmDialog({
+      title: 'Check your account before saving?', signal: prompt.signal,
+      message: 'Gaia couldn’t verify your account or workspace. Rechecking keeps your draft if they still match. You’ll need to save separately.',
+      confirmLabel: 'Recheck account', cancelLabel: 'Keep editing'
+    });
+    if (!confirmed || prompt.signal.aborted) return;
+    ctx.actions.showToast('Checking your account. Please wait before saving.', 'info');
+    const verified = await checkRecordIdentity(ctx);
+    if (prompt.signal.aborted || s.scopeChanged) return;
+    if (verified) ctx.actions.showToast('Account verified. Save when you’re ready.', 'success');
+    else ctx.actions.showToast('Couldn’t verify your account. Your draft is kept. Try again when connected.', 'error');
+  } finally {
+    if (s.recordPrompt === prompt) s.recordPrompt = null;
+  }
+}
+
+async function requestDecision(ctx, feature, enabled, returnCheck) {
   const s = state(ctx);
   if (!s?.bound || s.suspended || s.scopeChanged || s.identity !== experimentalIdentityKey(ctx)) return;
   if (s.request) {
@@ -227,19 +286,9 @@ async function requestDecision(ctx, feature, enabled) {
     const fetchImpl = ctx.deps?.fetch || ctx.deps?.window?.fetch || globalThis.fetch;
     const options = { cache: 'no-store', signal: controller.signal };
     if (!feature) {
-      const verified = await probeIdentity(ctx, fetchImpl, controller.signal);
-      if (!current()) return;
-      if (verified !== s.identity) {
-        // This tab still has the old dashboard scope. Don't publish the foreign scope
-        // into one subsystem or ship any read to the real flag endpoint from it.
-        s.scopeChanged = true;
-        setReadError(s, SCOPE_CHANGE, 'blocked');
-        closeKeeperScope(ctx);
-        return;
-      }
-      // This check covers the actor and workspace, regardless of whether the
-      // optional feature settings can subsequently be read.
-      s.recordCheckRequired = false;
+      const verified = await (returnCheck || checkRecordIdentity(ctx));
+      if (!current() || s.scopeChanged) return;
+      if (!verified) throw new Error(AUTHORITY_ERROR);
       if (!experimentalIdentityEligible(ctx)) return;
       s.authorityVerified = true;
       renderSurfaces(ctx, workStatus(ctx));
@@ -281,7 +330,7 @@ async function requestDecision(ctx, feature, enabled) {
       if (!s.suspended && s.needsRefresh) {
         s.needsRefresh = false;
         // The new GET closes the flags synchronously before any completed PUT paint.
-        await requestDecision(ctx);
+        if (doc(ctx)?.visibilityState !== 'hidden') await requestDecision(ctx, undefined, undefined, request.returnCheck);
       } else if (canPaint) render(ctx);
     }
   }
@@ -304,6 +353,11 @@ function write(ctx, feature, enabled) {
 }
 
 function detachRead(s) {
+  s.recordPrompt?.abort();
+  s.recordPrompt = null;
+  s.recordProbe?.controller.abort();
+  s.recordProbe = null;
+  if (s.request) s.request.returnCheck = null;
   if (!s.request || s.request.feature) return;
   const request = s.request;
   s.request = null;
@@ -314,11 +368,13 @@ export function syncExperimentalIdentity(ctx) {
   const s = state(ctx);
   if (!s?.bound) return;
   const next = experimentalIdentityKey(ctx);
-  if (s.identity === next) { render(ctx); return; }
+  if (s.identity === next && s.workspaceGeneration === ctx.state.demoWorkspaceGeneration &&
+      s.demoActive === Boolean(ctx.state.demoModeActive)) { render(ctx); return; }
   if (s.scopeChanged) return;
   s.identityGeneration++;
   detachRead(s);
-  Object.assign(s, { identity: next, features: UNKNOWN, errors: {}, authorityVerified: false });
+  Object.assign(s, { identity: next, workspaceGeneration: ctx.state.demoWorkspaceGeneration, demoActive: Boolean(ctx.state.demoModeActive),
+    features: UNKNOWN, errors: {}, authorityVerified: false });
   closeKeeperScope(ctx);
   render(ctx);
   if (experimentalIdentityEligible(ctx)) return requestDecision(ctx);
@@ -328,7 +384,8 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
   if (signal?.aborted || state(ctx)?.bound) return;
   const s = ctx.state[EXPERIMENTAL_STATE_KEY] = {
     bound: true, request: null, features: UNKNOWN, errors: {}, identity: experimentalIdentityKey(ctx), identityGeneration: 0,
-    authorityVerified: false, suspended: false
+    authorityVerified: false, suspended: false, workspaceGeneration: ctx.state.demoWorkspaceGeneration,
+    demoActive: Boolean(ctx.state.demoModeActive), recordCheckRequired: doc(ctx)?.visibilityState === 'hidden'
   };
   const options = signal ? { signal } : undefined;
   for (const [feature, row] of Object.entries(ROWS)) {
@@ -339,13 +396,23 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
   subscribeAuthState(() => { void syncExperimentalIdentity(ctx); }, { signal });
   let returning = false;
   const refresh = () => {
-    if (returning || s.suspended || s.scopeChanged || doc(ctx)?.visibilityState === 'hidden') return;
+    if (s.suspended || s.scopeChanged) return;
+    if (doc(ctx)?.visibilityState === 'hidden') {
+      returning = false;
+      s.recordCheckRequired = true;
+      s.authorityVerified = false;
+      detachRead(s);
+      if (s.request?.feature) s.needsRefresh = true;
+      return;
+    }
+    if (returning) return;
     // Coalesce notifications from the same return, never two different visits.
     // A previous GET can still be waiting on either identity or feature settings.
     returning = true;
     queueMicrotask(() => { returning = false; });
     s.recordCheckRequired = true;
     detachRead(s);
+    if (s.request?.feature) s.request.returnCheck = checkRecordIdentity(ctx);
     void requestDecision(ctx);
   };
   ctx.deps?.window?.addEventListener('focus', refresh, options);
@@ -366,6 +433,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
   doc(ctx)?.addEventListener('visibilitychange', refresh, options);
   initializeSmartPlugSync(ctx, { signal });
   signal?.addEventListener('abort', () => {
+    detachRead(s);
     s.request?.controller.abort();
     Object.assign(s, { bound: false, request: null, features: UNKNOWN, authorityVerified: false });
     render(ctx);

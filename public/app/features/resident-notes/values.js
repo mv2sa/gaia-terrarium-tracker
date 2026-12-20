@@ -10,21 +10,26 @@ function baseResidentLabel(resident, knownRoster = false) {
   const species = typeof resident?.species === 'string' ? resident.species.trim() : '';
   if (species) return species;
   if (resident?.id && (knownRoster || typeof resident.name === 'string')) return `Unnamed resident (${resident.id})`;
-  return 'Unknown resident';
+  return null;
+}
+
+export function hasResidentMetadata(resident) {
+  return Boolean(resident?.id && baseResidentLabel(resident) !== null);
 }
 
 export function residentLabel(resident, roster = null) {
   const known = Array.isArray(roster);
   const label = baseResidentLabel(resident, known);
-  if (!known || !resident?.id || label === 'Unknown resident' || label === `Unnamed resident (${resident.id})`) return label;
+  if (label === null) return 'Unknown resident';
+  if (!known || !resident?.id) return label;
   const needle = label.toLowerCase();
-  const duplicate = roster.some(row => row && row.id !== resident.id && baseResidentLabel(row, true).toLowerCase() === needle);
+  const duplicate = roster.some(row => row && row.id !== resident.id && baseResidentLabel(row, true)?.toLowerCase() === needle);
   return duplicate ? `${label} (${resident.id})` : label;
 }
 
 export function residentNoteName(resident, roster = null) {
   const label = residentLabel(resident, roster);
-  if (label === 'Unknown resident') return label;
+  if (baseResidentLabel(resident, Array.isArray(roster)) === null) return label;
   return `${label}${resident?.archived || resident?.active === false ? ' (archived)' : ''}`;
 }
 const uuid = value => typeof value === 'string' && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(value);

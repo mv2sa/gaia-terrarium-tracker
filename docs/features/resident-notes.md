@@ -239,6 +239,8 @@ same validation and quarantine projection as `/api/resident-notes` (never a seco
   the historical note's epoch. If a cached card lacks a revision or the first history read returns
   a different one, refresh Timeline before opening the resident's history. An ID that is not in
   the authority has `name: null` and `archived: false`, shown as **Unknown resident**.
+  A resident actually named “Unknown resident” retains the usual history action, archive marker
+  and disambiguation by ID. The name itself never determines roster membership.
 - A quarantined chain yields `unavailable: true` with `note: null`; it is labeled, never hidden.
 - The stable ID is derived from scope, date and `note_id`, so edits keep the item's identity.
 - The `note` type filter covers both general and resident notes.
@@ -294,8 +296,13 @@ resident-note list, add or edit section, or link form.
   pending requests, including measurement retries. A current Timeline 401 or 403 clears private
   records before reading the response body. A superseded denial, unchanged account or transient
   network failure cannot discard the current keeper's draft.
-- Returning to a tab starts a fresh account and workspace check even if an older Settings read
-  is still pending. Record writes wait for a matching result. Rechecking does not resubmit them.
+- Hiding the tab immediately holds record writes, including continuations after confirmation or a
+  date lookup. Returning checks the account and workspace even during a pending Settings save.
+  A reset can change the Demo workspace generation without changing its enclosure ID. A different
+  generation, expired workspace or deleted workspace retires the old drafts and retries.
+- If verification fails, a save attempt offers **Recheck account** or **Keep editing**. The check
+  reads only account and workspace status. A match permits a separate deliberate save. Rechecking
+  cannot resubmit a note, measurement, unit, weight target or Settings change.
   Losing access releases a stalled enclosure save immediately so the keeper can close the log.
   Cancelling the browser request cannot establish whether the server already saved the note.
 

@@ -722,6 +722,20 @@ simulated responses. The bench-only restriction remains in force.
   hold the first response across an account or Demo change. A stalled enclosure write releases
   its lock on access loss; its late rejection cannot unlock the next save or issue a stale error.
 
+#### Records · PR #100 feedback
+
+- A hidden tab could finish a note confirmation or measurement lookup after an account switch.
+  Hiding now stops new writes immediately. A fresh check runs even if a Settings save is pending.
+  Synthetic browser tests covered both a local Demo reset and a separate reset with the same
+  account and enclosure. The previous workspace's unconfirmed weight could not be retried.
+- A failed new-entry lookup survives reloading history. Retrying checks only the requested date
+  and series. When a correction is open, a reload clears stale amendments, keeps the draft and
+  verifies its original record against the latest revision. A different measurement on that date
+  cannot become the edit target. Keyboard tests cover successful and failed unit retries.
+- Timeline uses roster metadata to recognize a resident named “Unknown resident”. Tests exercise
+  the real loader with changed dates, enclosures and revisions during preparation. Weight history
+  with only skipped rows reports unreadable records even when a target exists and the graph is unavailable.
+
 ## Original audit
 
 **Start with the writes.** Gaia can acknowledge a note under the wrong resident, archive the wrong

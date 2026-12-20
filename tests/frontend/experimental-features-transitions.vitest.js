@@ -136,6 +136,28 @@ describe('experimental feature lifecycle transitions', () => {
     secondLife.abort();
   });
 
+  it('checks the returning account while a settings PUT is held and never replays it', async () => {
+    const put = deferred();
+    const fetch = vi.fn().mockResolvedValueOnce(decision(false, true)).mockReturnValueOnce(put.promise);
+    const { ctx, controller, probe } = gateFixture(fetch);
+    ctx.actions.invalidateEvidenceViews = vi.fn();
+    await initializeExperimentalFeatures(ctx, { signal: controller.signal });
+    document.getElementById('experimental-keeper-ai-enabled').click();
+    const signal = fetch.mock.calls.at(-1)[1].signal;
+    probe.mockResolvedValueOnce(response({ enabled: true, authenticated: true, user: { role: 'owner', id: 'another' } }));
+    window.dispatchEvent(new Event('focus'));
+    try {
+      await vi.waitFor(() => expect(ctx.state.experimentalFeatures.scopeChanged).toBe(true));
+      expect(ctx.actions.invalidateEvidenceViews).toHaveBeenCalledExactlyOnceWith({ accessLost: true });
+      expect(signal.aborted).toBe(false);
+    } finally {
+      put.resolve(decision(true, true));
+      await vi.waitFor(() => expect(ctx.state.experimentalFeatures.request).toBeNull());
+      controller.abort();
+    }
+    expect(fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['GET', 'PUT']);
+  });
+
   it('does not let a stale PUT repaint the re-established real identity', async () => {
     const pending = deferred();
     const fetch = vi.fn().mockResolvedValueOnce(decision(false, true)).mockReturnValueOnce(pending.promise)
@@ -306,7 +328,8 @@ describe('experimental feature lifecycle transitions', () => {
     persisted('pageshow');
     window.dispatchEvent(new Event('focus'));
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(probe).toHaveBeenCalledTimes(order === 'after' ? 2 : 3);
+    expect(probe).toHaveBeenCalledTimes(3);
+    expect(probe.mock.calls[2][0]).toBe('/api/auth/status');
     expect(experimentalRecoveryAuthorityVerified(ctx)).toBe(false);
     if (order === 'after') put.resolve(decision(true, true));
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));

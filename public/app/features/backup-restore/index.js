@@ -249,8 +249,9 @@ function setDemoGlobalSurfaceAvailability(active) {
   }
 }
 
-function setDemoModeRibbon(active, availabilityKnown = true) {
+function setDemoModeRibbon(active, availabilityKnown = true, generation = null) {
   state().demoModeActive = active === true;
+  state().demoWorkspaceGeneration = active && typeof generation === 'string' && generation.trim() ? generation : null;
   state().backupAvailabilityKnown = availabilityKnown;
   call('syncExperimentalIdentity');
   const ribbon = doc().getElementById('demo-mode-ribbon');
@@ -375,7 +376,7 @@ export async function refreshDemoModeRibbon(authStatus = null) {
     const active = data.provisioned === true && data.expired !== true && data.oversized !== true;
     state().demoTerrariumId = active ? data.terrariumId : null;
     if (!active) invalidateDemoTransitionState();
-    setDemoModeRibbon(active);
+    setDemoModeRibbon(active, true, data.generation);
   } catch (_) {
     setDemoLauncherAvailability(false);
     state().demoTerrariumId = null;
@@ -397,7 +398,7 @@ async function enterDemoSandbox() {
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error(data.error || 'Failed to provision demo workspace');
   state().demoTerrariumId = data.terrariumId;
-  setDemoModeRibbon(true);
+  setDemoModeRibbon(true, true, data.generation);
   invalidateDemoTransitionState();
   state().selectedDate = data.anchorDate || state().selectedDate;
   const dateInput = doc().getElementById('date-select');
@@ -465,7 +466,7 @@ export async function resetDemoMode() {
     const data = await readJsonResponse(resp, 'Failed to reset demo workspace.');
     if (!resp.ok) throw new Error(data.error || 'Failed to reset demo workspace.');
     state().demoTerrariumId = data.terrariumId || state().demoTerrariumId;
-    setDemoModeRibbon(true);
+    setDemoModeRibbon(true, true, data.generation);
     invalidateDemoTransitionState();
     state().selectedDate = data.anchorDate || state().selectedDate;
     const dateInput = doc().getElementById('date-select');

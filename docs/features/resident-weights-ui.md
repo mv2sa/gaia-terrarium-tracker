@@ -33,7 +33,8 @@ a baseline clean or submit unrelated Settings drafts.
   edit fields and original-entry details keep the exact source strings. Plot positions stay unrounded.
 - Entry uses g, oz, lb or kg, measurement date, and an optional plain-text note. The shared
   resident preference is saved immediately upon selection and defaults new entries without changing a draft.
-  A failed preference save offers **Reload** and preserves drafts. See the shared
+  A preference conflict offers **Reload** and preserves drafts. If account verification is pending,
+  keep the unit for a deliberate retry after the check. See the shared
   [measurement recovery rules](resident-lengths-ui.md#recovery-and-presentation) for date retries,
   unreadable records and the explicit unit retry.
 - Native date fields send exact `measured_date` strings. The API's installation timezone defines
@@ -65,9 +66,11 @@ a baseline clean or submit unrelated Settings drafts.
 - Display bounds are always readable outside the canvas, for example
   `Current keeper-set target: 40–48.5 g`, and in the visually hidden list. With no target there is
   no band, no target line and no target status. An empty history can show a target without points,
-  with **No weights recorded yet.** outside the canvas and in the accessible list.
+  with **No weights recorded yet.** outside the canvas and in the accessible list. If records were
+  skipped and none are readable, show **No readable weights shown.** and the number of skipped
+  lines, including when the graph is unavailable.
 - Copy never calls the range healthy, normal, safe or ideal, and never assesses older measurements
-  against it. Helper text: **A reference range you set. It does not change recorded weights.**
+  against it. Helper text: **Reference only. Recorded weights stay unchanged.**
 - Archived residents show an existing target read-only and cannot set or clear one. A changed
   baseline keeps target values copyable and requires reopening from a refreshed roster.
 - Target edits share the dialog's close, replacement and beforeunload draft guards. Confirmed

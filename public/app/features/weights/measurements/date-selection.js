@@ -7,6 +7,8 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
   const weight = definition.id === 'weight';
   let generation = 0;
   let selectedDate = '';
+  let selectedSeries = null;
+  let selectedRoot = null;
   let recordedDate = '';
   let failedLookup = null;
   function clearRetry() { failedLookup = null; }
@@ -17,7 +19,8 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
   }
   function clear() {
     clearRetry();
-    generation++; selectedDate = ''; recordedDate = '';
+    generation++; selectedDate = ''; recordedDate = ''; selectedSeries = null; selectedRoot = null;
+    view.correctionChanged = false;
     view.dateBusy = false; view.dateFailed = false; view.dateMode = false;
     if (!el('date-picker')) return;
     el('date-picker').hidden = true;
@@ -34,7 +37,35 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
     if (data.terrarium_id !== view.scopeTerrarium || data.resident_id !== view.scopeResident || data.measured_date !== date || data.revision !== view.revision || data.context_epoch !== view.context || data.installation_timezone !== view.timezone || !Array.isArray(data.items) || data.items.length > 1 || !Array.isArray(data.records) || data.items.some(item => item.measured_date !== date) || data.next_offset !== null || (!weight && data.series_key !== (series || view.seriesKey))) throw new Error('This date could not be matched to current history. Retry loading history.');
     return data;
   }
-  function syncRecorded() { recordedDate = el('recorded-date').value; }
+  function syncRecorded() {
+    const select = el('recorded-date');
+    if (select.value) recordedDate = select.value;
+    else if (view.dateMode && recordedDate && [...select.options].some(option => option.value === recordedDate)) select.value = recordedDate;
+  }
+  function hideAmendments() {
+    el('amendments').hidden = true;
+    el('amendment-values').replaceChildren();
+    if (view.correction && !failedLookup) status('date-status', '');
+  }
+  function describeRecord(record) {
+    status('date-status', `${formatWeightDate(selectedDate)} · ${record.source_value} ${record.source_unit}. Edit below to save a correction.`);
+  }
+  async function refreshCorrection(historyGeneration) {
+    // The graph can be on another series or page. Re-read the actual selection
+    // against the new revision without replacing the draft or its edit target.
+    if (!view.correction || view.operation || view.dateFailed) return;
+    const token = generation;
+    const data = await lookup(selectedDate, selectedSeries);
+    if (!current() || historyGeneration !== view.generation || token !== generation) return;
+    const record = data.items[0];
+    const sameChain = record && (record.root_record_id || record.record_id) === selectedRoot;
+    view.correctionChanged = !sameChain || record.record_id !== view.correction;
+    if (sameChain) renderMeasurementAmendments(doc, data.records, view.timezone, formatTime, definition);
+    else recordedDate = '';
+    if (view.correctionChanged) {
+      status('date-status', 'This measurement changed. Your draft is kept. Choose the current record before saving a correction.', true);
+    } else describeRecord(record);
+  }
   function chooseRecorded(date) {
     if (!current()) return false;
     const previous = { measuredDate: el('measured').value, recordedDate };
@@ -50,7 +81,11 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
       return false;
     }
     if (view.dateMode && (view.dirty || view.preferenceDirty || view.targetDirty) && !await discard()) {
-      if (current()) { el('measured').value = previous?.measuredDate ?? selectedDate; el('recorded-date').value = previous?.recordedDate ?? selectedDate; syncRecorded(); }
+      if (current()) {
+        el('measured').value = previous?.measuredDate ?? selectedDate;
+        recordedDate = previous?.recordedDate ?? selectedDate;
+        el('recorded-date').value = recordedDate;
+      }
       return false;
     }
     if (!current()) return false;
@@ -75,17 +110,23 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
       }
       if (record || view.dateMode) {
         resetForm(true); view.dateMode = true; selectedDate = date;
+        selectedSeries = attempted.series;
+        selectedRoot = record?.root_record_id || record?.record_id || null;
         el('date-picker').hidden = false;
         el('correction-copy').hidden = false;
         el('entry-title').textContent = `Correct a ${definition.id}`;
-        el('measured').value = date; el('recorded-date').value = date; syncRecorded();
+        el('measured').value = date;
+        // The list describes the graph. A same-day Total and SVL are different records.
+        el('recorded-date').value = weight || selectedSeries === view.seriesKey ? date : '';
+        syncRecorded();
         view.correction = record?.record_id || null;
         el('value').value = record?.source_value || '';
         el('unit').value = record?.source_unit || view.unit;
         el('note').value = record?.note || '';
         if (!weight && record) { el('type').value = record.measurement_type; el('label').value = record.measurement_label || ''; el('label').required = record.measurement_type === 'other'; el('label-group').hidden = record.measurement_type !== 'other'; }
         renderMeasurementAmendments(doc, data.records, view.timezone, formatTime, definition);
-        status('date-status', record ? `${formatWeightDate(date)} · ${record.source_value} ${record.source_unit}. Edit below to save a correction.` : `No ${definition.id} recorded on this date.`);
+        if (record) describeRecord(record);
+        else status('date-status', `No ${definition.id} recorded on this date.`);
         if (submission && record) el('value').focus();
         return false;
       }
@@ -116,5 +157,5 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
     availability(); el('recorded-date').focus();
     } finally { opening = false; }
   }
-  return { clear, clearRetry, retry, choose, chooseRecorded, syncRecorded, open, matches: date => date === selectedDate };
+  return { clear, clearRetry, retry, choose, chooseRecorded, syncRecorded, hideAmendments, refreshCorrection, open, matches: date => date === selectedDate };
 }

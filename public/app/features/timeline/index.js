@@ -5,7 +5,7 @@ import { bindEvidenceMedia, mediaMarkup, timelineCaption } from '../evidence/med
 import { evidenceDate } from '../evidence/caption.js';
 import { evidenceLoading, evidenceStatus } from '../evidence/view-state.js';
 import { loadCaretakerNote } from '../observations/caretaker-note.js';
-import { residentLabel, residentNoteName } from '../resident-notes/values.js';
+import { hasResidentMetadata, residentLabel, residentNoteName } from '../resident-notes/values.js';
 import { isValidCivilDate } from '../../domain/civil-date.js';
 
 function residentNoteMarkup(item, caption) {
@@ -13,7 +13,7 @@ function residentNoteMarkup(item, caption) {
   const baseName = residentLabel(item.resident);
   const revision = item.resident?.context_epoch;
   let action = '';
-  if (item.resident?.id && baseName !== 'Unknown resident') {
+  if (hasResidentMetadata(item.resident)) {
     action = typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision)
       ? `<button type="button" class="btn secondary" data-resident-notes="${escapeAttr(item.resident.id)}" data-roster-revision="${revision}" data-resident-name="${escapeAttr(baseName)}" data-archived="${!!item.resident.archived}">View all notes for ${escapeHtml(name)}</button>`
       : '<button type="button" class="btn secondary" data-refresh-note-scope>Refresh Timeline to open this resident’s notes</button>';

@@ -7,6 +7,32 @@ import { cameraEvent, deferred, evidenceFixture, response, stamp, timelinePage }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('scoped timeline', () => {
+  it.each([{ terrarium: 'other' }, { date: '2026-07-11' }, { epoch: 2 }])('a superseded refresh changes nothing for %j', async changed => {
+    const ctx = evidenceFixture();
+    const root = document.getElementById('timeline-list');
+    root.textContent = 'Visible records';
+    const before = ctx.state.timelineView;
+    await loadTimeline(ctx, { refresh: true, expectedScope: { terrarium: 'arbitrary-a', date: '2026-07-10', epoch: 0, ...changed } });
+    expect(ctx.deps.fetch).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(root.textContent).toBe('Visible records');
+    expect(ctx.state.timelineView).toBe(before);
+  });
+
+  it.each(['same', 'scope retired', 'new selection'])('keeps the originating scope through a preparation retry: %s', async change => {
+    vi.useFakeTimers();
+    const ctx = evidenceFixture();
+    const expectedScope = { terrarium: ctx.state.activeTerrarium, date: ctx.state.selectedDate, epoch: ctx.state.evidenceEpoch || 0 };
+    ctx.deps.fetch.mockResolvedValueOnce(response({ code: 'TIMELINE_PREPARING' }, 202)).mockResolvedValueOnce(response(timelinePage()));
+    await loadTimeline(ctx, { refresh: true, expectedScope, editor: false });
+    if (change === 'scope retired') expectedScope.epoch++;
+    if (change === 'new selection') ctx.state.selectedDate = '2026-07-11';
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ctx.deps.fetch).toHaveBeenCalledTimes(change === 'same' ? 2 : 1);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    invalidateEvidenceViews(ctx);
+  });
+
   it('prepares quietly with the chart spinner and no Pause or Retry controls, then settles', async () => {
     vi.useFakeTimers();
     const ctx = evidenceFixture();

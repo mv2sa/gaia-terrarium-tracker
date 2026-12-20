@@ -29,6 +29,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     view.items = []; view.records = []; view.next = null; view.total = 0; view.skipped = 0;
     view.chart?.destroy(); view.chart = null;
     el('accessible-values')?.replaceChildren();
+    dates.hideAmendments();
     const recorded = el('recorded-date');
     if (recorded) { recorded.replaceChildren(new Option('Choose a recorded date', '')); recorded.value = ''; }
     const summary = el('target-summary');
@@ -74,7 +75,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     return true;
   }
   async function request(path, options) {
-    if (options?.method === 'PUT' && !recordWriteReady(ctx)) throw new Error('Account check incomplete.');
+    if (options?.method === 'PUT' && !recordWriteReady(ctx)) throw new Error('Verify your account before saving.');
     const generation = view.generation;
     try { return await measurementRequest({ ctx, view, current, scope, invalidate: shell.invalidate, definition }, path, options); }
     catch (error) { if (generation === view.generation) blockChangedScope(error); throw error; }
@@ -84,12 +85,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   const target = definition.target?.({ doc, view, archived: scope.archived, current, request, url,
     status: (id, ...args) => status(id.replace(/^weight-/, ''), ...args), availability, redraw }) || { available() {}, sync() {}, reset() {}, clear() {} };
   const lengths = weight ? null : createLengthSelection({ panel, view, current, load, discard, resetForm, availability });
-  const restoreRecordedDate = date => {
-    const select = el('recorded-date');
-    if (select && date && [...select.options].some(option => option.value === date)) select.value = date;
-    dates.syncRecorded();
-  };
-  const history = createMeasurementHistory({ ctx, doc, panel, definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths, clearStaleHistoryDisplay, clearDateRetry: dates.clearRetry, syncPreferenceReload, restoreRecordedDate });
+  const history = createMeasurementHistory({ ctx, doc, panel, definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths, clearStaleHistoryDisplay, dates, syncPreferenceReload });
 
   function availability() {
     if (view.invalid) return;
@@ -100,7 +96,8 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     fieldset.disabled = !kept && (locked || view.dateFailed || (view.dateMode && !view.correction) || (!!view.operation && !view.capacity));
     fieldset.querySelectorAll('input, textarea').forEach(input => { input.readOnly = view.capacity || kept; });
     fieldset.querySelectorAll('select').forEach(select => { select.disabled = view.capacity || kept; });
-    el('save').disabled = locked || view.dateFailed || (view.dateMode && !view.correction) || view.conflict || view.capacity;
+    el('save').disabled = locked || view.dateFailed || view.correctionChanged || (view.dateMode && !view.correction) || view.conflict || view.capacity;
+    domAction('date-retry').disabled = locked;
     el('measured').disabled = !kept && (!view.ready || view.busy || !!view.operation);
     el('measured').readOnly = view.dateBusy || kept;
     el('recorded-date').disabled = locked || !!view.operation;
@@ -127,7 +124,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     const skippedText = view.skipped ? `${view.skipped} history ${view.skipped === 1 ? 'line' : 'lines'} could not be read.` : '';
     if (!view.items.length && view.skipped) {
       const overlay = el('chart-state');
-      if (!view.target) {
+      if (!view.chart) {
         overlay.hidden = false;
         overlay.dataset.chartState = 'error';
         overlay.textContent = `${skippedText} No readable ${definition.plural} shown.`;
@@ -192,7 +189,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   }
   async function submit(event) {
     event.preventDefault();
-    if (!current() || !view.ready || view.busy || view.dateBusy || view.dateFailed || view.conflict || view.capacity || (view.dateMode && !view.correction)) return;
+    if (!current() || !view.ready || view.busy || view.dateBusy || view.dateFailed || view.correctionChanged || view.conflict || view.capacity || (view.dateMode && !view.correction)) return;
     if (!recordWriteReady(ctx)) return;
     try {
       assertHistoryRoster(scope);
@@ -256,6 +253,16 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     if (!current() || !view.ready || view.busy || view.dateBusy) return;
     const unit = el('display-unit').value;
     if (unit === view.unit && !view.preferenceDirty) return;
+    if (doc.activeElement === domAction('preference-retry')) {
+      el('entry-title').tabIndex = -1;
+      el('entry-title').focus({ preventScroll: true });
+    }
+    if (!recordWriteReady(ctx)) {
+      view.preferenceDirty = true;
+      showPreferenceRetry('Unit choice kept. Retry after verifying your account.', true);
+      availability();
+      return;
+    }
     view.busy = true; availability();
     try {
       const data = await request(url('/preference'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unit, context_epoch: view.context }) });

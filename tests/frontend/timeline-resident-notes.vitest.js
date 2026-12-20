@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { timelineItem } from '../../public/app/features/timeline/index.js';
+import { residentNoteName } from '../../public/app/features/resident-notes/values.js';
 
 afterEach(() => document.body.replaceChildren());
 const event = extra => ({ id: 'synthetic', type: 'note', kind: 'resident', date: '2026-01-03', note: '<img src=x>\nKeeper text', edited: true,
@@ -21,6 +22,14 @@ it.each([undefined, 'bad'])('cached entries without a valid recipient revision r
 it('unknown residents remain visible without an invented association or action', () => {
   document.body.innerHTML = timelineItem(event({ resident: { id: 'unknown', name: null, archived: false } }), 'UTC');
   expect(document.querySelector('h3').textContent).toContain('Unknown resident'); expect(document.querySelector('button')).toBeNull();
+});
+it('keeps a real resident named Unknown resident distinct from a missing roster entry', () => {
+  const resident = { id: 'fern', name: 'Unknown resident', archived: true, context_epoch: 'a'.repeat(64) };
+  document.body.innerHTML = timelineItem(event({ resident }), 'UTC');
+  expect(document.querySelector('[data-resident-notes]')?.dataset.residentNotes).toBe('fern');
+  expect(document.querySelector('h3').textContent).toContain('Unknown resident (archived)');
+  expect(residentNoteName(resident, [resident, { ...resident, id: 'moss' }])).toBe('Unknown resident (fern) (archived)');
+  expect(residentNoteName({ id: 'missing', name: null, archived: true })).toBe('Unknown resident');
 });
 it('unavailable chains never expose supplied text or linked/edited metadata', () => {
   document.body.innerHTML = timelineItem(event({ unavailable: true }), 'UTC');

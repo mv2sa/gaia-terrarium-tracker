@@ -60,6 +60,7 @@ describe('backup/restore demo-mode feature seam', () => {
         json: async () => ({
           provisioned: true,
           terrariumId: 'demo-arcadia',
+          generation: 'a'.repeat(32),
           anchorDate: '2026-07-12'
         })
       }));
@@ -70,6 +71,7 @@ describe('backup/restore demo-mode feature seam', () => {
     expect(state.onboardingInitial).toBe(false);
     expect(state.demoModeActive).toBe(true);
     expect(state.demoTerrariumId).toBe('demo-arcadia');
+    expect(state.demoWorkspaceGeneration).toBe('a'.repeat(32));
     expect(state.selectedDate).toBe('2026-07-12');
     expect(document.getElementById('demo-mode-ribbon').hidden).toBe(false);
     expect(document.getElementById('date-select').value).toBe('2026-07-12');
@@ -264,12 +266,13 @@ describe('backup/restore demo-mode feature seam', () => {
       })
       .mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ provisioned: true })
+        json: async () => ({ provisioned: true, generation: 'b'.repeat(32) })
       }));
 
     await refreshDemoModeRibbon();
 
     expect(state.demoModeActive).toBe(true);
+    expect(state.demoWorkspaceGeneration).toBe('b'.repeat(32));
     for (const id of [
       'diagnostics-live-actions',
       'diagnostics-live-content',
@@ -355,7 +358,7 @@ describe('backup/restore demo-mode feature seam', () => {
     init({ state, deps: { document, window }, actions });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ anchorDate: '2026-07-12' })
+      json: async () => ({ anchorDate: '2026-07-12', generation: 'c'.repeat(32) })
     }));
 
     await resetDemoMode();
@@ -365,6 +368,7 @@ describe('backup/restore demo-mode feature seam', () => {
       confirmLabel: 'Reset Demo'
     }));
     expect(fetch).toHaveBeenCalledWith('/api/demo/reset', { method: 'POST' });
+    expect(state.demoWorkspaceGeneration).toBe('c'.repeat(32));
     expect(state.selectedDate).toBe('2026-07-12');
     expect(document.getElementById('date-select').value).toBe('2026-07-12');
     expect(actions.fetchData).toHaveBeenCalled();
@@ -381,6 +385,7 @@ describe('backup/restore demo-mode feature seam', () => {
     const state = {
       demoModeActive: true,
       demoTerrariumId: 'demo-arcadia',
+      demoWorkspaceGeneration: 'a'.repeat(32),
       selectedDate: '2026-07-10',
       activeTerrarium: 'demo-arcadia'
     };
@@ -403,6 +408,7 @@ describe('backup/restore demo-mode feature seam', () => {
 
     expect(state.selectedDate).toBe('2026-07-10');
     expect(state.demoTerrariumId).toBe('demo-arcadia');
+    expect(state.demoWorkspaceGeneration).toBe('a'.repeat(32));
     expect(actions.fetchTerrariums).not.toHaveBeenCalled();
     expect(actions.fetchData).not.toHaveBeenCalled();
     expect(actions.syncStateToUrl).not.toHaveBeenCalled();
@@ -422,6 +428,7 @@ describe('backup/restore demo-mode feature seam', () => {
     const state = {
       demoModeActive: true,
       demoTerrariumId: 'demo-arcadia',
+      demoWorkspaceGeneration: 'a'.repeat(32),
       selectedDate: '2026-07-12',
       activeTerrarium: 'demo-arcadia',
       currentObservations: [{ demo: true }],
@@ -452,6 +459,7 @@ describe('backup/restore demo-mode feature seam', () => {
 
     expect(state.demoModeActive).toBe(false);
     expect(state.demoTerrariumId).toBeNull();
+    expect(state.demoWorkspaceGeneration).toBeNull();
     expect(state.currentObservations).toEqual([]);
     expect(state.currentUploads).toEqual([]);
     expect(destroy).toHaveBeenCalled();

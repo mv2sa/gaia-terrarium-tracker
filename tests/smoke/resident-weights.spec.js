@@ -428,6 +428,64 @@ test('demo reset scrubs an unsaved date and weight draft', async () => {
   await expect(modal).not.toContainText(title); await expect(modal).not.toContainText('Private demo draft');
 });
 
+test('returning to the same Demo enclosure after a separate workspace reset retires an unconfirmed weight', async () => {
+  const data = { anchorDate: '2026-08-01' };
+  const initial = await (await context.request.post('/api/demo/provision', { data })).json();
+  await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${initial.terrariumId}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('[data-resident-weights]').first().click();
+  const save = page.locator('#weight-save');
+  await expect(save).toBeEnabled();
+  let writes = 0;
+  await page.route('**/api/resident-weights?**', route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    writes++;
+    return route.abort('failed');
+  });
+  await page.locator('#weight-value').fill('37.123456');
+  await page.locator('#weight-note').fill('Synthetic draft before reset');
+  await save.click();
+  await expect(save).toHaveText('Retry same weight');
+  const replacement = await (await context.request.post('/api/demo/reset', { data })).json();
+  expect(replacement.terrariumId).toBe(initial.terrariumId);
+  expect(replacement.generation).toBeTruthy();
+  expect(replacement.generation).not.toBe(initial.generation);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('#resident-weight-modal')).toContainText('Previous resident details have been cleared');
+  await expect(page.locator('#weight-note')).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+  expect(writes).toBe(1);
+});
+
+test('a unit change can recheck the account in place without resubmitting a setting or measurement', async () => {
+  await openHistory();
+  await page.locator('#weight-value').fill('43.12');
+  const requests = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (['/api/auth/status', '/api/demo/status', '/api/experimental-features'].includes(path) || path.startsWith('/api/resident-weights')) {
+      requests.push(`${request.method()} ${path}`);
+    }
+  });
+  await page.route(url => url.pathname === '/api/auth/status', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const failed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/status' && response.status() === 503);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await failed;
+  await page.locator('#weight-display-unit').selectOption('oz');
+  const check = page.getByRole('button', { name: 'Recheck account', exact: true });
+  await expect(check).toBeVisible();
+  await expect(page.locator('#weight-preference-status')).not.toContainText('Reload history');
+  await check.press('Enter');
+  await expect(page.getByText('Account verified. Save when you’re ready.', { exact: true })).toBeVisible();
+  expect(requests).toEqual(['GET /api/auth/status', 'GET /api/auth/status', 'GET /api/demo/status']);
+  await expect(page.locator('#weight-display-unit')).toHaveValue('oz');
+  await page.getByRole('button', { name: 'Retry unit' }).press('Enter');
+  await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+  await expect(page.locator('#weight-entry-title')).toBeFocused();
+  await expect(page.locator('#weight-value')).toHaveValue('43.12');
+  expect(requests.slice(3)).toEqual(['PUT /api/resident-weights/preference']);
+});
+
 test('native insecure HTTP randomness saves consecutive exact date records without randomUUID', async ({ browser }, info) => {
   const hostname = 'gaia-insecure.test', origin = new URL(fixture.baseURL); origin.hostname = hostname;
   const cookies = await context.cookies(fixture.baseURL); expect(cookies.every(cookie => !cookie.secure)).toBe(true); await context.close();
