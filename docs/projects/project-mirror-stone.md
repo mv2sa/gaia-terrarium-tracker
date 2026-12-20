@@ -2,8 +2,8 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W2: Resident actions, sensors, weekly consent and report scope are integrated."
-next: "Check isolated browser review captures on the integrated workspace."
+current: "W2: lifecycle, sensor, report and capture fixes integrated locally. The Owner approved the two Arcadia Residents references."
+next: "Verify each Wave 2 change on its merged predecessor before starting Wave 3."
 updated: "2026-12-20"
 availability: "partial"
 availability_note: "Wave 1 is verified locally. The original audit and local verification are not deployment evidence."
@@ -423,6 +423,10 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   sensor Python run passed 1,148 tests (92.96%); 35 sensor and Overview browser cases passed. No
   physical equipment was exercised. Each probe carries its own reading status; the browser fixture
   displays a fresh Canopy reading alongside a two-hour-old Floor reading without lending it live status.
+- **T · MS-27.** The former active-session mismatch, obsolete live button and default-off Backup
+  readiness failures were reproduced. `npm run test:ui:review` then captured all 11 targets at both
+  viewports, including current Reports. Separate tests exercise partial failure, omission, stale
+  run identity, truncated images and a wrong viewport. This is review evidence, not a baseline gate.
 - **Q · MS-67–70.** A rejected generation retains its original download. Weekly browsing preserves
   the selected revision, distinguishes missing and failed weeks, and keeps notes consent uncertain
   until reconciled. A reference-zone diagnostic link previously failed to reopen Weekly reports;
@@ -448,7 +452,15 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   stale controls. Assign, Rename and Reassign can all retry after refusal.
 - **Weekly consent and evidence.** Rebinding a scope with missing or changed consent metadata now
   clears the notes grant before an immediate sweep. Synthetic checks exclude notes from counting
-  and generation.
+  and generation. A failed or stalled shell no longer consumes later captures. The combined S/Q/T
+  checks passed 153 backend, 466 frontend and 34 browser cases. The full capture matrix produced
+  44 distinct images across 22 successful page/viewport pairs.
+- **Follow-up checks.** A stale Timeline link previously opened the replacement recipient's
+  history. It now requires a refresh even when reopened. The move assistant rechecks the registry
+  before removal and destination confirmation, preserves custom reference IDs and checks the
+  removed scope on the server. Stalled browser cleanup released the remaining captures and the
+  partial failure report. The integrated Timeline and sensor runs passed 198 backend and 37 browser
+  cases. The capture failure suite passed 22 backend and three browser cases.
 - **TB-31 · Arcadia Residents, 2026-12-19.** The shorter five-resident limit moved the first
   mobile card up 41 px. Archive still prompts for a replacement when required. The Owner reviewed
   and approved the 390 × 844 and 1440 × 1000 Residents captures only. The other six Arcadia
@@ -550,6 +562,7 @@ disposable fixtures. Each final PR still requires full validation against its ac
 - Residents: 116 backend, 367 frontend and 56 smoke cases passed. Both Arcadia viewports passed all six comparisons with the approved references.
 - Sensors: 57 backend, 205 frontend, 24 synthetic Python and 10 smoke cases passed. These checks used simulated probes only.
 - Reports: 27 backend, 27 frontend and 31 smoke cases passed. The style guide passed 13 tests with 36 comparisons. Provider responses were simulated.
+- Captures: 72 backend cases and three browser tests passed, including a stalled first target and the preservation of later captures.
 
 ## Original audit
 

@@ -4,12 +4,13 @@ const TARGET_DEFINITIONS = Object.freeze([
   Object.freeze({ id: 'overview', kind: 'page', protected: true, tab: 'tab-overview', ready: '#overview-grid .overview-card' }),
   Object.freeze({ id: 'timeline', kind: 'page', protected: true, tab: 'tab-timeline', ready: '#timeline-list .timeline-entry' }),
   Object.freeze({ id: 'trends', kind: 'page', protected: true, tab: 'tab-trends', ready: '#sensor-trends-card[aria-busy="false"]' }),
-  Object.freeze({ id: 'settings/setup-hardware', kind: 'page', protected: true, tab: 'tab-settings', settings: 'setup-hardware', ready: '#setup-validation-section' }),
-  Object.freeze({ id: 'settings/timelapse-capture', kind: 'page', protected: true, tab: 'tab-settings', settings: 'timelapse-capture', ready: '#timelapse-settings-section' }),
-  Object.freeze({ id: 'settings/residents-care', kind: 'page', protected: true, tab: 'tab-settings', settings: 'residents-care', ready: '#settings-residents-section' }),
-  Object.freeze({ id: 'settings/environmental-setup', kind: 'page', protected: true, tab: 'tab-settings', settings: 'environmental-setup', ready: '#settings-environment-targets' }),
-  Object.freeze({ id: 'settings/bioactive-inventory', kind: 'page', protected: true, tab: 'tab-settings', settings: 'bioactive-inventory', ready: '#settings-bioactive-section' }),
-  Object.freeze({ id: 'settings/data-support', kind: 'page', protected: true, tab: 'tab-settings', settings: 'data-support', ready: '#data-protection-section' }),
+  Object.freeze({ id: 'reports', kind: 'page', protected: true, tab: 'tab-reports', ready: '#reports-form' }),
+  Object.freeze({ id: 'settings/setup-hardware', kind: 'page', protected: true, tab: 'tab-settings', settings: 'setup-hardware', panel: '#settings-subpage-setup-hardware', ready: '#setup-validation-section' }),
+  Object.freeze({ id: 'settings/timelapse-capture', kind: 'page', protected: true, tab: 'tab-settings', settings: 'timelapse-capture', panel: '#settings-subpage-timelapse-capture', ready: '#timelapse-settings-section' }),
+  Object.freeze({ id: 'settings/residents-care', kind: 'page', protected: true, tab: 'tab-settings', settings: 'residents-care', panel: '#settings-subpage-residents-care-baseline', ready: '#settings-residents-section' }),
+  Object.freeze({ id: 'settings/environmental-setup', kind: 'page', protected: true, tab: 'tab-settings', settings: 'environmental-setup', panel: '#settings-subpage-environmental-setup-baseline', ready: '#settings-environment-targets' }),
+  Object.freeze({ id: 'settings/bioactive-inventory', kind: 'page', protected: true, tab: 'tab-settings', settings: 'bioactive-inventory', panel: '#settings-subpage-bioactive-inventory-baseline', ready: '#settings-bioactive-section' }),
+  Object.freeze({ id: 'settings/data-support', kind: 'page', protected: true, tab: 'tab-settings', settings: 'data-support', panel: '#settings-subpage-data-support', ready: '#support-diagnostics-section' }),
   Object.freeze({ id: 'login', kind: 'page', protected: false, ready: '#auth-form' })
 ]);
 
@@ -155,6 +156,53 @@ function classifyChangedFile(file) {
     normalized.startsWith('public/app/features/timeline/')
   ) {
     return { classification: 'timeline', targetIds: ['timeline'], reason: 'Timeline feature' };
+  }
+
+  if (normalized.startsWith('public/app/features/reports/')) {
+    return { classification: 'reports', targetIds: ['reports'], reason: 'Reports feature' };
+  }
+
+  if (normalized.startsWith('public/app/features/fleet-review/')) {
+    return {
+      classification: 'fleet-review',
+      targetIds: ['overview', 'reports'],
+      reason: 'Fleet review queue shared by Overview and Reports'
+    };
+  }
+
+  if (normalized.startsWith('public/app/features/troubleshooter/')) {
+    return {
+      classification: 'troubleshooter',
+      targetIds: ['reports', 'settings/data-support'],
+      reason: 'System troubleshooter hosted in Reports and launched from Data & Support'
+    };
+  }
+
+  if (normalized.startsWith('public/app/features/keeper-ai/')) {
+    return {
+      classification: 'keeper-ai',
+      targetIds: ['overview', 'reports', 'settings/data-support'],
+      reason: 'Keeper AI surfaces across Overview, Reports, and Data & Support'
+    };
+  }
+
+  if (
+    normalized.startsWith('public/app/features/backup-restore/') ||
+    normalized === 'public/app/features/data-protection.js'
+  ) {
+    return {
+      classification: 'data-support',
+      targetIds: ['settings/data-support'],
+      reason: 'Backup, restore, and Data & Support feature'
+    };
+  }
+
+  if (normalized === 'public/app/features/experimental-features.js') {
+    return {
+      classification: 'experimental-features',
+      targetIds: ['reports', ...allSettings()],
+      reason: 'Experimental feature switches and gated surfaces'
+    };
   }
 
   if (normalized.startsWith('public/app/features/trends/')) {

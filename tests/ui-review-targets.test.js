@@ -70,6 +70,21 @@ test('changed mode resolves narrow feature impacts and shared protected UI', () 
   expect(shared.targets.map(target => target.id)).toEqual(TARGET_IDS.filter(id => id !== 'login'));
 });
 
+test('a Reports edit and an explicit Reports capture exercise the current authenticated tab', () => {
+  const changed = resolveUiReviewTargets({
+    ...parseUiReviewArgs(['--changed']),
+    changedFiles: ['public/app/features/reports/weekly.js', 'public/app/features/reports/state.js']
+  });
+  expect(changed.errors).toEqual([]);
+  expect(changed.targets).toEqual([expect.objectContaining({ id: 'reports', tab: 'tab-reports', protected: true })]);
+  const request = parseUiReviewArgs(['--page', 'overview,reports,settings/data-support', '--viewport', 'desktop,mobile']);
+  expect(request.errors).toEqual([]);
+  const targets = resolveUiReviewTargets(request).targets;
+  expect(targets.map(target => target.id)).toEqual(request.pages);
+  expect(targets[1]).toEqual(changed.targets[0]);
+  expect(targets[2].ready).not.toBe('#data-protection-section');
+});
+
 test('changed mode fails closed for an unmapped source file', () => {
   const resolved = resolveUiReviewTargets({
     ...parseUiReviewArgs(['--changed']),
