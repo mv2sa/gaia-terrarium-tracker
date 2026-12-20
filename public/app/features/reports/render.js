@@ -13,7 +13,10 @@ export function reportInstant(instant, timezone) {
   const formatter = new Intl.DateTimeFormat('sv-SE', {
     timeZone: timezone, dateStyle: 'short', timeStyle: 'medium'
   });
-  return `${formatter.format(new Date(instant))} ${timezone}`;
+  const date = new Date(instant);
+  const offset = new Intl.DateTimeFormat('en', { timeZone: timezone, timeZoneName: 'longOffset' })
+    .formatToParts(date).find(part => part.type === 'timeZoneName').value;
+  return `${formatter.format(date)} ${timezone} (${offset})`;
 }
 
 function statLine(label, value, key, path, unit) {

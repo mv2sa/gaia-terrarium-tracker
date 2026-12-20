@@ -241,6 +241,28 @@ function buildHarness(overrides = {}) {
 }
 
 describe('KA-03 weekly AI enrichment runtime', () => {
+  test('an explicit settlement fences a late grant without scheduling synthesis or altering a newer choice', async () => {
+    const h = buildHarness();
+    try {
+      await h.configureAndEnableGoogle();
+      const change = body => h.service.updateWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id, body) });
+      const grant = h.optInBody(h.canopy, { include_notes: true, confirm_notes: true });
+      const settle = { settle_consent_revision: 0, expected_scope_kind: h.canopy.kind };
+      expect(() => h.service.updateWeeklyScope({ req: makeAuthReq(h.keeper, h.canopy.id, settle) })).toThrow('FORBIDDEN');
+      expect(() => change({ ...settle, settle_consent_revision: 1 })).toThrow('CONSENT_STALE');
+      expect(() => change({ ...settle, enabled: true })).toThrow('INVALID_BODY');
+      expect(() => change({ ...settle, expected_scope_kind: 'reference' })).toThrow('CONSENT_STALE');
+      expect(() => change({ ...settle, settle_consent_revision: -1 })).toThrow('CONSENT_INVALID');
+      expect(change(settle)).toMatchObject({ policy: { enabled: false, include_notes: false, consent_revision: 1 },
+        settled_consent_revision: 0, enrichment_triggered: false });
+      expect(() => change(grant)).toThrow('CONSENT_STALE');
+      expect(() => change({ enabled: false, expected_consent_revision: 0 })).toThrow('CONSENT_STALE');
+      expect(change(settle).policy.consent_revision).toBe(1);
+      expect(change({ enabled: false }).policy.consent_revision).toBe(2);
+      expect(change(settle).policy.consent_revision).toBe(2);
+    } finally { h.cleanup(); }
+  });
+
   test('scope and summary expose only live weekly synthesis state', async () => {
     const h = buildHarness();
     try {

@@ -91,6 +91,9 @@ not silent gate clearing. Active admission still rejects overlaps. Never queue/r
 An explicit refusal because another report already occupies the worker is terminal for the refused
 attempt. Say that it did not start, stop polling that attempt, keep the saved snapshot and allow a
 new explicit attempt. A lost response alone is never evidence of this refusal.
+If another manual request holds the same scope, record the refusal only for a distinct report ID.
+Check the active request, terminal receipts and previously saved ID first. An unreadable previous
+snapshot leaves the outcome unconfirmed. Preserve the saved report and existing replay receipts.
 Already loaded same-scope downloads keep their exact original Markdown and metadata; availability
 does not assert they are the current server slot.
 

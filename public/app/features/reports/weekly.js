@@ -208,13 +208,13 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
     const missing = (history.missing_weeks || []).map(weekBefore);
     node('missing').hidden = !missing.length;
     node('missing').textContent = missing.length ? `No saved weekly report: ${missing.join(', ')}.` : '';
-    const seenWeeks = new Set();
+    const counts = new Map();
+    for (const { saturday } of history.revisions) counts.set(saturday, (counts.get(saturday) || 0) + 1);
     for (const rev of history.revisions) {
       if (!fullWeek(rev.startDate, rev.endDate) || !rev.id || !Number.isFinite(Date.parse(rev.saved_at))) throw new Error();
-      const when = seenWeeks.has(rev.saturday) ? ' · ' + reportInstant(rev.saved_at, history.timezone) : '';
+      const when = counts.get(rev.saturday) > 1 ? ' · ' + reportInstant(rev.saved_at, history.timezone) : '';
       weeks.add(new Option(`${rev.startDate} – ${rev.endDate}${when}`, rev.id));
       revisions.set(rev.id, rev);
-      seenWeeks.add(rev.saturday);
     }
     weeks.disabled = !weeks.length;
     const newest = history.revisions[0];
@@ -267,7 +267,10 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
         if (!ready) return;
       }
       const revision = weeks.value;
-      if (!revision) return;
+      if (!revision) {
+        status.textContent = 'Choose another week to view its report.';
+        return;
+      }
       selection.id = revision;
       const data = await request({ scopeId, revision, signal, registeredWorkspace });
       if (!active() || revision !== weeks.value) return;

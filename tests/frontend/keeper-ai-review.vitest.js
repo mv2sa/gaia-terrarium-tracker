@@ -95,6 +95,19 @@ async function postTurnStatusGate(followup = false) {
 }
 
 describe('Keeper AI API-wired review', () => {
+  it('pins the review identity for a numeric deployment and refuses a later change before sending', async () => {
+    const alias = 'review:synthetic-a';
+    Object.assign(status, { provider: 'azure_foundry', model: '1234567890', review_model_id: alias });
+    Object.assign(prepared.manifest, { provider: 'azure_foundry', model: { id: alias, name: '[redacted-phone]' } });
+    await prepareReview();
+    expect(ctx.state.keeperReview.prepared?.manifest.model.id).toBe(alias);
+    expect(el('keeper-manifest').textContent).not.toContain('1234567890');
+    status.review_model_id = 'review:synthetic-b';
+    el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
+    expect(requests.filter(r => r.url.includes('/turn?'))).toHaveLength(0);
+    expect(ctx.state.keeperReview.prepared).toBeNull();
+  });
+
   it('keeps a prepared review and typed follow-up when the reveal flag goes off', async () => {
     await generate();
     el('keeper-followup').value = 'Which gap should I inspect first?';

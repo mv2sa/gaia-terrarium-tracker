@@ -258,6 +258,14 @@ function scopeLabel(model, id) {
   return `${scope?.role === 'reference' ? 'Reference zone' : 'Enclosure'}: ${scope?.name || id}`;
 }
 
+function nextScope(model) {
+  return getEl(model.doc, 'troubleshooter-all-enclosures')?.checked ? null : (model.originId ?? model.ctx.state.activeTerrarium);
+}
+
+function describeNextScope(model) {
+  setBanner(model.doc, 'troubleshooter-scope', `Next check · ${scopeLabel(model, nextScope(model))}`);
+}
+
 function renderAll(model) {
   const doc = model.doc;
   syncRoleOptions(model);
@@ -273,9 +281,8 @@ function renderAll(model) {
     badge.textContent = faultCount > 0 ? `${faultCount} ${faultCount === 1 ? 'fault' : 'faults'}` : '';
     badge.hidden = faultCount === 0;
   }
-  const checkedScope = model.snapshot?.requested?.terrarium_id ?? model.requestedId;
-  setBanner(doc, 'troubleshooter-scope', checkedScope === undefined ? '' : scopeLabel(model, checkedScope));
-  setBanner(doc, 'troubleshooter-status', model.loading ? 'Checking system summaries…' : '');
+  describeNextScope(model);
+  setBanner(doc, 'troubleshooter-status', model.loading ? `Checking system summaries… ${scopeLabel(model, model.requestedId)}` : '');
   setBanner(doc, 'troubleshooter-error', model.error);
 
   const output = getEl(doc, 'troubleshooter-output');
@@ -285,7 +292,8 @@ function renderAll(model) {
       void loadRenderMod().then(() => { if (!model.disposed) renderAll(model); });
     } else {
       output.innerHTML = model.snapshot && renderMod
-        ? renderMod.renderDeterministicMarkup(model.snapshot, { launchContext: model.launchContext, hasAiOutput: Boolean(model.ai.result) })
+        ? renderMod.renderDeterministicMarkup(model.snapshot, { launchContext: model.launchContext, hasAiOutput: Boolean(model.ai.result),
+          resultScope: scopeLabel(model, model.requestedId) })
         : model.resultsCleared ? '<p class="evidence-meta">Previous results cleared. Run a diagnostic check for the current scope.</p>' : '';
     }
   }
@@ -304,7 +312,7 @@ async function runInspect(model, { subsystem, terrariumId, triggerCode, sourceLa
     if (scopeCheck) scopeCheck.checked = terrariumId === null;
     model.launchContext = sourceLabel ? { sourceLabel, triggerCode } : null;
   }
-  const explicitTerrarium = scopeCheck?.checked ? null : (model.originId ?? model.ctx.state.activeTerrarium);
+  const explicitTerrarium = nextScope(model);
   model.requestedId = explicitTerrarium;
   model.resultsCleared = false;
   // Clear prior snapshot immediately so failed or in-flight reinspections can never pair an older
@@ -332,7 +340,8 @@ async function runInspect(model, { subsystem, terrariumId, triggerCode, sourceLa
       loadRenderMod()
     ]);
     if (model.disposed || serial !== model.inspectSerial || workspaceIdentity(model.ctx) !== identity) return null;
-    if (!snapshot?.requested || (explicitTerrarium && snapshot.requested.terrarium_id !== explicitTerrarium)) {
+    const requested = snapshot?.requested;
+    if (!requested || (requested.navigation_id ?? requested.terrarium_id) !== explicitTerrarium) {
       throw Object.assign(clientContractError('Wrong diagnostic scope'), { code: 'TROUBLESHOOTER_SCOPE_INVALID' });
     }
     model.snapshot = snapshot;
@@ -575,6 +584,7 @@ export function bindTroubleshooter(ctx, ports = {}, { signal } = {}) {
   }, opts);
 
   disclosure.addEventListener('change', event => {
+    if (event.target?.id === 'troubleshooter-all-enclosures') describeNextScope(model);
     if (event.target?.id === 'troubleshooter-ai-consent') {
       model.ai.consentChecked = Boolean(event.target.checked);
       const sendBtn = getEl(doc, 'btn-troubleshooter-ai-send');

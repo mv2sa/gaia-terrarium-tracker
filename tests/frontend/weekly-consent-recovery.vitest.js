@@ -21,7 +21,8 @@ beforeEach(() => {
     weeklyEnrichment: vi.fn(), weeklyEnrichmentEvidence: vi.fn(), retryWeeklyEnrichment: vi.fn()
   };
   confirm = vi.fn().mockResolvedValue(true);
-  const ctx = { deps: { document }, state: { experimentalFeatures: { features: { keeper_ai: true } } } };
+  const ctx = { deps: { document }, state: { terrariumsRegistry: [{ id: 'room', role: 'reference' }],
+    experimentalFeatures: { features: { keeper_ai: true } } } };
   panel = createWeeklyPanelController(ctx, {
     api, isDemo: () => false, isOwner: () => true, canUseProvider: () => true, getIdentityKey: () => 'owner',
     getActiveTabId: () => 'tab-reports', showConfirmDialog: confirm
@@ -33,6 +34,83 @@ afterEach(() => {
   controller.abort();
   document.body.replaceChildren();
   vi.useRealTimers();
+});
+
+it.each([null, { id: 'room', kind: 'enclosure' }, { id: 'wrong', kind: 'reference' }])('rejects an unverified initial scope %j', async issued => {
+  api.weeklyScope.mockResolvedValueOnce(response(true, { scope: issued }));
+  await panel.loadScope(scope);
+  expect(el('controls').hidden).toBe(true); expect(el('error').textContent).toContain('unknown');
+  expect(api.updateWeeklyScope).not.toHaveBeenCalled();
+});
+
+it.each(['resource', 'deployment'])('a mismatched Azure %s cannot confirm a grant via a save or later read', async field => {
+  const connection = { resource: 'east', deployment: 'model' };
+  const azure = (notes, target) => response(notes, { active_provider: 'azure_foundry', active_connection: target,
+    policy: { ...response(notes).policy, consented_provider: 'azure_foundry', consented_connection: target } });
+  const other = azure(true, { ...connection, [field]: 'different' });
+  api.weeklyScope.mockResolvedValueOnce(azure(false, connection)).mockResolvedValueOnce(other).mockResolvedValueOnce(azure(true, connection));
+  api.updateWeeklyScope.mockResolvedValueOnce(other);
+  await panel.loadScope(scope); el('notes').click(); await vi.advanceTimersByTimeAsync(0);
+  expect(api.updateWeeklyScope.mock.calls[0][0].body.expected_connection).toEqual(connection);
+  expect(el('controls').hidden).toBe(true);
+  panel.reset(); await panel.loadScope(scope); expect(el('controls').hidden).toBe(true);
+  await panel.loadScope(scope); expect(el('notes').checked).toBe(true); expect(el('controls').hidden).toBe(false);
+  expect(api.updateWeeklyScope).toHaveBeenCalledOnce();
+});
+
+it('an unchanged read after timeout cannot settle an in-flight grant; an explicit check fences only that revision', async () => {
+  await panel.loadScope(scope);
+  api.updateWeeklyScope.mockRejectedValueOnce({ code: 'TIMEOUT' });
+  el('notes').click(); await vi.advanceTimersByTimeAsync(0);
+  panel.reset(); await panel.loadScope(scope);
+  expect(el('controls').hidden).toBe(true); expect(el('error').textContent).toContain('unknown');
+  expect(api.updateWeeklyScope).toHaveBeenCalledOnce();
+  api.updateWeeklyScope.mockResolvedValueOnce(response(false, { settled_consent_revision: 3, enrichment_triggered: false,
+    policy: { ...response(false).policy, consent_revision: 4 } }));
+  el('resolve').click(); await vi.advanceTimersByTimeAsync(0);
+  expect(api.updateWeeklyScope.mock.calls[1][0].body).toEqual({ settle_consent_revision: 3, expected_scope_kind: 'reference' });
+  expect(el('controls').hidden).toBe(false); expect(el('notes').checked).toBe(false);
+});
+
+it('keeps refusal guidance and permits a fresh unchanged read after definitive rejection', async () => {
+  await panel.loadScope(scope);
+  api.updateWeeklyScope.mockRejectedValueOnce({ code: 'NOTES_CONSENT_REQUIRED', status: 400 });
+  el('notes').click(); await vi.advanceTimersByTimeAsync(0);
+  expect(el('error').textContent).toMatch(/confirm the keeper notes consent prompt/i);
+  expect(el('controls').hidden).toBe(true);
+  await panel.loadScope(scope); expect(el('controls').hidden).toBe(false);
+});
+
+it.each(['wrong revision', 'unexpected sweep', 'recipient change'])('a settlement cannot publish an unverified choice: %s', async issue => {
+  await panel.loadScope(scope);
+  api.updateWeeklyScope.mockRejectedValueOnce({ code: 'TIMEOUT' });
+  el('notes').click(); await vi.advanceTimersByTimeAsync(0);
+  const settled = response(true, { settled_consent_revision: issue === 'wrong revision' ? 2 : 3,
+    enrichment_triggered: issue === 'unexpected sweep', provider_config_epoch: issue === 'recipient change' ? 3 : 2 });
+  api.updateWeeklyScope.mockResolvedValueOnce(settled);
+  el('resolve').click(); el('resolve').click(); await vi.advanceTimersByTimeAsync(0);
+  expect(api.updateWeeklyScope).toHaveBeenCalledTimes(2);
+  expect(el('controls').hidden).toBe(true); expect(el('error').textContent).toContain('unknown');
+  expect(api.retryWeeklyEnrichment).not.toHaveBeenCalled();
+});
+
+it.each(['invalid revision', 'missing connection', 'unverified connection'])('rejects incomplete consent evidence: %s', async issue => {
+  const active = { resource: 'east', deployment: 'model' };
+  api.weeklyScope.mockResolvedValueOnce(response(true, { active_provider: 'azure_foundry',
+    active_connection: issue === 'missing connection' ? null : active,
+    policy: { ...response(true).policy, consented_provider: 'azure_foundry', consent_revision: issue === 'invalid revision' ? -1 : 4,
+      consented_connection: issue === 'unverified connection' ? { ...active, resource: 'west' } : active } }));
+  await panel.loadScope(scope);
+  expect(el('controls').hidden).toBe(true); expect(el('error').textContent).toContain('unknown');
+  expect(api.updateWeeklyScope).not.toHaveBeenCalled();
+});
+
+it('never retries a completed synthesis when the latest deterministic week failed', async () => {
+  api.weeklyScope.mockResolvedValue(response(false, { badge: 'needs_review', deterministic_failed_week: '2026-07-18',
+    job: { status: 'completed', revision_id: 'weekly-reference-2026-07-11-1783746000000', saturday: '2026-07-11' } }));
+  await panel.loadScope(scope); expect(el('retry').hidden).toBe(true);
+  el('retry').click(); await vi.advanceTimersByTimeAsync(0);
+  expect(confirm).not.toHaveBeenCalled(); expect(api.retryWeeklyEnrichment).not.toHaveBeenCalled();
 });
 
 it('discards a pre-save poll even when it ignores abort and settles after notes are enabled', async () => {
@@ -130,13 +208,18 @@ it('checks the recipient again on manual retry even when no running job is being
 it('does not authorize a retry with an obsolete dialog after a provider change', async () => {
   const job = { status: 'failed_manual_retry', revision_id: 'weekly-reference-2026-07-11-1783746000000' };
   api.weeklyScope.mockResolvedValueOnce(response(false, { running: true, job }))
+    .mockResolvedValueOnce(response(false, { running: false, job }))
     .mockResolvedValueOnce(response(false, { active_provider: 'openai', job }));
   await panel.loadScope(scope);
+  expect(el('retry').hidden).toBe(true);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(el('retry').hidden).toBe(false);
   const dialog = deferred();
   confirm.mockReturnValueOnce(dialog.promise);
   el('retry').click();
   expect(confirm).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(3000);
+  expect(confirm.mock.calls[0][0].message).toContain('2026-07-11');
+  await panel.loadScope(scope);
   dialog.resolve(true);
   await vi.advanceTimersByTimeAsync(0);
   expect(api.retryWeeklyEnrichment).not.toHaveBeenCalled();

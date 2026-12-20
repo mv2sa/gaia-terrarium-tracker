@@ -89,6 +89,9 @@ Within one scope, a refresh keeps the selected revision when it still exists. A 
 silently replace an older week being read. Identify a missing or failed week and distinguish its
 period from the generation time. Weekly exports identify the week and scope separately from manual
 reports. Do not promise a rerun unless one is scheduled.
+Selecting **Choose another week** clears the download and asks for a selection. Local report
+times, same-week revision times and gap boundaries include the UTC offset so the repeated hour
+at the end of daylight saving time is distinguishable.
 
 ## Keeper AI weekly synthesis (KA-03)
 
@@ -108,7 +111,17 @@ remain readable read-only.
   confirms them separately against the new revision.
 - **Consent display:** Older status reads cannot settle a newer preference change. If a save reply
   is lost, show that the saved choice is unknown until a fresh read for the same scope and provider
-  confirms it. Never display an unverified Off or repeat the write automatically.
+  confirms it. Verify the registered scope ID and kind, provider configuration revision and, for
+  Azure, the exact resource and deployment. Never display an unverified Off or repeat the write
+  automatically. The open page keeps the uncertain revision and recipient across scope switches
+  in memory only. Reading the original revision again cannot rule out a delayed write.
+- **Resolving a pending change:** Browser updates include the expected consent revision and scope
+  kind even when switching off. Older opt-out requests without these fields remain supported.
+  **Stop any pending change and check settings** sends an Owner-only `PUT /api/keeper-ai/weekly/scope`
+  containing only `settle_consent_revision` and `expected_scope_kind`. Under the consent lock the
+  server advances the revision only if it still matches, preserving every choice. A delayed update
+  against that revision is then stale. An already saved choice stays saved. This check never starts
+  synthesis and cannot undo an earlier send.
 - **Provider-bound standing consent:** Enabling a scope requires explicit Owner confirmation naming
   the active provider (and Azure connection when applicable), shared daily call cap, notes policy,
   and immediate eligibility for the latest due week. Changing providers pauses scheduled sends and
@@ -131,6 +144,9 @@ remain readable read-only.
   provider errors (including HTTP 429), validation rejections, storage errors, and interrupted
   in-flight dispatches transition to `failed_manual_retry` and never auto-retry; either an Owner or
   a Keeper may trigger an explicit confirmed retry under the Owner's unchanged standing consent.
+  Offer it only for `failed_manual_retry` or `save_uncertain` on the actual saved job. Show its
+  scheduled Saturday, even while reading another week. A failed deterministic run can raise a badge
+  but cannot authorize retrying an earlier completed synthesis.
 - **Retention, ENOSPC isolation, and quiet badges:** Weekly AI sidecars expire 12 weeks after their
   parent weekly revision's generation time and remain readable if the provider key is deleted, AI
   is disabled, or `keeper_ai` is turned off. Successful runs complete silently; failures, waiting

@@ -82,14 +82,18 @@ function formatFactValue(value) {
 function renderNavButton(target, snapshot, runbookId) {
   if (!target || !Object.hasOwn(TARGET_LABELS, target)) return '';
   const scopes = new Map();
-  const id = snapshot.requested?.terrarium_id;
+  const id = snapshot.requested?.navigation_id ?? snapshot.requested?.terrarium_id;
   if (id) scopes.set(id, '');
   else for (const symptom of snapshot.symptoms || []) {
-    if (symptom.runbook_id === runbookId && symptom.terrarium_id) {
-      scopes.set(symptom.terrarium_id, symptom.enclosure_name || symptom.terrarium_id);
+    const scopeId = symptom.navigation_id ?? symptom.terrarium_id;
+    if (symptom.runbook_id === runbookId && scopeId) {
+      scopes.set(scopeId, symptom.enclosure_name || scopeId);
     }
   }
   if (!scopes.size && ['settings_backup', 'settings_diagnostics', 'buzz_inbox'].includes(target)) scopes.set('', '');
+  if (!scopes.size && ['settings_sensors', 'settings_setup', 'settings_camera', 'settings_timelapse'].includes(target)) {
+    scopes.set('', 'selected enclosure');
+  }
   return Array.from(scopes, ([scopeId, name]) => {
     const label = name ? `${TARGET_LABELS[target]} · ${name}` : TARGET_LABELS[target];
     return `<button type="button" class="btn tertiary small troubleshooter-nav-btn" data-troubleshooter-nav="${escapeAttr(target)}" data-terrarium="${escapeAttr(scopeId)}">${escapeHtml(label)}</button>`;
@@ -206,8 +210,9 @@ function renderFactsDisclosure(facts = []) {
   </details>`;
 }
 
-export function renderDeterministicMarkup(snapshot, { launchContext = null, hasAiOutput = false } = {}) {
+export function renderDeterministicMarkup(snapshot, { launchContext = null, hasAiOutput = false, resultScope } = {}) {
   const parts = [];
+  if (resultScope) parts.push(`<p class="evidence-meta">Results · ${escapeHtml(resultScope)}</p>`);
   if (launchContext?.sourceLabel || snapshot.requested?.trigger_code) {
     const codePart = snapshot.requested?.trigger_code ? ` (${snapshot.requested.trigger_code})` : '';
     const scopePart = snapshot.requested?.terrarium_id ? ` for ${snapshot.requested.terrarium_id}` : '';

@@ -4,7 +4,7 @@ import { showConfirmDialog as defaultConfirmDialog } from '../../../components.j
 import { clientContractError, sanitizeServerRejection } from './api.js';
 import { evidenceHtml } from './evidence.js';
 import { keeperError, savedAnalysisHtml, validateSavedAnalysis } from './presentation.js';
-import { hostedProvider, knownProvider, providerDisplayName, providerIdOf } from './providers.js';
+import { hostedProvider, knownProvider, providerDisplayName } from './providers.js';
 
 const WEEKLY_RETENTION_COPY = 'Submitted content may be retained under the applicable service terms and account settings. Zero retention is not assured. Charges may apply.';
 
@@ -24,9 +24,9 @@ const node = (ctx, id) => ctx.deps.document.getElementById(id);
 
 function validAzureConnection(value) {
   return value && typeof value === 'object' && !Array.isArray(value)
-    && typeof value.resource === 'string' && value.resource.trim().length > 0
-    && typeof value.deployment === 'string' && value.deployment.trim().length > 0
-    ? Object.freeze({ resource: value.resource.trim(), deployment: value.deployment.trim() })
+    && typeof value.resource === 'string' && /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/.test(value.resource)
+    && typeof value.deployment === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value.deployment)
+    ? Object.freeze({ resource: value.resource, deployment: value.deployment })
     : null;
 }
 
@@ -38,48 +38,55 @@ function recipientLabel(providerId, connection = null) {
   return hostedProvider(providerId)?.recipient ?? providerDisplayName(providerId);
 }
 
-function normalizeWeeklyScope(raw, scopeId, previous) {
+function sameConnection(a, b) {
+  return a == null ? b == null : a.resource === b?.resource && a.deployment === b?.deployment;
+}
+
+function recipientMatches(next, expected) {
+  return next.scopeKind === expected.expected_scope_kind && (!expected.expected_provider || (
+    next.activeProvider === expected.expected_provider && next.providerConfigEpoch === expected.expected_provider_config_epoch &&
+    sameConnection(next.activeConnection, expected.expected_connection)));
+}
+
+function normalizeWeeklyScope(raw, scopeId, registry) {
   const data = raw && typeof raw === 'object' ? raw : {};
-  const policy = data.policy && typeof data.policy === 'object' ? data.policy : data;
-  if ((data.scope && data.scope.id !== scopeId) || policy.state === 'unavailable' ||
-      (previous?.scopeBound && (!data.scope || previous.scopeKind !== data.scope.kind)) ||
-      (data.scope && (!['enclosure', 'reference'].includes(data.scope.kind) ||
-        !Number.isSafeInteger(policy.consent_revision) || policy.consent_revision < 0)) ||
+  const policy = data.policy;
+  const selected = registry?.filter(item => item.id === scopeId) || [];
+  const scopeKind = selected[0]?.role === 'reference' ? 'reference' : 'enclosure';
+  if (selected.length !== 1 || data.scope?.id !== scopeId || data.scope.kind !== scopeKind ||
+      !policy || policy.state === 'unavailable' || !Number.isSafeInteger(policy.consent_revision) || policy.consent_revision < 0 ||
+      !Number.isSafeInteger(data.provider_config_epoch) || data.provider_config_epoch < 0 ||
       typeof policy.enabled !== 'boolean' || typeof policy.include_notes !== 'boolean') {
     throw clientContractError('Weekly consent unavailable');
   }
-  const job = data.job && typeof data.job === 'object' ? data.job : data;
+  const job = data.job || {};
   const enabled = policy.enabled === true;
   const bindingChanged = policy.binding_valid === false || policy.scope_kind_matches === false;
   const notesNeedsReconfirm = policy.notes_needs_reconfirm === true;
-  const includeNotes = policy.include_notes === true && !notesNeedsReconfirm && !bindingChanged && policy.effective_include_notes !== false;
-  const providerSource = Object.hasOwn(data, 'active_provider') ? { provider: data.active_provider } : data;
-  const rawProvider = providerSource.provider === null ? null : providerIdOf(providerSource);
-  const activeProvider = rawProvider && knownProvider(rawProvider) ? rawProvider : null;
+  const activeProvider = data.active_provider;
   const activeConnection = activeProvider === 'azure_foundry'
-    ? validAzureConnection(data.active_connection ?? data.connection)
+    ? validAzureConnection(data.active_connection)
     : null;
-  const rawConfirmed = policy.consented_provider ?? policy.confirmed_provider ?? data.confirmed_provider;
-  const confirmedProvider = typeof rawConfirmed === 'string' && knownProvider(rawConfirmed) ? rawConfirmed : null;
-  const consentRevision = Number.isSafeInteger(policy.consent_revision) && policy.consent_revision >= 0
-    ? policy.consent_revision
-    : (Number.isSafeInteger(data.consent_revision) && data.consent_revision >= 0 ? data.consent_revision : 0);
-  const providerConfigEpoch = Number.isSafeInteger(data.provider_config_epoch) && data.provider_config_epoch >= 0
-    ? data.provider_config_epoch : 0;
-  const scopeKind = ['enclosure', 'reference'].includes(data.scope?.kind) ? data.scope.kind : 'enclosure';
-  const providerReady = data.provider_ready !== false;
-  const status = typeof job.status === 'string' ? job.status
-    : typeof data.status === 'string' ? data.status
-      : typeof data.state === 'string' ? data.state : 'idle';
+  const confirmedProvider = policy.consented_provider;
+  const recipientAvailable = knownProvider(activeProvider) && (activeProvider !== 'azure_foundry' || Boolean(activeConnection));
+  if ((activeProvider !== null && !knownProvider(activeProvider)) ||
+      (activeProvider === 'azure_foundry' ? !activeConnection && (data.provider_ready || data.active_connection != null) : data.active_connection != null) ||
+      (enabled && !policy.needs_reconfirm && !bindingChanged && (!knownProvider(confirmedProvider) ||
+        (activeProvider === confirmedProvider && !sameConnection(activeConnection, policy.consented_connection))))) {
+    throw clientContractError('Weekly recipient unavailable');
+  }
+  const consentRevision = policy.consent_revision, providerConfigEpoch = data.provider_config_epoch;
+  const providerReady = recipientAvailable && data.provider_ready === true;
+  const status = typeof job.status === 'string' ? job.status : 'idle';
   // A job can still describe the previous pause while the newly confirmed
   // policy is already effective and its immediate sweep is starting.
   const rawNeedsReconfirm = bindingChanged || policy.needs_reconfirm === true || data.needs_reconfirm === true
     || (policy.effective_enabled !== true && ['needs_reconfirm', 'paused_reconfirm', 'provider_changed'].includes(status))
     || (enabled && Boolean(confirmedProvider) && Boolean(activeProvider) && confirmedProvider !== activeProvider);
-  const needsReconfirm = enabled && rawNeedsReconfirm;
+  const needsReconfirm = enabled && (rawNeedsReconfirm || !recipientAvailable || policy.effective_enabled === false);
+  const includeNotes = enabled && !needsReconfirm && policy.include_notes && !notesNeedsReconfirm && policy.effective_include_notes !== false;
   const saveUncertain = status === 'save_uncertain' || job.error_code === 'ARTIFACT_SAVE_UNCERTAIN' || data.error_code === 'ARTIFACT_SAVE_UNCERTAIN';
-  const failed = data.badge === 'needs_review'
-    || ['failed_manual_retry', 'failed', 'save_uncertain', 'needs_review'].includes(status);
+  const failed = ['failed_manual_retry', 'failed', 'save_uncertain', 'needs_review'].includes(status);
   const paused = enabled && (needsReconfirm || !providerReady);
   const waitingAllowance = enabled && !paused
     && (data.badge === 'waiting_allowance'
@@ -90,27 +97,21 @@ function normalizeWeeklyScope(raw, scopeId, previous) {
   else if (paused) badge = 'paused';
   else if (waitingAllowance) badge = 'waiting_allowance';
   else if (typeof data.badge === 'string' && Object.hasOwn(WEEKLY_BADGE_LABELS, data.badge)) badge = data.badge;
-  const retryRevisionId = typeof job.revision_id === 'string' && job.revision_id
-    ? job.revision_id
-    : typeof data.retry_revision_id === 'string' && data.retry_revision_id
-      ? data.retry_revision_id
-      : typeof data.failed_revision_id === 'string' && data.failed_revision_id
-        ? data.failed_revision_id
-        : typeof data.revision_id === 'string' && data.revision_id ? data.revision_id : null;
-  const errorCode = typeof job.error_code === 'string' && job.error_code ? job.error_code
-    : typeof data.error_code === 'string' && data.error_code ? data.error_code
-      : typeof data.failure_code === 'string' && data.failure_code ? data.failure_code
-        : typeof data.last_error_code === 'string' ? data.last_error_code : '';
+  const revision = typeof job.revision_id === 'string' && /^weekly-(enclosure|reference)-(\d{4}-\d\d-\d\d)-\d{13}$/.exec(job.revision_id);
+  const retryWeek = revision && revision[1] === scopeKind && (!job.saturday || job.saturday === revision[2]) &&
+    new Date(revision[2]).getUTCDay() === 6 && new Date(revision[2]).toISOString().startsWith(revision[2]) ? revision[2] : null;
+  const retryRevisionId = retryWeek ? job.revision_id : null;
+  const errorCode = [job.error_code, data.error_code, data.failure_code, data.last_error_code]
+    .find(code => typeof code === 'string' && code) || '';
   const rejection = sanitizeServerRejection(job.rejection || data.rejection);
-  const canRetry = Boolean((data.can_retry === true || failed || saveUncertain) && enabled && !needsReconfirm &&
+  const canRetry = Boolean(!data.running && ['failed_manual_retry', 'save_uncertain'].includes(job.status) && enabled && !needsReconfirm &&
     activeProvider && activeProvider === confirmedProvider && providerReady && retryRevisionId);
   return Object.freeze({
-    enabled, includeNotes, notesNeedsReconfirm, bindingChanged, activeProvider, activeConnection, confirmedProvider,
-    consentRevision, providerConfigEpoch, scopeKind, scopeBound: Boolean(data.scope), providerReady, status,
+    enabled, includeNotes, bindingChanged, activeProvider, activeConnection, confirmedProvider,
+    consentRevision, providerConfigEpoch, scopeKind, recipientAvailable, providerReady, retryWeek,
     needsReconfirm, waitingAllowance, saveUncertain, failed, badge, retryRevisionId, errorCode, rejection, canRetry,
     running: typeof data.running === 'boolean' ? data.running : ['count_in_flight', 'generation_in_flight'].includes(status),
-    runningWeek: typeof data.running_week === 'string' && data.running_week ? data.running_week : (typeof job.saturday === 'string' && job.saturday ? job.saturday : null),
-    runningStage: typeof data.stage === 'string' && data.stage ? data.stage : (status === 'count_in_flight' ? 'counting' : null)
+    runningWeek: typeof data.running_week === 'string' && data.running_week ? data.running_week : (typeof job.saturday === 'string' && job.saturday ? job.saturday : null)
   });
 }
 
@@ -119,7 +120,7 @@ function sameConsent(a, b) {
     a.scopeKind === b.scopeKind && a.consentRevision === b.consentRevision && a.enabled === b.enabled &&
     a.confirmedProvider === b.confirmedProvider && a.providerReady === b.providerReady &&
     a.includeNotes === b.includeNotes && a.needsReconfirm === b.needsReconfirm && a.bindingChanged === b.bindingChanged &&
-    a.activeConnection?.resource === b.activeConnection?.resource && a.activeConnection?.deployment === b.activeConnection?.deployment);
+    sameConnection(a.activeConnection, b.activeConnection));
 }
 
 function extractEnrichmentRecord(data) {
@@ -201,7 +202,7 @@ function buildRetryConfirm(scopeName, scopeState) {
     cancelLabel: 'Cancel',
     scrollable: true,
     reviewLabel: 'Retry Keeper AI weekly synthesis details',
-    message: `Retry sending the saved weekly report for ${scopeName} to ${recipient} under the Owner's unchanged standing consent (${notesCopy})? This uses the shared daily provider request cap.`
+    message: `Retry sending the saved weekly report for ${scopeName}, scheduled ${scopeState.retryWeek}, to ${recipient} under the Owner's unchanged standing consent (${notesCopy})? This uses the shared daily provider request cap.`
   };
 }
 
@@ -226,6 +227,7 @@ function renderStatusGuidance(scopeState, isOwner) {
     }
     return 'The latest Keeper AI weekly synthesis could not be saved. Review the status and retry when ready.';
   }
+  if (scopeState.badge === 'needs_review') return 'Check the weekly report status. No synthesis retry is available.';
   return '';
 }
 
@@ -296,12 +298,27 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     state.scopeState = null;
     state.busy = false;
     state.actionStatus = '';
-    state.errorText = `${message} Weekly settings are unknown. Refresh history to check before trying again.`;
+    const guidance = pending.has(consentKey())
+      ? 'Refresh history to check. Stopping a pending change cannot undo a saved choice or a send already underway.'
+      : 'Refresh history before trying again.';
+    state.errorText = `${message ? `${message} ` : ''}Weekly settings are unknown. ${guidance}`;
     renderPanel();
   }
 
+  // Keep the revision and recipient across tab and scope changes, without
+  // putting Keeper AI settings in browser storage. A newer revision prevents
+  // the original compare-and-set from committing after the confirming read.
+  const pending = new Map();
+  const consentKey = () => JSON.stringify([ports.getIdentityKey(), state.scopeId,
+    ctx.state.terrariumsRegistry?.find(item => item.id === state.scopeId)?.role === 'reference' ? 'reference' : 'enclosure']);
+  const normalize = raw => normalizeWeeklyScope(raw, state.scopeId, ctx.state.terrariumsRegistry);
   function confirmScope(next) {
     if (next.consentRevision < state.lastConfirmed?.consentRevision) throw clientContractError('Stale consent');
+    const key = consentKey(), prior = pending.get(key);
+    if (prior && (next.consentRevision <= prior.expected_consent_revision || !recipientMatches(next, prior))) {
+      throw clientContractError('Unconfirmed consent');
+    }
+    pending.delete(key);
     state.lastConfirmed = next;
     state.scopeState = next;
   }
@@ -326,7 +343,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
       try {
         const raw = await ports.api.weeklyScope({ scopeId, signal: controller.signal });
         if (!current()) return;
-        const next = normalizeWeeklyScope(raw, scopeId, state.scopeState);
+        const next = normalize(raw);
         if (next.consentRevision < state.scopeState.consentRevision) return;
         confirmScope(next);
         renderPanel();
@@ -370,6 +387,8 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     if (runningText) runningText.textContent = showRunning
       ? (state.scopeState.runningWeek ? `Running Keeper AI weekly synthesis for ${state.scopeState.runningWeek}…` : 'Running Keeper AI weekly synthesis…') : '';
     if (showRunning) schedulePoll();
+    const resolve = node(ctx, 'reports-weekly-ai-resolve');
+    if (resolve) resolve.hidden = state.busy || !state.errorText || !pending.has(consentKey()) || !ports.isOwner() || ports.isDemo();
     if (!experimentalFeatureEnabled(ctx, 'keeper_ai')) {
       panel.hidden = true;
       return;
@@ -419,7 +438,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     noteEl.textContent = renderPolicyNote(s, isOwner, expOn);
     controls.hidden = !isOwner;
     enabledInput.checked = s.enabled;
-    enabledInput.disabled = state.busy || (!expOn && !s.enabled);
+    enabledInput.disabled = state.busy || ((!expOn || !s.recipientAvailable) && !s.enabled);
     notesInput.checked = s.includeNotes;
     notesInput.disabled = state.busy || !s.enabled || s.needsReconfirm || (!expOn && !s.includeNotes);
 
@@ -432,7 +451,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
 
     const showReconfirm = isOwner && s.needsReconfirm && expOn;
     reconfirmBtn.hidden = !showReconfirm;
-    reconfirmBtn.disabled = state.busy;
+    reconfirmBtn.disabled = state.busy || !s.recipientAvailable;
     if (showReconfirm) {
       const providerLabel = s.activeProvider ? providerDisplayName(s.activeProvider) : '';
       reconfirmBtn.textContent = providerLabel ? `Reconfirm for ${providerLabel}` : 'Reconfirm Keeper AI weekly synthesis';
@@ -486,11 +505,11 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     try {
       const raw = await ports.api.weeklyScope({ scopeId, signal: controller.signal });
       if (!activeFence(gen, scopeId, workspace, identity)) return;
-      confirmScope(normalizeWeeklyScope(raw, scopeId, state.lastConfirmed));
+      confirmScope(normalize(raw));
       renderPanel();
     } catch (error) {
       if (!activeFence(gen, scopeId, workspace, identity)) return;
-      unknownConsent(keeperError(error));
+      unknownConsent(error?.code === 'RESPONSE_INVALID' ? '' : keeperError(error));
     } finally {
       if (state.scopeController === controller) state.scopeController = null;
     }
@@ -539,12 +558,24 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     renderPanel();
     const controller = new AbortController();
     state.actionController = controller;
+    const key = consentKey();
+    const settling = Object.hasOwn(body, 'settle_consent_revision');
+    if (!settling) {
+      body = { ...body, expected_consent_revision: state.scopeState.consentRevision, expected_scope_kind: state.scopeState.scopeKind };
+      pending.set(key, body);
+    }
     try {
       const raw = await ports.api.updateWeeklyScope({ scopeId, body, signal: controller.signal });
       if (!activeFence(gen, scopeId, workspace, identity)) return;
-      const saved = normalizeWeeklyScope(raw, scopeId, state.scopeState);
-      if (!saved.scopeBound || saved.scopeKind !== state.scopeState.scopeKind ||
-          saved.consentRevision <= state.scopeState.consentRevision ||
+      const saved = normalize(raw);
+      if (settling && (raw.settled_consent_revision !== body.settle_consent_revision || raw.enrichment_triggered !== false ||
+          saved.consentRevision <= body.settle_consent_revision)) throw clientContractError('Unconfirmed settlement');
+      if (settling && !recipientMatches(saved, pending.get(key))) {
+        pending.delete(key);
+        unknownConsent('The recipient changed. Check its current settings.');
+        return;
+      }
+      if (!recipientMatches(saved, body) ||
           (body.enabled !== undefined && saved.enabled !== body.enabled) ||
           (body.include_notes !== undefined && saved.includeNotes !== body.include_notes) ||
           (body.expected_provider && (saved.activeProvider !== body.expected_provider || saved.needsReconfirm ||
@@ -556,9 +587,11 @@ export function createWeeklyPanelController(ctx, rawPorts) {
       state.busy = false;
       renderPanel();
       ports.onStatusChanged?.();
-    } catch {
+    } catch (error) {
       if (!activeFence(gen, scopeId, workspace, identity)) return;
-      unknownConsent('The change could not be confirmed.');
+      if (!settling && [400, 403, 409].includes(error?.status) && error.code !== 'RESPONSE_INVALID') pending.delete(key);
+      const reason = error?.code && !['RESPONSE_INVALID', 'TIMEOUT'].includes(error.code) ? keeperError(error) : '';
+      unknownConsent(reason);
     } finally {
       if (state.actionController === controller) state.actionController = null;
     }
@@ -577,7 +610,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
       });
       return;
     }
-    if (!experimentalFeatureEnabled(ctx, 'keeper_ai')) { renderPanel(); return; }
+    if (!s.recipientAvailable || !experimentalFeatureEnabled(ctx, 'keeper_ai')) { renderPanel(); return; }
     const gen = state.scopeGen, scopeId = state.scopeId, workspace = state.workspace, identity = ports.getIdentityKey();
     let confirmed = false;
     try {
@@ -654,7 +687,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     try {
       const current = await ports.api.weeklyScope({ scopeId, signal: controller.signal });
       if (!activeFence(gen, scopeId, workspace, identity) || !experimentalFeatureEnabled(ctx, 'keeper_ai')) return;
-      const verified = normalizeWeeklyScope(current, scopeId, s);
+      const verified = normalize(current);
       if (!sameConsent(s, verified) || !verified.canRetry || verified.retryRevisionId !== s.retryRevisionId) {
         unknownConsent('Settings or the selected retry changed. Nothing was sent.');
         return;
@@ -670,11 +703,11 @@ export function createWeeklyPanelController(ctx, rawPorts) {
       const result = await ports.api.retryWeeklyEnrichment({ scopeId, body, signal: controller.signal });
       if (!activeFence(gen, scopeId, workspace, identity)) return;
       if (result && typeof result === 'object' && (Object.hasOwn(result, 'policy') || Object.hasOwn(result, 'enabled'))) {
-        confirmScope(normalizeWeeklyScope(result, scopeId, s));
+        confirmScope(normalize(result));
       } else {
         const refreshed = await ports.api.weeklyScope({ scopeId, signal: controller.signal });
         if (!activeFence(gen, scopeId, workspace, identity)) return;
-        confirmScope(normalizeWeeklyScope(refreshed, scopeId, s));
+        confirmScope(normalize(refreshed));
       }
       state.actionStatus = '';
       state.busy = false;
@@ -726,6 +759,11 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     const opts = signal ? { signal } : undefined;
     node(ctx, 'reports-weekly-ai-enabled')?.addEventListener('change', () => { void handleEnableChange(false); }, opts);
     node(ctx, 'reports-weekly-ai-notes')?.addEventListener('change', () => { void handleNotesChange(); }, opts);
+    node(ctx, 'reports-weekly-ai-resolve')?.addEventListener('click', () => {
+      const prior = pending.get(consentKey());
+      if (!prior || !ports.isOwner() || !experimentalFeatureEnabled(ctx, 'keeper_ai')) return;
+      void mutateScope({ settle_consent_revision: prior.expected_consent_revision, expected_scope_kind: prior.expected_scope_kind });
+    }, opts);
     node(ctx, 'reports-weekly-ai-reconfirm')?.addEventListener('click', () => { void handleEnableChange(true); }, opts);
     node(ctx, 'reports-weekly-ai-retry')?.addEventListener('click', () => { void handleRetry(); }, opts);
     node(ctx, 'reports-weekly-ai-result')?.addEventListener('click', event => {

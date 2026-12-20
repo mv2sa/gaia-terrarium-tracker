@@ -9,6 +9,7 @@ const {
   buildTroubleshooterProjection
 } = require('../lib/keeper-ai/troubleshooter-projection');
 const { SYMPTOM_CODES } = require('../lib/keeper-ai/troubleshooter-runbooks');
+const { createTroubleshooterContextReader } = require('../lib/route-wiring/keeper-ai-troubleshooter-context');
 
 function sampleSnapshot(extraFacts = []) {
   return buildDiagnosticSnapshot({
@@ -39,6 +40,29 @@ function sampleSnapshot(extraFacts = []) {
 }
 
 describe('KA-05 troubleshooter projection', () => {
+  test('registered navigation survives matching redactions without sending the raw IDs to AI', async () => {
+    const ids = ['1234567890', '1234567891'];
+    const reader = createTroubleshooterContextReader({
+      registry: { loadRegistry: () => ids.map(id => ({ id })), getRegistryTerrariums: rows => rows, isReferenceZone: () => false },
+      fs: { constants: { W_OK: 2 }, accessSync: jest.fn() }, notesDir: 'synthetic',
+      diagnosticService: { inspectReportDiagnostics: () => ({ recent_terminal_status: 'uncertain' }) }
+    });
+    const inspect = async id => {
+      const requested = { subsystem: 'reports', terrarium_id: id };
+      return { ...await reader({ requested, role: 'keeper' }), role: 'keeper', requested };
+    };
+    const options = await inspect(null), snapshot = buildDiagnosticSnapshot(options);
+    expect(snapshot.symptoms.map(s => s.navigation_id)).toEqual(ids);
+    expect(snapshot.symptoms.map(s => s.terrarium_id)).toEqual(['[redacted-phone]', '[redacted-phone]']);
+    const targeted = await inspect(ids[0]);
+    expect([...targeted.navigationIds]).toEqual([ids[0]]);
+    const scoped = buildDiagnosticSnapshot(targeted);
+    expect(scoped.requested).toMatchObject({ terrarium_id: '[redacted-phone]', navigation_id: ids[0] });
+    const projected = buildTroubleshooterProjection({ snapshot: scoped, provider: 'google', model: { id: 'gemini-example' } });
+    expect(projected.projectionText).not.toMatch(/123456789[01]|navigation_id/);
+    expect(buildDiagnosticSnapshot({ ...options, navigationIds: new Set() }).symptoms[0]).not.toHaveProperty('navigation_id');
+  });
+
   test('projects normalized D-* facts with scalar annotations and deterministic hashes', () => {
     const snapshot = sampleSnapshot();
     const first = buildTroubleshooterProjection({ snapshot, model: { id: 'gemini-4-argon', name: 'Gemini 4 Argon' }, provider: 'google' });

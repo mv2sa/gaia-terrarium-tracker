@@ -72,6 +72,17 @@ describe('weekly consent store and artifact-io safety', () => {
     expect(disabled).toMatchObject({ enabled: false, effective_enabled: false, include_notes: false, consent_revision: 4 });
   });
 
+  test('closing a pending revision preserves a committed grant and rejects a delayed opt-out or grant', () => {
+    const withNotes = store.updateScopePolicy({ ...enable, include_notes: true, confirm_notes: true });
+    store.settlePendingChange(scope, scope.kind, 0);
+    expect(store.evaluateScope({ scope, activeProvider: 'google' })).toEqual(withNotes);
+    store.settlePendingChange(scope, scope.kind, withNotes.consent_revision);
+    expect(store.evaluateScope({ scope, activeProvider: 'google' })).toEqual({ ...withNotes, consent_revision: 3 });
+    expect(() => store.updateScopePolicy({ scope, include_notes: false, expected_consent_revision: 2 })).toThrow('CONSENT_STALE');
+    expect(() => store.updateScopePolicy({ ...enable, expected_consent_revision: 2 })).toThrow('CONSENT_STALE');
+    expect(store.updateScopePolicy({ scope, enabled: false }).enabled).toBe(false);
+  });
+
   test('provider-bound reconfirmation advances revision across round trips and Azure connection changes', () => {
     store.updateScopePolicy({ ...enable, include_notes: true, confirm_notes: true });
     const revBeforeSwitch = store.evaluateScope({ scope, activeProvider: 'google' }).consent_revision;

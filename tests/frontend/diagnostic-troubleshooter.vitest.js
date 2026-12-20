@@ -14,7 +14,7 @@ const reportMarkup = readFileSync('public/html/06-tab-report.html', 'utf8');
 const el = id => document.getElementById(id);
 const jsonReply = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
-function sampleSnapshot({ matched = true, demo = false } = {}) {
+function sampleSnapshot({ matched = true, demo = false, scopeId = 'canopy' } = {}) {
   return {
     contract_version: 'troubleshooter-v1',
     runbook_catalog_version: 'gaia-runbooks-v1',
@@ -23,7 +23,7 @@ function sampleSnapshot({ matched = true, demo = false } = {}) {
     generated_at: '2026-12-14T12:00:00Z',
     timezone: 'America/Chicago',
     restored_mode: false,
-    requested: { subsystem: 'all', terrarium_id: 'canopy', trigger_code: matched ? 'PI_OFFLINE' : 'UNMAPPED_ERR' },
+    requested: { subsystem: 'all', terrarium_id: scopeId, trigger_code: matched ? 'PI_OFFLINE' : 'UNMAPPED_ERR' },
     subsystems: [
       { subsystem: 'sensors_pi', status: matched ? 'fault_detected' : 'ok', checked_count: 1, fault_count: matched ? 1 : 0 },
       { subsystem: 'backup_diagnostics', status: 'owner_only', checked_count: 0, fault_count: 0 }
@@ -203,7 +203,7 @@ describe('KA-05 Grounded Diagnostic Troubleshooter UI', () => {
 
   it('runs local scripted synthetic Demo AI guidance without outbound prepare/explain requests', async () => {
     const { ctx, fetchMock } = setup({ role: 'demo', demo: true, keeperAiEnabled: true });
-    fetchMock.mockResolvedValueOnce(jsonReply(sampleSnapshot({ matched: true, demo: true })));
+    fetchMock.mockResolvedValueOnce(jsonReply(sampleSnapshot({ matched: true, demo: true, scopeId: null })));
     await openDiagnosticTroubleshooter(ctx, { subsystem: 'all', sourceLabel: 'Demo' });
     fetchMock.mockClear();
 
@@ -267,7 +267,7 @@ describe('KA-05 Grounded Diagnostic Troubleshooter UI', () => {
 
   it('handles prepare/explain errors, cross-subsystem notes, evidence cache/toggle/error, cancel, expiry, and Support Diagnostics launcher', async () => {
     const { ctx, fetchMock, ac } = setup({ role: 'owner', keeperAiEnabled: true });
-    fetchMock.mockResolvedValueOnce(jsonReply(sampleSnapshot({ matched: true })));
+    fetchMock.mockResolvedValueOnce(jsonReply(sampleSnapshot({ matched: true, scopeId: null })));
     await openDiagnosticTroubleshooter(ctx, { subsystem: 'all', terrariumId: null, sourceLabel: 'Full' });
 
     // Prepare failure: NO_MATCHING_RUNBOOK and SNAPSHOT_MISMATCH and unreadable non-JSON
@@ -386,7 +386,7 @@ describe('KA-05 Grounded Diagnostic Troubleshooter UI', () => {
     expect(el('troubleshooter-ai-inspector')).toBeNull();
 
     // Calm state (0 symptoms) renders calm diagnostic notice (re-inspect closes prior AI session first)
-    const calmSnap = { ...sampleSnapshot({ matched: true }), symptoms: [], matched_runbooks: [], ai_eligible: false };
+    const calmSnap = { ...sampleSnapshot({ matched: true, scopeId: null }), symptoms: [], matched_runbooks: [], ai_eligible: false };
     fetchMock.mockResolvedValueOnce(jsonReply({ closed: true }));
     fetchMock.mockResolvedValueOnce(jsonReply(calmSnap));
     el('btn-troubleshooter-inspect').click();
@@ -521,7 +521,7 @@ describe('KA-05 Grounded Diagnostic Troubleshooter UI', () => {
     vi.useFakeTimers();
     try {
       const { ctx, fetchMock } = setup({ role: 'owner', keeperAiEnabled: true });
-      fetchMock.mockResolvedValueOnce(jsonReply(sampleSnapshot({ matched: true })));
+      fetchMock.mockResolvedValueOnce(jsonReply(sampleSnapshot({ matched: true, scopeId: null })));
       await openDiagnosticTroubleshooter(ctx, { subsystem: 'all' });
 
       const soonIso = new Date(Date.now() + 5000).toISOString();
@@ -591,7 +591,7 @@ describe('KA-05 Grounded Diagnostic Troubleshooter UI', () => {
 
   it('re-fetches an evidence fact after switching away while it was loading and clears stale Settings sections on navigation', async () => {
     const { ctx, fetchMock } = setup({ role: 'owner', keeperAiEnabled: true });
-    fetchMock.mockResolvedValueOnce(jsonReply(sampleSnapshot({ matched: true })));
+    fetchMock.mockResolvedValueOnce(jsonReply(sampleSnapshot({ matched: true, scopeId: null })));
     await openDiagnosticTroubleshooter(ctx, { subsystem: 'all' });
 
     fetchMock.mockResolvedValueOnce(jsonReply({

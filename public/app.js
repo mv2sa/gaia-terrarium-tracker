@@ -479,7 +479,11 @@ function createTroubleshooterPorts() {
       if (scope?.role === 'reference') {
         // A room is a weekly-history scope, never the enclosure selected in the header.
         if (target === 'reports') return appState.reportsView.weeklyHistory?.openReference(terrariumId) === true;
-        if (!['settings_sensors', 'settings_backup', 'settings_diagnostics', 'buzz_inbox'].includes(target)) {
+        if (target === 'settings_sensors') {
+          showToast('Sensor Assignment opens for the selected enclosure. It cannot target this reference zone.', 'info');
+          return false;
+        }
+        if (!['settings_backup', 'settings_diagnostics', 'buzz_inbox'].includes(target)) {
           showToast('This action needs an enclosure. You can view the reference zone in Weekly reports.', 'info');
           return false;
         }

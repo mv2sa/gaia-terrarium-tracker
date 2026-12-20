@@ -204,13 +204,19 @@ test('a completed reference run keeps the selected week; missing, failed and rem
   await expect(weeks).toHaveValue('');
   await weeks.selectOption(fresh.id);
   await expect(page.locator('#reports-weekly-download')).toBeVisible();
+  await weeks.selectOption('');
+  await expect(page.locator('#reports-weekly-status')).toHaveText('Choose another week to view its report.');
+  await expect(page.locator('#reports-weekly-download')).toBeHidden();
+  await weeks.selectOption(fresh.id);
+  await expect(page.locator('#reports-weekly-download')).toBeVisible();
   const checks = [];
   await page.route('**/api/keeper-ai/troubleshooter/inspect', route => {
     const requested = route.request().postDataJSON();
     checks.push(requested.terrarium_id);
     return route.fulfill({ json: { requested, subsystems: [], symptoms: [], facts: [], matched_runbooks: [{
       runbook_id: 'reports-weekly', subsystem: 'reports', title: 'Weekly report not published',
-      steps: [{ step_id: 'check', actor: 'keeper', title: 'Check weekly history', in_app_target: 'reports' }]
+      steps: [{ step_id: 'check', actor: 'keeper', title: 'Check weekly history', in_app_target: 'reports' },
+        { step_id: 'sensors', actor: 'keeper', title: 'Check probes', in_app_target: 'settings_sensors' }]
     }] } });
   });
   await page.locator('#btn-reports-weekly-troubleshoot').click();
@@ -218,6 +224,9 @@ test('a completed reference run keeps the selected week; missing, failed and rem
   await page.locator('#btn-troubleshooter-inspect').click();
   await expect.poll(() => checks).toEqual([reference.id, reference.id]);
   await expect(page.locator('#reports-active-scope')).toContainText(enclosure.name);
+  await page.locator('[data-troubleshooter-nav="settings_sensors"]').click();
+  await expect(page.locator('.toast').filter({ hasText: 'Sensor Assignment' })).toContainText('reference zone');
+  await expect(page.locator('#reports-active-scope')).toBeVisible();
   const link = page.locator('[data-troubleshooter-nav="reports"]');
   await expect(link).toHaveAttribute('data-terrarium', reference.id);
   await page.locator('#reports-weekly-history > summary').click();
@@ -248,6 +257,8 @@ for (const width of [1280, 320]) {
     let weeklyEnabled = false;
     let weeklyNotes = false;
     let weeklyRetried = false;
+    let ambiguousSave = false;
+    const unresolved = [];
     const savedReviewsList = [];
     const policyUpdates = [];
     const retryBodies = [];
@@ -330,13 +341,23 @@ for (const width of [1280, 320]) {
       }
       if (url.pathname === '/api/keeper-ai/weekly/scope') {
         const sc = url.searchParams.get('terrarium');
+        let settlement = {};
         if (req.method() === 'PUT') {
           const body = req.postDataJSON();
+          if (ambiguousSave) {
+            ambiguousSave = false;
+            unresolved.push(body);
+            return json({}); // No receipt. The next read still has the same revision.
+          }
+          if (body.settle_consent_revision !== undefined) {
+            settlement = { settled_consent_revision: body.settle_consent_revision, enrichment_triggered: false };
+          }
           policyUpdates.push(body);
           if (typeof body.enabled === 'boolean') weeklyEnabled = body.enabled;
           if (typeof body.include_notes === 'boolean') weeklyNotes = body.include_notes;
         }
         return json({
+          ...settlement,
           scope: { id: sc, kind: sc === reference.id ? 'reference' : 'enclosure', name: sc === reference.id ? reference.name : enclosure.name },
           experimental_enabled: experimentOn,
           active_provider: 'google',
@@ -421,6 +442,7 @@ for (const width of [1280, 320]) {
     await expect(page.locator('#reports-weekly-ai-retry')).toBeVisible();
     await page.locator('#reports-weekly-ai-retry').click();
     await expect(page.locator('#system-dialog-modal')).toBeVisible();
+    await expect(page.locator('#system-dialog-message')).toContainText(saturday);
     await page.locator('#system-dialog-confirm').click();
     await expect(page.locator('#reports-weekly-ai-retry')).toBeHidden();
     expect(retryBodies).toEqual([{ consent: true, revision_id: encRevId, expected_consent_revision: 3 }]);
@@ -428,6 +450,31 @@ for (const width of [1280, 320]) {
     await page.locator('#reports-weekly-ai-result summary').first().click();
     await page.locator('#reports-weekly-ai-result [data-keeper-evidence]').first().click();
     await expect(page.locator('#reports-weekly-ai-result .keeper-fact').first()).toContainText('Current week Canopy temp_c');
+
+    // The earlier policy must not become confirmed merely by re-reading it.
+    ambiguousSave = true;
+    await page.locator('#reports-weekly-ai-notes').click();
+    await expect(page.locator('#reports-weekly-ai-error')).toContainText('unknown');
+    const checked = page.waitForResponse(res => res.request().method() === 'GET' && new URL(res.url()).pathname === '/api/keeper-ai/weekly/scope');
+    await page.locator('#reports-weekly-refresh').click();
+    await checked;
+    await expect(page.locator('#reports-weekly-status')).toHaveText('Weekly report ready.');
+    await expect(page.locator('#reports-weekly-ai-error')).toContainText('Weekly settings are unknown');
+    await expect(page.locator('#reports-weekly-ai-controls')).toBeHidden();
+    expect(unresolved).toEqual([{ include_notes: false, expected_scope_kind: 'enclosure', expected_consent_revision: 3 }]);
+    expect(policyUpdates).toHaveLength(2);
+    const resolve = page.locator('#reports-weekly-ai-resolve');
+    await expect(resolve).toBeVisible();
+    await resolve.scrollIntoViewIfNeeded();
+    await expect(resolve).toBeInViewport();
+    await resolve.click({ trial: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.locator('#reports-weekly-ai-panel').screenshot({ path: test.info().outputPath(`consent-unknown-${width}.png`), animations: 'disabled' });
+    await resolve.click();
+    await expect(page.locator('#reports-weekly-ai-controls')).toBeVisible();
+    await expect(page.locator('#reports-weekly-ai-notes')).toBeChecked();
+    expect(policyUpdates[2]).toEqual({ settle_consent_revision: 3, expected_scope_kind: 'enclosure' });
+    expect(retryBodies).toHaveLength(1);
 
     // 3. Explicit Save answer on live review keeps conversation open and populates Saved Keeper AI reviews (no delete button).
     await expect(page.locator('#keeper-prepare-form')).toBeVisible();

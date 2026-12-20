@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { bindTroubleshooter, openDiagnosticTroubleshooter } from '../../public/app/features/troubleshooter/index.js';
+import { bindTroubleshooter, invalidateTroubleshooter, openDiagnosticTroubleshooter } from '../../public/app/features/troubleshooter/index.js';
 import { bindFleetReview, refreshFleetReview } from '../../public/app/features/fleet-review/index.js';
 
 const el = id => document.getElementById(id);
@@ -59,6 +59,9 @@ it('keeps fleet scope on rerun, labels all-scope links by symptom, and rejects a
   nav().click();
   expect(navigateToTarget).toHaveBeenCalledWith('overview', 'fern');
   el('troubleshooter-all-enclosures').click();
+  expect(el('troubleshooter-scope').textContent).toContain('All enclosures');
+  expect(el('troubleshooter-output').textContent).toContain('Fern');
+  expect(nav().dataset.terrarium).toBe('fern');
   run.click();
   await vi.waitFor(() => expect(run.disabled).toBe(false));
   expect(JSON.parse(fetch.mock.calls[3][1].body)).not.toHaveProperty('terrarium_id');
@@ -66,11 +69,50 @@ it('keeps fleet scope on rerun, labels all-scope links by symptom, and rejects a
   expect(nav().textContent).toContain('Fern');
   expect(nav().dataset.terrarium).toBe('fern');
   el('troubleshooter-all-enclosures').click();
+  expect(el('troubleshooter-scope').textContent).toContain('Fern');
+  expect(el('troubleshooter-output').textContent).toContain('All enclosures');
   run.click();
   await vi.waitFor(() => expect(run.disabled).toBe(false));
   expect(JSON.parse(fetch.mock.calls[4][1].body).terrarium_id).toBe('fern');
   expect(nav()).toBeNull();
   expect(el('troubleshooter-error').hidden).toBe(false);
+  invalidateTroubleshooter(ctx);
+  expect(el('troubleshooter-scope').textContent).toContain('Orchid');
+});
+
+it.each(['fern', undefined])('rejects an all-enclosure reply scoped to %s before publication or AI preparation', async id => {
+  fetch.mockResolvedValueOnce(reply(diagnostic(id)));
+  await openDiagnosticTroubleshooter(ctx, { terrariumId: null });
+  expect(el('troubleshooter-error').hidden).toBe(false);
+  expect(el('troubleshooter-output').textContent).toBe('');
+  expect(el('troubleshooter-ai-panel').hidden).toBe(true);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('matches and navigates by the registered ID when two sanitized display values coincide', async () => {
+  const ids = ['1234567890', '1234567891'];
+  ctx.state.terrariumsRegistry.push(...ids.map(id => ({ id, name: 'Room' })));
+  const snapshot = diagnostic('[redacted-phone]');
+  snapshot.requested.navigation_id = ids[0];
+  snapshot.symptoms = ids.map(navigation_id => ({ runbook_id: 'RB1', terrarium_id: '[redacted-phone]', navigation_id }));
+  fetch.mockResolvedValueOnce(reply(snapshot)).mockResolvedValueOnce(reply({ ...snapshot, requested: { terrarium_id: null } }));
+  await openDiagnosticTroubleshooter(ctx, { terrariumId: ids[0] });
+  expect(el('troubleshooter-error').hidden).toBe(true);
+  document.querySelector('[data-troubleshooter-nav]').click();
+  expect(navigateToTarget).toHaveBeenCalledWith('overview', ids[0]);
+  await openDiagnosticTroubleshooter(ctx, { terrariumId: null });
+  expect([...document.querySelectorAll('[data-troubleshooter-nav]')].map(btn => btn.dataset.terrarium)).toEqual(ids);
+});
+
+it.each(['settings_sensors', 'settings_setup', 'settings_camera', 'settings_timelapse'])('keeps the installation-wide %s route labelled', async target => {
+  const snapshot = diagnostic(null);
+  snapshot.symptoms[0].terrarium_id = null;
+  snapshot.matched_runbooks[0].steps = [{ ...step, in_app_target: target }];
+  fetch.mockResolvedValueOnce(reply(snapshot));
+  await openDiagnosticTroubleshooter(ctx, { terrariumId: null });
+  const nav = document.querySelector('[data-troubleshooter-nav]');
+  expect(nav.textContent).toMatch(/selected enclosure/i);
+  nav.click(); expect(navigateToTarget).toHaveBeenCalledWith(target, '');
 });
 
 it('uses affected scopes in AI guidance and retries failed facts, caching only a matching success', async () => {

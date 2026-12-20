@@ -455,6 +455,19 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   references and the comparison tolerances are unchanged. With snapshot updates disabled,
   `npm run test:arcadia:visual` passed both viewports and all six comparisons.
 
+### W2 · Report review · 2026-12-20
+
+The [first review of #96](https://github.com/mv2sa/gaia-terrarium-tracker/pull/96#issuecomment-7881413632)
+found that a delayed consent write could survive an apparently successful refresh. The Owner can
+now close that specific revision without changing saved choices or requesting synthesis. Synthetic
+checks exercise the preceding revision, an already committed update, scope and Azure recipient
+mismatches, separate notes consent and retrying a different week from the one on screen.
+
+The report service distinguishes a new same-scope refusal from active and saved ID replays.
+Two 01:30 readings at the autumn clock change display different offsets. Diagnostics distinguish
+the next check from the displayed results and retain two registered IDs even when their redacted
+labels match. The report workflow also tests a numeric deployment name using a simulated provider.
+
 ### W2 · Sensor review · 2026-12-20
 
 The [owner decision on #95](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7879491215)

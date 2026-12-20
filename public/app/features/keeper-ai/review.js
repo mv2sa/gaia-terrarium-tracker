@@ -89,7 +89,7 @@ function ready(ctx) {
 }
 
 const pinnedProviderMatches = (status, manifest) => status?.enabled && status.validated && status.configured
-  && !status.provider_selection_required && status.model === manifest.model.id
+  && !status.provider_selection_required && (status.review_model_id ?? status.model) === manifest.model.id
   && providerDisplayName(providerIdOf(status)) === manifestProviderName(manifest);
 
 const hasQuestionDraft = ctx => Boolean(node(ctx, 'keeper-question')?.value.trim() || node(ctx, 'keeper-followup')?.value.trim());
