@@ -11,7 +11,7 @@ const { setInterval: ticks } = require('node:timers/promises');
 
 const repo = path.resolve(__dirname, '../..');
 const evidencePath = '/tmp/ae03-evidence';
-const PIN = 'b8524bf3e428d87f265da9303038d4de3b3ad544223e905cf49025d4a5b2ddbc';
+const PIN = '07e58727492f9dbd74d545fd5091642c1ba3fd1067bdb5fb33bee015ec0f16a6';
 const privateFile = (file, data) => fs.writeFileSync(file, data, { mode: 0o600, flag: 'wx' });
 const mkdir = dir => fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 const env = { PATH: '/usr/bin:/bin', LANG: 'C', HOME: '/nonexistent', GIT_CONFIG_NOSYSTEM: '1' };
