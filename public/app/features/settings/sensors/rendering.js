@@ -145,8 +145,7 @@ export function refreshAssignmentDetectionAnnotations() {
   }
   const body = document.getElementById('sensor-assignment-body');
   if (!body) return;
-  const detectionByChannel = {};
-  viewModel.probeRows.forEach(row => { detectionByChannel[row.channel] = row.detected; });
+  const detectionByChannel = viewModel.detectionByChannel;
 
   body.querySelectorAll('.sensor-assignment-editor-row').forEach(row => {
     const channelSelect = row.querySelector('[data-assignment-field="channel"]');
@@ -156,7 +155,7 @@ export function refreshAssignmentDetectionAnnotations() {
     const badgeHtml = detected === null ? '' : `<span class="setup-check-badge ${detected ? 'ok">Live' : 'warning">Not detected'}</span>`;
     if (badgeHtml) {
       if (badge) badge.outerHTML = badgeHtml;
-      else channelSelect?.insertAdjacentHTML('afterend', badgeHtml);
+      else row.querySelector('.sensor-assignment-status')?.insertAdjacentHTML('beforeend', badgeHtml);
     } else if (badge) {
       badge.remove();
     }

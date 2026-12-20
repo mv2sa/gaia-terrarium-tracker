@@ -5,12 +5,13 @@
 import { appState } from '../../app-state.js';
 import * as sensorAssignment from '../../domain/sensor-assignment.js';
 import { bindEditor, publishProjection, readProjection } from './sensors/editor-binding.js';
-import { sensorsState } from './sensors/state.js';
+import { moveReceipt } from './sensors/state.js';
 
 const CROSSNODE_AUTO_POLL_INTERVAL_MS = 2000;
 const CROSSNODE_AUTO_POLL_MAX_ATTEMPTS = 5;
 
 export function createCrossNodeController(host) {
+  const receipt = moveReceipt();
   let assignmentCrossNode = null;
   let crossNodePollTimer = null;
   let generation = 0;
@@ -34,13 +35,7 @@ export function createCrossNodeController(host) {
   }
 
   async function readFleet() {
-    const resp = await host.assignmentApi().fetchMap();
-    if (!resp.ok) throw new Error('Could not check the sensor nodes. Try again.');
-    const maps = await resp.json();
-    if (!Array.isArray(maps) || !maps.every(map => sensorAssignment.isValidCanaryNodeMap(map) && map.probes.every(p => p && typeof p === 'object'))) {
-      throw new Error('Could not verify the sensor maps. Try again.');
-    }
-    return maps;
+    return readProjection(await host.assignmentApi().fetchMap());
   }
 
   const destinationsFor = (maps, sourceNodeId, scope, registry = appState.terrariumsRegistry) =>
@@ -59,11 +54,10 @@ export function createCrossNodeController(host) {
     return rows;
   }
 
-  async function verifySeries(maps, scope, requireActive) {
+  function verifySeries({ projection, mapCapabilities }, scope, requireActive) {
     // Modern fleet maps carry only the wire scope. Re-read its logical
     // identity so a recycled label cannot redirect an in-progress move.
-    if (!sensorsState.assignmentLogicalProjection?.valid) return;
-    const { projection } = await readProjection(maps);
+    if (!mapCapabilities.assignmentControlsEnabled) throw Object.assign(new Error('Assignment controls are off. Check again before continuing.'), { controlsUnavailable: true });
     const matches = projection.series.filter(row => row.series_id === scope.seriesId);
     const row = matches[0];
     if (matches.length !== 1 || row.terrarium_id !== scope.terrarium || row.recorded_label !== scope.label ||
@@ -73,7 +67,8 @@ export function createCrossNodeController(host) {
   }
 
   async function verifySource(view, scope, current) {
-    const maps = await readFleet();
+    const snapshot = await readFleet();
+    const { maps } = snapshot;
     if (!current()) return false;
     const source = maps.find(m => m?.node_id === view.nodeId);
     if (source?.node_version !== view.nodeVersion || !source.probes.some(p =>
@@ -81,8 +76,7 @@ export function createCrossNodeController(host) {
       (p.series_id == null || p.series_id === scope.seriesId))) {
       return false;
     }
-    await verifySeries(maps, scope, true);
-    if (!current()) return false;
+    verifySeries(snapshot, scope, true);
     const registry = await readMoveRegistry();
     const prior = destinationsFor(view.validMaps, view.nodeId, scope);
     if (!destinationsFor(maps, view.nodeId, scope, registry).some(dest => prior.some(old => old.node_id === dest.node_id && old.node_version === dest.node_version))) {
@@ -92,13 +86,13 @@ export function createCrossNodeController(host) {
   }
 
   async function readDestination(pending, current) {
-    const maps = await readFleet();
+    const snapshot = await readFleet();
+    const { maps } = snapshot;
     if (!current()) return null;
     const { sourceNodeId, scope, destNodeId } = pending;
     const readiness = sensorAssignment.evaluateCrossNodeReadiness({ maps, sourceNodeId, scope });
     if (!readiness.ready) throw new Error('The series is assigned or a request is pending. Check the node maps before retrying.');
-    await verifySeries(maps, scope, false);
-    if (!current()) return null;
+    verifySeries(snapshot, scope, false);
     const registry = await readMoveRegistry();
     const dest = destinationsFor(maps, sourceNodeId, scope, registry).find(m => m.node_id === destNodeId);
     if (!dest) throw new Error('The destination node is no longer available. Check again for another free channel.');
@@ -109,7 +103,7 @@ export function createCrossNodeController(host) {
   }
 
   async function startMove(scope, sourceNodeId) {
-    if (assignmentCrossNode) return;
+    if (assignmentCrossNode || receipt.read()) return;
     const opGen = ++generation;
     const context = host.captureContext?.();
     const isCurrent = () => generation === opGen && (!host.contextIsCurrent || host.contextIsCurrent(context));
@@ -167,24 +161,30 @@ export function createCrossNodeController(host) {
       }
       operationId = sensorAssignment.generateCanaryOperationId();
     } catch (err) {
-      if (sourceCurrent()) host.showToast(err.message, 'error');
+      if (!sourceCurrent()) return;
+      if (err.controlsUnavailable) {
+        host.setDraftRows(host.readDraftRows());
+        host.renderStaleCasBanner({ controlsUnavailable: true });
+      }
+      host.showToast(err.message, 'error');
       return;
     }
-    host.discardDraft();
-
     const move = { operationId, sourceNodeId, scope: moveScope };
-    assignmentCrossNode = { ...move, step: 'removing' };
-    render();
-
     const remainingProbes = sensorAssignment.computeCompleteMapProbes({ heaterProbes: viewModel.heaterProbes, draftRows: remainingEditableProbes });
     const requestBody = sensorAssignment.buildAssignmentSaveRequest({ operationId, nodeId: viewModel.nodeId, baseVersion: viewModel.nodeVersion, probes: remainingProbes, confirmRemoveAll: isRemoveAll });
+    try { receipt.save(move, requestBody); } catch (err) { host.showToast(err.message, 'error'); return; }
+    host.discardDraft();
+    assignmentCrossNode = { ...move, step: 'removing' };
+    render();
     host.beginOperation?.('cross-node-removal');
     try {
-      const resp = await host.assignmentApi().saveMap(requestBody, moveScope.terrarium);
+      const resp = await host.assignmentApi().saveMap(requestBody, moveScope.terrarium, moveScope.seriesId);
       if (!isCurrent()) return;
       const data = await resp.json();
       if (!isCurrent()) return;
       if (!resp.ok) {
+        if (!definitiveRejection(resp, data)) throw new Error('Unconfirmed removal');
+        receipt.clear(operationId);
         if (data.code === 'SENSOR_ASSIGNMENT_STALE_VERSION') {
           // The rejected removal never became a draft. Restore the prior edit
           // and require a fresh map before exposing mutation controls again.
@@ -196,7 +196,7 @@ export function createCrossNodeController(host) {
         host.showToast(data.error || data.code || 'Failed to request the removal.', 'error');
         move.unconfirmed = true;
         move.rejected = true;
-      } else if (data.operation_id && data.operation_id !== operationId) {
+      } else if (data.result !== 'transition' || data.operation_id !== operationId) {
         move.unconfirmed = true;
       }
     } catch (_) {
@@ -207,17 +207,43 @@ export function createCrossNodeController(host) {
     } finally {
       host.endOperation?.('cross-node-removal');
     }
-    assignmentCrossNode = { ...move, step: 'waiting' };
+    assignmentCrossNode = { ...move, request: requestBody, step: 'waiting' };
     render();
     await pollSourceCleared(1);
   }
 
-  // Performs ONE fetch+evaluate cycle of the cross-node completion gate (Oracle ora-20 1b): checks
-  // ALL authoritative node maps — never just the source — for scope clearance, a conflicting
-  // reappearance elsewhere, and any unresolved operation install-wide. Transitions state and
-  // renders immediately when the destination step can open or a genuine conflict is found;
-  // otherwise the caller (manual "Check now" or the automatic poll loop) decides whether to keep
-  // waiting.
+  // A proxy failure or malformed acknowledgement cannot prove rejection.
+  function definitiveRejection(resp, data) {
+    return !resp.ok && (resp.status < 500 || resp.status === 503 && data?.retryable === true) && Boolean(data?.code);
+  }
+
+  async function checkReceipt(pending, current) {
+    const { operationId, connecting, sourceNodeId, request } = pending;
+    const response = await host.assignmentApi().fetchOperation(operationId);
+    if (!response.ok) return false;
+    const result = await response.json();
+    if (!current() || result?.operation_id !== operationId) return false;
+    if (result.phase === 'unknown') {
+      pending.retryable = true;
+      return false;
+    }
+    if (result.node_id !== (connecting ? request.node_id : sourceNodeId)) return false;
+    if (!['committed', 'cancelled'].includes(result.phase)) return false;
+    receipt.clear(operationId);
+    if (result.phase === 'cancelled' || connecting) {
+      if (result.phase === 'cancelled') host.showToast('Move request cancelled. Check monitoring before continuing.', 'error');
+      else host.showToast('Destination connected. Check for new readings before relying on monitoring.', 'success');
+      assignmentCrossNode = null;
+      await host.settleAfterMutation();
+      return false;
+    }
+    pending.confirmed = true;
+    pending.unconfirmed = false;
+    return true;
+  }
+
+  // Clearing the scope alone cannot prove who removed it. Check the original
+  // receipt, then the entire fleet, before opening destination selection.
   async function performClearanceCheck() {
     const pending = assignmentCrossNode;
     if (pending?.step !== 'waiting') return 'waiting';
@@ -226,33 +252,34 @@ export function createCrossNodeController(host) {
     const isCurrent = () => assignmentCrossNode === pending && generation === opGen &&
       (!host.contextIsCurrent || host.contextIsCurrent(context));
     const { sourceNodeId, scope } = assignmentCrossNode;
-    let data;
+    let snapshot;
+    pending.retryable = false;
     try {
-      data = await readFleet();
+      if (pending.connecting) {
+        await checkReceipt(pending, isCurrent);
+        return 'waiting';
+      }
+      snapshot = await readFleet();
       if (!isCurrent()) return;
-    } catch (_) {
+      const source = snapshot.maps.find(map => map.node_id === sourceNodeId);
+      if (source?.unresolved_operation?.operation_id === pending.operationId) pending.unconfirmed = false;
+      if (!pending.rejected && !pending.confirmed && !source?.unresolved_operation) {
+        if (!await checkReceipt(pending, isCurrent) || !isCurrent()) return 'waiting';
+      }
+      if (!pending.rejected && !snapshot.mapCapabilities.assignmentControlsEnabled) throw new Error('Assignment controls are off. Check again before continuing.');
+      pending.error = null;
+    } catch (err) {
       if (!isCurrent()) return;
+      pending.error = /controls/i.test(err.message) ? err.message : 'Could not check the move. Try again.';
       return 'network-error';
     }
-    const source = data.find(map => map.node_id === sourceNodeId);
-    if (source?.unresolved_operation?.operation_id === pending.operationId) pending.unconfirmed = false;
-    if (pending.unconfirmed && pending.rejected && source?.probes.some(p => p.terrarium === scope.terrarium && p.label === scope.label) &&
-        !sensorAssignment.findCanaryUnresolvedNodeMap(data)) {
-      // An explicit rejection plus a verified idle source permits another
-      // attempt. Restore only from a fresh projection, never cached controls.
-      let snapshot;
-      try {
-        snapshot = sensorsState.assignmentLogicalProjection?.valid ? await readProjection(data) : { maps: data };
-      } catch (_) {
-        return 'network-error';
-      }
-      if (!isCurrent()) return;
-      publishProjection(snapshot);
+    const data = snapshot.maps;
+    publishProjection(snapshot);
+    if (pending.rejected) {
       assignmentCrossNode = null;
       host.renderFull();
       return 'rejected';
     }
-    host.setMaps(data);
     const readiness = sensorAssignment.evaluateCrossNodeReadiness({ maps: data, sourceNodeId, scope });
     if (readiness.conflictNodeId) {
       // The scope has reappeared on a DIFFERENT node — a genuine, truthfully reported conflict,
@@ -270,7 +297,7 @@ export function createCrossNodeController(host) {
     }
     const destinationOptions = destinations.map(m => m.node_id);
     assignmentCrossNode = {
-      step: 'destination', operationId: pending.operationId, sourceNodeId, scope, destinationOptions,
+      step: 'destination', confirmed: true, operationId: pending.operationId, sourceNodeId, scope, destinationOptions,
       seriesId: scope.seriesId || null,
       seriesName: scope.name || scope.label,
       destNodeId: destinationOptions[0], destTerrarium: scope.terrarium,
@@ -290,7 +317,9 @@ export function createCrossNodeController(host) {
     stopAutoPoll();
     if (!assignmentCrossNode || assignmentCrossNode.step !== 'waiting') return;
     const pending = assignmentCrossNode;
+    const context = host.captureContext();
     const result = await performClearanceCheck();
+    if (!host.contextIsCurrent(context)) return;
     if (result === 'ready' || result === 'conflict') return; // already transitioned + rendered
     if (result === undefined || assignmentCrossNode !== pending) return;
     if (!assignmentCrossNode || assignmentCrossNode.step !== 'waiting') return; // superseded meanwhile
@@ -305,22 +334,58 @@ export function createCrossNodeController(host) {
   }
 
   async function checkNow() {
-    // Oracle ora-20 re-review (2): the SAME "Check now"/"Check again" action is also rendered from
-    // the terminal 'conflict' step (see the domain module's `crossNodeAssistantHtml`) — a genuine
-    // conflict must never become a permanent dead end. Re-arm it back to 'waiting' (clearing the
-    // prior conflict's details) BEFORE polling, so `pollSourceCleared` actually performs a fresh,
-    // full readiness check across every node rather than no-op'ing because the step wasn't
-    // 'waiting'. If the conflict has genuinely resolved (scope gone, nothing unresolved), the
-    // destination step opens; if the same or a new conflict is still true, it renders again,
-    // truthfully, rather than silently clearing.
-    if (assignmentCrossNode && ['conflict', 'destination'].includes(assignmentCrossNode.step)) {
-      const { operationId, sourceNodeId, scope, unconfirmed } = assignmentCrossNode;
-      assignmentCrossNode = { step: 'waiting', operationId, sourceNodeId, scope, unconfirmed };
-    }
+    if (!assignmentCrossNode || assignmentCrossNode.busy) return;
+    assignmentCrossNode = { ...assignmentCrossNode, step: 'waiting', closed: false };
     await pollSourceCleared(1);
   }
 
+  function resume(saved) {
+    reset();
+    assignmentCrossNode = { ...saved, operationId: saved.request.operation_id, step: 'waiting', unconfirmed: true, closed: true };
+    render();
+  }
+
+  async function retry() {
+    const pending = assignmentCrossNode;
+    if (!pending?.retryable || pending.busy) return;
+    const { scope, request, connecting, sourceNodeId } = pending;
+    const context = host.captureContext();
+    const current = () => assignmentCrossNode === pending && host.contextIsCurrent(context);
+    stopAutoPoll();
+    pending.busy = true;
+    host.beginOperation('cross-node-retry');
+    try {
+      const confirmed = await host.showConfirmDialog({ title: 'Retry the same request?',
+        message: `${connecting ? 'Connect' : 'Remove'} “${scope.label}” in ${scope.terrarium} on ${request.node_id}, channel ${connecting ? request.channel : scope.channel}. Monitoring may be interrupted until the destination connects.`,
+        confirmLabel: 'Retry', cancelLabel: 'Cancel' });
+      if (!current() || !confirmed) return;
+      const snapshot = await readFleet();
+      if (!current()) return;
+      if (!snapshot.mapCapabilities.assignmentControlsEnabled) throw new Error('Assignment controls are off.');
+      const api = host.assignmentApi();
+      const resp = connecting ? await api.moveDestination(request) : await api.saveMap(request, scope.terrarium, scope.seriesId);
+      const data = await resp.json();
+      if (!current()) return;
+      if (definitiveRejection(resp, data)) {
+        receipt.clear(request.operation_id);
+        host.showToast('The request was rejected. Check assignments and monitoring.', 'error');
+        reset();
+        await host.settleAfterMutation();
+        return;
+      }
+      if (!connecting && sourceNodeId === request.node_id && resp.ok && data.operation_id === pending.operationId) pending.unconfirmed = false;
+    } catch (_) {
+      if (current()) host.showToast('Could not confirm this request. Check its status again.', 'error');
+    } finally {
+      pending.busy = false;
+      host.endOperation('cross-node-retry');
+      if (current()) await checkNow();
+    }
+  }
+
   function close() {
+    const saved = receipt.read();
+    if (saved) return resume(saved);
     reset();
     return host.settleAfterMutation();
   }
@@ -361,6 +426,7 @@ export function createCrossNodeController(host) {
       if (!isCurrent()) return;
     } catch (err) {
       if (!isCurrent()) return;
+      if (err.controlsUnavailable) assignmentCrossNode = { ...pending, step: 'waiting', closed: true };
       assignmentCrossNode.error = err.message;
       render();
       return;
@@ -409,10 +475,15 @@ export function createCrossNodeController(host) {
       }
       const requestBody = { operation_id: sensorAssignment.generateCanaryOperationId(), node_id: destNodeId,
         base_version: destMapVersion, series_id: seriesId, channel: destChannel, terrarium: destTerrarium };
+      receipt.save(pending, requestBody, true);
       const resp = await host.assignmentApi().moveDestination(requestBody);
       if (!isCurrent()) return;
-      const data = await resp.json().catch(() => ({}));
+      const data = await resp.json();
       if (!isCurrent()) return;
+      if (resp.ok ? data?.operation_id !== requestBody.operation_id || data.result !== 'transition' : !definitiveRejection(resp, data)) {
+        throw new Error('Destination not confirmed.');
+      }
+      receipt.clear(requestBody.operation_id);
       if (!resp.ok) {
         if (data.code === 'SENSOR_ASSIGNMENT_SCOPE_CONFLICT') {
           throw new Error('Someone else already reserved that scope on the destination. Check the node maps before retrying.');
@@ -424,7 +495,14 @@ export function createCrossNodeController(host) {
       await host.settleAfterMutation();
     } catch (err) {
       if (!isCurrent()) return;
-      assignmentCrossNode = { ...pending, busy: false, step: 'destination', error: err.message };
+      const saved = receipt.read();
+      if (saved) {
+        resume(saved);
+        await checkNow();
+        return;
+      }
+      assignmentCrossNode = { ...pending, busy: false, step: err.controlsUnavailable ? 'waiting' : 'destination',
+        closed: Boolean(err.controlsUnavailable), error: err.message };
       render();
       return;
     } finally {
@@ -435,6 +513,8 @@ export function createCrossNodeController(host) {
 
   return {
     reset,
+    resume,
+    retry,
     startMove,
     checkNow,
     close,

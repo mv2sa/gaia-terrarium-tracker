@@ -151,18 +151,19 @@ describe('logical sensor assignment flows', () => {
       const path = String(url);
       if (path === '/api/terrariums') return response({ terrariums: appState.terrariumsRegistry });
       if (path === '/api/sensors/map' && options.method === 'PUT') { sourceRemoved = true; return response({ result: 'transition' }); }
-      if (path === '/api/sensors/move/destination') { moveBody = JSON.parse(options.body); return response({ result: 'transition' }); }
+      if (path.includes('/map?operation_id=')) return response({ operation_id: path.split('=')[1], node_id: 'node-1', phase: 'committed' });
+      if (path === '/api/sensors/move/destination') { moveBody = JSON.parse(options.body); return response({ result: 'transition', operation_id: moveBody.operation_id }); }
       if (path === '/api/sensors/map') return response([
         { node_id: 'node-1', node_version: HASH, probes: sourceRemoved ? [] : [{ channel: 0, terrarium: 'primary', label: 'recorded-warm' }], unresolved_operation: null },
         { node_id: 'node-2', node_version: 'b'.repeat(64), probes: [], unresolved_operation: null }
-      ]);
+      ], true, 200, { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' });
       if (path === '/api/sensors/logical-series') return response(logical);
       return response({ channels: [] });
     }));
 
     await loadSensorAssignment();
     const node = document.getElementById('sensor-canary-node');
-    node.value = 'node-1';
+    node.value = node.options[1].value;
     node.dispatchEvent(new Event('change', { bubbles: true }));
     await flush();
     document.querySelector('[data-assignment-action="move-cross-node"]').click();

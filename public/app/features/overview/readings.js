@@ -7,10 +7,11 @@ export function temperature(ctx, value) {
 }
 function probeMarkup(ctx, probe, timezone, liveBasis) {
   const reported = probe.live_basis || liveBasis;
-  const recent = probe.freshness === 'fresh' && Number.isFinite(Date.parse(probe.observed_at));
+  const measured = Number.isFinite(probe.temperature_c) || Number.isFinite(probe.humidity_pct);
+  const recent = measured && probe.freshness === 'fresh' && Number.isFinite(Date.parse(probe.observed_at));
   const basis = reported && !recent ? 'offline' : reported;
   const statusMeta = basis
-    ? probeStatusText(probe.observed_at, basis, timezone)
+    ? probeStatusText(measured ? probe.observed_at : null, basis, timezone)
     : `${factualTime(probe.observed_at, probe.timestamp_basis, timezone)} · ${sourceLabel(probe.freshness)}`;
   return `<li class="overview-probe"><strong>${e(probe.label || probe.recorded_label || 'Unnamed probe')}</strong><span class="evidence-meta">${e(probe.purpose || 'Purpose not recorded')}</span><dl class="overview-readings"><div><dt>Temperature</dt><dd>${e(temperature(ctx, probe.temperature_c))}</dd></div><div><dt>Humidity</dt><dd>${Number.isFinite(probe.humidity_pct) ? `${e(String(Math.round(probe.humidity_pct)))}%` : 'Not recorded'}</dd></div></dl><p class="evidence-meta">${e(statusMeta)}</p></li>`;
 }

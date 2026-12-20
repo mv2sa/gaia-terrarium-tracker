@@ -26,7 +26,8 @@ const escapeHtml = str => String(str ?? '').replace(/[&<>'"]/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
 }[ch]));
 
-function jsonResponse(body, { ok = true, status = ok ? 200 : 400, headers = {} } = {}) {
+const mapHeaders = { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' };
+function jsonResponse(body, { ok = true, status = ok ? 200 : 400, headers = Array.isArray(body) ? mapHeaders : {} } = {}) {
   return Promise.resolve({ ok, status, headers: { get: name => headers[name] ?? null }, json: () => Promise.resolve(body) });
 }
 
@@ -34,19 +35,10 @@ async function flush(times = 8) {
   for (let i = 0; i < times; i += 1) await new Promise(resolve => setTimeout(resolve, 0));
 }
 
-function editableRows(body) {
-  return Array.from(body.querySelectorAll('.sensor-assignment-editor-row'));
-}
-
 function setRowFields(row, { channel, terrarium, label } = {}) {
   if (channel !== undefined) row.querySelector('[data-assignment-field="channel"]').value = String(channel);
   if (terrarium !== undefined) row.querySelector('[data-assignment-field="terrarium"]').value = terrarium;
   if (label !== undefined) row.querySelector('[data-assignment-field="label"]').value = label;
-}
-
-function resolvedHistoryExistsResponse(options) {
-  const requested = JSON.parse(options?.body || '{}')?.probes || [];
-  return jsonResponse({ probes: (Array.isArray(requested) ? requested : []).map(p => ({ ...p, has_history: false, last: null })) });
 }
 
 async function selectNode(nodeId) {
@@ -69,6 +61,7 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
     ];
   }
 
+  let logical;
   function nodeMap(overrides = {}) {
     const result = {
       node_id: 'node-1',
@@ -78,6 +71,9 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
       ...overrides
     };
     result.probes = result.probes.map(probe => probe.label === 'heater' || probe.series_id ? probe : { ...probe, series_id: `series-${probe.channel}`, name: probe.label, purpose: probe.label, name_version: 1 });
+    const series = result.probes.filter(p => p.label !== 'heater').map(p => ({ series_id: p.series_id, terrarium_id: p.terrarium,
+      recorded_label: p.label, name: p.name, purpose: p.purpose, name_version: p.name_version, status: 'active' }));
+    if (series.length) logical = { contract_version: 'sensor-logical-series-browser-v1', series };
     return result;
   }
 
@@ -101,7 +97,9 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
     init({
       deps: {
         showToast, showConfirmDialog, escapeHtml,
-        sensorAssignmentApi: { fetchRegistry: () => jsonResponse({ terrariums: appState.terrariumsRegistry }) },
+        sensorAssignmentApi: { fetchRegistry: () => jsonResponse({ terrariums: appState.terrariumsRegistry }),
+          fetchLogicalSeries: () => jsonResponse(logical),
+          fetchOperation: operation_id => jsonResponse({ operation_id, node_id: 'node-1', phase: 'committed' }) },
         getActiveTerrarium: () => ({ has_sensors: true }),
         getTerrariumName: () => 'Primary Enclosure'
       },
@@ -112,6 +110,7 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
   });
 
   afterEach(() => {
+    sessionStorage.clear();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
@@ -204,31 +203,33 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
         ? jsonResponse([nodeMap(), { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }])
         : jsonResponse({ channels: [] })));
       await loadSensorAssignment(); await selectNode('node-1');
-      const row = editableRows(document.getElementById('sensor-assignment-body'))[0];
-      setRowFields(row, { label: 'Still Dirty' });
+      document.querySelector('[data-assignment-action="change-connection"]').click();
+      const row = document.querySelector('.sensor-series-row');
+      setRowFields(row, { channel: 4 });
       showConfirmDialog.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
       row.querySelector('[data-assignment-action="move-cross-node"]').dispatchEvent(new window.Event('click', { bubbles: true }));
       await flush();
-      expect(editableRows(document.getElementById('sensor-assignment-body'))[0].querySelector('[data-assignment-field="label"]').value).toBe('Still Dirty');
+      expect(document.querySelector('[data-assignment-field="channel"]').value).toBe('4');
       expect(isSettingsFormDirty('sensorAssignment')).toBe(true);
     });
 
     it('renders the explicitly discarded active draft before a failed source-removal request', async () => {
       const fetchMock = vi.fn((url, options) => {
         const path = String(url);
-        if (path.includes('/api/sensors/map') && options?.method === 'PUT') return jsonResponse({ code: 'REMOVE_FAILED' }, { ok: false, status: 500 });
+        if (path.includes('/api/sensors/map') && options?.method === 'PUT') return jsonResponse({ code: 'REMOVE_FAILED' }, { ok: false, status: 409 });
         if (path.includes('/api/sensors/map')) return jsonResponse([nodeMap(), { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }]);
         if (path.includes('/api/sensors/scan')) return jsonResponse({ channels: [] });
         return jsonResponse({});
       });
       vi.stubGlobal('fetch', fetchMock);
       await loadSensorAssignment(); await selectNode('node-1');
-      const row = editableRows(document.getElementById('sensor-assignment-body'))[0];
-      setRowFields(row, { label: 'Discard Me' });
+      document.querySelector('[data-assignment-action="change-connection"]').click();
+      const row = document.querySelector('.sensor-series-row');
+      setRowFields(row, { channel: 4 });
       showConfirmDialog.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
       row.querySelector('[data-assignment-action="move-cross-node"]').dispatchEvent(new window.Event('click', { bubbles: true }));
       await flush();
-      expect(editableRows(document.getElementById('sensor-assignment-body'))[0].querySelector('[data-assignment-field="label"]').value).toBe('Warm Side');
+      expect(document.querySelector('.sensor-series-connection').textContent).toContain('channel 0');
       expect(isSettingsFormDirty('sensorAssignment')).toBe(false);
       expect(showToast).toHaveBeenCalledWith('REMOVE_FAILED', 'error');
     });
@@ -319,7 +320,7 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
         if (path.includes('/api/sensors/map')) {
           mapCallCount += 1;
           // Never clears within the bound — every automatic attempt still sees it present.
-          return Promise.resolve({ ok: true, json: () => Promise.resolve([nodeMap(), { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }]) });
+          return jsonResponse([nodeMap(), { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }]);
         }
         if (path.includes('/api/sensors/scan')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ channels: [] }) });
         return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
@@ -392,10 +393,11 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
       await loadSensorAssignment();
       await selectNode('node-1');
       const body = document.getElementById('sensor-assignment-body');
-      const rows = editableRows(body);
+      body.querySelector('[data-assignment-action="change-connection"]').click();
+      const rows = body.querySelectorAll('.sensor-series-row');
       // An unrelated, still-in-progress routine edit on a DIFFERENT row than the one being moved —
       // must survive the stale-409 exactly, never rebased onto the clean/active map.
-      setRowFields(rows[0], { label: 'Unrelated Routine Edit' }); // Warm Side
+      setRowFields(rows[0], { channel: 4 }); // Warm Side
       const moveBtn = rows[1].querySelector('[data-assignment-action="move-cross-node"]'); // Cool Side
       showConfirmDialog.mockResolvedValueOnce(true); // discard gate (dirty from the edit above)
       showConfirmDialog.mockResolvedValueOnce(true); // "Move to another node?"
@@ -425,12 +427,11 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
       const reloadedBody = document.getElementById('sensor-assignment-body');
       expect(reloadedBody.textContent).toContain(HASH64_B);
       expect(reloadedBody.textContent).not.toContain(HASH64);
-      const reloadedRows = editableRows(reloadedBody);
-      const labels = reloadedRows.map(r => r.querySelector('[data-assignment-field="label"]').value);
+      const reloadedRows = reloadedBody.querySelectorAll('.sensor-series-row');
       // The unrelated routine edit is preserved exactly, and Cool Side (the scope whose removal was
       // rejected) is still present too — the rejected request removed nothing.
-      expect(labels).toContain('Unrelated Routine Edit');
-      expect(labels).toContain('Cool Side');
+      expect(reloadedRows[0].querySelector('[data-assignment-field="channel"]').value).toBe('4');
+      expect(reloadedRows[1].textContent).toContain('Cool Side');
       expect(isSettingsFormDirty('sensorAssignment')).toBe(true);
       // The reloaded editor's own mutation controls are genuinely live again (bound to the fresh
       // version) — this is the ONE place they may re-enable, only after the authoritative reload.

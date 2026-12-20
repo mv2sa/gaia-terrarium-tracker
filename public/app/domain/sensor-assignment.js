@@ -349,10 +349,10 @@ ${logical ? `<input type="hidden" data-assignment-field="terrarium" value="${esc
 }
 
 function assignmentEditorRowsSectionHtml(viewModel, editorRows, { terrariumsRegistry = [], escapeHtml = String } = {}, logical = true) {
-  const detectionByRow = new Map(viewModel.probeRows.map(row => [`${row.terrarium}\u0000${row.label}`, row.detected]));
+  const detection = viewModel.detectionByChannel ?? canaryScanDetectionByChannel(viewModel.probeRows);
   const heaterHtml = viewModel.heaterProbes.map(p => `<div class="sensor-probe-row sensor-assignment-heater-row" data-channel="${p.channel}"><span class="sensor-probe-channel">Channel ${p.channel}</span><span class="sensor-canary-scope">${terrariumDisplayName(p.terrarium, terrariumsRegistry, escapeHtml)} — ${escapeHtml(p.label)}</span><span class="setup-check-badge info">System-managed — read only</span></div>`).join('');
   const rowsHtml = editorRows.map(row => assignmentEditorRowHtml(row, {
-    detected: viewModel.detectionByChannel?.[row.channel] ?? detectionByRow.get(`${row.terrarium}\u0000${row.label}`) ?? null,
+    detected: detection[row.channel] ?? null,
     terrariumsRegistry, escapeHtml
   }, logical)).join('');
   const suggestions = computeUnassignedSuggestions({
@@ -452,15 +452,20 @@ function crossNodeAssistantHtml(state, { terrariumsRegistry = [], escapeHtml = S
   }
   if (state.step === 'waiting') {
     const receipt = state.unconfirmed ? 'Could not confirm source removal. Monitoring may be interrupted.' : 'Source removal saved.';
+    const message = state.connecting
+      ? `Waiting for destination confirmation for ${scopeLabel}. Monitoring may be interrupted. Check for new readings before relying on it.`
+      : `${receipt} Waiting for confirmation that ${scopeLabel} is unassigned on <code>${escapeHtml(state.sourceNodeId)}</code> and a destination is available. Monitoring stops after removal until the destination connects.`;
     const pollingNote = state.pollExhausted
       ? '<p class="section-desc" role="status">Automatic checking paused after several attempts \u2014 press Check now to keep checking.</p>'
       : `<p class="section-desc" role="status">Checking automatically\u2026 (attempt ${state.pollAttempt || 1} of ${state.maxPollAttempts || 1})</p>`;
     return `<div class="sensor-canary-panel" role="status" aria-live="polite">
-      <p class="section-desc">${receipt} Waiting for confirmation that ${scopeLabel} is unassigned on <code>${escapeHtml(state.sourceNodeId)}</code> and a destination is available. Monitoring stops after removal until the destination connects.</p>
+      <p class="section-desc">${message}</p>
       ${state.noDestination ? '<p role="alert">No eligible destination. Monitoring is interrupted. Check assignments and free channels, then check again.</p>' : ''}
-      ${pollingNote}
+      ${state.error ? `<p role="alert">${escapeHtml(state.error)}</p>` : ''}
+      ${state.closed ? '' : pollingNote}
       <button type="button" class="btn secondary small" data-assignment-action="crossnode-check-now">Check now</button>
-      ${close}
+      ${state.retryable ? '<button type="button" class="btn secondary small" data-assignment-action="crossnode-retry">Retry same request</button>' : ''}
+      ${state.closed ? '' : close}
     </div>`;
   }
   if (state.step === 'conflict') {

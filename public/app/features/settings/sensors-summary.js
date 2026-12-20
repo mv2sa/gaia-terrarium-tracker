@@ -55,8 +55,8 @@ function menuGroup(row, label, items, escapeHtml) {
   const groupId = `${row.key}-manage-${label.toLowerCase()}`;
   return `<section class="sensor-manage-group" role="group" aria-labelledby="${groupId}">
     <h4 id="${groupId}" class="sensor-manage-group-title">${label}</h4>
-    <div class="sensor-manage-actions">${items.map(item => `<button type="button" role="menuitem" class="btn ${item.danger ? 'danger' : 'secondary'} small sensor-manage-item" data-assignment-action="${item.action}" aria-label="${escapeHtml(item.label)} for ${escapeHtml(row.accessibleName)}"${item.disabled ? ' disabled' : ''}>${escapeHtml(item.label)}</button>`).join('')}</div>
-    ${items.some(item => item.disabled) ? '<p class="sensor-canary-note">Moving requires a known series, valid enclosure assignments and another idle node with a free channel.</p>' : ''}
+    <div class="sensor-manage-actions">${items.map(item => `<button type="button" role="menuitem" class="btn ${item.danger ? 'danger' : 'secondary'} small sensor-manage-item" data-assignment-action="${item.action}" aria-label="${escapeHtml(item.label)} for ${escapeHtml(row.accessibleName)}"${item.disabled ? ` aria-disabled="true" aria-describedby="${groupId}-reason"` : ''}>${escapeHtml(item.label)}</button>`).join('')}</div>
+    ${items.some(item => item.disabled) ? `<p id="${groupId}-reason" class="sensor-canary-note">Moving requires a known series, valid enclosure assignments and another idle node with a free channel.</p>` : ''}
   </section>`;
 }
 
@@ -325,6 +325,21 @@ function bindSensorSummaryEvents(body, host) {
 }
 
 function createLegacySensorAssignment(host) {
+  const paused = new Set();
+  const guidance = 'Monitoring paused for probes sharing a label. Verify their labels and calibration on the sensor hub before resuming.';
+  function showHolds(body, channels) {
+    for (const entry of channels) if (entry.requires_confirmation === true) paused.add(entry.channel);
+    const button = document.getElementById('btn-save-sensor-map');
+    if (button) button.disabled = paused.size > 0;
+    if (!paused.size) return;
+    if (!body.querySelector('[data-calibration-hold]')) body.insertAdjacentHTML('afterbegin', `<p role="alert" data-calibration-hold>${guidance}</p>`);
+    for (const row of body.querySelectorAll('.sensor-probe-row')) {
+      row.querySelectorAll('select,input,.sensor-probe-remove').forEach(control => { control.disabled = true; });
+      if (!paused.has(Number(row.dataset.channel))) continue;
+      row.querySelectorAll('.sensor-probe-status,.sensor-probe-remove,.setup-check-badge').forEach(item => item.remove());
+      row.insertAdjacentHTML('beforeend', '<span class="setup-check-badge warning">Monitoring paused</span>');
+    }
+  }
   function refreshDetection(channels) {
     const body = document.getElementById('sensor-assignment-body');
     const detection = canaryScanDetectionByChannel(channels);
@@ -342,6 +357,7 @@ function createLegacySensorAssignment(host) {
       }
     }
     body.insertAdjacentHTML('afterbegin', sensorFaultBannerHtml(missing));
+    showHolds(body, channels);
   }
   function render(scan) {
     const body = document.getElementById('sensor-assignment-body');
@@ -351,11 +367,15 @@ function createLegacySensorAssignment(host) {
     appState.lastSensorScanByChannel = buildSensorScanSnapshot(channels);
     const html = sensorAssignmentBodyHtml(channels, appState.terrariumsRegistry, host.escapeHtml);
     body.innerHTML = html ?? '<p class="section-desc">No probes detected. Connect SHT31 probes to the multiplexer.</p>';
+    paused.clear();
+    if (channels.some(entry => entry.requires_confirmation)) refreshDetection(channels);
+    else showHolds(body, channels);
     if (actions) actions.hidden = html === null;
     host.markClean();
   }
   async function resolveHistory(probes, snapshot = appState.lastSensorScanByChannel) { let normalized; try { const response = await fetch('/api/sensors/history/exists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ probes }) }); if (!response.ok) throw new Error('history existence check failed'); const data = await response.json(); normalized = Array.isArray(data?.probes) ? data.probes : []; } catch (_) { host.toast('Could not check for existing sensor history right now. Try saving again in a moment.', 'error'); return { proceed: false }; } const conflicts = computeHistoryReuseConflicts(normalized, snapshot); if (!conflicts.length) return { proceed: true }; const keep = await host.confirm({ title: conflicts.length > 1 ? 'Existing sensor histories found' : 'Existing sensor history found', message: `${conflicts.length > 1 ? 'These labels already have' : 'This label already has'} stored history:\n\n${formatHistoryConflictsList(conflicts)}\n\nKeep this data? New readings will continue the same series.`, icon: '🛰️', confirmLabel: 'Keep & save', cancelLabel: 'Cancel' }); if (!keep) { host.toast('Save cancelled. No sensor assignment changed.', 'info'); return { proceed: false }; } return { proceed: true }; }
   async function save() {
+    if (paused.size) return host.toast(guidance, 'error');
     const button = document.getElementById('btn-save-sensor-map');
     const saved = host.captureSaveSnapshot?.();
     const probes = collectAssignedProbes(Array.from(document.querySelectorAll('#sensor-assignment-body .sensor-probe-row')).map(row => ({
@@ -366,7 +386,7 @@ function createLegacySensorAssignment(host) {
     })));
     host.beginOperation?.();
     try {
-      if (!(await resolveHistory(probes)).proceed) return;
+      if (!(await resolveHistory(probes)).proceed || paused.size) return;
       if (button) { button.disabled = true; button.textContent = 'Saving…'; }
       const response = await fetch('/api/sensors/map', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ probes }) });
       if (!response.ok) {
@@ -380,10 +400,15 @@ function createLegacySensorAssignment(host) {
       host.toast(error.message, 'error');
     } finally {
       host.endOperation?.();
-      if (button) { button.disabled = false; button.textContent = 'Save Sensor Assignment'; }
+      if (button) { button.disabled = paused.size > 0; button.textContent = 'Save Sensor Assignment'; }
     }
   }
-  async function remove(channel) { const row = document.querySelector(`#sensor-assignment-body .sensor-probe-row[data-channel="${channel}"]`), label = (row?.querySelector('.sensor-probe-label')?.value || '').trim(); if (!await host.confirm({ title: `Remove ${label || `channel ${channel}`}?`, message: `Remove ${label ? `“${label}” (channel ${channel})` : `the probe on channel ${channel}`}? This clears its assignment. If the sensor is just unplugged, re-seat it instead — it will reconnect on its own.`, icon: '🛰️', confirmLabel: 'Remove assignment', cancelLabel: 'Cancel', variant: 'danger' })) return; row?.remove(); await save(); }
+  async function remove(channel) {
+    if (paused.size) return host.toast(guidance, 'error');
+    const row = document.querySelector(`#sensor-assignment-body .sensor-probe-row[data-channel="${channel}"]`), label = (row?.querySelector('.sensor-probe-label')?.value || '').trim();
+    if (!await host.confirm({ title: `Remove ${label || `channel ${channel}`}?`, message: `Remove ${label ? `“${label}” (channel ${channel})` : `the probe on channel ${channel}`}? This clears its assignment. If the sensor is just unplugged, re-seat it instead — it will reconnect on its own.`, icon: '🛰️', confirmLabel: 'Remove assignment', cancelLabel: 'Cancel', variant: 'danger' })) return;
+    if (!paused.size) { row?.remove(); await save(); }
+  }
   return { render, refreshDetection, resolveHistory, save, remove };
 }
 

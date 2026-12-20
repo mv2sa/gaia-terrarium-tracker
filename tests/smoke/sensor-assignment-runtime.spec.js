@@ -133,6 +133,39 @@ async function openSensorAssignmentSection(page) {
 
 test.describe('Sensor Assignment Runtime Evidence', () => {
   for (const viewport of VIEWPORTS) {
+    test(`Shared label pauses only affected probes (${viewport.name})`, async ({}, testInfo) => {
+      const browser = await chromium.launch();
+      seedSmokeWorkspace();
+      const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL || process.env.SMOKE_BASE_URL, viewport });
+      await stubExternalAssets(context);
+      const page = await context.newPage();
+      const channels = ['Floor', 'Floor (ch2)', 'Floor (ch2)'].map((label, channel) => ({
+        channel, label, terrarium: smokeTerrarium.id, detected: true, requires_confirmation: channel > 0
+      }));
+      const writes = [];
+      await context.route(/\/api\/sensors\/(map|scan)(?:\?.*)?$/, route => {
+        if (route.request().method() !== 'GET') writes.push(route.request().method());
+        return route.fulfill({ json: route.request().url().includes('/scan') ? { channels } : { probes: channels } });
+      });
+      try {
+        await page.goto('/', { waitUntil: 'networkidle' });
+        await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+        await openSensorAssignmentSection(page);
+        const card = page.locator('#sensor-assignment-section');
+        await expect(card.locator('[data-calibration-hold]')).toContainText('Verify their labels and calibration');
+        const rows = card.locator('.sensor-probe-row');
+        await expect(rows.first()).toContainText('Live');
+        for (const channel of [1, 2]) {
+          await expect(rows.nth(channel)).toContainText('Monitoring paused');
+          await expect(rows.nth(channel)).not.toContainText('Live');
+        }
+        await expect(card.locator('#btn-save-sensor-map')).toBeDisabled();
+        expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await card.screenshot({ path: testInfo.outputPath(`label-review-${viewport.name}.png`), animations: 'disabled' });
+        expect(writes).toEqual([]);
+      } finally { await context.close(); await browser.close(); }
+    });
+
     test(`Map save locks only the review and restores Back and focus on failure (${viewport.name})`, async ({}, testInfo) => {
       const browser = await chromium.launch();
       seedSmokeWorkspace();
@@ -157,7 +190,7 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
           await route.fulfill({ status: 201, json: { result: 'transition' } });
           return;
         }
-        await route.fulfill({ status: 200, headers: { 'X-Sensor-Logical-Series': 'unavailable' },
+        await route.fulfill({ status: 200, headers: { 'X-Sensor-Logical-Series': 'unavailable', 'X-Sensor-Assignment-Controls': 'enabled' },
           json: [{ node_id: 'north', node_version: NODE_VERSION, probes, unresolved_operation: null }] });
       });
       await context.route(/\/api\/sensors\/history\/exists/, route => route.fulfill({ json: { probes: [] } }));
@@ -178,6 +211,7 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
         await expect(page.locator('#system-dialog-message')).toContainText('Your edits are kept.');
         await page.locator('#system-dialog-confirm').click();
         await expect(channel).toHaveValue('4');
+        await expect(section.locator('.sensor-assignment-status')).toHaveText('Live');
         await button('review-save').click();
         const confirm = button('confirm-save');
         await confirm.click();
@@ -595,6 +629,14 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
         await expect(changeConnBtn).toBeVisible();
         await expect(moveBtn).toBeVisible();
         await expect(moveBtn).toBeDisabled();
+        await changeConnBtn.focus();
+        await page.keyboard.press('ArrowDown');
+        await expect(moveBtn).toBeFocused();
+        await expect(moveBtn).toHaveAccessibleDescription(/free channel/);
+        await page.keyboard.press('Enter');
+        await expect(moveBtn).toBeFocused();
+        const connections = row.locator('.sensor-manage-group').filter({ has: page.locator('[data-assignment-action="move-cross-node"]') });
+        await connections.screenshot({ path: testInfo.outputPath(`move-unavailable-${viewport.name}.png`), animations: 'disabled' });
         await expect(removeBtn).toBeVisible();
 
         // Regression: open Rename and click Back -> ensure state preservation and no mutations

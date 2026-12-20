@@ -46,6 +46,7 @@ beforeEach(() => {
     name: `Probe ${p.label}`, purpose: 'Air', status: 'active', name_version: 1 }));
   api = {
     fetchMap: vi.fn(async () => reply(maps)),
+    fetchOperation: vi.fn(async operation_id => reply({ operation_id, node_id: source.node_id, phase: 'committed' })),
     fetchRegistry: vi.fn(async () => reply({ scope: 'real', terrariums: appState.terrariumsRegistry })),
     fetchScan: vi.fn(async () => reply({ channels: [] })),
     fetchLogicalSeries: vi.fn(async () => reply({ contract_version: 'sensor-logical-series-browser-v1', series })),
@@ -58,7 +59,7 @@ beforeEach(() => {
   init(ctx); initSettings(ctx); setupSensorAssignment();
 });
 
-afterEach(() => sensorsState.crossNode?.reset());
+afterEach(() => { sensorsState.crossNode?.reset(); sessionStorage.clear(); });
 
 it.each([
   ['assign', 'assignSeries', false], ['rename', 'renameSeries', false], ['reassign', 'reassignSeries', false],
@@ -161,6 +162,68 @@ it('reconnects a non-default reference zone to its original series after removal
   expect(api.saveMap).toHaveBeenCalledOnce();
 });
 
+it.each(['unknown', 'wrong node', 'wrong id', 'offline'])('requires proof of our own lost removal after Close and reload: %s', async reason => {
+  api.saveMap.mockRejectedValueOnce(new Error('Lost'));
+  api.fetchOperation.mockImplementation(async id => reply({ operation_id: reason === 'wrong id' ? 'another' : id,
+    node_id: reason === 'wrong node' ? 'south' : 'north', phase: reason === 'unknown' ? 'unknown' : 'committed' }, reason === 'offline' ? 503 : 200));
+  const controller = await loadFleet(); await controller.startMove(scope, source.node_id);
+  const original = api.saveMap.mock.calls[0][0];
+  await controller.close();
+  expect(action('manage-toggle')).toBeNull();
+  removeSource(); // a different keeper could have removed it
+  await loadSensorAssignment({ admit: true }); await controller.checkNow();
+  expect(api.fetchOperation).toHaveBeenCalledWith(original.operation_id);
+  expect(field('crossnode-dest-node')).toBeNull(); expect(action('manage-toggle')).toBeNull();
+  expect(document.body.textContent).toContain('Could not confirm source removal');
+  api.fetchOperation.mockResolvedValueOnce(reply({ operation_id: original.operation_id, node_id: 'north', phase: 'committed' }));
+  await controller.checkNow();
+  expect(field('crossnode-dest-node').value).toBe('south'); expect(api.saveMap).toHaveBeenCalledOnce();
+});
+
+it.each(['removal', 'connection'])('explicit retry preserves the entire unknown %s request across reload', async step => {
+  const controller = await loadFleet();
+  const connecting = step === 'connection';
+  const send = connecting ? api.moveDestination : api.saveMap;
+  if (connecting) api.saveMap.mockImplementation(async () => { removeSource(); return reply({ result: 'transition' }); });
+  send.mockImplementationOnce(async () => {
+    api.fetchOperation.mockImplementation(async operation_id => reply({ operation_id, phase: 'unknown' }));
+    throw new Error('Lost');
+  });
+  await controller.startMove(scope, 'north');
+  if (connecting) { await controller.openDestinationReview(); await controller.confirmDestinationAdd(); }
+  await loadSensorAssignment({ admit: true }); await controller.checkNow();
+  expect(action('crossnode-retry')).not.toBeNull(); expect(send).toHaveBeenCalledOnce();
+  send.mockImplementationOnce(async body => {
+    if (!connecting) removeSource();
+    api.fetchOperation.mockResolvedValueOnce(reply({ operation_id: body.operation_id, node_id: body.node_id, phase: 'committed' }));
+    return reply({ result: 'transition', operation_id: body.operation_id });
+  });
+  await Promise.all([controller.retry(), controller.retry()]);
+  expect(send).toHaveBeenCalledTimes(2); expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+  expect(action('crossnode-retry')).toBeNull();
+});
+
+it('reconciles a lost destination receipt after Close and reload, even if the map now contains the probe', async () => {
+  api.saveMap.mockImplementation(async () => { removeSource(); return reply({ result: 'transition' }); });
+  api.moveDestination.mockImplementation(async body => {
+    destination.probes.push({ ...first, channel: body.channel });
+    api.fetchOperation.mockImplementation(async operation_id => reply({ node_id: 'south', operation_id, phase: 'requested' }));
+    throw new Error('Dropped');
+  });
+  const controller = await loadFleet(); await controller.startMove(scope, 'north');
+  await controller.openDestinationReview(); await controller.confirmDestinationAdd();
+  const original = api.moveDestination.mock.calls[0][0];
+  expect(field('crossnode-dest-channel')).toBeNull(); await controller.close();
+  await loadSensorAssignment({ admit: true }); await controller.checkNow();
+  expect(api.fetchOperation).toHaveBeenCalledWith(original.operation_id);
+  expect(document.body.textContent).toMatch(/destination.*confirmation/i);
+  expect(document.body.textContent).not.toMatch(/already assigned/i);
+  api.fetchOperation.mockResolvedValueOnce(reply({ node_id: 'south', operation_id: original.operation_id, phase: 'committed' }));
+  await controller.checkNow();
+  expect(api.saveMap).toHaveBeenCalledOnce(); expect(api.moveDestination).toHaveBeenCalledOnce();
+  expect(toast).toHaveBeenCalledWith(expect.stringMatching(/new readings/), 'success');
+});
+
 it('recovers immediately from a committed removal whose acknowledgement was lost', async () => {
   api.saveMap.mockImplementation(async () => { removeSource(); throw new Error('Lost reply'); });
   const controller = await loadFleet();
@@ -233,6 +296,45 @@ it('reconciles lost removal acknowledgement and a failed read without reinstatin
   expect(api.moveDestination).toHaveBeenCalledWith(expect.objectContaining({
     node_id: 'south', channel: 1, terrarium: 'canopy', series_id: 'series-A', base_version: destination.node_version
   }));
+});
+
+it.each(['disabled', 'bad'])('withdraws the source and destination actions on %s preflight capabilities', async controls => {
+  const controller = await loadFleet();
+  const changed = () => new Response(JSON.stringify(maps), { headers: { ...headers, 'X-Sensor-Assignment-Controls': controls } });
+  api.fetchMap.mockResolvedValueOnce(changed());
+  await controller.startMove(scope, 'north');
+  expect(api.saveMap).not.toHaveBeenCalled(); expect(action('move-cross-node')).toBeNull();
+  expect(action('reload-stale-map')).not.toBeNull();
+  action('reload-stale-map').click(); await vi.waitFor(() => expect(action('move-cross-node')).not.toBeNull());
+  api.saveMap.mockImplementation(async () => { removeSource(); return reply({ result: 'transition' }); });
+  await controller.startMove(scope, 'north'); await controller.openDestinationReview();
+  expect(action('crossnode-confirm-destination')).not.toBeNull();
+  api.fetchMap.mockResolvedValueOnce(changed()); await controller.confirmDestinationAdd();
+  expect(action('crossnode-confirm-destination')).toBeNull(); expect(action('crossnode-add-destination')).toBeNull();
+  expect(api.moveDestination).not.toHaveBeenCalled();
+  await controller.checkNow(); expect(field('crossnode-dest-node').value).toBe('south');
+});
+
+it.each(['disabled', 'bad'])('keeps stale edits behind a retry when fresh controls are %s', async controls => {
+  await loadSensorAssignment(); action('change-connection').click(); changeChannel(4);
+  api.saveMap.mockResolvedValueOnce(reply({ code: 'SENSOR_ASSIGNMENT_STALE_VERSION' }, 409));
+  action('review-save').click(); await vi.waitFor(() => expect(action('confirm-save')).not.toBeNull());
+  action('confirm-save').click(); await vi.waitFor(() => expect(action('reload-stale-map')).not.toBeNull());
+  api.fetchMap.mockResolvedValueOnce(new Response(JSON.stringify(maps), { headers: { ...headers, 'X-Sensor-Assignment-Controls': controls } }));
+  action('reload-stale-map').click(); await vi.waitFor(() => expect(document.body.textContent).toMatch(/controls|reload itself failed/i));
+  expect(action('review-save')).toBeNull(); expect(action('manage-toggle')).toBeNull(); expect(dirty()).toBe(true);
+  action('reload-stale-map').click(); await vi.waitFor(() => expect(action('review-save')).not.toBeNull());
+  expect(document.querySelector('[data-assignment-field="channel"]').value).toBe('4');
+});
+
+it.each(['disabled', 'bad'])('a post-save reload respects %s controls', async controls => {
+  await loadSensorAssignment(); action('change-connection').click(); changeChannel(4);
+  action('review-save').click(); await vi.waitFor(() => expect(action('confirm-save')).not.toBeNull());
+  api.fetchMap.mockResolvedValueOnce(new Response(JSON.stringify(maps), { headers: { ...headers, 'X-Sensor-Assignment-Controls': controls } }));
+  action('confirm-save').click(); await vi.waitFor(() => expect(action('confirm-save')).toBeNull());
+  expect(action('assign-probe')).toBeNull(); expect(action('change-connection')).toBeNull();
+  if (controls === 'disabled') expect(sensorsState.assignmentCapabilities.assignmentControlsEnabled).toBe(false);
+  else expect(retry()).not.toBeNull();
 });
 
 async function staleReload(next) {

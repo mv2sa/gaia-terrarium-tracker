@@ -63,6 +63,14 @@ describe('P1 Issue #747: Live probe readings frontend suite', () => {
       expect(meta.textContent).toBe(expectedText);
     });
 
+    it.each(['cycling', 'live'])('never labels an empty probe as %s even with a shared clock', async mode => {
+      const item = enclosure('test-enclosure');
+      item.sensors.live_basis = mode;
+      Object.assign(item.sensors.probes[0], { temperature_c: null, humidity_pct: null, live_basis: mode, freshness: 'fresh', observed_at: stamp });
+      ctx.deps.fetch.mockResolvedValue(response(page([item]))); await loadOverview(ctx);
+      expect(document.querySelector('.overview-probe p.evidence-meta').textContent).toBe('Sensors offline · last reading Time not recorded');
+    });
+
     it('renders offline with invalid/missing timestamp correctly', async () => {
       const item = enclosure('test-enclosure');
       item.sensors.live_basis = 'offline';

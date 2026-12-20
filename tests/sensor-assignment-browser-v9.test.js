@@ -218,6 +218,7 @@ describe('current logical series browser routes & service', () => {
     };
     const service = createSensorAssignmentBrowserService({
       withAssignmentRequest: fn => fn(domain), controlsEnabled: true, referenceZoneId: 'ambient',
+      validateTerrarium: id => id === 'terra',
       ensureReferenceZone: () => order.push('reference'), audit: () => order.push('audit')
     });
     const instance = app(service, 'v10', true);

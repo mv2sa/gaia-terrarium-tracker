@@ -214,9 +214,22 @@ textarea in the same form is forced to `nowrap`.
 
 ## Sensor assignment editor
 
-Legacy Pi maps keep each identity the previous reader already assigned uniquely. When its first
-suffix still collides, reserve the historical labels for the whole enclosure before extending the
-colliding suffix. A read alone must not move calibration or history between probes.
+Legacy Pi maps keep every identity the previous reader assigned uniquely. If its single channel
+suffix still leaves two probes sharing an enclosure and label, acquisition pauses for both.
+Settings shows **Monitoring paused** beside the affected channels. Other probes keep running.
+The map, scan and normalization preview identify each affected row with `requires_confirmation`.
+The browser cannot release this hold. Check readings independently during the monitoring gap.
+
+**Keeper reconciliation on the sensor hub (Pi-managed maps only):** Identify each physical probe,
+verify its enclosure and check calibration offsets for the intended labels. Keep the original map
+and history for reference. Choose distinct labels; only reuse the shared label if its calibration
+has been verified for that probe. Earlier samples remain under the old label and cannot be
+attributed to individual probes. A direct hub `PUT /api/sensors/map` must include the complete
+`probes` list with the confirmed labels, without hold flags, plus `confirmed_calibration`: one
+`{channel, terrarium, previous_label, label}` per paused probe in ascending channel order. Use the
+shared historical label from GET for `previous_label`. Leave all other assignments unchanged and
+omit `purge`. Incomplete or stale confirmation returns 409. Check for new readings on each channel
+after saving. A cached value from before confirmation cannot verify the new assignment.
 
 The sensor-assignment editor (Setup & Hardware → Sensor Assignment, `public/app/domain/sensor-assignment.js` + `public/app/features/settings/sensors.js`) treats a keeper-facing logical series separately from its physical connection. GET `/api/sensors/map` (an array of node maps) remains the sole node identity/CAS/complete-active-map source. GET `/api/sensors/logical-series` annotates non-heater map scopes with current `series_id`, name, purpose, and name version; it never replaces map identity. GET `/api/sensors/scan` remains annotation-only and may only add a Live/Not-detected badge — it can never supply or change a row's terrarium/recorded label. A legacy/V7 `{ probes }` deployment falls through unchanged to the existing scan-driven flow.
 
@@ -231,12 +244,20 @@ V9 rollout separates projection validation from mutation activation. When the ma
 **Cross-node move** is two explicit, separately reviewed steps, never one atomic action: the source removal is requested and polled until confirmed cleared (and nothing else is unresolved fleet-wide) before the destination step even renders, and the destination add uses the destination's own latest map/version with its own confirmation — it is never auto-submitted. A stale 409 during source removal or destination add disables the stale controls and enters the same authoritative reload/conflict flow as a routine save, preserving the bound pre-request draft rather than clearing or silently rebasing it.
 
 Before removal and destination confirmation, validate the original series and complete proposed
-map against a fresh registry. A move's removal PUT carries `X-Sensor-Move-Source` so the server can
-check the removed row's enclosure too. An ordinary removal can still clear an orphan. Reconnection
-keeps the exact scope, including a registered reference zone with a custom ID.
-If the removal reply is lost, retain the operation ID and reconcile the fleet;
-never restore the old assignment from cache. A delayed scan cannot lift a failed refresh hold.
-After a version conflict, compare the retained edits (even an empty map) to the newly read map.
+map against a fresh registry. A move's removal PUT carries `X-Sensor-Move-Source` (enclosure) and
+`X-Sensor-Move-Series` (logical series). The server checks the removed row, pending operations,
+retained assignments and free destination capacity in the same transaction as admission. It does
+not reserve a channel between steps. Ordinary removal can still clear an orphan. Reconnection
+keeps the exact scope, including a registered reference zone with a custom ID. Unavailable Move
+stays in keyboard navigation with its reason linked to the menu item.
+
+If either reply is lost, **Check now** verifies the original operation with
+`GET /api/sensors/map?operation_id=…`. A different keeper removing the probe does not confirm
+this move. The same tab keeps the original request across Close and reload. Only an explicit
+**Retry same request** resends an unknown operation with its original ID. A delayed scan cannot
+lift a failed refresh hold. Each reload checks the new control headers and matching logical
+projection. Keep drafts while controls are off. After a version conflict, overlay only the fields
+the keeper changed. Detection always follows the draft channel; an absent scan entry is unknown.
 
 A fleet-wide unresolved-operation summary (distinct bordered panel, warning-toned) surfaces any node carrying the server's one-per-install unresolved operation, with its own scoped Cancel independent of the main pending panel's Cancel. A stale-CAS (409) reload keeps the reviewed draft rows intact against the refreshed base map/version rather than silently rebasing to a clean copy; rescanning while dirty uses grounded "your edits are kept, only detection refreshes" copy rather than the generic discard-changes prompt used by every other Settings dirty-tracked action (node switch, cross-node move, navigation).
 

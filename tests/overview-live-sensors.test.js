@@ -333,6 +333,28 @@ describe('P1 Issue #747: Live probe readings - Jest suite', () => {
       expect(channel.probes[0].live_basis).toBe('offline');
     });
 
+    test.each(['live', 'cycling'])('a failed daemon probe has no capture in %s; partial measurements keep their time', mode => {
+      const timestamp = new Date(now).toISOString();
+      const data = adaptLatestToV2({ mode, timestamp, probes: {
+        Failed: { temp_c: null, humidity_pct: null }, Temperature: { temp_c: 0, humidity_pct: null },
+        Humidity: { temp_c: null, humidity_pct: 55 }
+      } }, { terrariumId: 'primary', allowLegacy: true });
+      const projected = sensorChannel(data, now).probes;
+      const report = latestRows(data);
+      expect(projected).toHaveLength(3);
+      expect(projected.find(p => p.recorded_label === 'Failed')).toMatchObject({ observed_at: null, live_basis: 'offline' });
+      for (const row of report) {
+        const probe = projected.find(p => p.series_id === row.descriptor.series_id);
+        const expected = probe.recorded_label === 'Failed' ? null : timestamp;
+        expect(probe.observed_at).toBe(expected);
+        expect(readingCapture(data, row.reading, timestamp).observed_at).toBe(expected);
+      }
+      for (const sample of Object.values(data.readings)) Object.assign(sample, { timestamp, temp_c: null, humidity_pct: null });
+      expect(sensorChannel(data, now)).toMatchObject({ live_basis: 'offline', observed_at: null });
+      expect(sensorChannel(data, now).probes.every(p => p.live_basis === 'offline' && p.observed_at === null)).toBe(true);
+      expect(latestRows(data).every(row => readingCapture(data, row.reading, timestamp).observed_at === null)).toBe(true);
+    });
+
     test.each(['live', 'cycling'])('keeps each probe’s own clock and last reading in %s mode', mode => {
       const payload = basePayload(new Date(now).toISOString(), mode);
       const ages = [120000, 120001, 1800000, 1800001, 7200000];

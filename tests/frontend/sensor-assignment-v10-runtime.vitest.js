@@ -62,6 +62,7 @@ function fleetFixture({ maps = mapBody(), series = projection().series, request 
   vi.stubGlobal('fetch', vi.fn((url, options = {}) => {
     const path = String(url);
     if (path === '/api/terrariums') return response({ terrariums: appState.terrariumsRegistry });
+    if (path.includes('/map?operation_id=')) return response({ operation_id: path.split('=')[1], node_id: maps[0].node_id, phase: 'committed' });
     if (options.body) writes.push({ path, body: JSON.parse(options.body) });
     const reply = request?.(path, options, writes);
     if (reply) return reply;
@@ -86,7 +87,7 @@ const destination = () => ({ node_id: 'south', node_version: 'b'.repeat(64), pro
 
 it('does not lend the channel’s live label to stale or undated readings in older responses', () => {
   const ctx = { deps: { convertTempC: value => value, temperatureUnitLabel: () => '°C' } };
-  const fresh = { label: 'Fresh', freshness: 'fresh', observed_at: '2026-01-01T12:00:00Z' };
+  const fresh = { label: 'Fresh', temperature_c: 20, freshness: 'fresh', observed_at: '2026-01-01T12:00:00Z' };
   document.body.innerHTML = sensorReadings(ctx, { live_basis: 'live', probes: [fresh,
     { label: 'Stale', temperature_c: 21, freshness: 'stale', observed_at: '2026-01-01T10:00:00Z' },
     { label: 'Undated', live_basis: 'cycling', freshness: 'unknown', observed_at: null }
@@ -117,7 +118,7 @@ describe('V10 Settings runtime', () => {
     init(context); initSettingsState(context); setupSensorAssignment();
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); });
 
   it.each([[[]], [[mapBody()[0], destination()]]])('requires a real node selection before offering mutations (%j)', async maps => {
     const writes = fleetFixture({ maps });
@@ -260,7 +261,14 @@ describe('V10 Settings runtime', () => {
     const maps = mapBody();
     const writes = fleetFixture({ maps });
     await loadSensorAssignment();
-    expect(action('move-cross-node').disabled).toBe(true);
+    action('manage-toggle').click();
+    const unavailable = action('move-cross-node');
+    expect(unavailable.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(unavailable.getAttribute('aria-describedby')).textContent).toMatch(/free channel/);
+    action('change-connection').focus();
+    action('change-connection').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement).toBe(unavailable);
+    unavailable.click(); await flush(); expect(writes).toHaveLength(0);
     maps.push(destination());
     await loadSensorAssignment({ admit: true });
     const picker = document.querySelector('#sensor-canary-node');
@@ -279,13 +287,13 @@ describe('V10 Settings runtime', () => {
     let removals = 0, adds = 0;
     const writes = fleetFixture({ maps, request(path, options) {
       if (options.method === 'PUT') {
-        if (++removals === 1) return response({ error: 'Removal failed' }, { ok: false, status: 503 });
+        if (++removals === 1) return response({ error: 'Removal failed', code: 'SENSOR_ASSIGNMENT_V8_UNAVAILABLE', retryable: true }, { ok: false, status: 503 });
         maps[0].probes = maps[0].probes.filter(p => p.label === 'heater');
         return response({ result: 'transition' });
       }
       if (path.endsWith('/move/destination')) {
-        if (++adds === 1) return response({ error: 'Connection failed' }, { ok: false, status: 503 });
-        return response({ result: 'transition' });
+        if (++adds === 1) return response({ error: 'Connection failed', code: 'SENSOR_ASSIGNMENT_V8_UNAVAILABLE', retryable: true }, { ok: false, status: 503 });
+        return response({ result: 'transition', operation_id: JSON.parse(options.body).operation_id });
       }
     } });
     await loadSensorAssignment();

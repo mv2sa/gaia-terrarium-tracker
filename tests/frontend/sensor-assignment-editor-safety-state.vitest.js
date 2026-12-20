@@ -21,6 +21,10 @@ import { init as initSettingsState, isSettingsFormDirty } from '../../public/app
 
 const HASH64 = 'a'.repeat(64);
 const HASH64_B = 'b'.repeat(64);
+const moveHeaders = { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' };
+const moveSeries = { contract_version: 'sensor-logical-series-browser-v1', series: [
+  { series_id: 'series-warm', terrarium_id: 'primary', recorded_label: 'Warm Side', name: 'Warm Side', purpose: 'Warm side', name_version: 1, status: 'active' }
+] };
 
 const escapeHtml = str => String(str ?? '').replace(/[&<>'"]/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
@@ -101,7 +105,8 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
     init({
       deps: {
         showToast, showConfirmDialog, escapeHtml,
-        sensorAssignmentApi: { fetchRegistry: () => jsonResponse({ terrariums: appState.terrariumsRegistry }) },
+        sensorAssignmentApi: { fetchRegistry: () => jsonResponse({ terrariums: appState.terrariumsRegistry }),
+          fetchOperation: operation_id => jsonResponse({ operation_id, node_id: 'node-1', phase: 'committed' }) },
         getActiveTerrarium: () => ({ has_sensors: true }),
         getTerrariumName: () => 'Primary Enclosure'
       },
@@ -112,6 +117,7 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
   });
 
   afterEach(() => {
+    sessionStorage.clear();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
@@ -240,7 +246,13 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
   // ─── 3. Stale CAS ───────────────────────────────────────────────────────────────────────────
   describe('stale CAS binds the preserved draft to node_id/base_version', () => {
     async function reachStaleCasBanner(fetchMock) {
-      vi.stubGlobal('fetch', fetchMock);
+      vi.stubGlobal('fetch', async (url, options) => {
+        const resp = await fetchMock(url, options);
+        if (String(url).endsWith('/map') && !options?.method) resp.headers = new Headers({
+          'X-Sensor-Logical-Series': 'unavailable', 'X-Sensor-Assignment-Controls': 'enabled'
+        });
+        return resp;
+      });
       await loadSensorAssignment();
       const body = document.getElementById('sensor-assignment-body');
       setRowFields(editableRows(body)[0], { label: 'Renamed Before Stale' });
@@ -554,7 +566,8 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
         if (path.includes('/api/sensors/map')) return jsonResponse([
           nodeMap({ probes: removed ? [{ channel: 1, terrarium: 'ambient', label: 'heater' }] : activeProbesWithHeater() }),
           { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }
-        ]);
+        ], { headers: moveHeaders });
+        if (path.endsWith('/logical-series')) return jsonResponse(moveSeries);
         return jsonResponse({ channels: [] });
       }));
 
@@ -592,8 +605,9 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
           return jsonResponse([
             nodeMap({ probes: sourceRemoved ? [{ channel: 1, terrarium: 'ambient', label: 'heater' }] : activeProbesWithHeater() }),
             { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }
-          ]);
+          ], { headers: moveHeaders });
         }
+        if (path.endsWith('/logical-series')) return jsonResponse(moveSeries);
         if (path.includes('/api/sensors/scan')) return jsonResponse({ channels: [] });
         return jsonResponse({});
       });
@@ -603,6 +617,9 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
       await selectNode('node-1');
 
       // Review open: focus never lands on <body>.
+      document.querySelector('[data-assignment-action="change-connection"]').click();
+      document.querySelector('[data-assignment-field="channel"]').value = '4';
+      document.querySelector('[data-assignment-field="channel"]').dispatchEvent(new Event('change', { bubbles: true }));
       document.querySelector('[data-assignment-action="review-save"]').dispatchEvent(new window.Event('click', { bubbles: true }));
       await flush();
       expect(document.activeElement.tagName).not.toBe('BODY');

@@ -37,7 +37,9 @@ The Pi sensor cache payload exposes `mode: 'live' | 'cycling'` alongside `timest
 `mode` field is treated as not-live for backwards compatibility. In these legacy samples, a
 probe may override the shared acquisition time. An explicit blank or invalid time never falls
 back to the shared time. A missing reading has no capture time. When a live or cycling feed uses
-individual timestamps, a probe without its own time stays offline.
+individual timestamps, a probe without its own time stays offline. Overview, diagnostic reports,
+Setup and Fleet Review use the same rule. A failed read with neither temperature nor humidity has
+no capture time, even if the feed has one. A finite zero or either metric alone is a measurement.
 
 - **Caching and coalescing:** `services.sensors.fetchLatest` wraps latest-reading fetches in an
   in-memory TTL cache (~30s default) keyed by `(terrariumParam, format)` so concurrent requests coalesce.

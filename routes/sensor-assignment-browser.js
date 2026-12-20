@@ -97,13 +97,14 @@ function createSensorAssignmentBrowserRouter({
     res.set('X-Sensor-Logical-Series', (schema === 'v9' || schema === 'v10' || isHistorical) ? 'available' : 'unavailable');
     res.set('X-Sensor-Assignment-Controls', controlsHeaderValue);
     res.set('X-Sensor-Purpose-Edit', purposeHeaderValue);
+    if (req.query.operation_id !== undefined) return run(() => service.operationStatus(req.query.operation_id), res);
     return run(() => service.list(), res);
   });
 
   router.put('/api/sensors/map', (req, res) => run(() => {
     const moveSource = req.get('X-Sensor-Move-Source');
     return moveSource === undefined ? service.request(req.body, req.auth?.user?.id)
-      : service.request(req.body, req.auth?.user?.id, moveSource);
+      : service.request(req.body, req.auth?.user?.id, moveSource, req.get('X-Sensor-Move-Series'));
   }, res));
 
   router.post('/api/sensors/map/cancel', (req, res) => {

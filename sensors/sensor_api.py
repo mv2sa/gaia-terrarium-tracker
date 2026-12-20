@@ -25,11 +25,11 @@ _CODE_DB_CORRUPT = "OPERATIONAL_STATUS_DB_CORRUPT"
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 try:
-    from sensor_buzz_status import PiMapUnavailable, buzz_scopes, sample_timestamp, save_pi_map
-    from sensor_config import NUM_CHANNELS, normalize_sensor_map, TERRARIUM_ID_RE
+    from sensor_buzz_status import CalibrationReviewRequired, PiMapUnavailable, buzz_scopes, sample_timestamp, save_pi_map
+    from sensor_config import NUM_CHANNELS, filter_cached_probes, normalize_sensor_map, TERRARIUM_ID_RE
 except ImportError:  # imported as part of the 'sensors' package (e.g. in the test suite)
-    from sensors.sensor_buzz_status import PiMapUnavailable, buzz_scopes, sample_timestamp, save_pi_map
-    from sensors.sensor_config import NUM_CHANNELS, normalize_sensor_map, TERRARIUM_ID_RE
+    from sensors.sensor_buzz_status import CalibrationReviewRequired, PiMapUnavailable, buzz_scopes, sample_timestamp, save_pi_map
+    from sensors.sensor_config import NUM_CHANNELS, filter_cached_probes, normalize_sensor_map, TERRARIUM_ID_RE
 try:
     from sensor_config_authority import (SensorConfigTransientError, SensorConfigAuthorityError,
                                          load_effective_config, load_active_assignments, resolve_config_source)
@@ -109,7 +109,22 @@ def get_latest(terrarium: str = Query(..., description="Terrarium id")):
         raise HTTPException(status_code=404, detail=f"No readings logged yet for terrarium: {t}")
     try:
         with open(latest_file, "r") as f:
-            return json.load(f)
+            latest = json.load(f)
+        if CONFIG_SOURCE == 'pi':
+            # A cached live or dry-down snapshot may predate the hold. Do not
+            # expose the shared value or any aggregate that included it.
+            raw = {}
+            if os.path.exists(SENSOR_MAP_PATH):
+                with open(SENSOR_MAP_PATH, encoding='utf-8') as handle:
+                    raw = json.load(handle)
+            readings = latest.get('probes', {})
+            if filter_cached_probes(raw, t, readings):
+                latest['probes'] = readings
+                latest['computed'] = {}
+            for reading in readings.values():
+                if isinstance(reading, dict):
+                    reading.pop('_review', None)
+        return latest
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to read cache for {t}: {e}")
 
@@ -190,6 +205,7 @@ def history_exists(payload: dict = Body(...)):
                 "channel": p["channel"],
                 "terrarium": p["terrarium"],
                 "label": p["label"],
+                **({'requires_confirmation': True} if p.get('requires_confirmation') else {}),
                 "count": row["c"] if row else 0,
                 "last": row["last"] if row else None,
             })
@@ -256,7 +272,10 @@ def put_map(payload: dict = Body(...)):
         raise HTTPException(status_code=409, detail={"code": "SENSOR_CONFIG_SERVER_AUTHORITATIVE", "message": "Sensor configuration is server-authoritative."})
     probes = normalize_sensor_map(payload)
     try:
-        save_pi_map(SENSOR_MAP_PATH, probes)
+        save_pi_map(SENSOR_MAP_PATH, probes, confirmation=payload.get('confirmed_calibration'), purge=payload.get('purge'))
+    except CalibrationReviewRequired as exc:
+        raise HTTPException(status_code=409, detail={'code': 'SENSOR_CALIBRATION_REVIEW_REQUIRED',
+                            'message': 'Verify the affected labels and calibration on the sensor hub before saving.'}) from exc
     except PiMapUnavailable as exc:
         raise HTTPException(status_code=503, detail={"code": "SENSOR_MAP_UNAVAILABLE"}) from exc
     except Exception as e:
@@ -289,6 +308,7 @@ def scan():
             "detected": ch in detected,
             "terrarium": entry["terrarium"] if entry else None,
             "label": entry["label"] if entry else None,
+            **({'requires_confirmation': True} if entry and entry.get('requires_confirmation') else {}),
         })
     return {
         "detected_channels": detected,

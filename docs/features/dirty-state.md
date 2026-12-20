@@ -65,6 +65,9 @@ Before starting a cross-node move, verify that an eligible destination exists an
 proceed. Recheck at submission. Source removal and destination assignment are separate operations:
 show the monitoring gap and identify the unfinished step if the second operation fails. Never merge
 histories or repeat a confirmed removal as a side effect of retrying assignment.
+The keeper's tab retains the exact pending move request across Close and reload until its outcome
+is known. If tab storage is unavailable, stop before sending. Check the operation ID and node
+before accepting a receipt. A successful retry must use the same request and operation ID.
 
 ## Independent unfinished operations
 

@@ -15,13 +15,13 @@ from datetime import datetime as DateTime, timezone
 
 try:
     from sensor_buzz_status import PiMapUnavailable, read_pi_map, record_capture
-    from sensor_config import normalize_sensor_map
+    from sensor_config import filter_cached_probes, normalize_sensor_map
     from sensor_mapping import initialize_mapping
     from sensor_outbox import SensorOutboxError, SensorOutboxHardCapError
     from sensor_provisioning import ProvisioningError
 except ImportError:  # pragma: no cover
     from sensors.sensor_buzz_status import PiMapUnavailable, read_pi_map, record_capture
-    from sensors.sensor_config import normalize_sensor_map
+    from sensors.sensor_config import filter_cached_probes, normalize_sensor_map
     from sensors.sensor_mapping import initialize_mapping
     from sensors.sensor_outbox import SensorOutboxError, SensorOutboxHardCapError
     from sensors.sensor_provisioning import ProvisioningError
@@ -114,6 +114,7 @@ def init_mapping_boundary(conn, client, sensor_map_path):
         if not isinstance(raw_map, dict) or not isinstance(raw_map.get("probes"), list) or any(not isinstance(item, dict) for item in raw_map["probes"]):
             raise ValueError("sensor map shape is invalid")
         expected_map = normalize_sensor_map(raw_map)
+        # Provisioning still owns the historical scope while capture is paused.
         expected_scopes = [(item["terrarium"], item["label"]) for item in expected_map]
     except FileNotFoundError:
         expected_scopes = None
@@ -158,7 +159,7 @@ def load_sensor_map():
     if daemon.CONFIG_SOURCE == "server":
         return daemon._SERVER_CONFIG.map() if daemon._SERVER_CONFIG is not None else []
     try:
-        return read_pi_map(daemon.SENSOR_MAP_PATH, strict=False)
+        return [p for p in read_pi_map(daemon.SENSOR_MAP_PATH, strict=False) if not p.get('requires_confirmation')]
     except PiMapUnavailable:
         logging.error("Could not read the local probe assignment map.")
         return []
@@ -231,6 +232,10 @@ def write_latest_atomic(terrarium, data):
     if not daemon.is_valid_terrarium_id(terrarium):
         logging.error(f"Refusing to write latest cache for invalid terrarium id: {terrarium!r}")
         return
+    if daemon.CONFIG_SOURCE == 'pi' and data.get('mode') == 'cycling':
+        readings = dict(data.get('probes') or {})
+        if filter_cached_probes(_read_json(daemon.SENSOR_MAP_PATH, {}), terrarium, readings):
+            data = {**data, 'probes': readings, 'computed': compute_metrics(readings)}
     _write_json_atomic(daemon.LATEST_PATH_TEMPLATE.format(terrarium), data)
 
 

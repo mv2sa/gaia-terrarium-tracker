@@ -49,7 +49,7 @@ describe('logical sensor assignment flows', () => {
     setupSensorAssignment();
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); });
 
 
   it('focuses the primary confirm action upon transitioning from Edit to Review in Rename and Reassign', async () => {
@@ -177,7 +177,7 @@ describe('logical sensor assignment flows', () => {
       if (path === '/api/sensors/map' && options.method === 'PUT') {
         removed = true;
         requests.push(JSON.parse(options.body));
-        return response({ result: 'transition' });
+        return response({ result: 'transition', operation_id: requests.at(-1).operation_id });
       }
       if (path === '/api/sensors/map') {
         requests.push('GET map');
@@ -213,7 +213,9 @@ describe('logical sensor assignment flows', () => {
       return response({});
     }));
 
-    await loadSensorAssignment();
+    const auth = appState.auth;
+    appState.auth = { userId: 'different-keeper' };
+    try { await loadSensorAssignment(); } finally { appState.auth = auth; }
     await vi.waitFor(() => expect(document.body.textContent).toContain('Fresh Name'));
 
     resolveStaleClearance(await response([

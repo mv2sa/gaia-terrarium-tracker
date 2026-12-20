@@ -416,7 +416,7 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   opening revision against the returned history and block writes after a same-enclosure refresh,
   keeping the draft. Seven additional cases failed before integration and passed afterward. The two
   focused lifecycle suites passed 95 cases. The 23-case header suite passed at its original tolerances.
-- **S · MS-43–46, 49.** The legacy label collision now yields four distinct probe identities through
+- **S · MS-43–46, 49 · Initial fixture.** The legacy label collision yielded four distinct probe identities through
   two save/load/capture cycles, with eight calibrated readings. A move needs an available destination
   before removal. Rechecks guard each step and retries do not repeat removal. Review locks stay in
   the editor. A delayed map read cannot undo a removal or replace another node's draft. The synthetic
@@ -433,8 +433,8 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   still return 200. The [Notes contract](../features/resident-notes.md) distinguishes recipient
   identity from the last-write-wins rule for concurrent text edits in Logbook LB-09.
 - **Sensor identity.** Replaying a raw legacy map with `X`, `X`, `X (ch1)` changed which probe
-  received the saved offsets. The reader now preserves the original allocation, extending only
-  unresolved collisions. The upgrade fixture checks calibrated history before and after without
+  received the saved offsets. This first revision preserved the original allocation and extended
+  unresolved collisions. The upgrade fixture checked calibrated history before and after without
   rewriting the map. All 1,149 synthetic sensor tests passed (92.97%).
 - **Sensor recovery.** A move requires a valid source and complete destination. An interrupted
   removal keeps its operation and series identity until the fleet confirms the result. The editor
@@ -445,6 +445,24 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   and approved the 390 × 844 and 1440 × 1000 Residents captures only. The other six Arcadia
   references and the comparison tolerances are unchanged. With snapshot updates disabled,
   `npm run test:arcadia:visual` passed both viewports and all six comparisons.
+
+### W2 · Sensor review · 2026-12-20
+
+The [owner decision on #95](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7879491215)
+supersedes the initial automatic split of a shared historical label. Replaying the single-suffix
+reader on four synthetic probes held channels 1 and 3 and retained 0 and 2. Ordinary save, purge,
+partial confirmation and stale confirmation were refused. After explicit label and calibration
+confirmation on the hub, two save/load cycles produced eight calibrated readings. The cache and
+dry-down markers cannot establish recovery from a pre-confirmation reading. Historical records
+stay in place. See [keeper reconciliation](../features/settings-and-demo.md#sensor-assignment-editor).
+
+The [first review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7879351291)
+also exposed a race after move preflight. A second database connection could not take the writer
+lock during admission, and a synthetic refusal rolled back the nested write. Recovery tests cover
+both lost replies, another keeper removing the same probe, exact retries, Close and reload. The
+editor retains unrelated channel changes, rechecks capabilities and follows detection by channel.
+An all-null daemon reading now has no capture time. A successful sibling can still report zero.
+All checks used synthetic inputs. No live hub, history rewrite or deployment was involved.
 
 ### W2 · Resident note and measurement review · 2026-12-20
 

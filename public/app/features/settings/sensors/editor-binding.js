@@ -1,4 +1,4 @@
-import { attachLogicalSeriesToMaps } from '../../../domain/sensor-assignment.js';
+import { attachLogicalSeriesToMaps, isValidCanaryNodeMap } from '../../../domain/sensor-assignment.js';
 import { assignmentApi, captureSensorContext, sensorContextIsCurrent, sensorsState } from './state.js';
 
 // The same installation (and even the same node) can be reopened while a
@@ -26,9 +26,23 @@ export function lockReviewControls() {
   };
 }
 
-export async function readProjection(maps) {
-  if (!sensorsState.assignmentLogicalSeriesAvailable) return { maps };
-  const mapCapabilities = sensorsState.assignmentCapabilities;
+export function logicalMode(capabilities) {
+  if (capabilities.malformed || capabilities.controlsHeader === 'disabled') return -1;
+  return capabilities.logicalSeriesAvailable ? 1 : 0;
+}
+
+// Nothing is published until the caller rechecks the editor generation. Each
+// logical response must agree with the headers from this particular map read.
+export async function readProjection(response) {
+  if (!response.ok || response.redirected) throw new Error('Could not check the sensor nodes. Try again.');
+  const maps = await response.json();
+  if (!Array.isArray(maps) || !maps.every(map => isValidCanaryNodeMap(map) && map.probes.every(p => p && typeof p === 'object')) ||
+      new Set(maps.map(m => m.node_id)).size !== maps.length) throw new Error('Could not verify the sensor maps. Try again.');
+  const mapCapabilities = sensorsState.sensorV10.parseSensorMapCapabilities(response.headers);
+  if (mapCapabilities.malformed || !['enabled', 'disabled'].includes(mapCapabilities.controlsHeader)) {
+    throw Object.assign(new Error('Sensor controls could not be verified. Reload the map.'), { controlsUnavailable: true });
+  }
+  if (!mapCapabilities.logicalSeriesAvailable) return { maps, mapCapabilities, projection: null };
   const format = mapCapabilities.requestedFormat;
   const resp = await assignmentApi().fetchLogicalSeries(format);
   if (!resp.ok) throw new Error('Sensor details unavailable');
@@ -37,13 +51,13 @@ export async function readProjection(maps) {
     format, mapCapabilities, responseHeaders: resp.headers
   });
   if (!projection.valid) throw new Error('Sensor details could not be confirmed');
-  return { maps: attachLogicalSeriesToMaps(maps, payload), projection };
+  return { maps: attachLogicalSeriesToMaps(maps, payload), projection, mapCapabilities };
 }
 
-export function publishProjection({ maps, projection }) {
+export function publishProjection({ maps, projection, mapCapabilities }) {
   sensorsState.assignmentMaps = maps;
-  if (projection) {
-    sensorsState.assignmentLogicalProjection = projection;
-    sensorsState.assignmentProjectionState = 'ready';
-  }
+  sensorsState.assignmentCapabilities = mapCapabilities;
+  sensorsState.assignmentLogicalSeriesAvailable = logicalMode(mapCapabilities);
+  sensorsState.assignmentLogicalProjection = projection;
+  sensorsState.assignmentProjectionState = projection ? 'ready' : 'idle';
 }

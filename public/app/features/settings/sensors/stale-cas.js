@@ -1,5 +1,5 @@
 import * as sensorAssignment from '../../../domain/sensor-assignment.js';
-import { bindEditor, publishProjection, readProjection } from './editor-binding.js';
+import { bindEditor, logicalMode, publishProjection, readProjection } from './editor-binding.js';
 import { updateSettingsDirtyIndicator } from '../state.js';
 import {
   sensorsState,
@@ -12,7 +12,7 @@ import {
   assignmentApi
 } from './state.js';
 
-export function renderAssignmentStaleCasBanner({ retryFailed = false } = {}) {
+export function renderAssignmentStaleCasBanner({ retryFailed = false, controlsUnavailable = false } = {}) {
   const body = document.getElementById('sensor-assignment-body');
   if (!body) return;
   if (!sensorsState.assignmentStaleCasContext) {
@@ -26,19 +26,19 @@ export function renderAssignmentStaleCasBanner({ retryFailed = false } = {}) {
     : '';
   body.innerHTML = `
     <div class="sensor-canary-panel" role="alert">
-      <p class="section-desc">The sensor map changed on the server since you started editing. Your edits here are preserved \u2014 nothing was lost \u2014 but the current map must be reloaded and reviewed before trying again.</p>
+      <p class="section-desc">${controlsUnavailable ? 'Assignment controls could not be verified. Your edits are kept here.' : 'The sensor map changed on the server since you started editing. Your edits here are preserved — nothing was lost — but the current map must be reloaded and reviewed before trying again.'}</p>
       ${retryNote}
       <button type="button" class="btn secondary" data-assignment-action="reload-stale-map">Reload map</button>
     </div>`;
   restoreAssignmentFocus(focused);
 }
 
-function renderAssignmentStaleCasConflict({ nodeGone = false, pinnedNodeId = null, boundNodePending = false, identityChanged = false } = {}) {
+function renderAssignmentStaleCasConflict({ nodeGone = false, pinnedNodeId = null, boundNodePending = false, identityChanged = false, disabled = false } = {}) {
   const body = document.getElementById('sensor-assignment-body');
   if (!body) return;
   const focused = captureAssignmentFocus();
   sensorsState.assignmentView = 'stale-cas-conflict';
-  const reason = identityChanged ? 'An edited series no longer has the same identity.' : nodeGone
+  const reason = disabled ? 'Assignment controls are off or have changed.' : identityChanged ? 'An edited series no longer has the same identity.' : nodeGone
     ? 'This node no longer appears in the current sensor map.'
     : boundNodePending
       ? 'This node itself now has its own pending or blocked operation.'
@@ -71,7 +71,10 @@ function restoreRows(before, after, draft) {
     if (!latest && edited) return null;
     if (!latest) continue;
     const [base] = sensorAssignment.buildEditorRowsFromActive([latest]);
-    restored.push(edited ? { ...base, channel: row.channel, terrarium: row.terrarium, label: row.label } : base);
+    for (const field of ['channel', 'terrarium', 'label']) {
+      if (row[field] !== original[field]) base[field] = row[field];
+    }
+    restored.push(base);
   }
   const added = after.filter(probe => !before.some(old => same(old, probe)));
   return restored.concat(sensorAssignment.buildEditorRowsFromActive(added));
@@ -85,13 +88,13 @@ export async function reloadAfterStaleCas() {
   const current = () => bound() && sensorsState.assignmentStaleCasContext === staleContext;
   staleContext.loading = true;
   try {
-    const resp = await assignmentApi().fetchMap();
-    if (!resp.ok) throw new Error('reload failed');
-    const data = await resp.json();
+    const snapshot = await readProjection(await assignmentApi().fetchMap());
     if (!current()) return;
-    if (!sensorAssignment.isV8SensorMapResponse(data)) throw new Error('reload failed');
-    const snapshot = sensorsState.assignmentProjectionState === 'ready' ? await readProjection(data) : { maps: data };
-    if (!current()) return;
+    if (logicalMode(snapshot.mapCapabilities) < 0 || snapshot.mapCapabilities.logicalSeriesAvailable !== sensorsState.assignmentCapabilities.logicalSeriesAvailable) {
+      staleContext.snapshot = snapshot;
+      renderAssignmentStaleCasConflict({ disabled: true });
+      return;
+    }
     const validMaps = sensorAssignment.selectValidCanaryNodeMaps(snapshot.maps);
     const sameNodeMap = validMaps.find(m => m.node_id === staleContext.nodeId);
     const unresolvedMap = sensorAssignment.findCanaryUnresolvedNodeMap(validMaps);

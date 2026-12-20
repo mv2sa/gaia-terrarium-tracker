@@ -28,6 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   stop?.(); stop = null;
   endSensorOperation('same-operation'); endSensorOperation('same-operation');
+  sessionStorage.clear();
   registerUnloadGuard('settings-unsaved', () => false);
   vi.unstubAllGlobals(); vi.restoreAllMocks();
   document.body.innerHTML = '';
@@ -222,6 +223,7 @@ async function startDeferredMove(phase) {
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
     const path = String(url);
     if (path === '/api/terrariums') return response({ terrariums: appState.terrariumsRegistry });
+    if (path.includes('/map?operation_id=')) return response({ operation_id: path.split('=')[1], node_id: 'node-synthetic', phase: 'committed' });
     if (path.endsWith('/move/destination')) {
       requests.push({ path, method: options.method, body: JSON.parse(options.body) });
       return { ok: true, json: () => reply.promise };

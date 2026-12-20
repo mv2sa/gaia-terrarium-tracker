@@ -242,6 +242,17 @@ test('Buzz ownership suppresses telemetry fallback but not basking matching', as
   input.buzzFullyCovering = false;
   expect((await rules.evaluateEnclosureTriage(input)).items.some(item => item.issue_type === 'sensor_source_unavailable')).toBe(true);
 });
+test.each(['live', 'cycling'])('fleet review does not lend the %s clock to an undated sibling', async mode => {
+  const input = fixture({ labels: ['canopy', 'floor'] });
+  const latest = input.latestSensors;
+  latest.mode = mode;
+  const [first, second] = latest.probe_series;
+  latest.readings = { [first.series_id]: { temp_c: 24, timestamp: latest.timestamp }, [second.series_id]: { humidity_pct: 43 } };
+  expect(rules.evaluateLatestSensorFreshness(latest, { nowMs: NOW })).toMatchObject({ liveStatus: 'stale', staleProbeCount: 1 });
+  const result = await rules.evaluateEnclosureTriage(input);
+  expect(result.conditionStates[`ka04:t:sensor_stale:${second.recorded_label}`]).toBe('active');
+  expect(result.conditionStates[`ka04:t:sensor_stale:${first.recorded_label}`]).toBe('resolved');
+});
 test('stale sensor, ambiguous probe and camera fault copy', async () => {
   const input = fixture({ labels: ['p', 'p'], baseline: { baskingProbes: [{ terrarium: 't', label: 'p' }] } });
   input.buzzActive = true;

@@ -1,7 +1,7 @@
 import { appState } from '../../app-state.js';
 import * as sensorAssignment from '../../domain/sensor-assignment.js';
 import { bindLiveValidityClearing } from '../../core/form-validation.js';
-import { bindEditor, lockReviewControls, publishProjection, readProjection } from './sensors/editor-binding.js';
+import { bindEditor, lockReviewControls, logicalMode, publishProjection, readProjection } from './sensors/editor-binding.js';
 import {
   confirmDiscardSettingsChanges,
   isSettingsFormDirty,
@@ -26,6 +26,7 @@ import {
   sensorUi,
   v10,
   crossNodeController,
+  moveReceipt,
   purposeController,
   assignmentApi,
   initSensorsState,
@@ -144,10 +145,7 @@ async function loadSensorAssignmentCurrent({ admit }) {
     mapPayload = await resp.json();
     if (!current()) return;
     sensorsState.assignmentCapabilities = capabilities;
-    sensorsState.assignmentLogicalSeriesAvailable = sensorsState.assignmentCapabilities.logicalSeriesAvailable
-      ? sensorsState.assignmentCapabilities.assignmentControlsEnabled ? 1 : -1
-      : 0;
-    if (sensorsState.assignmentCapabilities.malformed) sensorsState.assignmentLogicalSeriesAvailable = -1;
+    sensorsState.assignmentLogicalSeriesAvailable = logicalMode(capabilities);
   } catch (err) {
     if (!current()) return;
     sensorsState.assignmentLoading = false;
@@ -162,6 +160,13 @@ async function loadSensorAssignmentCurrent({ admit }) {
     await sensorUi();
     if (!current()) return;
     sensorsState.assignmentLoading = false;
+    const receipt = moveReceipt().read();
+    if (receipt) {
+      const controller = await crossNodeController();
+      if (!current()) return;
+      sensorsState.assignmentV8Active = true;
+      return controller.resume(receipt);
+    }
     loadAssignmentEditor(mapPayload);
     if (sensorsState.assignmentLogicalSeriesAvailable) {
       await Promise.race([
@@ -194,6 +199,14 @@ async function loadSensorAssignmentCurrent({ admit }) {
     }
     const scan = await resp.json();
     if (!current()) return;
+    // A newer or incomplete scan must not silently clear a map hold.
+    if (Array.isArray(mapPayload?.probes) && Array.isArray(scan?.channels)) {
+      for (const probe of mapPayload.probes.filter(p => p?.requires_confirmation)) {
+        const row = scan.channels.find(r => r?.channel === probe.channel);
+        if (row) row.requires_confirmation = true;
+        else scan.channels.push({ ...probe, detected: false });
+      }
+    }
     sensorsState.assignmentLoading = false;
     await renderSensorAssignment(scan, context);
   } catch (err) {
@@ -316,11 +329,7 @@ async function refreshDetection() {
 
 async function refetchAssignmentProjection(current) {
   try {
-    const resp = await assignmentApi().fetchMap();
-    if (!resp.ok) return false;
-    const data = await resp.json();
-    if (!current() || !sensorAssignment.isV8SensorMapResponse(data)) return false;
-    const projection = await readProjection(data);
+    const projection = await readProjection(await assignmentApi().fetchMap());
     if (!current()) return false;
     publishProjection(projection);
     sensorsState.assignmentProjectionUnavailable = false;
@@ -645,6 +654,8 @@ export function setupSensorAssignment() {
       if (!authority) return;
       sensorsState.assignmentDraftRows = readDraftRowsFromDom();
       renderEditorFromDraft();
+    } else if (event.target.matches('[data-assignment-field="channel"]')) {
+      refreshAssignmentDetectionAnnotations();
     }
   });
   body?.addEventListener('click', async event => {
@@ -656,7 +667,7 @@ export function setupSensorAssignment() {
       openRow.querySelector('[data-assignment-action="manage-toggle"]')?.setAttribute('aria-expanded', 'false');
     }
     const control = event.target.closest('[data-assignment-action],[data-canary-action]');
-    if (!control || control.disabled) return;
+    if (!control || control.disabled || control.getAttribute('aria-disabled') === 'true') return;
     const action = control.dataset.assignmentAction || control.dataset.canaryAction;
     const authorityRowEl = control.closest('[data-sensor-row-key]');
     const authorityRowKey = authorityRowEl?.dataset.sensorRowKey;
@@ -786,6 +797,7 @@ export function setupSensorAssignment() {
     if (action === 'reload-stale-conflict-discard') { discardStaleCasConflict(); return; }
     if (action === 'crossnode-close') { (await crossNodeController()).close(); return; }
     if (action === 'crossnode-check-now') { await (await crossNodeController()).checkNow(); return; }
+    if (action === 'crossnode-retry') { await (await crossNodeController()).retry(); return; }
     if (action === 'crossnode-add-destination') { await (await crossNodeController()).openDestinationReview(); return; }
     if (action === 'crossnode-review-back') { (await crossNodeController()).closeDestinationReview(); return; }
     if (action === 'crossnode-confirm-destination') await (await crossNodeController()).confirmDestinationAdd();

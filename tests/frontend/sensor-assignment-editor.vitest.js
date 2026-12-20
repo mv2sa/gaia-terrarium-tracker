@@ -123,7 +123,8 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
     init({
       deps: {
         showToast, showConfirmDialog, escapeHtml,
-        sensorAssignmentApi: { fetchRegistry: () => jsonResponse({ terrariums: appState.terrariumsRegistry }) },
+        sensorAssignmentApi: { fetchRegistry: () => jsonResponse({ terrariums: appState.terrariumsRegistry }),
+          fetchOperation: operation_id => jsonResponse({ operation_id, node_id: 'node-1', phase: 'committed' }) },
         getActiveTerrarium: () => ({ has_sensors: true }),
         getTerrariumName: () => 'Primary Enclosure'
       },
@@ -134,6 +135,7 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
   });
 
   afterEach(() => {
+    sessionStorage.clear();
     vi.unstubAllGlobals();
   });
 
@@ -333,6 +335,24 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
     expect(editRow.querySelector('[data-assignment-field="label"]').value).toBe('Mid-edit Label');
   });
 
+  it.each([true, false, undefined])('uses only draft channel evidence through edit, Review, Back and Refresh (%s)', async detected => {
+    const headers = { 'X-Sensor-Logical-Series': 'unavailable', 'X-Sensor-Assignment-Controls': 'enabled' };
+    const channels = [{ channel: 0, detected: true }, ...(detected === undefined ? [] : [{ channel: 4, detected }])];
+    vi.stubGlobal('fetch', vi.fn(url => String(url).endsWith('/map') ? jsonResponse([nodeMap()], { headers }) : jsonResponse({ channels })));
+    await loadSensorAssignment(); await flush();
+    const channel = () => editableRows(document.body)[0].querySelector('[data-assignment-field="channel"]');
+    const check = () => {
+      expect(channel().value).toBe('4');
+      expect(editableRows(document.body)[0].querySelector('.sensor-assignment-status').textContent).toBe(
+        detected === undefined ? '' : detected ? 'Live' : 'Not detected');
+    };
+    channel().value = '4'; channel().dispatchEvent(new Event('change', { bubbles: true })); check();
+    for (const name of ['review-save', 'review-back', 'rescan']) {
+      document.querySelector(`[data-assignment-action="${name}"]`).click(); await flush();
+      if (name !== 'review-save') check();
+    }
+  });
+
   // ─── Stale CAS preserves draft ──────────────────────────────────────────────────────────────
   it('preserves the reviewed draft across a stale-CAS (409) reload instead of silently rebasing to a clean active map', async () => {
     let mapCallCount = 0;
@@ -344,9 +364,10 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
       }
       if (path.includes('/api/sensors/map')) {
         mapCallCount += 1;
-        // The reload after stale-CAS reports a NEW base_version (as if someone else committed a
-        // change), but the same probes — this is the exact scenario the reload must recover from.
-        return jsonResponse([nodeMap({ node_version: mapCallCount === 1 ? HASH64 : HASH64_B })]);
+        const probes = activeProbesWithHeater();
+        if (mapCallCount > 1) probes[0].channel = 4;
+        return jsonResponse([nodeMap({ probes, node_version: mapCallCount === 1 ? HASH64 : HASH64_B })],
+          { headers: { 'X-Sensor-Logical-Series': 'unavailable', 'X-Sensor-Assignment-Controls': 'enabled' } });
       }
       if (path.includes('/api/sensors/scan')) return jsonResponse({ channels: [] });
       return jsonResponse({});
@@ -368,6 +389,7 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
     const reloadedBody = document.getElementById('sensor-assignment-body');
     expect(reloadedBody.textContent).toContain(HASH64_B); // the reloaded (fresh) base_version
     expect(editableRows(reloadedBody)[0].querySelector('[data-assignment-field="label"]').value).toBe('Renamed Before Stale');
+    expect(editableRows(reloadedBody)[0].querySelector('[data-assignment-field="channel"]').value).toBe('4');
   });
 
   // ─── Accepted / no-change / cancel all lock behind the same refetch-confirmation gate ──────
@@ -598,7 +620,7 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
           sourceRemoved = true;
           return jsonResponse({ result: 'transition', operation_id: JSON.parse(options.body).operation_id });
         }
-        if (path.includes('/api/sensors/map')) return jsonResponse([
+        if (path.includes('/api/sensors/map')) return enabledMap([
           nodeMap({ probes: sourceRemoved ? [{ channel: 1, terrarium: 'ambient', label: 'heater' }] : activeProbesWithHeater() }),
           { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }
         ]);
@@ -631,7 +653,8 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
           sourceRemoved = true;
           return jsonResponse({ result: 'transition', operation_id: JSON.parse(options.body).operation_id });
         }
-        if (path.includes('/api/sensors/map')) return jsonResponse([
+        if (path.includes('/api/sensors/logical-series')) return logicalSeriesResponse();
+        if (path.includes('/api/sensors/map')) return enabledMap([
           nodeMap({ probes: sourceRemoved ? [{ channel: 1, terrarium: 'ambient', label: 'heater' }] : activeProbesWithHeater() }),
           { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }
         ]);
