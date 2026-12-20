@@ -7,6 +7,15 @@ import { appendRapidChangesSummary } from './rapid-changes.js';
 const e = escapeHtml;
 const attr = escapeAttr;
 
+export function reportInstant(instant, timezone) {
+  if (typeof instant !== 'string' || !Number.isFinite(Date.parse(instant))) return 'Time unavailable';
+  if (!timezone || (['UTC', 'Etc/UTC'].includes(timezone) && instant.endsWith('Z'))) return instant;
+  const formatter = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: timezone, dateStyle: 'short', timeStyle: 'medium'
+  });
+  return `${formatter.format(new Date(instant))} ${timezone}`;
+}
+
 function statLine(label, value, key, path, unit) {
   const formatted = formatEvidenceValue(value, key, path, unit);
   const text = /_ms$/.test(key) ? formatted.replace(/ \([^)]+ ms\)$/, '') : formatted;
@@ -34,7 +43,7 @@ function probeSummary(probe, unit) {
   return `<article class="reports-probe-card" data-report-probe="${attr(probe.series_id || probe.label || name)}"><h4>${e(name)}</h4>${metricSummary(metrics.temp_c, 'temp_c', unit)}${metricSummary(metrics.humidity_pct, 'humidity_pct', unit)}</article>`;
 }
 
-function climateSummary(telemetry, unit, section) {
+function climateSummary(telemetry, unit, section, timezone) {
   if (!telemetry) return `<section class="reports-climate"><h3>Climate evidence</h3><p class="reports-section-state">${e(section.state === 'included' ? 'Climate measurements unavailable for this report.' : SECTION_STATES[section.state])}${section.reason ? ` · ${e(fieldLabel(section.reason))}` : ''}</p></section>`;
   const summary = telemetry.summary;
   const windows = summaryWindows(summary);
@@ -45,7 +54,8 @@ function climateSummary(telemetry, unit, section) {
     const end = bounds.end_at || (Number.isFinite(bounds.end_ms) ? new Date(bounds.end_ms).toISOString() : null);
     const coverageNotice = bounds.is_clamped && bounds.effective_start_date
       ? `<p class="evidence-meta">Recording began on ${e(bounds.effective_start_date)}. Calculations cover this shorter recorded window; the requested dates remain above.</p>` : '';
-    return `<section class="reports-summary-window"><h3>${e(window.label || bounds.label || fieldLabel(bounds.id || 'Selected report range'))}</h3>${start || end ? `<p class="evidence-meta">${e(start || 'Start unavailable')} – ${e(end || 'End unavailable')}</p>` : ''}${coverageNotice}<div class="reports-probe-grid">${probes.map(probe => probeSummary(probe, unit)).join('')}</div></section>`;
+    const range = start || end ? `<p class="evidence-meta">${e(start ? reportInstant(start, timezone) : 'Start unavailable')} – ${e(end ? reportInstant(end, timezone) : 'End unavailable')}</p>` : '';
+    return `<section class="reports-summary-window"><h3>${e(window.label || bounds.label || fieldLabel(bounds.id || 'Selected report range'))}</h3>${range}${coverageNotice}<div class="reports-probe-grid">${probes.map(probe => probeSummary(probe, unit)).join('')}</div></section>`;
   }).join('');
   const sources = [['Historical readings', summary.history_status], ['Reading at generation', summary.latest_status]];
   const sourceMarkup = `<dl class="reports-source-status">${sources.map(([label, state]) => `<div><dt>${label}</dt><dd data-report-source-state="${attr(state || 'unavailable')}">${e(formatEvidenceValue(state, 'status'))}</dd></div>`).join('')}</dl>`;
@@ -56,15 +66,15 @@ export function renderReport(ctx, report, snapshot) {
   const doc = ctx.deps.document;
   const unit = report.temperature_unit;
   const period = report.period;
-  doc.getElementById('reports-metadata').innerHTML = `<div><p class="evidence-eyebrow">${report.scope.kind === 'reference' ? 'Reference zone · ambient evidence' : 'Enclosure evidence'}</p><h3>${e(report.scope.name)}</h3>${report.scope.kind === 'reference' ? '<p class="evidence-meta">Ambient reference measurements, not an animal-enclosure assessment.</p>' : ''}</div><dl class="reports-metadata-fields"><div><dt>Report dates</dt><dd>${e(period.startDate)} – ${e(period.endDate)} (inclusive)</dd></div><div><dt>Installation timezone</dt><dd>${e(period.timezone)}</dd></div><div><dt>Report instant</dt><dd><time datetime="${attr(period.instantIso)}">${e(period.instantIso)}</time></dd></div><div><dt>Final date</dt><dd>${period.finalDatePartial ? 'Partial through the report instant' : 'Complete'}</dd></div><div><dt>Temperature display</dt><dd>${unit === 'f' ? 'Fahrenheit (°F)' : 'Celsius (°C)'} · source measurements remain Celsius</dd></div></dl>`;
+  doc.getElementById('reports-metadata').innerHTML = `<div><p class="evidence-eyebrow">${report.scope.kind === 'reference' ? 'Reference zone · ambient evidence' : 'Enclosure evidence'}</p><h3>${e(report.scope.name)}</h3>${report.scope.kind === 'reference' ? '<p class="evidence-meta">Ambient reference measurements, not an animal-enclosure assessment.</p>' : ''}</div><dl class="reports-metadata-fields"><div><dt>Report dates</dt><dd>${e(period.startDate)} – ${e(period.endDate)} (inclusive)</dd></div><div><dt>Installation timezone</dt><dd>${e(period.timezone)}</dd></div><div><dt>Report instant</dt><dd><time datetime="${attr(period.instantIso)}">${e(reportInstant(period.instantIso, period.timezone))}</time></dd></div><div><dt>Final date</dt><dd>${period.finalDatePartial ? 'Partial through the report instant' : 'Complete'}</dd></div><div><dt>Temperature display</dt><dd>${unit === 'f' ? 'Fahrenheit (°F)' : 'Celsius (°C)'} · source measurements remain Celsius</dd></div></dl>`;
   const saved = snapshot?.status === 'saved'
-    ? `Saved snapshot · ${snapshot.saved_at}. Not live data.`
+    ? `Saved snapshot · ${reportInstant(snapshot.saved_at, period.timezone)}. Not live data.`
     : 'Demo report · synthetic evidence. Not saved.';
   doc.getElementById('reports-metadata').insertAdjacentHTML('afterbegin', `<p class="reports-snapshot-label evidence-meta">${e(saved)}</p>`);
   const sensors = report.sections.find(section => section.key === 'sensors');
   const summary = doc.getElementById('reports-summary');
   const showSensors = sensors.state !== 'not_included';
-  summary.innerHTML = showSensors ? climateSummary(report.telemetry, unit, sensors) : '';
+  summary.innerHTML = showSensors ? climateSummary(report.telemetry, unit, sensors, period.timezone) : '';
   if (showSensors) appendRapidChangesSummary(summary, report);
   summary.insertAdjacentHTML('beforeend', targetsSummary(report) + changesSummary(report));
   doc.getElementById('reports-result').hidden = false;

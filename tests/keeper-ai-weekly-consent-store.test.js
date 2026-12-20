@@ -107,6 +107,54 @@ describe('weekly consent store and artifact-io safety', () => {
     expect(store.evaluateScope({ scope: refScope, activeProvider: 'google' }).needs_reconfirm).toBe(true);
   });
 
+  test.each(['missing', 'mismatched', 'kind changed'])('a %s binding needs a new notes grant at the rebound revision', problem => {
+    const prior = store.updateScopePolicy({ ...enable, include_notes: true, confirm_notes: true });
+    const file = path.join(dir, scope.id, '.keeper-reports', '.consent-binding.json');
+    const next = problem === 'kind changed' ? { ...scope, kind: 'reference' } : scope;
+    if (problem === 'missing') fs.unlinkSync(file);
+    else {
+      const binding = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (problem === 'mismatched') binding.token = 'different';
+      else binding.scope_kind = next.kind;
+      fs.writeFileSync(file, JSON.stringify(binding));
+    }
+    const reconfirm = { ...enable, scope: next, expected_scope_kind: next.kind, expected_consent_revision: prior.consent_revision };
+    const notes = { ...reconfirm, enabled: undefined, confirm_enrichment: false, include_notes: true, confirm_notes: true };
+    expect(() => store.updateScopePolicy(notes)).toThrow(expect.objectContaining({ code: 'WEEKLY_AI_OPT_IN_REQUIRED' }));
+    expect(() => store.updateScopePolicy({ ...reconfirm, include_notes: true, confirm_notes: true }))
+      .toThrow(expect.objectContaining({ code: 'CONSENT_STALE' }));
+    expect(fs.existsSync(file)).toBe(problem !== 'missing');
+    expect(store.evaluateScope({ scope: next, activeProvider: 'google' })).toMatchObject({
+      consent_revision: prior.consent_revision, effective_enabled: false, effective_include_notes: false
+    });
+    const rebound = store.updateScopePolicy(reconfirm);
+    expect(rebound).toMatchObject({ effective_enabled: true, include_notes: false, effective_include_notes: false,
+      consent_revision: prior.consent_revision + 1 });
+    expect(store.readState().scopes[scope.id]).toMatchObject({ scope_kind: next.kind, include_notes: false,
+      notes_consented_provider: null, notes_consented_connection: null, notes_consented_at: null, notes_granted_by: null });
+    expect(() => store.updateScopePolicy(notes)).toThrow(expect.objectContaining({ code: 'CONSENT_STALE' }));
+    expect(store.updateScopePolicy({ ...notes, expected_consent_revision: rebound.consent_revision }))
+      .toMatchObject({ effective_include_notes: true, consent_revision: rebound.consent_revision + 1 });
+  });
+
+  test('a matching scope keeps active notes only for the same Azure recipient', () => {
+    const connection = { resource: 'test-host', deployment: 'example' };
+    const azure = { ...enable, activeProvider: 'azure_foundry', expected_provider: 'azure_foundry',
+      activeConnection: connection, expected_connection: connection };
+    const granted = store.updateScopePolicy({ ...azure, include_notes: true, confirm_notes: true });
+    const unchanged = store.updateScopePolicy({ ...azure, expected_consent_revision: granted.consent_revision });
+    expect(unchanged.effective_include_notes).toBe(true);
+    const replacement = { ...connection, deployment: 'other' };
+    const changed = { ...azure, activeConnection: replacement, expected_connection: replacement,
+      expected_consent_revision: unchanged.consent_revision };
+    expect(() => store.updateScopePolicy({ ...changed, include_notes: true, confirm_notes: true }))
+      .toThrow(expect.objectContaining({ code: 'CONSENT_STALE' }));
+    const renewed = store.updateScopePolicy(changed);
+    expect(renewed).toMatchObject({ effective_enabled: true, effective_include_notes: false, notes_needs_reconfirm: true });
+    expect(store.updateScopePolicy({ ...changed, enabled: undefined, confirm_enrichment: false,
+      include_notes: true, confirm_notes: true, expected_consent_revision: renewed.consent_revision }).effective_include_notes).toBe(true);
+  });
+
   test('scope deletion advances revision monotonically so stale first-time opt-in dialog cannot authorize replacement scope', () => {
     store.updateScopePolicy(enable);
     const bindingFile = path.join(dir, scope.id, '.keeper-reports', '.consent-binding.json');

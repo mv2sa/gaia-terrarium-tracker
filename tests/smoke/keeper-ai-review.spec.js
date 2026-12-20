@@ -15,6 +15,37 @@ const {
   confirmKeyWithKeyboard
 } = require('./helpers/keeper-ai-smoke-fixture');
 
+test('Change question keeps the draft, requires fresh consent and refuses a changed recipient', async ({ page }) => {
+  const f = await fixture(page);
+  f.config.provider = 'google';
+  await page.goto(`/?tab=tab-reports&terrarium=${scope.id}`);
+  const question = 'Which humidity readings are missing?';
+  await page.locator('#keeper-preset').selectOption('custom');
+  await page.locator('#keeper-question').fill(question);
+  await page.locator('#keeper-include-notes').check();
+  await page.locator('#keeper-prepare').click();
+  await page.locator('#keeper-send-consent').check();
+  await page.getByRole('button', { name: 'Change question' }).click();
+  await expect(page.locator('#keeper-question')).toHaveValue(question);
+  await expect(page.locator('#keeper-include-notes')).toBeChecked();
+  await page.locator('#keeper-prepare').click();
+  await expect(page.locator('#keeper-manifest')).toBeVisible();
+  await expect(page.locator('#keeper-send-consent')).not.toBeChecked();
+  await expect(page.locator('#keeper-generate')).toBeDisabled();
+  await page.locator('#keeper-send-consent').check();
+  f.config.provider = 'openai';
+  await page.locator('#keeper-generate').click();
+  const outcome = page.locator('#keeper-error [data-keeper-outcome]');
+  await expect(outcome).toBeVisible();
+  await expect(outcome).toContainText('Nothing was sent');
+  await expect(page.locator('#keeper-manifest')).toBeHidden();
+  await expect(page.locator('#keeper-send-consent')).not.toBeChecked();
+  await expect(page.locator('#keeper-question')).toHaveValue(question);
+  await expect(page.locator('#keeper-include-notes')).toBeChecked();
+  expect(f.requests.filter(req => req.path.endsWith('/turn'))).toHaveLength(0);
+  expect(f.errors).toEqual([]);
+});
+
 test('Keeper console guard allows only one armed 422 for the exact scoped turn URL', () => {
   const errors = [], guard = consoleGuard(errors);
   const url = 'http://127.0.0.1:3300/api/keeper-ai/reviews/browser-review/turn?terrarium=keeper-example';

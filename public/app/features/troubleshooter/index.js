@@ -62,6 +62,7 @@ function createAiState() {
     error: '',
     notice: '',
     activeEvidenceId: '',
+    evidenceError: '',
     evidenceCache: new Map(),
     idleExpiresAt: '',
     controller: null,
@@ -136,6 +137,7 @@ function resetAi(model, { sendClose = false, keepalive = false, notice = '' } = 
   ai.error = '';
   ai.notice = notice;
   ai.activeEvidenceId = '';
+  ai.evidenceError = '';
   ai.evidenceCache = new Map();
   ai.idleExpiresAt = '';
   if (sendClose && sessionId) sendCloseRequest(model, sessionId, { keepalive });
@@ -242,12 +244,18 @@ function renderAiSection(model) {
     return;
   }
   if (ai.result) {
-    body.innerHTML = renderMod.renderAiOutputMarkup(ai, snapshot.requested?.terrarium_id || model.ctx?.state?.activeTerrarium, { paused });
+    body.innerHTML = renderMod.renderAiOutputMarkup(ai, snapshot, { paused });
   } else if (ai.prepared) {
     body.innerHTML = renderMod.renderAiManifestMarkup(ai, { paused, isDemo: demo });
   } else {
     body.innerHTML = '';
   }
+}
+
+function scopeLabel(model, id) {
+  if (!id) return 'All enclosures';
+  const scope = model.ctx.state.terrariumsRegistry?.find(item => item.id === id);
+  return `${scope?.role === 'reference' ? 'Reference zone' : 'Enclosure'}: ${scope?.name || id}`;
 }
 
 function renderAll(model) {
@@ -265,7 +273,9 @@ function renderAll(model) {
     badge.textContent = faultCount > 0 ? `${faultCount} ${faultCount === 1 ? 'fault' : 'faults'}` : '';
     badge.hidden = faultCount === 0;
   }
-  setBanner(doc, 'troubleshooter-status', model.loading ? 'Collecting normalized subsystem facts…' : '');
+  const checkedScope = model.snapshot?.requested?.terrarium_id ?? model.requestedId;
+  setBanner(doc, 'troubleshooter-scope', checkedScope === undefined ? '' : scopeLabel(model, checkedScope));
+  setBanner(doc, 'troubleshooter-status', model.loading ? 'Checking system summaries…' : '');
   setBanner(doc, 'troubleshooter-error', model.error);
 
   const output = getEl(doc, 'troubleshooter-output');
@@ -276,7 +286,7 @@ function renderAll(model) {
     } else {
       output.innerHTML = model.snapshot && renderMod
         ? renderMod.renderDeterministicMarkup(model.snapshot, { launchContext: model.launchContext, hasAiOutput: Boolean(model.ai.result) })
-        : '<p class="evidence-meta">Run a diagnostic check to inspect normalized facts and curated Gaia runbooks across sensors, cameras, reports, timelapse, and backups.</p>';
+        : model.resultsCleared ? '<p class="evidence-meta">Previous results cleared. Run a diagnostic check for the current scope.</p>' : '';
     }
   }
   renderAiSection(model);
@@ -289,12 +299,14 @@ async function runInspect(model, { subsystem, terrariumId, triggerCode, sourceLa
   const scopeCheck = getEl(doc, 'troubleshooter-all-enclosures');
   const chosenSub = subsystem || select?.value || 'all';
   if (select && chosenSub) select.value = chosenSub;
-  const explicitTerrarium = terrariumId !== undefined
-    ? terrariumId
-    : (scopeCheck?.checked ? null : (model.ctx?.state?.activeTerrarium || null));
-  if (scopeCheck && terrariumId !== undefined) scopeCheck.checked = !terrariumId;
-
-  model.launchContext = sourceLabel ? { sourceLabel, triggerCode: triggerCode || null } : null;
+  if (terrariumId !== undefined) {
+    model.originId = terrariumId;
+    if (scopeCheck) scopeCheck.checked = terrariumId === null;
+    model.launchContext = sourceLabel ? { sourceLabel, triggerCode } : null;
+  }
+  const explicitTerrarium = scopeCheck?.checked ? null : (model.originId ?? model.ctx.state.activeTerrarium);
+  model.requestedId = explicitTerrarium;
+  model.resultsCleared = false;
   // Clear prior snapshot immediately so failed or in-flight reinspections can never pair an older
   // enclosure's AI guidance with a newer request.
   model.snapshot = null;
@@ -314,11 +326,15 @@ async function runInspect(model, { subsystem, terrariumId, triggerCode, sourceLa
   if (triggerCode) payload.trigger_code = triggerCode;
 
   try {
+    if (explicitTerrarium !== null && !explicitTerrarium) throw clientContractError('Missing diagnostic scope');
     const [snapshot] = await Promise.all([
       postJson(model, ENDPOINTS.inspect, payload, controller.signal),
       loadRenderMod()
     ]);
     if (model.disposed || serial !== model.inspectSerial || workspaceIdentity(model.ctx) !== identity) return null;
+    if (!snapshot?.requested || (explicitTerrarium && snapshot.requested.terrarium_id !== explicitTerrarium)) {
+      throw Object.assign(clientContractError('Wrong diagnostic scope'), { code: 'TROUBLESHOOTER_SCOPE_INVALID' });
+    }
     model.snapshot = snapshot;
     model.error = '';
     return snapshot;
@@ -456,8 +472,8 @@ async function inspectFact(model, factId) {
     return;
   }
   ai.activeEvidenceId = factId;
-  const cached = ai.evidenceCache.get(factId);
-  if (cached && !cached.loading) {
+  ai.evidenceError = '';
+  if (ai.evidenceCache.has(factId)) {
     ai.evidenceController?.abort();
     ai.evidenceSerial += 1;
     renderAiSection(model);
@@ -466,14 +482,13 @@ async function inspectFact(model, factId) {
   }
   if (isDemo(model.ctx)) {
     const found = (model.snapshot?.facts || []).find(item => item.id === factId);
-    ai.evidenceCache.set(factId, found ? { data: found } : { error: 'Fact not found in demo snapshot.' });
+    if (found) ai.evidenceCache.set(factId, { data: found });
+    else ai.evidenceError = 'Fact not found in demo snapshot.';
     renderAiSection(model);
     getEl(model.doc, 'troubleshooter-ai-inspector-heading')?.focus?.({ preventScroll: true });
     return;
   }
   if (!experimentalFeatureEnabled(model.ctx, 'keeper_ai')) return;
-  const loadingEntry = { loading: true };
-  ai.evidenceCache.set(factId, loadingEntry);
   renderAiSection(model);
 
   ai.evidenceController?.abort();
@@ -483,13 +498,17 @@ async function inspectFact(model, factId) {
   try {
     const data = await postJson(model, ENDPOINTS.evidence, { session_id: ai.result.session_id, fact_id: factId }, controller.signal);
     if (model.disposed || serial !== ai.evidenceSerial) return;
+    if (data?.id !== factId || !Object.hasOwn(data, 'value') ||
+        (data.session_id && data.session_id !== ai.result.session_id) ||
+        (data.diagnostic_snapshot_hash && data.diagnostic_snapshot_hash !== ai.result.diagnostic_snapshot_hash)) {
+      throw clientContractError('Wrong diagnostic fact');
+    }
     ai.evidenceCache.set(factId, { data });
     if (data.idle_expires_at) { ai.idleExpiresAt = data.idle_expires_at; scheduleExpiry(model); }
   } catch (err) {
     if (model.disposed || serial !== ai.evidenceSerial || err?.name === 'AbortError') return;
-    ai.evidenceCache.set(factId, { error: keeperError(err) });
+    ai.evidenceError = keeperError(err);
   } finally {
-    if (ai.evidenceCache.get(factId) === loadingEntry) ai.evidenceCache.delete(factId);
     if (ai.evidenceController === controller) ai.evidenceController = null;
     if (!model.disposed && serial === ai.evidenceSerial) {
       renderAiSection(model);
@@ -519,7 +538,7 @@ export function bindTroubleshooter(ctx, ports = {}, { signal } = {}) {
 
   const opts = signal ? { signal } : undefined;
   disclosure.addEventListener('toggle', () => {
-    if (disclosure.open && !model.snapshot && !model.loading) void runInspect(model);
+    if (disclosure.open && !model.snapshot && !model.loading && !model.error) void runInspect(model);
   }, opts);
 
   disclosure.addEventListener('click', event => {
@@ -611,8 +630,14 @@ export function invalidateTroubleshooter(ctx, { keepalive = false } = {}) {
   const model = bindings.get(ctx);
   if (!model || model.disposed) return;
   model.inspectController?.abort();
+  model.inspectSerial++;
+  model.loading = false;
+  model.resultsCleared = Boolean(model.snapshot);
   model.snapshot = null;
   model.launchContext = null;
+  model.originId = undefined;
+  model.requestedId = undefined;
+  getEl(model.doc, 'troubleshooter-all-enclosures').checked = false;
   model.error = '';
   resetAi(model, { sendClose: true, keepalive });
   renderAll(model);

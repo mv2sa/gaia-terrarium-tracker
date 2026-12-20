@@ -88,6 +88,9 @@ superseded-slot wording; never label that slot as the original result. Failed/ma
 checks remain unresolved; draft edits cannot release the gate. After a successful check whose
 outcome remains unknown, a new manual attempt requires explicit uncertainty acknowledgment,
 not silent gate clearing. Active admission still rejects overlaps. Never queue/replay POST.
+An explicit refusal because another report already occupies the worker is terminal for the refused
+attempt. Say that it did not start, stop polling that attempt, keep the saved snapshot and allow a
+new explicit attempt. A lost response alone is never evidence of this refusal.
 Already loaded same-scope downloads keep their exact original Markdown and metadata; availability
 does not assert they are the current server slot.
 

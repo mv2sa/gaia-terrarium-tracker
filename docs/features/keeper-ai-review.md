@@ -20,6 +20,10 @@ JSON examples below are illustrative, not live report data or evidence of model/
 
 ## Owner-feedback correction contract
 
+Returning from preparation to **Change question** keeps the question and notes selection for the
+same report. These are draft inputs, not permission to send. A changed question, inclusion choice,
+report or provider requires a new review of the prepared material and explicit send consent.
+
 ### Setup recovery and action-local conversation feedback
 
 - Opening Settings restores saved model candidates through an Owner-only, zero-provider cached

@@ -54,6 +54,9 @@ do not emit `reportScope`. Conflicting or unknown explicit legacy scope stays vi
 explicitly resolved, never silently falling back to real default data. Header switching invalidates
 old work/results; Back/Forward restores header-bound scope. A configured room reference is secondary
 comparison context, not a second report enclosure. Backend reference compatibility remains intact.
+Returning from System checks to a reference report opens that exact reference in Weekly reports.
+Preserve an available selected week and keep the header and manual report on the active enclosure.
+Do not substitute a different zone when the originating reference no longer exists.
 
 The shared header day picker is hidden in Overview and Reports; Reports has its own range controls.
 Timeline, Trends and Settings retain the day picker, date value, accessible name and URL date state.

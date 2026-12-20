@@ -24,7 +24,13 @@ function clearPassiveStatus(status) {
 export function failAttempt(ctx, attempt, error) {
   if (!currentAttempt(ctx, attempt)) return;
   const view = ctx.state.reportsView;
-  const failure = reportFailure(error);
+  // A 409 alone may be an ID replay. Only an exact failed progress receipt
+  // proves that this attempt was refused rather than already running/saved.
+  const refused = error === attempt.progressReceipt && error?.status === 'failed' && error.code === 'REPORT_GENERATION_IN_PROGRESS';
+  const failure = refused
+    ? { message: 'Another report is running. This one didn’t start. Wait for it to finish, then try again.', supportCode: error.code, checkFirst: false }
+    : reportFailure(error);
+  if (refused) ctx.deps.document.getElementById('reports-snapshot-status').hidden = true;
   const observing = failure.checkFirst && Date.now() < attempt.observeUntil;
   showReportFailure(ctx.deps.document.getElementById('reports-error'), failure);
   attempt.stopPost?.();
@@ -86,7 +92,7 @@ async function reconcile(ctx, attempt, signal, read, check, flight, secondary) {
   }
   if (progress.status === 'failed') {
     clearPassiveStatus(status);
-    failAttempt(ctx, attempt, { code: progress.code });
+    failAttempt(ctx, attempt, progress);
     return;
   }
   const doc = ctx.deps.document;

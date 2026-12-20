@@ -2,8 +2,8 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W2: Resident actions and sensor assignment recovery are integrated."
-next: "Verify report scope, weekly consent and recovery from failed evidence reads."
+current: "W2: Resident actions, sensors, weekly consent and report scope are integrated."
+next: "Check isolated browser review captures on the integrated workspace."
 updated: "2026-12-20"
 availability: "partial"
 availability_note: "Wave 1 is verified locally. The original audit and local verification are not deployment evidence."
@@ -423,6 +423,12 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   sensor Python run passed 1,148 tests (92.96%); 35 sensor and Overview browser cases passed. No
   physical equipment was exercised. Each probe carries its own reading status; the browser fixture
   displays a fresh Canopy reading alongside a two-hour-old Floor reading without lending it live status.
+- **Q · MS-67–70.** A rejected generation retains its original download. Weekly browsing preserves
+  the selected revision, distinguishes missing and failed weeks, and keeps notes consent uncertain
+  until reconciled. A reference-zone diagnostic link previously failed to reopen Weekly reports;
+  the browser now returns to that reference without changing the header enclosure. The focused
+  tests also exercise multiple references, evidence lookup retry and both queue-conflict paths.
+  See the [wording and phone checks](mirror-stone-copy.md#implementation-evidence).
 
 ### W2 · Independent review corrections
 
@@ -440,6 +446,9 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   removal keeps its operation and series identity until the fleet confirms the result. The editor
   keeps an empty draft, compares edits to the refreshed map and prevents old scans from restoring
   stale controls. Assign, Rename and Reassign can all retry after refusal.
+- **Weekly consent and evidence.** Rebinding a scope with missing or changed consent metadata now
+  clears the notes grant before an immediate sweep. Synthetic checks exclude notes from counting
+  and generation.
 - **TB-31 · Arcadia Residents, 2026-12-19.** The shorter five-resident limit moved the first
   mobile card up 41 px. Archive still prompts for a replacement when required. The Owner reviewed
   and approved the 390 × 844 and 1440 × 1000 Residents captures only. The other six Arcadia
@@ -519,6 +528,7 @@ disposable fixtures. Each final PR still requires full validation against its ac
 
 - Residents: 116 backend, 367 frontend and 56 smoke cases passed. Both Arcadia viewports passed all six comparisons with the approved references.
 - Sensors: 57 backend, 205 frontend, 24 synthetic Python and 10 smoke cases passed. These checks used simulated probes only.
+- Reports: 27 backend, 27 frontend and 31 smoke cases passed. The style guide passed 13 tests with 36 comparisons. Provider responses were simulated.
 
 ## Original audit
 

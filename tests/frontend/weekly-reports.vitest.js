@@ -189,6 +189,26 @@ test('scope controls follow reference registry and the header enclosure', async 
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ scopeId: 'demo-real', registeredWorkspace: true })));
 });
 
+test('a reference diagnostic link selects the exact room without changing the header or rereading the same week', async () => {
+  const request = vi.fn(async ({ scopeId }) => ({ scope: { id: scopeId, kind: 'reference' }, revisions: [] }));
+  binding = setupReportsTestContext({ requestWeeklyReport: request });
+  const { ctx } = binding;
+  ctx.state.terrariumsRegistry.push({ id: 'room-2', name: 'Second room', role: 'reference' });
+  const { weeklyHistory } = ctx.state.reportsView;
+  expect(weeklyHistory.openReference('missing')).toBe(false);
+  expect(node('history').open).toBe(false);
+  expect(weeklyHistory.openReference('room-2')).toBe(true);
+  await vi.waitFor(() => expect(node('status').textContent).toContain('No weekly reports'));
+  expect(node('ref-select').value).toBe('room-2');
+  expect(ctx.state.activeTerrarium).toBe('orchard');
+  expect(document.activeElement).toBe(node('history').querySelector('summary'));
+  expect(weeklyHistory.openReference('room-2')).toBe(true);
+  expect(request.mock.calls.map(([params]) => params.scopeId)).toEqual(['room-2']);
+  expect(weeklyHistory.openReference('room')).toBe(true);
+  expect(request.mock.calls.map(([params]) => params.scopeId)).toEqual(['room-2', 'room']);
+  expect(node('scope').textContent).not.toContain('Second room');
+});
+
 test('weekly running state is shown collapsed and refreshed after polling finishes', async () => {
   vi.useFakeTimers();
   let running = true;

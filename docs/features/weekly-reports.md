@@ -49,7 +49,8 @@ Saved measurements and probe identities belong to the registered enclosure or ro
 The Markdown export labels the exclusive history cutoff and the generation instant, including
 for scopes with disabled sensors. Generation is dated when the worker gains capacity.
 When probes have different capture times, each reading carries its own timestamp and stale
-readings are labeled. A room comparison uses the newest fresh capture with usable measurements
+readings are labeled. Use the [same clock rules as Overview](overview-timeline.md#live-probe-readings-and-freshness-contract)
+for each reading in Markdown, structured evidence and comparisons. A room comparison uses the newest fresh capture with usable measurements
 from each scope. Cycling, heater-active, faulty and physically invalid measurements are excluded.
 The report shows a difference only when the captures are within two minutes of each other.
 Reference-tagged probes are labeled in the latest readings. They can contribute to the room
@@ -84,6 +85,10 @@ For real IDs beginning with `demo-`, the fleet selector adds `workspace=register
 synthetic history. The weekly archive and Keeper AI weekly status endpoints expose sanitized,
 read-only `running`, `running_week` and `stage` state. Scheduled and catch-up runs show a live
 indicator and refresh automatically. Browsing and downloads read the saved artifact.
+Within one scope, a refresh keeps the selected revision when it still exists. A newer week does not
+silently replace an older week being read. Identify a missing or failed week and distinguish its
+period from the generation time. Weekly exports identify the week and scope separately from manual
+reports. Do not promise a rerun unless one is scheduled.
 
 ## Keeper AI weekly synthesis (KA-03)
 
@@ -98,7 +103,12 @@ remain readable read-only.
   reference zones) start disabled. Standing consent is stored privately under
   `NOTES_DIR/auth/keeper-ai-weekly-consent.json` (excluded from backups and refused by restore) and
   bound per scope with a local `.consent-binding.json` token so deleting and recreating a scope
-  with the same identifier cannot inherit consent.
+  with the same identifier cannot inherit consent. Replacing a missing or mismatched binding clears
+  the notes grant in the same consent update. The immediate sweep excludes notes until the Owner
+  confirms them separately against the new revision.
+- **Consent display:** Older status reads cannot settle a newer preference change. If a save reply
+  is lost, show that the saved choice is unknown until a fresh read for the same scope and provider
+  confirms it. Never display an unverified Off or repeat the write automatically.
 - **Provider-bound standing consent:** Enabling a scope requires explicit Owner confirmation naming
   the active provider (and Azure connection when applicable), shared daily call cap, notes policy,
   and immediate eligibility for the latest due week. Changing providers pauses scheduled sends and

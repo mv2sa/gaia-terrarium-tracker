@@ -9,6 +9,7 @@ const { createReportLatestStore } = require('../lib/report-latest-store');
 const { createRuntimeLifecycle } = require('../lib/runtime-lifecycle');
 const { nextDayRolloverDelayMs, badgeForState } = require('../lib/keeper-ai/weekly-enrichment');
 const { createWeeklyEnrichmentStore, WEEKLY_JOB_CONTRACT } = require('../lib/keeper-ai/weekly-enrichment-store');
+const { createWeeklyConsentStore } = require('../lib/keeper-ai/weekly-consent-store');
 const { RETENTION_MS } = require('../lib/keeper-ai/artifact-io');
 const { SECTION_META } = require('../lib/report-model');
 
@@ -446,6 +447,45 @@ describe('KA-03 weekly AI enrichment runtime', () => {
     } finally { h.cleanup(); }
   });
 
+  test.each(['missing', 'mismatched'])('reconfirming a %s scope binding excludes prior notes from the immediate saved-week sweep', async problem => {
+    const h = buildHarness();
+    try {
+      await h.configureAndEnableGoogle();
+      await h.service.sweepWeeklyEnrichment();
+      const scope = h.canopy;
+      const prior = createWeeklyConsentStore({ notesDir: h.dir, fs, path, crypto, clock: h.getNow });
+      prior.updateScopePolicy({ scope, activeProvider: 'google', actorId: h.owner.id,
+        ...h.optInBody(scope, { include_notes: true, confirm_notes: true }) });
+      const note = 'Synthetic restricted weekly entry';
+      const obsDir = path.join(h.dir, scope.id, 'observations');
+      fs.mkdirSync(obsDir, { mode: 0o700 });
+      fs.writeFileSync(path.join(obsDir, '2026-12-04-observations.jsonl'),
+        JSON.stringify({ type: 'caretaker_note', timestamp: '2026-12-04T20:00:00.000Z', note }) + '\n', { mode: 0o600 });
+      const binding = path.join(h.dir, scope.id, '.keeper-reports', '.consent-binding.json');
+      if (problem === 'missing') fs.unlinkSync(binding);
+      else fs.writeFileSync(binding, JSON.stringify({ version: 1, scope_id: scope.id, scope_kind: scope.kind, token: 'replacement' }));
+      await h.service.sweepWeeklyEnrichment();
+      expect(h.service.getWeeklyScope({ req: makeAuthReq(h.owner, scope.id) }).policy).toMatchObject({
+        binding_valid: false, needs_reconfirm: true, include_notes: true, effective_include_notes: false
+      });
+      expect(h.diagnosticService.getWeeklyReportProjection).not.toHaveBeenCalled();
+      const count = jest.spyOn(h.googleClient, 'countTokens');
+      const generate = jest.spyOn(h.googleClient, 'generateContent');
+      // A caller that only confirms synthesis must be safe without an explicit notes opt-out.
+      const receipt = h.service.updateWeeklyScope({ req: makeAuthReq(h.owner, scope.id, h.optInBody(scope)) });
+      await h.service.sweepWeeklyEnrichment();
+      expect(receipt.enrichment_triggered).toBe(true);
+      for (const dispatch of [count, generate]) {
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        const prompt = dispatch.mock.calls[0][0].contents[0].parts[0].text;
+        expect(prompt).toContain('Canopy');
+        expect(prompt).not.toContain(note);
+      }
+      expect(receipt.policy).toMatchObject({ binding_valid: true, effective_enabled: true, include_notes: false, effective_include_notes: false });
+      expect(h.service.readWeeklyEnrichment({ req: makeAuthReq(h.keeper, scope.id), revisionId: h.canopyRevId }).notes_included).toBe(false);
+    } finally { h.cleanup(); }
+  });
+
   test('scheduled notes cutoff freezes observations and restore block fences enrichment', async () => {
     const h = buildHarness();
     try {
@@ -824,7 +864,6 @@ describe('KA-03 weekly AI enrichment runtime', () => {
 
   test('covers sidecar publish faults (ARTIFACT_SAVE_UNCERTAIN, ARTIFACT_DISK_FULL, ARTIFACT_EXISTS), authority loss mid-run, and wakeup execution', async () => {
     const { createWeeklyEnrichmentRuntime } = require('../lib/keeper-ai/weekly-enrichment');
-    const { createWeeklyConsentStore } = require('../lib/keeper-ai/weekly-consent-store');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ka03-unit-rt-'));
     try {
       const now = Date.parse('2026-12-05T13:00:00.000Z');

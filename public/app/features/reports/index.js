@@ -91,6 +91,11 @@ function renderScopeContext(ctx) {
   const scope = ctx.state.terrariumsRegistry.find(scope => scope.id === view.scopeId && scope.role !== 'reference');
   const message = !scope ? 'The selected header enclosure is unavailable. Select a registered enclosure in the header before generating a report.'
     : view.scopeBlocked ? `This link requests a different or unavailable report scope (${view.legacyScopeId || 'empty scope'}). Reports only follows the selected header enclosure. No report has been generated.` : '';
+  const name = scope?.name || scope?.id;
+  node(ctx, 'reports-active-scope').textContent = name ? `Selected enclosure: ${name}` : '';
+  node(ctx, 'reports-manual-scope').textContent = message ? '' : ctx.state.demoModeActive
+    ? `${name} · Demo reports are not saved.`
+    : `${name} · Each saved manual report replaces the previous one. Weekly history is separate.`;
   node(ctx, 'reports-scope-message').textContent = message;
   node(ctx, 'reports-scope-blocked').hidden = !message;
   const resolve = node(ctx, 'btn-resolve-report-scope');
@@ -213,7 +218,7 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   node(ctx, 'btn-reports-weekly-troubleshoot')?.addEventListener('click', event => {
     void ctx.actions?.openDiagnosticTroubleshooter?.({
       subsystem: 'reports',
-      terrariumId: view.scopeId || ctx.state.activeTerrarium || null,
+      terrariumId: view.weeklyHistory?.currentScopeId() || view.scopeId,
       triggerCode: event.currentTarget?.dataset?.triggerCode || 'REPORT_WEEKLY_FAILED',
       sourceLabel: 'Weekly report failure'
     });

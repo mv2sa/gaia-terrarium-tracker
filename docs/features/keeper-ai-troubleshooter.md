@@ -84,3 +84,8 @@ auto-expands with heading focus when launched from:
 3. Timelapse render-error and storage-recovery states,
 4. Overview live-camera fatal fallback status (below the snapshot, never covering footage), and
 5. Settings -> Data & Support -> Support & Diagnostics (respecting unsaved-draft confirmation).
+
+System checks retain the scope of the originating weekly report or fleet item, including room
+references. Display that scope and use it for reruns and links even when the header names a different
+enclosure. Cache only successful evidence lookups. A conflict followed by a failed refresh leaves
+the queue unconfirmed; announce success only when a fresh read succeeds.

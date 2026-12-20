@@ -88,8 +88,9 @@ function ready(ctx) {
   return canStart(ctx) && !c.blocked && c.snapshot?.scope?.id === c.scopeId && Boolean(c.snapshot?.report) && (c.demo || (c.snapshot.status === 'saved' && knownProvider(providerIdOf(s)) && s?.configured && s.validated && s.enabled && s.provider_selection_required !== true && s.usage?.calls < s.daily_limit));
 }
 
-const pinnedProviderMatches = (status, manifest) => !status || !Object.hasOwn(status, 'provider')
-  || providerDisplayName(status.provider) === manifestProviderName(manifest);
+const pinnedProviderMatches = (status, manifest) => status?.enabled && status.validated && status.configured
+  && !status.provider_selection_required && status.model === manifest.model.id
+  && providerDisplayName(providerIdOf(status)) === manifestProviderName(manifest);
 
 const hasQuestionDraft = ctx => Boolean(node(ctx, 'keeper-question')?.value.trim() || node(ctx, 'keeper-followup')?.value.trim());
 
@@ -126,7 +127,9 @@ export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false,
   const v = view(ctx);
   if (!v?.ports) return;
   const hadReview = Boolean(v.prepared);
-  const preserveDraft = reason === 'snapshot' && !hadReview;
+  const editing = reason === 'edit' && v.pinned === context(ctx).snapshot && v.scopeId === context(ctx).scopeId
+    && v.identityKey === v.ports.getIdentityKey() && allowed(ctx);
+  const preserveDraft = editing || (reason === 'snapshot' && !hadReview);
   const restoreFocus = focus || (!preserveDraft && reason !== 'pagehide' && v.ports.getActiveTabId() === 'tab-reports'
     && node(ctx, 'keeper-review')?.contains(ctx.deps.document.activeElement));
   v.generation++;
@@ -154,13 +157,18 @@ export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false,
   if (hadReview && reason === 'snapshot') v.snapshotNotice = 'The displayed report changed, so the previous Keeper AI review has ended. Prepare a new review of the saved snapshot now shown above.';
   if (!node(ctx, 'keeper-review')) return;
   node(ctx, 'keeper-review').setAttribute('aria-busy', 'false');
-  if (!preserveDraft) node(ctx, 'keeper-review').append(node(ctx, 'keeper-action-feedback'));
+  if (editing) node(ctx, 'keeper-prepare-form').append(node(ctx, 'keeper-action-feedback'));
+  else if (!preserveDraft) node(ctx, 'keeper-review').append(node(ctx, 'keeper-action-feedback'));
   for (const id of ['keeper-manifest', 'keeper-conversation', 'keeper-working', 'keeper-error', 'keeper-usage', 'keeper-pending-question', 'keeper-response-ready']) node(ctx, id).hidden = true;
   for (const id of ['keeper-transcript', 'keeper-manifest-content']) node(ctx, id).replaceChildren();
   node(ctx, 'keeper-pending-question').textContent = '';
   for (const id of preserveDraft ? ['keeper-followup'] : ['keeper-question', 'keeper-followup']) { node(ctx, id).value = ''; clearFieldValidity(node(ctx, id)); }
   node(ctx, 'keeper-send-consent').checked = false;
-  if (!preserveDraft) { node(ctx, 'keeper-include-notes').checked = false; node(ctx, 'keeper-preset').value = 'overview'; }
+  if (!preserveDraft) node(ctx, 'keeper-include-notes').checked = false;
+  // Keep the established preset reset for Change question, but never replace a
+  // keeper's own question or reset the independently chosen notes draft.
+  const preset = node(ctx, 'keeper-preset');
+  if (!preserveDraft || (editing && preset.value !== 'custom')) preset.value = 'overview';
   renderPresetHelp(ctx);
   node(ctx, 'keeper-custom-field').hidden = node(ctx, 'keeper-preset').value !== 'custom';
   setBusy(ctx, false);
@@ -168,7 +176,9 @@ export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false,
   if (v.statusError) setMessage(ctx, 'keeper-error', v.statusError);
   if (hadReview && reason === 'settings') setMessage(ctx, 'keeper-availability', 'AI settings changed, so the previous review has ended. Availability will refresh when you return to Reports.');
   if (reason === 'expired') setMessage(ctx, 'keeper-error', 'This review has expired and its conversation has ended. Prepare a new review of the displayed saved report.');
-  if (restoreFocus) node(ctx, 'keeper-review-heading').focus({ preventScroll: reason !== 'restart' });
+  if (editing && !node(ctx, 'keeper-prepare-form').hidden) {
+    node(ctx, node(ctx, 'keeper-preset').value === 'custom' ? 'keeper-question' : 'keeper-preset').focus();
+  } else if (restoreFocus) node(ctx, 'keeper-review-heading').focus({ preventScroll: reason !== 'restart' });
   if (refresh && reason === 'settings' && v.ports.getActiveTabId() === 'tab-reports') void enterKeeperReview(ctx);
 }
 
@@ -204,7 +214,7 @@ export async function enterKeeperReview(ctx) {
     try {
       const status = await v.ports.api.status({ signal: request.controller.signal });
       if (!current()) return;
-      if (v.prepared && (status.model !== v.status?.model || !pinnedProviderMatches(status, v.prepared.manifest) || !status.enabled || !status.validated)) invalidateKeeperReview(ctx, { reason: 'settings', refresh: false });
+      if (v.prepared && !pinnedProviderMatches(status, v.prepared.manifest)) invalidateKeeperReview(ctx, { reason: 'settings', refresh: false });
       v.status = status;
       renderKeeperAvailability(ctx);
     } catch (error) {
@@ -371,6 +381,22 @@ async function sendTurn(ctx, followup = false) {
     || (!followup && !node(ctx, 'keeper-send-consent').checked)) return;
   const question = followup ? field.value : v.question;
   await operation(ctx, context(ctx).demo ? 'Preparing a local synthetic response. No provider request is running.' : 'Reviewing the selected report. This can take a little while.', async (signal, current) => {
+    // Multi-provider installations expose the active recipient on status.
+    // Recheck before dispatch; the server also binds the immutable context.
+    if (!v.local && Object.hasOwn(v.status, 'provider')) {
+      const status = await v.ports.api.status({ signal });
+      if (!current() || signal.aborted) return null;
+      if (!canStart(ctx)) throw Object.assign(new Error('Keeper AI paused'), { code: 'KEEPER_AI_DISABLED' });
+      if (!pinnedProviderMatches(status, v.prepared.manifest)) {
+        v.status = status;
+        invalidateKeeperReview(ctx, { reason: followup ? 'settings' : 'edit', refresh: false });
+        if (node(ctx, 'keeper-prepare-form').hidden) node(ctx, 'keeper-review').append(node(ctx, 'keeper-action-feedback'));
+        renderReviewError(ctx, 'Check the recipient and prepare a new review before sending.', {
+          outcome: 'AI settings changed. Nothing was sent.'
+        });
+        return null;
+      }
+    }
     const data = await v.ports.api.turn({ scopeId: v.scopeId, reviewId: v.prepared.review_id, question, signal });
     if (!current()) return null;
     validateTurn(data, v.prepared);
@@ -378,7 +404,7 @@ async function sendTurn(ctx, followup = false) {
       try {
         const status = await v.ports.api.status({ signal });
         if (!current()) return null;
-        if (status.model !== v.prepared.manifest.model.id || !pinnedProviderMatches(status, v.prepared.manifest) || !status.enabled || !status.validated) throw Object.assign(new Error('Configuration changed'), { code: 'CONTEXT_CHANGED' });
+        if (!pinnedProviderMatches(status, v.prepared.manifest)) throw Object.assign(new Error('Configuration changed'), { code: 'CONTEXT_CHANGED' });
         return { ...data, currentStatus: status };
       } catch (error) {
         if (authorizationFailure(error) || contextFailure(error)) throw error;
@@ -506,7 +532,9 @@ export function bindKeeperReview(ctx, ports, { signal } = {}) {
       const target = node(ctx, `keeper-answer-${view(ctx).turns - 1}`);
       if (target) { target.focus({ preventScroll: true }); revealReviewFeedback(ctx, target, actionViewport(ctx, 'read')); }
     }
-    if (event.target.closest('[data-keeper-restart]')) invalidateKeeperReview(ctx, { reason: 'restart', focus: true });
+    if (event.target.closest('[data-keeper-restart]')) {
+      invalidateKeeperReview(ctx, { reason: event.target.closest('#keeper-manifest') ? 'edit' : 'restart', focus: true });
+    }
     const saveButton = event.target.closest('[data-keeper-save-turn]');
     if (saveButton) void saveReviewTurnAction(ctx, saveButton);
     const button = event.target.closest('[data-keeper-evidence]');

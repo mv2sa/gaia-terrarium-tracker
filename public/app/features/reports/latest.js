@@ -72,7 +72,7 @@ export async function loadLatestReport(ctx, { signal, manualReload = false } = {
       view.ports.onReportSnapshot?.();
       clearResult(doc);
       status.textContent = isRestoredReadOnly(ctx) ? 'Restored read-only installation: saved reports are not stored here. Select a range and choose View historical report to compile a read-only report.'
-        : ctx.state.demoModeActive ? 'Demo reports are not saved. Generate a synthetic report when ready.' : 'No saved report for this enclosure. Generate one when ready.';
+        : ctx.state.demoModeActive ? 'Demo reports are not saved. Generate a synthetic report when ready.' : 'No saved report for this enclosure.';
     } else {
       publishSnapshot(ctx, snapshot);
       status.textContent = 'Latest saved snapshot loaded. Its dates and selections may differ from the controls above.';
