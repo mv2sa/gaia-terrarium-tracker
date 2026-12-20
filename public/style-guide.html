@@ -1114,9 +1114,20 @@ Keep uncertain or conflicting evidence visible.</div>
             <div class="env-hardware-card-meta-actions"><span class="env-hardware-type-badge">Heat / Basking</span><button type="button" class="btn tertiary small" disabled>Remove</button></div>
           </div>
           <p class="env-hardware-safety-callout" role="note"><strong>Safety notice:</strong> External thermostat required: Gaia only controls daily on/off timer windows and never dims or software-triggers heat sources.</p>
-          <div class="env-hardware-steady-power"><div class="env-hardware-steady-copy"><strong>Permanent relay state (Always On + linked plug)</strong><span>Verified Off on the plug (0 schedule jobs).</span></div><label class="form-check experimental-features-switch"><input type="checkbox" class="switch-input" role="switch" disabled><span>Power</span><span class="switch-state" aria-hidden="true"></span></label></div>
+        </article>
+        <article class="env-hardware-card" aria-labelledby="sg-hw-bench">
+          <h3 id="sg-hw-bench">Isolated test bulb · Always On</h3>
+          <div class="env-hardware-steady-power">
+            <div class="env-hardware-steady-copy"><strong>Permanent relay state</strong><span id="sg-relay-status" role="status">Relay state unknown. Last verified: Off. Refresh plug status.</span></div>
+            <label class="form-check experimental-features-switch"><input type="checkbox" class="switch-input" role="switch" aria-describedby="sg-relay-status" disabled><span>Last known setting</span><span class="switch-state" aria-hidden="true"></span></label>
+          </div>
+          <button type="button" class="btn secondary small" disabled>Refresh plug status</button>
         </article>
       </div>
+      <p id="sg-hardware-preview" class="section-desc">Preview only. Review all cards before saving. Your original schedules stay in the legacy tables.</p>
+      <label class="form-check"><input type="checkbox" aria-describedby="sg-hardware-preview" disabled><span>I reviewed these cards and want to save them as my hardware settings.</span></label>
+      <p class="env-hardware-notice" id="sg-hardware-blocked">Cannot import a short misting cycle as a clock timer. Original schedules stay unchanged.</p>
+      <button type="button" class="btn secondary" aria-describedby="sg-hardware-blocked" disabled>Start with empty cards</button>
     </section>
     <section class="style-guide-section glass-card" aria-labelledby="sg-troubleshooter-title" data-style-guide-troubleshooter>
       <h2 id="sg-troubleshooter-title">System checks</h2>
@@ -1169,32 +1180,6 @@ Keep uncertain or conflicting evidence visible.</div>
       </article>
     </section>
   </div>
-  <script type="module">
-    const reportSections = document.getElementById('sg-reports-sections-disclosure');
-    const updateReportSectionCount = () => {
-      const switches = [...reportSections.querySelectorAll('input[type="checkbox"]')];
-      document.getElementById('sg-reports-sections-count').textContent = `${switches.filter(input => input.checked).length}/${switches.length} selected`;
-    };
-    reportSections.addEventListener('change', updateReportSectionCount);
-    updateReportSectionCount();
-    document.getElementById('sg-bioactive').addEventListener('change', event => {
-      const fields = document.getElementById('sg-bioactive-fields');
-      fields.hidden = !event.target.checked;
-      fields.querySelectorAll('input, textarea, button').forEach(control => { control.disabled = !event.target.checked; });
-    });
-    document.querySelectorAll(':is([data-neutral-settings], [data-style-guide-bioactive]) .settings-section-toggle').forEach(button => {
-      button.addEventListener('click', () => {
-        const expanded = button.getAttribute('aria-expanded') !== 'true';
-        button.setAttribute('aria-expanded', String(expanded));
-        if (button.closest('[data-style-guide-bioactive]')) button.closest('.settings-section').classList.toggle('collapsed', !expanded);
-        document.getElementById(button.getAttribute('aria-controls')).hidden = !expanded;
-      });
-    });
-    import { renderEmptyState, renderErrorState } from './components.js';
-    document.getElementById('style-guide-empty').innerHTML = renderEmptyState({ icon: '📷', title: 'No camera frames yet', message: 'Original frames appear when the camera captures data.' });
-    document.getElementById('style-guide-error').innerHTML = renderErrorState({ title: 'History unavailable', message: 'Retry keeps the user oriented instead of leaving a blank panel.', retry: { label: '↻ Retry', className: 'btn secondary small' } });
-    import { init as initTooltipHelp } from './app/core/tooltip.js';
-    initTooltipHelp({});
-  </script>
+  <script type="module" src="/style-guide.js"></script>
 </body>
 </html>

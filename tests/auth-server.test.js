@@ -213,8 +213,14 @@ describe('Local Auth server gate', () => {
   test('redirects browser page requests and allows explicit style-guide test bypass', async () => {
     let made = makeApp();
     expect((await request(made.app).get('/').set('Accept', 'text/html')).status).toBe(302);
+    const asset = '/style-guide.js';
+    fs.writeFileSync(path.join(made.root, 'public', 'style-guide.js'), '// guide fixture');
+    expect([302, 401]).toContain((await request(made.app).get(asset)).status);
     process.env.LOCAL_AUTH_STYLEGUIDE_BYPASS = '1';
     made = makeApp();
+    fs.writeFileSync(path.join(made.root, 'public', 'style-guide.js'), '// guide fixture');
+    expect((await request(made.app).get(asset)).text).toBe('// guide fixture');
+    expect([302, 401]).toContain((await request(made.app).get('/app.js')).status);
     const styleGuide = await request(made.app).get('/style-guide');
     expect([200, 404]).toContain(styleGuide.status);
     expect(styleGuide.status).not.toBe(302);

@@ -219,7 +219,7 @@ describe('Settings basking zone probes', () => {
     expect(checkboxes.every(box => box.checked === false)).toBe(true);
     expect(document.getElementById('settings-basking-probes-list').textContent).not.toContain('Room Ref');
     expect(document.getElementById('basking-probes-safety').textContent).toBe(
-      'SHT31 probes measure local air temperature and relative humidity at the probe. They do not measure surface or basking-surface temperature.'
+      'SHT31 probes measure air temperature and humidity, not surface temperature.'
     );
     expect(isSettingsFormDirty('enclosureBaseline')).toBe(false);
   });

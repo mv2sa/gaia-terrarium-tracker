@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { appState, createAppContext, createInitialAppState } from '../../public/app/app-state.js';
+import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 import { blockingReasons } from '../../public/app/core/unload-guard.js';
+import { initializeSmartPlugSync, syncSmartPlugSync } from '../../public/app/features/settings/smart-plug-sync.js';
 import {
   bindSettingsControls,
+  loadBaseline,
   markSettingsFormClean
 } from '../../public/app/features/settings/index.js';
 
@@ -57,6 +61,7 @@ describe('settings control bindings and port requirements', () => {
 
   afterEach(() => {
     abortController.abort();
+    delete appState.experimentalFeatures;
     markSettingsFormClean('dashboardConfig');
     markSettingsFormClean('enclosureBaseline');
     vi.unstubAllGlobals();
@@ -92,6 +97,38 @@ describe('settings control bindings and port requirements', () => {
     const chip = nav.querySelector('[data-settings-sub-page="setup-hardware"]');
     expect(chip).not.toBeNull();
     expect(chip.classList.contains('active')).toBe(true);
+  });
+
+  it('switching baselines immediately retires the old plug status read on the same Settings controller', async () => {
+    const setup = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8');
+    const pane = document.getElementById('tab-settings');
+    pane.classList.add('active');
+    pane.insertAdjacentHTML('beforeend', setup.match(/<section id="smart-plug-sync-section"[\s\S]*?<\/section>/)[0]);
+    appState.activeTerrarium = 'fern';
+    appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'test-owner' };
+    const statusRead = vi.fn((_path, { signal }) => new Promise(resolve => {
+      signal.addEventListener('abort', () => resolve({ ok: false }), { once: true });
+    }));
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
+    const ctx = createAppContext({ state: appState, deps: {
+      document, window, fetch: statusRead, currentRole: () => 'owner', getActiveTabId: () => 'tab-settings',
+      captureRequestContext: () => ({ terrarium: appState.activeTerrarium }),
+      requestContextIsCurrent: request => request.terrarium === appState.activeTerrarium,
+      apiPathForTerrarium: (path, id) => `${path}?terrarium=${id}`
+    } });
+    appState.experimentalFeatures = { identity: experimentalIdentityKey(ctx), authorityVerified: true, features: { smart_plug_sync: true } };
+    const options = { signal: abortController.signal };
+    bindSettingsControls(ctx, { setupAccountManagementControls: vi.fn() }, options);
+    initializeSmartPlugSync(ctx, options);
+    syncSmartPlugSync(ctx);
+    expect(statusRead).toHaveBeenCalledTimes(1);
+    const first = statusRead.mock.calls[0][1].signal;
+    appState.activeTerrarium = 'moss';
+    const loading = loadBaseline();
+    expect(first.aborted).toBe(true);
+    await loading;
+    expect(statusRead).toHaveBeenCalledTimes(2);
+    expect(statusRead.mock.calls[1][1].signal.aborted).toBe(false);
   });
 
   it('registers settings-unsaved unload guard which reports when any settings form is dirty', () => {

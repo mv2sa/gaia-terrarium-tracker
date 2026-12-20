@@ -33,8 +33,8 @@
                   <fieldset id="settings-basking-probes" class="basking-probes-fieldset full-width" aria-describedby="basking-probes-help basking-probes-safety">
                     <legend class="basking-probes-legend">Basking zone probes</legend>
                     <input type="hidden" id="basking-probes-draft-value" value="[]">
-                    <p id="basking-probes-help" class="section-desc basking-probes-help">Selected probes are evaluated against the basking target during active light schedules and excluded from ambient temperature and humidity averages. Probes are never selected automatically.</p>
-                    <p id="basking-probes-safety" class="evidence-meta basking-probes-safety">SHT31 probes measure local air temperature and relative humidity at the probe. They do not measure surface or basking-surface temperature.</p>
+                    <p id="basking-probes-help" class="section-desc basking-probes-help">Choose probes manually. During lighting hours they use the basking target. They’re excluded from ambient temperature and humidity averages.</p>
+                    <p id="basking-probes-safety" class="evidence-meta basking-probes-safety">SHT31 probes measure air temperature and humidity, not surface temperature.</p>
                     <div class="basking-probes-toolbar">
                       <span id="basking-probes-count" class="basking-probes-count" aria-live="polite">0 selected</span>
                       <button type="button" id="btn-basking-probes-retry" class="btn secondary small" data-basking-probes-retry hidden>Retry probe list</button>
@@ -63,9 +63,9 @@
               <!-- Section: Lighting Schedules -->
               <div class="settings-section glass-card" id="settings-lighting-section">
                 <h3><span class="icon ph ph-lightbulb" aria-hidden="true"></span> Lighting Schedules</h3>
-                <div class="sub-section">
-                  <h4>Main Lights</h4>
-                  <table class="schedule-table" id="table-main-lights">
+                <div class="sub-section schedule-editor">
+                  <h4 id="main-lights-heading">Main Lights</h4>
+                  <table class="schedule-table" id="table-main-lights" aria-labelledby="main-lights-heading">
                     <thead>
                       <tr>
                         <th>Label</th>
@@ -98,8 +98,8 @@
                     </div>
                   </section>
                 </div>
-                <div class="sub-section uvb-settings-subsection">
-                  <h4>UVB Bulb Settings</h4>
+                <div class="sub-section schedule-editor uvb-settings-subsection">
+                  <h4 id="uvb-settings-heading">UVB Bulb Settings</h4>
                   <div class="form-group uvb-bulb-field">
                     <label for="uvb-bulb">UVB Bulb Type / Notes</label>
                     <input type="text" id="uvb-bulb" placeholder="e.g. Bulb type, strength, distance, and fixture notes">
@@ -108,7 +108,7 @@
                     <label for="uvb-last-changed">UVB Last Changed</label>
                     <input type="date" id="uvb-last-changed" class="custom-date-input form-full-width">
                   </div>
-                  <table class="schedule-table" id="table-uvb-lights">
+                  <table class="schedule-table" id="table-uvb-lights" aria-labelledby="uvb-settings-heading">
                     <thead>
                       <tr>
                         <th>Label</th>
@@ -145,9 +145,9 @@
               <!-- Section: Water Cycles -->
               <div class="settings-section glass-card" id="settings-water-cycles-section">
                 <h3><span class="icon icon-custom icon-misting" data-icon="misting" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M40 48h64"/><path d="M72 48v28l24 16"/><path d="M116 104l68 24M104 120l44 44"/><path d="M88 184h128M64 216h128"/><circle cx="208" cy="144" r="9" fill="currentColor" stroke="none"/></svg></span> Fogger &amp; Misting Schedules</h3>
-                <div class="sub-section">
-                  <h4>Fogger (Humid Fog Cycles)</h4>
-                  <table class="schedule-table" id="table-fogger">
+                <div class="sub-section schedule-editor">
+                  <h4 id="fogger-heading">Fogger (Humid Fog Cycles)</h4>
+                  <table class="schedule-table" id="table-fogger" aria-labelledby="fogger-heading">
                     <thead>
                       <tr>
                         <th>Label</th>
@@ -180,9 +180,9 @@
                     </div>
                   </section>
                 </div>
-                <div class="sub-section rain-cycles-subsection">
-                  <h4>Rain / Water Soak Cycles</h4>
-                  <table class="schedule-table" id="table-mist-king">
+                <div class="sub-section schedule-editor rain-cycles-subsection">
+                  <h4 id="rain-cycles-heading">Rain / Water Soak Cycles</h4>
+                  <table class="schedule-table" id="table-mist-king" aria-labelledby="rain-cycles-heading">
                     <thead>
                       <tr>
                         <th>Label</th>
@@ -229,7 +229,7 @@
                     <input type="text" id="fan-airflow" placeholder="e.g. Intake, exhaust, circulation path, and airflow goals">
                   </div>
                 </div>
-                <div class="sub-section fan-schedule-subsection">
+                <div class="sub-section schedule-editor fan-schedule-subsection">
                   <h4 id="fan-schedule-heading">Fan Schedule</h4>
                   <!-- html-validate-disable no-redundant-role -- The narrow layout uses display:block and display:grid on table parts. Keep the explicit table hierarchy so Safari with VoiceOver retains table navigation. -->
                   <table class="schedule-table" id="table-ventilation" role="table" aria-labelledby="fan-schedule-heading">
@@ -274,12 +274,16 @@
                 <p class="section-desc section-desc-spaced">Configure each light, UVB fixture, fan, mister, fogger, pump, heater, or custom device separately. Only controls Gaia can actuate are shown; document external dimmers, speed dials, wattage, and mounting details in each card’s notes.</p>
                 <p id="hardware-cards-projection-notice" class="env-hardware-notice" role="status" hidden></p>
                 <div class="env-hardware-toolbar">
+                  <button type="button" id="hardware-cards-start-empty" class="btn secondary" data-hw-action="start-empty" aria-describedby="hardware-cards-projection-notice" hidden>Start with empty cards</button>
                   <button type="button" id="btn-add-hardware-card" class="btn secondary small" data-hw-action="toggle-add-picker" aria-expanded="false" aria-controls="hardware-card-type-picker"><span class="icon ph ph-plus" aria-hidden="true"></span> Add hardware</button>
                   <span id="hardware-cards-count" class="env-hardware-count"></span>
                 </div>
                 <div id="hardware-card-type-picker" class="env-hardware-type-picker" role="region" aria-label="Choose hardware type to add" hidden></div>
                 <div id="hardware-cards-empty" hidden></div>
                 <div id="hardware-cards-list" class="env-hardware-list"></div>
+                <div id="hardware-cards-review" hidden>
+                  <label class="form-check"><input id="hardware-cards-reviewed" type="checkbox" aria-describedby="hardware-cards-projection-notice"><span>I reviewed these cards and want to save them as my hardware settings.</span></label>
+                </div>
                 <p id="hardware-cards-live-status" class="visually-hidden" role="status" aria-live="polite"></p>
               </div>
               <!-- Section: Clean Up Crew -->

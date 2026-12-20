@@ -118,12 +118,12 @@ const SOURCE_RULES = Object.freeze([
     familyId: 'trends',
     reason: 'The trends tab markup is exercised by the trends rolling-window smoke journey.'
   },
-  {
-    exact: 'public/style-guide.html',
-    journeyIds: ['style-guide-visual', 'ex03-evidence-visual'],
+  ...['public/style-guide.html', 'public/style-guide.js'].map(exact => ({
+    exact,
+    journeyIds: SHARED_VISUAL_IDS,
     familyId: 'visual-dependency',
     reason: 'The style guide page is a shared visual reference consumed by both registered visual tests.'
-  },
+  })),
   {
     exact: 'public/css',
     directory: true,

@@ -202,7 +202,8 @@ shared state continues to live on canonical application context without duplicat
    - `observations/caretaker-controls.js`: `bindCaretakerControls(ctx, ports, { signal })` requires
      `lockBodyScroll`, `showConfirmDialog`, `showToast`, `apiPathForTerrarium`, `refreshTimeline`.
    - `settings/index.js`: `bindSettingsControls(ctx, ports, { signal })` requires
-     `setupAccountManagementControls`.
+     `setupAccountManagementControls`. Keep the application context shared with the experimental
+     controls so a baseline switch cancels the previous enclosure's plug status read immediately.
    - `terrarium-manager/index.js`, `onboarding/index.js`, `backup-restore/index.js`, `residents/index.js`:
      export respective `bind*Controls(ctx, ports, { signal })` signatures.
 3. **Fast-fail capability contract**: Dependencies fail fast at initialization via

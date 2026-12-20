@@ -125,7 +125,9 @@ export function snapshotFormFields(container) {
       if (el.type === 'checkbox' || el.type === 'radio') {
         return { tag: el.tagName.toLowerCase(), type: el.type, key: el.id || el.name || '', checked: !!el.checked };
       }
-      return { tag: el.tagName.toLowerCase(), type: el.type || '', key: el.id || el.name || '', value: semanticFieldValue(el) };
+      // A chosen End can match the displayed end of an elapsed cycle but behave differently.
+      return { tag: el.tagName.toLowerCase(), type: el.type || '', key: el.id || el.name || '', value: semanticFieldValue(el),
+        ...(el.dataset.manualEnd ? { manualEnd: true } : {}) };
     });
 }
 
