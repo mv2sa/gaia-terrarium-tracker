@@ -395,6 +395,19 @@ describe('P1 Issue #747: Live probe readings - Jest suite', () => {
       expect(roomSnapshot(payload, basePayload(instant), now).enclMean).toBe(mean);
     });
 
+    test.each(['timestamp', 'observed_at'])('descriptor %s is a probe clock across reports and Overview', key => {
+      const instant = new Date(now).toISOString();
+      for (const mode of ['live', 'cycling', undefined]) {
+        const payload = basePayload(instant, mode);
+        payload.probe_series[0][key] = instant;
+        payload.probe_series.push({ series_id: 'undated' });
+        payload.readings.undated = { humidity_pct: 44 };
+        const times = [instant, mode ? null : instant];
+        expect(sensorChannel(payload, now).probes.map(p => p.observed_at)).toEqual(times);
+        expect(latestRows(payload).map(row => readingCapture(payload, row.reading, instant).observed_at)).toEqual(times);
+      }
+    });
+
     test('emits cycling when mode === "cycling"', () => {
       // fresh timestamp
       const freshTimestamp = new Date(now - 30000).toISOString();

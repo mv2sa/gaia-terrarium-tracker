@@ -217,21 +217,33 @@ export function createCrossNodeController(host) {
     return !resp.ok && (resp.status < 500 || resp.status === 503 && data?.retryable === true) && Boolean(data?.code);
   }
 
+  function activeMove(pending, maps) {
+    const id = pending.connecting ? pending.request.node_id : pending.sourceNodeId;
+    const nodes = Array.isArray(maps) ? maps.filter(m => m?.node_id === id) : [];
+    const operation = nodes.length === 1 && nodes[0].unresolved_operation;
+    return operation?.operation_id === pending.operationId ? sensorAssignment.canaryPendingView(operation) : null;
+  }
+
   async function checkReceipt(pending, current) {
     const { operationId, connecting, sourceNodeId, request } = pending;
     const response = await host.assignmentApi().fetchOperation(operationId);
     if (!response.ok) return false;
     const result = await response.json();
     if (!current() || result?.operation_id !== operationId) return false;
+    pending.active = null;
     if (result.phase === 'unknown') {
       pending.retryable = true;
       return false;
     }
     if (result.node_id !== (connecting ? request.node_id : sourceNodeId)) return false;
-    if (!['committed', 'cancelled'].includes(result.phase)) return false;
+    if (!['committed', 'cancelled'].includes(result.phase)) {
+      pending.active = sensorAssignment.canaryPendingView(result);
+      pending.unconfirmed = false;
+      return false;
+    }
     receipt.clear(operationId);
     if (result.phase === 'cancelled' || connecting) {
-      if (result.phase === 'cancelled') host.showToast('Move request cancelled. Check monitoring before continuing.', 'error');
+      if (result.phase === 'cancelled') showCancellation(connecting);
       else host.showToast('Destination connected. Check for new readings before relying on monitoring.', 'success');
       assignmentCrossNode = null;
       await host.settleAfterMutation();
@@ -255,14 +267,24 @@ export function createCrossNodeController(host) {
     let snapshot;
     pending.retryable = false;
     try {
+      const response = await host.assignmentApi().fetchMap();
+      const maps = response.ok && !response.redirected ? await response.json() : null;
+      if (!isCurrent()) return;
+      // The pending operation belongs to the map, even when its logical
+      // annotations are unavailable or assignment editing has been disabled.
+      if (Array.isArray(maps)) pending.active = activeMove(pending, maps);
+      if (pending.active) {
+        pending.unconfirmed = false;
+        pending.error = null;
+        return 'waiting';
+      }
       if (pending.connecting) {
         await checkReceipt(pending, isCurrent);
         return 'waiting';
       }
-      snapshot = await readFleet();
+      snapshot = await readProjection(response, maps);
       if (!isCurrent()) return;
       const source = snapshot.maps.find(map => map.node_id === sourceNodeId);
-      if (source?.unresolved_operation?.operation_id === pending.operationId) pending.unconfirmed = false;
       if (!pending.rejected && !pending.confirmed && !source?.unresolved_operation) {
         if (!await checkReceipt(pending, isCurrent) || !isCurrent()) return 'waiting';
       }
@@ -339,10 +361,52 @@ export function createCrossNodeController(host) {
     await pollSourceCleared(1);
   }
 
-  function resume(saved) {
+  function resume(saved, maps) {
+    const prior = assignmentCrossNode;
     reset();
     assignmentCrossNode = { ...saved, operationId: saved.request.operation_id, step: 'waiting', unconfirmed: true, closed: true };
+    const active = maps ? activeMove(assignmentCrossNode, maps) : prior?.active;
+    if (active?.operationId === assignmentCrossNode.operationId) {
+      assignmentCrossNode.active = active;
+      assignmentCrossNode.unconfirmed = false;
+    }
     render();
+  }
+
+  function showCancellation(connecting) {
+    if (connecting) host.showToast('Connection cancelled. Monitoring remains interrupted until you reconnect the probe.', 'warning');
+    else host.showToast('Removal cancelled. The source assignment is unchanged.', 'success');
+  }
+
+  async function cancel(id) {
+    const move = assignmentCrossNode;
+    if (!move?.active?.cancellable || move.busy || move.operationId !== id || receipt.read()?.request.operation_id !== id) return;
+    stopAutoPoll();
+    // Detach any earlier status read. Only a matching cancellation receipt can
+    // end recovery, including when publication races the click.
+    const pending = { ...move, busy: true, active: null };
+    assignmentCrossNode = pending;
+    const context = host.captureContext();
+    const current = () => assignmentCrossNode === pending && host.contextIsCurrent(context);
+    host.beginOperation('cross-node-cancel');
+    try {
+      render();
+      const resp = await host.assignmentApi().cancelOperation(id);
+      const data = await resp.json();
+      if (!current()) return;
+      if (!resp.ok || data?.operation_id !== id || data.phase !== 'cancelled') throw new Error('Cancellation not confirmed');
+      receipt.clear(id);
+      showCancellation(pending.connecting);
+      reset();
+      await host.settleAfterMutation();
+    } catch (_) {
+      if (!current()) return;
+      host.showToast('Cancellation not confirmed. Checking the request again.', 'error');
+      pending.busy = false;
+      await checkNow();
+    } finally {
+      host.endOperation('cross-node-cancel');
+    }
   }
 
   async function retry() {
@@ -384,6 +448,7 @@ export function createCrossNodeController(host) {
   }
 
   function close() {
+    if (assignmentCrossNode?.busy) return;
     const saved = receipt.read();
     if (saved) return resume(saved);
     reset();
@@ -514,6 +579,7 @@ export function createCrossNodeController(host) {
   return {
     reset,
     resume,
+    cancel,
     retry,
     startMove,
     checkNow,

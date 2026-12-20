@@ -265,6 +265,16 @@ describe('shared Pi checklist feedback', () => {
     expect(check({ a: [] })).toMatchObject({ code: 'PI_LATEST_MALFORMED' });
   });
 
+  test.each(['timestamp', 'observed_at'])('Setup respects descriptor %s when a sibling has no clock', key => {
+    const service = createSetupService(setupDeps());
+    for (const mode of ['live', 'cycling', undefined]) {
+      const payload = latestPayload('v2', { a: { temp_c: 0 }, b: { humidity_pct: 45 } }, { mode });
+      payload.probe_series[0][key] = ISO_NOW;
+      expect(service.liveSensorFreshnessEvidenceFromPayload(payload)).toMatchObject(mode
+        ? { check_state: 'partial', evidence_counts: { fresh: 1, unknown: 1 } } : { check_state: 'fresh' });
+    }
+  });
+
   test('v2 ignores readings outside descriptors and flags duplicate descriptors or missing members', () => {
     const service = createSetupService(setupDeps());
     const payload = latestPayload('v2', { a: { temp_c: 24, timestamp: '2026-07-10T17:00:00Z' } });

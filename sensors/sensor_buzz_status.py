@@ -38,7 +38,7 @@ def _scope(probe):
     return probe["channel"], probe["terrarium"], probe["label"]
 
 
-def read_pi_map(path, *, strict=True):
+def read_pi_map(path, *, strict=True, include_reviews=False):
     """Read channel selection and its capture binding from the same map snapshot."""
     try:
         with open(path, encoding="utf-8") as handle:
@@ -77,6 +77,8 @@ def read_pi_map(path, *, strict=True):
             continue
         if review:
             probe['_review'] = review
+    if include_reviews:
+        return probes, raw.get('calibration_reviews', {}) if isinstance(raw, dict) else {}
     return probes
 
 
@@ -114,23 +116,22 @@ def save_pi_map(path, probes, *, confirmation=None, purge=None):
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         try:
-            current = read_pi_map(path)
+            current, reviews = read_pi_map(path, include_reviews=True)
         except PiMapMissing:
-            current = []
+            current, reviews = [], {}
         _check_calibration_review(current, probes, confirmation, purge)
         previous = {_scope(p): p['pi_map_binding'] for p in current if not p.get('requires_confirmation')}
-        # The review marker qualifies the latest cache only. Earlier samples,
-        # including those sharing a label, retain their original identity.
-        reviewed = {(p['terrarium'], p['label']): p['_review'] for p in current if p.get('_review')}
+        # A second edit can retire both confirmed assignments before the next
+        # capture. Retain the original and chosen labels even on an empty map;
+        # only a new reading carrying its own marker can supersede that cache.
         for item in confirmation or []:
-            reviewed[item['terrarium'], item['label']] = uuid.uuid4().hex
-        reviews = {}
+            group = reviews.setdefault(item['terrarium'], {})
+            group.setdefault(item['previous_label'], uuid.uuid4().hex)
+            group[item['label']] = uuid.uuid4().hex
         bindings = {}
         for probe in probes:
             scope = _scope(probe)
             bindings[_digest(scope)] = previous.get(scope) or uuid.uuid4().hex
-            if scope[1:] in reviewed:
-                reviews.setdefault(probe['terrarium'], {})[probe['label']] = reviewed[scope[1:]]
         temp = f"{path}.{uuid.uuid4().hex}.tmp"
         handle = open(temp, "x", encoding="utf-8")
         try:

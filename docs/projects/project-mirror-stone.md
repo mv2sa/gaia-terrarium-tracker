@@ -464,6 +464,14 @@ editor retains unrelated channel changes, rechecks capabilities and follows dete
 An all-null daemon reading now has no capture time. A successful sibling can still report zero.
 All checks used synthetic inputs. No live hub, history rewrite or deployment was involved.
 
+The [second review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7879970681)
+identified three gaps. Eighteen new cases reproduced them before correction. Both move steps now
+show the matching request's phase and allow cancellation only before publication and while
+unblocked. An uncertain cancellation rechecks the same operation. Removing or renaming the reviewed
+probes before another sample cannot restore a shared reading or its aggregate. Both descriptor time
+fields now prevent an undated sibling from borrowing the live or cycling feed's time. Legacy shared
+clocks remain supported.
+
 ### W2 · Resident note and measurement review · 2026-12-20
 
 The [owner decision on #94](https://github.com/mv2sa/gaia-terrarium-tracker/pull/94#issuecomment-7878370558)

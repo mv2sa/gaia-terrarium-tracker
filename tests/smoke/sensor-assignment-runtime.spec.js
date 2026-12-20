@@ -701,6 +701,61 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
       }
     });
 
+    test(`Cancel remains scoped to the pending move across Close and reload (${viewport.name})`, async ({}, testInfo) => {
+      const browser = await chromium.launch();
+      seedSmokeWorkspace();
+      const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL || process.env.SMOKE_BASE_URL, viewport });
+      await stubExternalAssets(context);
+      const page = await context.newPage();
+      const probes = [{ channel: 0, terrarium: smokeTerrarium.id, label: 'Canopy' }];
+      const north = { node_id: 'north', node_version: 'a'.repeat(64), probes, unresolved_operation: null };
+      const south = { node_id: 'south', node_version: 'b'.repeat(64), probes: [], unresolved_operation: null };
+      const writes = [];
+      await context.route(/\/api\/sensors\//, async route => {
+        const req = route.request(), url = new URL(req.url());
+        if (req.method() !== 'GET') {
+          const body = req.postDataJSON(); writes.push({ path: url.pathname, body });
+          if (url.pathname.endsWith('/cancel')) {
+            north.unresolved_operation = null;
+            return route.fulfill({ json: { operation_id: body.operation_id, phase: 'cancelled' } });
+          }
+          north.unresolved_operation = { operation_id: body.operation_id, phase: 'requested', blocked_code: null, intent: 'save', desired_probes: [] };
+          return route.fulfill({ status: 201, json: { operation_id: body.operation_id, result: 'transition' } });
+        }
+        if (url.pathname.endsWith('/map')) return route.fulfill({ json: [north, south], headers: {
+          'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' } });
+        if (url.pathname.endsWith('/logical-series')) return route.fulfill({ json: { contract_version: 'sensor-logical-series-browser-v1',
+          series: [{ series_id: 'series-canopy', name: 'Canopy', status: 'active', terrarium_id: smokeTerrarium.id,
+            recorded_label: 'Canopy', name_version: 1, purpose: 'Air' }] } });
+        return route.fulfill({ json: { channels: [] } });
+      });
+      const open = async () => {
+        await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+        await openSensorAssignmentSection(page);
+      };
+      try {
+        await page.goto('/', { waitUntil: 'networkidle' }); await open();
+        const section = page.locator('#sensor-assignment-section');
+        const action = name => section.locator(`[data-assignment-action="${name}"]`);
+        await section.locator('#sensor-canary-node').selectOption({ index: 1 });
+        await action('manage-toggle').click(); await action('move-cross-node').click();
+        await page.locator('#system-dialog-confirm').click();
+        await expect(page.locator('#system-dialog-confirm')).toHaveText('Start the move');
+        await page.locator('#system-dialog-confirm').click();
+        await expect(action('crossnode-cancel')).toBeVisible();
+        await action('crossnode-close').click(); await expect(action('crossnode-cancel')).toBeVisible();
+        await page.reload({ waitUntil: 'networkidle' }); await open();
+        await expect(action('crossnode-cancel')).toHaveAccessibleName('Cancel removal on north');
+        await verifyNoHorizontalOverflow(page);
+        await expect(page.locator('.toast')).toHaveCount(0, { timeout: 8000 });
+        await section.screenshot({ path: testInfo.outputPath(`move-cancel-${viewport.name}.png`), animations: 'disabled' });
+        await action('crossnode-cancel').click();
+        await expect(section.locator('#sensor-canary-node')).toBeVisible();
+        expect(writes.map(w => w.path)).toEqual(['/api/sensors/map', '/api/sensors/map/cancel']);
+        expect(writes[1].body).toEqual({ operation_id: writes[0].body.operation_id });
+      } finally { await context.close(); await browser.close(); }
+    });
+
     test(`V10 Purpose edit success, validation, stale review, exact requests, and focus (${viewport.name})`, async ({}, testInfo) => {
       const chromiumPath = chromium.executablePath();
       if (!fs.existsSync(chromiumPath)) {

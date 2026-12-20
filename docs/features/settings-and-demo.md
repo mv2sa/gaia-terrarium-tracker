@@ -229,7 +229,9 @@ attributed to individual probes. A direct hub `PUT /api/sensors/map` must includ
 `{channel, terrarium, previous_label, label}` per paused probe in ascending channel order. Use the
 shared historical label from GET for `previous_label`. Leave all other assignments unchanged and
 omit `purge`. Incomplete or stale confirmation returns 409. Check for new readings on each channel
-after saving. A cached value from before confirmation cannot verify the new assignment.
+after saving. A cached value from before confirmation cannot verify the new assignment. Removing,
+renaming or reusing labels before the next reading preserves the exclusion of old measurements
+and aggregates, including during a heater cycle.
 
 The sensor-assignment editor (Setup & Hardware → Sensor Assignment, `public/app/domain/sensor-assignment.js` + `public/app/features/settings/sensors.js`) treats a keeper-facing logical series separately from its physical connection. GET `/api/sensors/map` (an array of node maps) remains the sole node identity/CAS/complete-active-map source. GET `/api/sensors/logical-series` annotates non-heater map scopes with current `series_id`, name, purpose, and name version; it never replaces map identity. GET `/api/sensors/scan` remains annotation-only and may only add a Live/Not-detected badge — it can never supply or change a row's terrarium/recorded label. A legacy/V7 `{ probes }` deployment falls through unchanged to the existing scan-driven flow.
 
@@ -253,7 +255,10 @@ stays in keyboard navigation with its reason linked to the menu item.
 
 If either reply is lost, **Check now** verifies the original operation with
 `GET /api/sensors/map?operation_id=…`. A different keeper removing the probe does not confirm
-this move. The same tab keeps the original request across Close and reload. Only an explicit
+this move. The same tab keeps the original request across Close and reload. The matching node's
+phase and any blocked code stay visible. **Cancel** is available only for that move's unblocked
+`requested` phase. Cancelling a destination request leaves the source removed and monitoring
+interrupted. If cancellation is unconfirmed, check the original request again. Only an explicit
 **Retry same request** resends an unknown operation with its original ID. A delayed scan cannot
 lift a failed refresh hold. Each reload checks the new control headers and matching logical
 projection. Keep drafts while controls are off. After a version conflict, overlay only the fields

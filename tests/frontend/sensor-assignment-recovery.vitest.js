@@ -180,6 +180,76 @@ it.each(['unknown', 'wrong node', 'wrong id', 'offline'])('requires proof of our
   expect(field('crossnode-dest-node').value).toBe('south'); expect(api.saveMap).toHaveBeenCalledOnce();
 });
 
+it.each(['removal', 'connection'])('keeps only the requested %s cancellable through Close, reload, blocking and cancellation', async step => {
+  const controller = await loadFleet();
+  const connecting = step === 'connection';
+  const node = connecting ? destination : source;
+  if (connecting) api.saveMap.mockImplementation(async () => { removeSource(); return reply({ result: 'transition' }); });
+  const send = connecting ? api.moveDestination : api.saveMap;
+  send.mockImplementationOnce(async ({ operation_id }) => {
+    node.unresolved_operation = { operation_id, phase: 'requested', blocked_code: null };
+    api.fetchOperation.mockImplementation(async () => reply({ ...node.unresolved_operation, node_id: node.node_id }));
+    if (connecting) throw new Error('Destination acknowledgement lost');
+    return reply({ operation_id, result: 'transition' });
+  });
+  api.cancelOperation = vi.fn(async operation_id => {
+    node.unresolved_operation = null;
+    return reply({ operation_id, phase: 'cancelled' });
+  });
+  await controller.startMove(scope, source.node_id);
+  if (connecting) { await controller.openDestinationReview(); await controller.confirmDestinationAdd(); }
+  const id = send.mock.calls[0][0].operation_id;
+  const check = () => {
+    expect(document.body.textContent).toContain('requested');
+    expect(action('crossnode-cancel').getAttribute('aria-label')).toContain(node.node_id);
+    expect(action('crossnode-retry')).toBeNull();
+  };
+  check(); await controller.close(); check();
+  await loadSensorAssignment({ admit: true }); check();
+  node.unresolved_operation.blocked_code = 'NEEDS_RECOVERY';
+  await controller.checkNow(); expect(action('crossnode-cancel')).toBeNull();
+  expect(document.body.textContent).toContain('NEEDS_RECOVERY');
+  Object.assign(node.unresolved_operation, { phase: 'published', blocked_code: null });
+  await controller.checkNow(); expect(action('crossnode-cancel')).toBeNull();
+  expect(document.body.textContent).toContain('published');
+  node.unresolved_operation.phase = 'requested';
+  await controller.checkNow(); check();
+  const cancel = action('crossnode-cancel'); cancel.click(); cancel.click();
+  await vi.waitFor(() => expect(document.getElementById('sensor-canary-node')).not.toBeNull());
+  expect(api.cancelOperation).toHaveBeenCalledExactlyOnceWith(id);
+  await loadSensorAssignment({ admit: true });
+  expect(action('crossnode-check-now')).toBeNull();
+  expect(api.saveMap).toHaveBeenCalledOnce(); expect(api.moveDestination).toHaveBeenCalledTimes(connecting ? 1 : 0);
+  expect(toast).toHaveBeenCalledWith(expect.stringMatching(connecting ? /monitoring.*interrupted/i : /source assignment is unchanged/i),
+    connecting ? 'warning' : 'success');
+});
+
+it.each(['lost reply', 'published', 'wrong receipt'])('checks the original operation after an uncertain cancellation: %s', async outcome => {
+  const controller = await loadFleet();
+  api.saveMap.mockImplementationOnce(async ({ operation_id }) => {
+    source.unresolved_operation = { operation_id, phase: 'requested' };
+    return reply({ operation_id, result: 'transition' });
+  });
+  api.cancelOperation = vi.fn(async operation_id => {
+    if (outcome === 'published') {
+      source.unresolved_operation.phase = 'published';
+      return reply({ code: 'SENSOR_ASSIGNMENT_OPERATION_UNAVAILABLE' }, 409);
+    }
+    if (outcome === 'wrong receipt') return reply({ operation_id: 'elsewhere', phase: 'cancelled' });
+    source.unresolved_operation = null;
+    api.fetchOperation.mockResolvedValueOnce(reply({ operation_id, node_id: source.node_id, phase: 'cancelled' }));
+    throw new Error('Lost');
+  });
+  await controller.startMove(scope, source.node_id);
+  await controller.cancel('another-request'); expect(api.cancelOperation).not.toHaveBeenCalled();
+  await controller.cancel(source.unresolved_operation.operation_id);
+  expect(api.cancelOperation).toHaveBeenCalledOnce(); expect(api.saveMap).toHaveBeenCalledOnce();
+  if (outcome === 'lost reply') expect(action('crossnode-check-now')).toBeNull();
+  else expect(document.body.textContent).toContain(source.unresolved_operation.phase);
+  expect(Boolean(action('crossnode-cancel'))).toBe(outcome === 'wrong receipt');
+  expect(api.moveDestination).not.toHaveBeenCalled();
+});
+
 it.each(['removal', 'connection'])('explicit retry preserves the entire unknown %s request across reload', async step => {
   const controller = await loadFleet();
   const connecting = step === 'connection';
@@ -244,6 +314,7 @@ it('keeps the uncertain operation separate from another pending request on the s
   const controller = await loadFleet();
   await controller.startMove(scope, source.node_id);
   expect(document.body.textContent).toContain('Could not confirm source removal');
+  expect(action('crossnode-cancel')).toBeNull();
   source.unresolved_operation.operation_id = api.saveMap.mock.calls[0][0].operation_id;
   await controller.checkNow();
   expect(document.body.textContent).toContain('Source removal saved');

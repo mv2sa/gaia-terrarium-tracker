@@ -451,6 +451,10 @@ function crossNodeAssistantHtml(state, { terrariumsRegistry = [], escapeHtml = S
     </div>`;
   }
   if (state.step === 'waiting') {
+    const active = state.active;
+    const node = state.connecting ? state.request.node_id : state.sourceNodeId;
+    const phase = active ? `<p class="section-desc">${escapeHtml(node)} · ${escapeHtml(active.phase)} · ${escapeHtml(describeCanaryPhase(active))}${active.blocked ? ` ${escapeHtml(active.blockedCode)}` : ''}</p>` : '';
+    const cancel = active?.cancellable ? `<button type="button" class="btn secondary small" data-assignment-action="crossnode-cancel" data-fleet-operation-id="${escapeHtml(active.operationId)}" aria-label="Cancel ${state.connecting ? 'connection' : 'removal'} on ${escapeHtml(node)}">Cancel</button>` : '';
     const receipt = state.unconfirmed ? 'Could not confirm source removal. Monitoring may be interrupted.' : 'Source removal saved.';
     const message = state.connecting
       ? `Waiting for destination confirmation for ${scopeLabel}. Monitoring may be interrupted. Check for new readings before relying on it.`
@@ -460,6 +464,7 @@ function crossNodeAssistantHtml(state, { terrariumsRegistry = [], escapeHtml = S
       : `<p class="section-desc" role="status">Checking automatically\u2026 (attempt ${state.pollAttempt || 1} of ${state.maxPollAttempts || 1})</p>`;
     return `<div class="sensor-canary-panel" role="status" aria-live="polite">
       <p class="section-desc">${message}</p>
+      ${phase}${cancel}
       ${state.noDestination ? '<p role="alert">No eligible destination. Monitoring is interrupted. Check assignments and free channels, then check again.</p>' : ''}
       ${state.error ? `<p role="alert">${escapeHtml(state.error)}</p>` : ''}
       ${state.closed ? '' : pollingNote}

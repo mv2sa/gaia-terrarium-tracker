@@ -165,7 +165,7 @@ async function loadSensorAssignmentCurrent({ admit }) {
       const controller = await crossNodeController();
       if (!current()) return;
       sensorsState.assignmentV8Active = true;
-      return controller.resume(receipt);
+      return controller.resume(receipt, mapPayload);
     }
     loadAssignmentEditor(mapPayload);
     if (sensorsState.assignmentLogicalSeriesAvailable) {
@@ -797,6 +797,7 @@ export function setupSensorAssignment() {
     if (action === 'reload-stale-conflict-discard') { discardStaleCasConflict(); return; }
     if (action === 'crossnode-close') { (await crossNodeController()).close(); return; }
     if (action === 'crossnode-check-now') { await (await crossNodeController()).checkNow(); return; }
+    if (action === 'crossnode-cancel') { await (await crossNodeController())?.cancel(control.dataset.fleetOperationId); return; }
     if (action === 'crossnode-retry') { await (await crossNodeController()).retry(); return; }
     if (action === 'crossnode-add-destination') { await (await crossNodeController()).openDestinationReview(); return; }
     if (action === 'crossnode-review-back') { (await crossNodeController()).closeDestinationReview(); return; }

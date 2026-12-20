@@ -57,6 +57,8 @@ test('the map status lookup reports only the original operation ID, node and dur
   const result = await request(app).get(url);
   expect(result.status).toBe(200); expect(result.headers['cache-control']).toBe('no-store');
   expect(result.body).toEqual({ operation_id, node_id: 'north', phase: 'committed' });
+  domain.getOperation.mockReturnValueOnce({ node_id: 'north', phase: 'requested', blocked_code: 'RECOVERY_REQUIRED', desired_blob: 'private' });
+  expect((await request(app).get(url)).body).toEqual({ operation_id, node_id: 'north', phase: 'requested', blocked_code: 'RECOVERY_REQUIRED' });
   domain.getOperation.mockReturnValueOnce(null);
   expect((await request(app).get(url)).body).toEqual({ operation_id, phase: 'unknown' });
   expect((await request(app).get('/api/sensors/map?operation_id=bad')).status).toBe(400);

@@ -33,9 +33,9 @@ export function logicalMode(capabilities) {
 
 // Nothing is published until the caller rechecks the editor generation. Each
 // logical response must agree with the headers from this particular map read.
-export async function readProjection(response) {
+export async function readProjection(response, mapPayload) {
   if (!response.ok || response.redirected) throw new Error('Could not check the sensor nodes. Try again.');
-  const maps = await response.json();
+  const maps = mapPayload === undefined ? await response.json() : mapPayload;
   if (!Array.isArray(maps) || !maps.every(map => isValidCanaryNodeMap(map) && map.probes.every(p => p && typeof p === 'object')) ||
       new Set(maps.map(m => m.node_id)).size !== maps.length) throw new Error('Could not verify the sensor maps. Try again.');
   const mapCapabilities = sensorsState.sensorV10.parseSensorMapCapabilities(response.headers);

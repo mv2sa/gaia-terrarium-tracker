@@ -94,7 +94,8 @@ def filter_cached_probes(raw, terrarium, readings):
             probe['_review'] = review_marker(raw, probe)
         except ValueError:
             probe['requires_confirmation'] = True
-    if any(p.get('_review') or p.get('requires_confirmation') for p in probes):
+    reviews = raw.get('calibration_reviews', {}) if isinstance(raw, dict) else {}
+    if not isinstance(reviews, dict) or terrarium in reviews or any(p.get('requires_confirmation') for p in probes):
         # Both physical probes may receive new names, leaving the old shared
         # key unassigned. It cannot be presented as a third current probe.
         for label in readings.keys() - {p['label'] for p in probes}:

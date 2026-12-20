@@ -158,6 +158,33 @@ def test_retiring_the_shared_label_does_not_revive_it_from_an_older_cache(temp_e
     assert error.value.status_code == 503
 
 
+@pytest.mark.parametrize('mode', ['live', 'cycling'])
+@pytest.mark.parametrize('edit', ['remove', 'rename', 'empty', 'reuse'])
+def test_second_save_before_acquisition_cannot_unmask_a_shared_sample(temp_env, mode, edit):
+    old = 'A (ch2)'
+    rows = [{'channel': i, 'terrarium': 'east', 'label': label} for i, label in enumerate(['A', old, 'A'])]
+    Path(temp_env['map_path']).write_text(json.dumps({'probes': rows}))
+    latest = Path(temp_env['latest_template'].format('east'))
+    latest.write_text(json.dumps({'probes': {'A': {'temp_c': 20}, old: {'temp_c': 55}},
+                                  'mode': mode, 'computed': {'vertical_temp_gradient_c': 35}}))
+    rows[1]['label'], rows[2]['label'] = 'Canopy', 'Floor'
+    api.put_map({'probes': rows, 'confirmed_calibration': [dict(p, previous_label=old) for p in rows[1:]]})
+    assert old not in api.get_latest('east')['probes']
+    changed = {'remove': rows[:1], 'empty': [], 'rename': [rows[0], dict(rows[1], label='New')],
+               'reuse': [rows[0], dict(rows[1], label=old)]}[edit]
+    for _ in range(2):
+        api.put_map({'probes': changed})
+        data = api.get_latest('east')
+        assert data['computed'] == {}
+        assert data['probes'].get(old, {}).get('temp_c') is None
+        if changed:
+            assert data['probes']['A']['temp_c'] == 20
+    if edit == 'reuse':
+        entry = next(p for p in daemon.load_sensor_map() if p['label'] == old)
+        latest.write_text(json.dumps({'probes': {old: {'temp_c': 22, '_review': entry['_review']}}, 'mode': 'live'}))
+        assert api.get_latest('east')['probes'][old] == {'temp_c': 22}
+
+
 def test_legacy_map_does_not_override_a_server_managed_feed(temp_env, monkeypatch):
     monkeypatch.setattr(api, 'CONFIG_SOURCE', 'server')
     payload = {'probes': {'A (ch2)': {'temp_c': 23}}}
