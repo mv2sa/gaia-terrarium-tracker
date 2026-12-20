@@ -231,8 +231,16 @@ test('refuses retired v2.27.0 profiles and unfinished v2.27.0 -> v2.28.1 journal
   expect(() => loadProfile(store, options)).toThrow('GAIA_QUEUE_PROFILE_SCHEMA');
   await expect(migrateProfile(opts)).rejects.toThrow('GAIA_QUEUE_PROFILE_SCHEMA');
 
-  // 2. Unfinished v2.27.0 -> v2.28.1 pin-upgrade journal is rejected as incomplete.
-  fs.writeFileSync(journalPath, `${JSON.stringify({ version: 1, fromSha256: retiredV227Pin, toSha256: PREVIOUS_PIN })}\n`);
+  // 2. Unfinished v2.27.0 -> v2.28.1 pin-upgrade journal is rejected solely for
+  // its retired digest pair (profile is valid PREVIOUS_PIN and journal is 0600).
+  writeProfile({ ...profile, sha256: PREVIOUS_PIN });
+  expect(await migrateProfile(opts)).toMatchObject({ pinUpgrade: true, canMigrate: true });
+  fs.writeFileSync(
+    journalPath,
+    `${JSON.stringify({ version: 1, fromSha256: retiredV227Pin, toSha256: PREVIOUS_PIN })}\n`,
+    { mode: 0o600 }
+  );
+  fs.chmodSync(journalPath, 0o600);
   await expect(migrateProfile(opts)).rejects.toThrow('GAIA_QUEUE_PROFILE_MIGRATION_INCOMPLETE');
   fs.unlinkSync(journalPath);
 
