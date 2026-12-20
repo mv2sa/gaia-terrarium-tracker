@@ -12,6 +12,22 @@ const REVISION = 'X-Baseline-Revision';
 const revisionRequired = { code: 'BASELINE_REVISION_REQUIRED', error: 'Read the saved settings and send X-Baseline-Revision before updating.' };
 const scheduleConflict = { code: 'BASELINE_SCHEDULE_AMBIGUOUS', error: 'Check the saved schedule for duplicate or missing row IDs before retrying.' };
 
+// A flat baseline can show one interval for several original ON, intensity
+// and OFF transitions. That display interval cannot authorize a binary timer.
+// Keep this signal on the response only, outside the saved data and revision.
+function hasCollapsedLighting(source, wire) {
+  if (Array.isArray(source?.hardware)) return false;
+  const raw = source?.schedules;
+  const projected = wire?.schedules;
+  return (Array.isArray(raw?.main_lights) && raw.main_lights.length !== projected?.main_lights?.length) ||
+    (Array.isArray(raw?.uvb_lights?.timer) && raw.uvb_lights.timer.length !== projected?.uvb_lights?.timer?.length);
+}
+
+function setBaselineHeaders(res, revision, collapsedLighting) {
+  res.setHeader(REVISION, revision);
+  if (collapsedLighting) res.setHeader('X-Baseline-Hardware-Import', 'lighting-transitions');
+}
+
 function createBaselineRouter(deps) {
   const {
     fs,
@@ -143,7 +159,8 @@ function createBaselineRouter(deps) {
     try {
       const value = nullableEnabled ? baselineService.authorityRead(req.tPaths, fs) : readLegacySettings(fs, req.tPaths.baselineJsonFile);
       const body = nullableEnabled ? value : legacyWire(value);
-      res.setHeader(REVISION, nullableEnabled ? value.data.context_epoch ?? contextEpoch(value.data) : contextEpoch(value));
+      const revision = nullableEnabled ? value.data.context_epoch ?? contextEpoch(value.data) : contextEpoch(value);
+      setBaselineHeaders(res, revision, !nullableEnabled && hasCollapsedLighting(value, body));
       return res.json(body);
     } catch (err) {
       if (err?.code === scheduleConflict.code) return res.status(409).json(scheduleConflict);
@@ -215,9 +232,10 @@ function createBaselineRouter(deps) {
           }
         });
         if (!isDemo(req)) await publishResidentAlias(req.tPaths, primary);
-        result = { envelope, markdownStatus, revision: contextEpoch(authority) };
+        result = { envelope, markdownStatus, revision: contextEpoch(authority),
+          collapsedLighting: !nullableEnabled && hasCollapsedLighting(authority, envelope) };
       });
-      res.setHeader(REVISION, result.revision);
+      setBaselineHeaders(res, result.revision, result.collapsedLighting);
       res.json(nullableEnabled ? { ...result.envelope, ok: true, ...(result.markdownStatus === 'current' ? {} : { baseline_markdown_status: result.markdownStatus }) }
         : { ok: true, baseline: result.envelope, baseline_markdown_status: result.markdownStatus });
     } catch (err) {

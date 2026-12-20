@@ -48,6 +48,13 @@ replacement disclosure earns its space, but direct generation still belongs to W
 measured controls stayed within the viewport horizontally at 320px and 390px, with both 100% and
 200% text. The Archive error focused the date field and sent no mutation at all four settings.
 
+### W3 · Environmental Setup
+
+| IDs | Decision and proof |
+| --- | --- |
+| TB-38–39 | Applied to the probe fieldset. The help names manual selection, lighting hours and exclusions from ambient averages. The separate SHT31 notice keeps the air-versus-surface limitation. `settings-basking-probes.vitest.js` checks the selection and safety notice. |
+| MS-47–48 | Keep the import warning, explicit review choice, pending relay status, last verified value and bench-only restriction. A missing confirmation must never read as a verified power state. |
+
 ## Where shortening helps
 
 | Task at 390 × 844 | Words before control: current → trial | Control position: current → trial | Decision |

@@ -294,8 +294,8 @@ describe('change-impact diagnostic lane', () => {
     }
   });
 
-  test('maps the style guide page to both registered visual journeys', () => {
-    const advisory = frontendAdvisory(['public/style-guide.html']);
+  test.each(['public/style-guide.html', 'public/style-guide.js'])('maps %s to both registered visual journeys', source => {
+    const advisory = frontendAdvisory([source]);
 
     expect(advisory.journeys.map(journey => journey.id)).toEqual([
       'style-guide-visual',

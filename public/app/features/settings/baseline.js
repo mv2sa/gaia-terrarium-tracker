@@ -3,7 +3,7 @@ import { appState } from '../../app-state.js';
 import * as environmentTargets from '../../domain/environment-targets.js';
 import * as scheduleTime from '../../domain/schedule-time.js';
 import { inventoryDraft, populateInventoryGroup, soilFields, crewFields, plantFields } from './inventory-editor.js';
-import { baselinePatch, loadedRevision, rememberScheduleRow, scheduleRowsForDraft, savedSettings, revisionHeader, unknownSave, conflictingSave } from './baseline-patch.js';
+import { baselinePatch, loadedRevision, hasCollapsedLighting, rememberScheduleRow, scheduleRowsForDraft, savedSettings, revisionHeader, unknownSave, conflictingSave } from './baseline-patch.js';
 import { classifyResidentContext, residentContextErrorCopy } from '../../domain/resident-context.js';
 import { bindSettingsRoster } from '../residents/roster-scope.js';
 import { invalidateLifecycleDialog } from '../residents/lifecycle-dialogs.js';
@@ -42,8 +42,11 @@ import {
   announceBaselineError,
   focusBaselineField
 } from './baseline-validation.js';
-import { smartPlugScheduleSaved, syncSmartPlugSync } from './smart-plug-sync.js';
-import { populateHardwareCards, collectHardwareCardsDraft, initialHardwareCardsDraft, isHardwareCardsModeActive } from './hardware-cards.js';
+import { smartPlugScheduleSaved, smartPlugScheduleUncertain, syncSmartPlugSync } from './smart-plug-sync.js';
+import {
+  populateHardwareCards, collectHardwareCardsDraft, initialHardwareCardsDraft, isHardwareCardsModeActive,
+  legacyScheduleSnapshot, prepareHardwareSave
+} from './hardware-cards.js';
 import {
   initBaskingProbes,
   invalidateBaskingProbesDiscovery,
@@ -210,7 +213,7 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     if ((requireRevision || data.context_epoch) && !revision) throw new Error('The saved Settings version could not be verified.');
     appState.currentBaseline = data;
     appState.baselineFormTerrarium = terrariumId;
-    populateBaselineForm(data, revision, Boolean(classified));
+    populateBaselineForm(data, revision, Boolean(classified), hasCollapsedLighting(resp));
     void refreshBaskingProbesDiscovery(terrariumId);
     markSettingsFormClean('enclosureBaseline');
     updateBaselineFormSaveAvailability();
@@ -371,7 +374,7 @@ export function populateEnvironmentTargetFields(targets = {}) {
   setEnvironmentTargetSource(targets.source || 'manual');
 }
 
-export function populateBaselineForm(data, revision = loadedRevision(null, data), enveloped = Boolean(data.context_epoch)) {
+export function populateBaselineForm(data, revision = loadedRevision(null, data), enveloped = Boolean(data.context_epoch), collapsedLighting = false) {
   clearBaselineValidationError();
   bindBaselineValidation();
   const bioactive = document.getElementById('baseline-bioactive');
@@ -436,7 +439,7 @@ export function populateBaselineForm(data, revision = loadedRevision(null, data)
 
   populateInventoryGroup(data.cleanup_crew, crewFields, true);
   populateInventoryGroup(data.plants, plantFields, true);
-  populateHardwareCards(data);
+  populateHardwareCards(data, collapsedLighting);
   reapplyBaselinePanelControlState();
   const form = document.getElementById('baseline-form');
   if (form && revision) {
@@ -444,8 +447,8 @@ export function populateBaselineForm(data, revision = loadedRevision(null, data)
     delete form.dataset.markdownHold;
     delete form.dataset.markdownOnly;
     document.getElementById('baseline-markdown-notice')?.remove();
-    loadedForms.set(form, { revision, enveloped, terrarium: appState.baselineFormTerrarium,
-      saved: data, before: collectBaselineDraftForSave(data, { snapshot: true }) });
+    loadedForms.set(form, { revision, enveloped, collapsedLighting, terrarium: appState.baselineFormTerrarium,
+      saved: data, originalLegacy: legacyScheduleSnapshot(), before: collectBaselineDraftForSave(data, { snapshot: true }) });
   } else if (form) loadedForms.delete(form);
   bindSettingsRoster(appState, revision);
   syncSmartPlugSync(activeCtx);
@@ -479,31 +482,103 @@ export function parseOptionalRowPercent(value, fallback = 100) {
   return scheduleTime.parseOptionalRowPercent(value, fallback);
 }
 
+const scheduleTimings = new WeakMap();
+
+function scheduleTiming(tr) {
+  const original = scheduleTimings.get(tr);
+  const start_time = tr.querySelector('.input-start').value;
+  const end = tr.querySelector('.input-end');
+  const end_time = end.value;
+  const chart_visible = original?.chart_visible !== false;
+  if (original?.duration_minutes && !end.dataset.manualEnd && end_time === original.end_time) {
+    return { start_time, chart_visible, timing_mode: 'duration', duration_minutes: original.duration_minutes };
+  }
+  return { start_time, end_time, chart_visible };
+}
+
 function schedulePreviewText(tr) {
-  const start = tr.querySelector('.input-start')?.value || '';
-  const end = tr.querySelector('.input-end')?.value || '';
-  const duration = tr.querySelector('.input-duration-min')?.value || '';
+  const { start_time: start, end_time: end, duration_minutes: duration, chart_visible: visible } = scheduleTiming(tr);
   const maxIntensity = tr.querySelector('.input-max-intensity')?.value || '';
   const preview = tr.querySelector('.schedule-preview');
   if (!preview) return;
-  let text = '';
+  const chart = visible ? '24h chart' : 'Hidden on chart';
+  const maximum = maxIntensity ? ` · max ${maxIntensity}%` : '';
+  let text;
   if (!start) {
     text = 'Not shown on charts: start time required';
     preview.className = 'schedule-preview warning';
-  } else if (end) {
-    text = `24h chart: duration span ${start}-${end}${maxIntensity ? ` · max ${maxIntensity}%` : ''}`;
-    preview.className = 'schedule-preview valid';
   } else if (duration) {
-    text = `24h chart: duration span from ${start} for ${duration} min${maxIntensity ? ` · max ${maxIntensity}%` : ''}`;
+    const interval = Number.isInteger(duration) ? `${duration} min` : `${Number((duration * 60).toPrecision(12))} sec`;
+    text = `${chart}: from ${start} for ${interval}${maximum}`;
+    preview.className = 'schedule-preview valid';
+  } else if (end) {
+    text = `${chart}: duration span ${start}-${end}${maximum}`;
     preview.className = 'schedule-preview valid';
   } else {
-    text = `24h chart: instant line at ${start}${maxIntensity ? ` · max ${maxIntensity}%` : ''}`;
+    text = `${chart}: instant line at ${start}${maximum}`;
     preview.className = 'schedule-preview valid';
   }
   preview.textContent = text;
 }
 
+function labelScheduleCells(tr) {
+  const table = tr.closest('table');
+  const heading = table?.tHead?.rows[0];
+  if (!heading) return;
+  // Keep table navigation available when the narrow layout reflows the cells.
+  if (!table.hasAttribute('role')) {
+    table.setAttribute('role', 'table');
+    table.tHead.setAttribute('role', 'rowgroup');
+    heading.setAttribute('role', 'row');
+    for (const cell of heading.cells) cell.setAttribute('role', 'columnheader');
+    tr.parentElement.setAttribute('role', 'rowgroup');
+  }
+  tr.setAttribute('role', 'row');
+  [...tr.cells].forEach((cell, index) => {
+    cell.setAttribute('role', 'cell');
+    if (cell.querySelector('button')) return;
+    const text = heading.cells[index]?.textContent.trim();
+    if (!text) return;
+    const field = cell.querySelector('input');
+    if (field && !field.hasAttribute('aria-label')) field.setAttribute('aria-label', text);
+    const label = Object.assign(document.createElement('span'), { className: 'schedule-cell-label', textContent: text });
+    label.setAttribute('aria-hidden', 'true');
+    cell.prepend(label);
+  });
+}
+
 function attachSchedulePreview(tr, row) {
+  labelScheduleCells(tr);
+  const entry = scheduleEntryForForm(row);
+  const duration = entry.timing_mode === 'duration';
+  const end = tr.querySelector('.input-end');
+  const timing = { chart_visible: entry.chart_visible, end_time: end.value, duration_minutes: duration ? entry.duration_minutes : null };
+  scheduleTimings.set(tr, timing);
+  if (timing.duration_minutes) {
+    const start = tr.querySelector('.input-start');
+    // A manual End edit switches this row to clock time. Returning to a
+    // previously derived display value must not silently restore the duration.
+    const editEnd = () => {
+      if (end.value !== timing.end_time) end.dataset.manualEnd = 'true';
+    };
+    end.addEventListener('input', editEnd);
+    end.addEventListener('change', () => { editEnd(); schedulePreviewText(tr); });
+    const moveEnd = () => {
+      if (end.dataset.manualEnd || end.value !== timing.end_time) return;
+      const minutes = scheduleTime.parseClockMinutes(start.value);
+      end.value = minutes === null ? '' : scheduleTime.eventLabelForMinutes(minutes + timing.duration_minutes);
+      timing.end_time = end.value;
+    };
+    start.addEventListener('input', moveEnd);
+    start.addEventListener('change', () => { moveEnd(); schedulePreviewText(tr); });
+  }
+  if (duration && entry.end_time.length > 5) {
+    end.step = 'any';
+    end.addEventListener('change', () => {
+      if (/^\d\d:\d\d:00$/.test(end.value)) end.value = end.value.slice(0, 5);
+      schedulePreviewText(tr);
+    });
+  }
   rememberScheduleRow(tr, row);
   tr.querySelectorAll('input, select').forEach(input => input.addEventListener('input', () => schedulePreviewText(tr)));
   schedulePreviewText(tr);
@@ -540,20 +615,7 @@ function addDescRow(tableId, row = {}) {
     <td><span class="schedule-preview" aria-live="polite"></span></td>
     <td><button type="button" class="btn danger small" onclick="this.closest('tr').remove()">&times; Delete</button></td>
   `;
-  if (isFan) {
-    if (entry.id) tr.dataset.fanTimingId = entry.id;
-    tr.setAttribute('role', 'row');
-    const labels = ['Label', 'Start', 'End', 'Venting Description', 'Max %', 'Chart Preview'];
-    [...tr.cells].forEach((cell, index) => {
-      cell.setAttribute('role', 'cell');
-      if (!labels[index]) return;
-      const field = cell.querySelector('input');
-      if (field && !field.hasAttribute('aria-label')) field.setAttribute('aria-label', labels[index]);
-      const label = Object.assign(document.createElement('span'), { className: 'fan-schedule-cell-label', textContent: labels[index] });
-      label.setAttribute('aria-hidden', 'true');
-      cell.prepend(label);
-    });
-  }
+  if (isFan && entry.id) tr.dataset.fanTimingId = entry.id;
   tbody.appendChild(tr);
   attachSchedulePreview(tr, row);
 };
@@ -584,11 +646,9 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
     return scheduleRows(tableId).map(({ tr, id }) => ({
       id,
       label: tr.querySelector('.input-label').value.trim(),
-      start_time: tr.querySelector('.input-start').value,
-      end_time: tr.querySelector('.input-end').value,
+      ...scheduleTiming(tr),
       action: 'ON',
-      max_intensity_pct: parseOptionalRowPercent(tr.querySelector('.input-max-intensity')?.value),
-      chart_visible: true
+      max_intensity_pct: parseOptionalRowPercent(tr.querySelector('.input-max-intensity')?.value)
     })).filter(x => x.start_time);
   };
 
@@ -597,12 +657,10 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
     return scheduleRows(tableId).map(({ tr, id }) => ({
       ...(id ? { id } : {}),
       label: tr.querySelector('.input-label').value.trim(),
-      start_time: tr.querySelector('.input-start').value,
-      end_time: tr.querySelector('.input-end').value,
+      ...scheduleTiming(tr),
       action: 'run',
       desc: tr.querySelector('.input-desc').value.trim(),
-      max_intensity_pct: isFan ? parseOptionalRowPercent(tr.querySelector('.input-max-intensity')?.value) : null,
-      chart_visible: true
+      max_intensity_pct: isFan ? parseOptionalRowPercent(tr.querySelector('.input-max-intensity')?.value) : null
     })).filter(x => x.start_time && x.desc);
   };
 
@@ -610,12 +668,10 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
     return scheduleRows(tableId).map(({ tr, id }) => ({
       id,
       label: tr.querySelector('.input-label').value.trim(),
-      start_time: tr.querySelector('.input-start').value,
-      end_time: tr.querySelector('.input-end').value,
+      ...scheduleTiming(tr),
       action: 'run',
-      desc: tr.querySelector('.input-desc').value.trim(),
-      chart_visible: true
-    })).filter(x => x.start_time && x.end_time && x.desc);
+      desc: tr.querySelector('.input-desc').value.trim()
+    })).filter(x => x.start_time && (x.end_time || x.duration_minutes) && x.desc);
   };
 
   const parseLines = (id) => fieldValue(id).split('\n')
@@ -720,6 +776,7 @@ async function submitChanges(url, loaded, patch, ctx) {
   const body = await resp?.json().catch(() => null);
   if (resp && !resp.ok && settingsContextIsCurrent(ctx)) {
     if (resp.status < 500) loaded.uncertain = null;
+    else if (patch.hardware || patch.schedules) throw new Error(unknownSave);
     return { rejected: true, body };
   }
   const receipt = resp && savedSettings(resp, body, loaded, patch);
@@ -727,10 +784,10 @@ async function submitChanges(url, loaded, patch, ctx) {
   return receipt;
 }
 
-function publishSave({ data, revision, enveloped }, terrarium) {
+function publishSave({ data, revision, enveloped, collapsedLighting }, terrarium) {
   appState.currentBaseline = data;
   appState.baselineFormTerrarium = terrarium;
-  populateBaselineForm(data, revision, enveloped);
+  populateBaselineForm(data, revision, enveloped, collapsedLighting);
   const activeEntry = appState.terrariumsRegistry.find(t => t.id === terrarium);
   // Clear the switcher's alias when there are no active residents.
   if (activeEntry) {
@@ -760,6 +817,17 @@ export async function saveBaseline() {
   // Mark every invalid field (schedule rows first, so their richer guidance leads), then focus
   // the first and surface it in the existing toast.
   const issues = [...baselineScheduleIssues(), ...baselineFieldIssues({ draftBaseline: baselineData, currentBaseline: loaded?.saved || appState.currentBaseline })];
+  if (!isHardwareCardsModeActive(activeCtx)) {
+    for (const field of form.querySelectorAll('.input-end')) {
+      const row = field.closest('tr');
+      const timing = scheduleTiming(row);
+      const start = row.querySelector('.input-start');
+      const changed = field.dataset.manualEnd || field.value !== field.defaultValue || start.value !== start.defaultValue;
+      if (timing.end_time?.length > 5 || (changed && timing.end_time && timing.start_time === timing.end_time)) {
+        issues.push({ field, message: 'Choose a different end time in whole minutes, or restore the saved duration.' });
+      }
+    }
+  }
   if (issues.length) {
     issues.forEach(({ field, message }) => applyFieldValidity(field, message));
     announceBaselineError(issues[0].message);
@@ -772,12 +840,21 @@ export async function saveBaseline() {
     return;
   }
   const patch = baselinePatch(loaded, baselineData, initialHardwareCardsDraft());
+  const issue = prepareHardwareSave(patch, loaded);
+  if (issue) {
+    if (issue.field) {
+      applyFieldValidity(issue.field, issue.message);
+      focusBaselineField(issue.field);
+    }
+    announceBaselineError(issue.message);
+    showToast(issue.message, 'error');
+    return;
+  }
   if (!Object.keys(patch).length && !loaded.uncertain) {
     showToast('No changes to save.', 'info');
     return;
   }
   let refreshAfterStaleWrite = false;
-  let savedCurrentBaseline = false;
   beginSettingsWrite(saveTerrarium);
   syncSmartPlugSync(activeCtx);
   const saveCtx = captureSettingsContext(['terrarium']);
@@ -791,10 +868,16 @@ export async function saveBaseline() {
     const receipt = await submitChanges(url, loaded, patch, saveCtx).finally(unlock);
     if (settingsContextIsCurrent(saveCtx)) {
       if (receipt.rejected) rejectBaselineSave(receipt.body);
+      // Invalidate the old observation before painting the newly saved hours.
+      smartPlugScheduleSaved(activeCtx, saveTerrarium, patch, loaded.saved);
       publishSave(receipt, saveTerrarium);
-      savedCurrentBaseline = true;
     } else if (appState.activeTerrarium === saveTerrarium) refreshAfterStaleWrite = true;
   } catch (err) {
+    // A lost response can follow a committed write. The original patch stays
+    // on this form for reconciliation before a retry can send another write.
+    if (loadedForms.get(form) === loaded && (loaded.uncertain?.hardware || loaded.uncertain?.schedules)) {
+      smartPlugScheduleUncertain(activeCtx, saveTerrarium, loaded.uncertain, loaded.saved);
+    }
     if (settingsContextIsCurrent(saveCtx) || appState.activeTerrarium === saveTerrarium) {
       showToast(err.message, 'error');
     }
@@ -803,8 +886,7 @@ export async function saveBaseline() {
     }
   } finally {
     finishSettingsWrite(saveTerrarium);
-    if (savedCurrentBaseline) smartPlugScheduleSaved(activeCtx, saveTerrarium);
-    else syncSmartPlugSync(activeCtx);
+    syncSmartPlugSync(activeCtx);
     if (!refreshAfterStaleWrite && settingsFormsNeedReloadForTerrarium(saveTerrarium)) {
       refreshAfterStaleWrite = true;
     }

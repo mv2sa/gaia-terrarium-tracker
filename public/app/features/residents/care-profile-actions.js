@@ -1,5 +1,5 @@
 import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
-import { loadedRevision, revisionHeader } from '../settings/baseline-patch.js';
+import { loadedRevision, hasCollapsedLighting, revisionHeader } from '../settings/baseline-patch.js';
 import {
   isSettingsFormDirty, hasPendingSettingsWrite, beginSettingsWrite, finishSettingsWrite,
   captureSettingsContext, settingsContextIsCurrent, markSettingsFormClean, snapshotFormFields, lockBaselineForm, loadedBaselineForms
@@ -74,7 +74,7 @@ async function reloadProfiles(ctx, request, profileId, discardDraft) {
   if (!revision || !Array.isArray(baseline?.care_profiles) || draftChanged) throw new Error('Baseline unavailable or draft changed');
   ctx.state.currentBaseline = baseline;
   ctx.state.baselineFormTerrarium = request.terrarium;
-  ctx.actions.populateBaselineForm(baseline, revision, Object.hasOwn(body, 'outcome'));
+  ctx.actions.populateBaselineForm(baseline, revision, Object.hasOwn(body, 'outcome'), hasCollapsedLighting(response));
   markSettingsFormClean('enclosureBaseline');
   const cards = [...ctx.deps.document.querySelectorAll('#care-profiles .care-profile-card')];
   const target = cards.find(item => item.dataset.careProfileId === profileId)?.querySelector('h4') || ctx.deps.document.getElementById('btn-add-care-profile');

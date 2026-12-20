@@ -167,7 +167,7 @@ it('binds the next Settings edit to the legacy revision loaded after deleting a 
   const afterDelete = { ...original, care_profiles: [original.care_profiles[0]] };
   ctx.deps.fetch.mockResolvedValueOnce(reply({ ok: true, profile_id: 'unused' })).mockResolvedValueOnce(versioned(afterDelete, fresh));
   await run(ctx, control('unused', 'delete'));
-  expect(ctx.actions.populateBaselineForm).toHaveBeenCalledWith(afterDelete, fresh, false);
+  expect(ctx.actions.populateBaselineForm).toHaveBeenCalledWith(afterDelete, fresh, false, false);
   expect(card('unused')).toBeNull();
   document.getElementById('enc-door').value = 'Hinged';
   const next = { ...afterDelete, enclosure: { ...afterDelete.enclosure, door: 'Hinged' } };

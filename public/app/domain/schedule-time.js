@@ -9,11 +9,14 @@ function minutesToInputTime(minutes) {
   return `${String(Math.floor(normalized / 60)).padStart(2, '0')}:${String(normalized % 60).padStart(2, '0')}`;
 }
 
-// eventLabelForMinutes shares its formatting with minutesToInputTime in
-// public/app.js (both format a minute-of-day as HH:MM); kept as a
-// separate export here to preserve the original call sites/signatures.
+// Keep sub-minute precision in a duration preview, including across midnight.
 function eventLabelForMinutes(minutes) {
-  return minutesToInputTime(minutes);
+  const ms = Math.round(minutes * 60000);
+  const time = minutesToInputTime(ms / 60000);
+  if (!time || ms % 60000 === 0) return time;
+  const seconds = ((ms % 60000) + 60000) % 60000;
+  const fraction = seconds % 1000 ? `.${String(seconds % 1000).padStart(3, '0')}` : '';
+  return `${time}:${String(Math.floor(seconds / 1000)).padStart(2, '0')}${fraction}`;
 }
 
 function parseClockParts(hourText, minuteText, suffixText) {
@@ -48,8 +51,15 @@ function parseDurationMinutes(text) {
   return amount;
 }
 
-function parseClockRange(row = {}) {
-  const text = String(row.time || '');
+function rowDuration(row) {
+  const minutes = Number(row.duration_minutes);
+  return Number.isFinite(minutes) && minutes > 0 ? minutes : parseDurationMinutes(row.duration);
+}
+
+// Duration rows can carry a whole-minute end_time for older readers. It may
+// equal the start for short pulses. Only a wall-clock range can wrap a day.
+function scheduleRange(row) {
+  const text = String(row.start_time || row.time || '');
   const matches = clockMatches(text);
   if (!matches.length) return null;
   const first = matches[0];
@@ -59,15 +69,24 @@ function parseClockRange(row = {}) {
   if (startMin === null) return null;
 
   let endMin = null;
-  if (second) {
+  const duration = rowDuration(row);
+  if (row.timing_mode === 'duration') {
+    return { startMin, endMin: duration === null ? null : startMin + duration };
+  }
+  if (row.end_time) {
+    endMin = parseClockMinutes(row.end_time);
+  } else if (second) {
     const secondSuffix = second[3] || first[3] || '';
     endMin = parseClockParts(second[1], second[2], secondSuffix);
   } else {
-    const duration = parseDurationMinutes(row.duration);
     if (duration !== null) endMin = startMin + duration;
   }
   if (endMin !== null && endMin <= startMin) endMin += 1440;
   return { startMin, endMin };
+}
+
+function parseClockRange(row = {}) {
+  return row.chart_visible === false ? null : scheduleRange(row);
 }
 
 function parseOptionalRowPercent(value, fallback = 100) {
@@ -76,19 +95,18 @@ function parseOptionalRowPercent(value, fallback = 100) {
 }
 
 function scheduleEntryForForm(row = {}) {
-  const range = parseClockRange(row);
+  const range = scheduleRange(row);
   const startTime = row.start_time || (range ? minutesToInputTime(range.startMin) : '');
-  const durationMinutes = row.duration_minutes ?? (row.duration ? parseDurationMinutes(row.duration) : '');
-  const startMinutes = parseClockMinutes(startTime);
-  const endTime = row.end_time ||
-    (range && range.endMin !== null ? minutesToInputTime(range.endMin) : '') ||
-    (startMinutes !== null && durationMinutes ? minutesToInputTime(startMinutes + Number(durationMinutes)) : '');
+  const durationMinutes = rowDuration(row) ?? '';
+  const endTime = range?.endMin != null ? eventLabelForMinutes(range.endMin) : row.end_time || '';
+  const elapsed = row.timing_mode === 'duration' || (!row.end_time && durationMinutes && !row.timing_mode);
   return {
     id: row.id || '',
     label: row.label || row.desc || '',
     start_time: startTime,
     end_time: endTime,
     duration_minutes: durationMinutes,
+    ...(elapsed ? { timing_mode: 'duration' } : {}),
     max_intensity_pct: row.max_intensity_pct ?? 100,
     action: row.action || '',
     desc: row.desc || '',

@@ -119,6 +119,7 @@ async function mockHardware(page, initial = {}) {
       }
     } else {
       expect(method).toBe('GET');
+      if (mock.holdStatus) await mock.holdStatus;
       if (mock.failStatus) return route.fulfill({ status: 503, json: { code: 'SMART_PLUG_SYNC_UNAVAILABLE' } });
     }
     return route.fulfill({ json: { available: mock.available, timezone, plugs: mock.plugs, bindings: mock.bindings } });
@@ -131,8 +132,13 @@ async function mockHardware(page, initial = {}) {
     const posted = request.postDataJSON();
     expect(posted).toEqual({ schedules: { ventilation: { timer: [mock.baseline.schedules.ventilation.timer[0], { ...fanTiming, end_time: '20:00' }] } } });
     expect(posted.schedules.ventilation.timer[1].id).toBe(fanTiming.id);
+    if (mock.saveReply === 'lost before commit') return route.abort('failed');
     mock.baseline = { ...mock.baseline, ...mergeSettingsFields(mock.baseline, posted, {}) };
-    mock.bindings = mock.bindings.map(item => ({ ...item, status: 'pending' }));
+    mock.writes = (mock.writes || 0) + 1;
+    mock.bindings = mock.bindings.map(item => ({ ...item, override: undefined, status: 'pending' }));
+    if (mock.saveReply === 'lost') return route.abort('failed');
+    if (mock.saveReply === 'unreadable') return route.fulfill({ status: 200, contentType: 'application/json', body: '{' });
+    if (mock.saveReply === 'server error') return route.fulfill({ status: 500, json: { error: 'Save unconfirmed' } });
     return route.fulfill({ headers: { 'X-Baseline-Revision': contextEpoch(mock.baseline) },
       json: { ok: true, baseline: mock.baseline, baseline_markdown_status: 'current' } });
   });
@@ -175,6 +181,118 @@ const setup = page => page.locator('#smart-plug-sync-section');
 const fans = page => page.locator('#settings-fans-section');
 const fanStatus = page => page.locator('#smart-plug-fan-section [data-plug-status]');
 const experiment = page => page.getByRole('switch', { name: 'Smart Plug Sync', exact: true });
+
+test('Saved hours lose previous verification immediately and a failed check requires fresh status', async ({ page }) => {
+  const { mock, calls } = await mockHardware(page, { enabled: true, plugs: [plug], bindings: [binding] });
+  await page.goto(fansUrl);
+  await expect(fanStatus(page)).toContainText('Synced');
+  const before = calls.length;
+  await fans(page).getByLabel('End', { exact: true }).last().fill('20:00');
+  mock.failStatus = true;
+  const check = Promise.withResolvers();
+  mock.holdStatus = check.promise;
+  try {
+    await page.locator('#btn-save-baseline').click();
+    await expect(fans(page).locator('[data-plug-hours]')).toContainText('17:30–20:00');
+    await expect(fanStatus(page)).toContainText('Pending');
+    await expect(fanStatus(page)).not.toContainText('Synced');
+  } finally { check.resolve(); }
+  await expect(fanStatus(page)).toContainText('Status unverified');
+  expect(calls.slice(before).filter(call => call.method === 'GET' && call.path === API)).toHaveLength(1);
+  mock.failStatus = false;
+  await fans(page).locator('[data-plug-retry]').click();
+  await expect(fanStatus(page)).toContainText('Pending');
+});
+
+for (const output of [true, false]) {
+  test(`A lost save before commit keeps the original ${output ? 'On' : 'Off'} override visible but unverified`, async ({ page }) => {
+    const active = { ...binding, output, override: { id: 'temporary', output, state: 'active',
+      hardwareTimerExpected: true, expiresAtMs: Date.now() + 900000 } };
+    const { mock, calls } = await mockHardware(page, { enabled: true, plugs: [plug], bindings: [active], saveReply: 'lost before commit' });
+    await page.goto(fansUrl);
+    const panel = page.locator('#smart-plug-fan-section');
+    const override = panel.locator('[data-plug-override]');
+    await expect(override).toContainText(output ? 'Plug auto-off verified' : 'Plug auto-resume verified');
+    await fans(page).getByLabel('End', { exact: true }).last().fill('20:00');
+    await page.locator('#btn-save-baseline').click();
+    await expect(panel).toContainText('Save status unknown');
+    const check = async () => {
+      await expect(override).toBeVisible();
+      await expect(override).toContainText(output ? /override.*On.*unverified/i : /override.*Off.*unverified/i);
+      await expect(override.locator('[data-plug-override-countdown], [data-plug-override-start]')).toHaveCount(0);
+      await expect(panel).not.toContainText(/auto-off verified|auto-resume verified|active on plug|Synced/);
+    };
+    await check();
+    mock.bindings = [{ ...active, override: { ...active.override, overdue: !output } }];
+    const response = page.waitForResponse(res => new URL(res.url()).pathname === API);
+    await panel.locator('[data-plug-retry]').dispatchEvent('click');
+    await response;
+    await expect(panel.locator('[data-plug-retry]')).toHaveAttribute('aria-disabled', 'false');
+    await check();
+    expect(mock.baseline.schedules.ventilation.timer[1].end_time).toBe('19:45');
+    expect(calls.filter(call => call.method !== 'GET')).toEqual([]);
+  });
+}
+
+for (const saveReply of ['lost', 'unreadable', 'server error']) {
+  test(`Uncertain schedule after a committed save (${saveReply}) retires previous verification until reconciled`, async ({ page }) => {
+    const sample = (sampledAtMs, output) => ({ ...plug, telemetry: { output, sampledAtMs, errors: [] },
+      health: { reachability: 'reachable', lastCheckedMs: sampledAtMs, lastSeenMs: sampledAtMs } });
+    const observed = Date.now();
+    const active = { ...binding, output: true, override: { id: 'temporary', output: true, state: 'active',
+      hardwareTimerExpected: true, expiresAtMs: Date.now() + 900000 } };
+    const { mock, calls } = await mockHardware(page, { enabled: true, plugs: [sample(observed, true)], bindings: [active], saveReply });
+    await page.goto(fansUrl);
+    const panel = page.locator('#smart-plug-fan-section');
+    await expect(panel).toContainText('Plug auto-off verified');
+    const old = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const sent = Promise.withResolvers();
+    await page.route(url => url.pathname === API, async route => {
+      started.resolve();
+      await old.promise;
+      try { await route.fulfill({ json: { available: true, timezone, plugs: [sample(observed, true)], bindings: [active] } }); }
+      finally { sent.resolve(); }
+    }, { times: 1 });
+    // Start a refresh before the POST. Its cached observation may arrive after
+    // the server has accepted the new hours and cancelled the override.
+    await panel.locator('[data-plug-retry]').dispatchEvent('click');
+    await started.promise;
+    try {
+      await fans(page).getByLabel('End', { exact: true }).last().fill('20:00');
+      await page.locator('#btn-save-baseline').click();
+      await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+      await expect(page.locator('#settings-dirty-status')).toBeVisible();
+      expect(mock.writes).toBe(1);
+      await expect(fanStatus(page)).toContainText(/unverified|unknown/i);
+    } finally { old.resolve(); }
+    await sent.promise;
+    await expect(panel).not.toContainText(/auto-off verified|do not change the plug|active on plug|Synced/);
+    await expect(fans(page).getByLabel('End', { exact: true }).last()).toHaveValue('20:00');
+    await page.locator('#btn-save-baseline').click();
+    await expect(page.locator('#settings-dirty-status')).toBeHidden();
+    await expect(panel.locator('[data-plug-hours]')).toContainText('17:30–20:00');
+    await expect(fanStatus(page)).toContainText('Pending');
+    mock.plugs = [sample(observed + 1000, false)];
+    mock.bindings = [{ ...binding, output: false }];
+    await panel.locator('[data-plug-retry]').dispatchEvent('click');
+    await expect(fanStatus(page)).toContainText('Synced');
+    await expect(panel).not.toContainText('Plug auto-off verified');
+    expect(mock.writes).toBe(1);
+    expect(calls.filter(call => call.method !== 'GET')).toHaveLength(0);
+  });
+}
+
+test('Returning to Settings after a tab change requires fresh plug status', async ({ page }) => {
+  const { mock } = await mockHardware(page, { enabled: true, plugs: [plug], bindings: [{ ...binding, status: 'pending' }] });
+  await page.goto(fansUrl);
+  await expect(fanStatus(page)).toContainText('Pending');
+  await page.locator('[data-tab="tab-overview"]').click();
+  await expect(page.locator('#tab-settings')).toBeHidden();
+  mock.bindings = [binding];
+  await page.locator('[data-tab="tab-settings"]').click();
+  await expect(fanStatus(page)).toContainText('Synced');
+});
 
 test('Owner registers, explicitly arms one saved timing, edits it, and requests a retained stop', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 });

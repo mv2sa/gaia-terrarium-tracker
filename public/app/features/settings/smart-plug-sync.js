@@ -1,10 +1,11 @@
 import { experimentalFeatureEnabled, experimentalIdentityKey } from '../../core/experimental-access.js';
 import { bindLiveValidityClearing, clearFieldValidity, validateFieldGroup } from '../../core/form-validation.js';
-import { isHardwareTargetKey, cardIdFromHardwareTarget } from '../../domain/hardware-cards.js';
+import { isHardwareTargetKey, cardIdFromHardwareTarget, hardwareTargetKey } from '../../domain/hardware-cards.js';
+import { loadedBaselineForms } from './state.js';
 import {
   SUPPORTED_MODEL, MAX_REGISTERED_PLUGS, STOP_NOW, TARGETS, conflictKey,
   clearPlugSyncView, scheduleInfo, hardwareCardInfo, localBindings,
-  paintPlugSync, plugDisplayLabel, restoreInventoryFocus
+  paintPlugSync, plugDisplayLabel, restoreInventoryFocus, matchingBaseline, matchingPanel, statusKey
 } from './smart-plug-sync-view.js';
 import {
   maxOverrideDurationSec, overrideConfirmCopy, updateVisibleOverrideCountdowns
@@ -126,7 +127,7 @@ function visibleScope(model, admitted = hasAdmission(model)) {
     return visible(parent) && !parent.classList.contains('collapsed');
   });
   const surface = visible(el.setup) ? 'setup' : (hwVisible || legacyVisible) ? 'schedules' : null;
-  if (!surface) return null;
+  if (!surface || (surface === 'schedules' && !matchingBaseline(model, terrarium))) return null;
   return { surface, terrarium, key: JSON.stringify([surface, terrarium, ctx.state.evidenceEpoch, experimentalIdentityKey(ctx)]) };
 }
 
@@ -162,6 +163,10 @@ function cancelRequest(model) {
   const request = model.request;
   model.request = null;
   if (request) {
+    if (request.meta?.target) {
+      const prior = model.observations.get(conflictKey(request.scope.terrarium, request.meta.target));
+      if (prior) prior.awaiting = true;
+    }
     model.win.clearTimeout(request.timeout);
     request.controller.abort();
   }
@@ -171,9 +176,11 @@ function resetScope(model, scope) {
   clearTimer(model);
   clearCountdown(model);
   cancelRequest(model);
-  Object.assign(model, { scope, snapshot: null, busy: false, dialog: null, stale: false, error: '',
+  const identity = experimentalIdentityKey(model.ctx);
+  if (model.identity !== identity) model.observations.clear();
+  Object.assign(model, { scope, identity, snapshot: null, busy: false, dialog: null, stale: false, error: '',
     registerError: false, registerStatus: '', inventoryError: false, inventoryStatus: '', removedPlugId: null,
-    scheduleChecking: false, refreshAfterWrite: false });
+    scheduleChecking: new Set(), failedTargets: new Map(), globalFailure: '', refreshAfterWrite: false });
   model.el.register.querySelectorAll('input').forEach(clearFieldValidity);
   model.armNotices.clear();
   model.overrideErrors.clear();
@@ -232,6 +239,7 @@ function fail(model, kind, status, code, scope, meta, extra = null) {
     if (refusal) { model.registerStatus = refusal; return; }
     model.stale = true;
     model.registerStatus = status === 403 && code === 'SMART_PLUG_SYNC_FORBIDDEN' ? REGISTER_FORBIDDEN : REGISTER_FAILURE;
+    model.globalFailure = model.registerStatus;
     return;
   }
   if (kind === 'remove') {
@@ -240,6 +248,7 @@ function fail(model, kind, status, code, scope, meta, extra = null) {
     model.stale = true;
     model.inventoryStatus = status === 409 && code === 'SMART_PLUG_SYNC_ACTIVE' ? REMOVE_ACTIVE
       : status === 404 && code === 'SMART_PLUG_SYNC_NOT_FOUND' ? REMOVE_NOT_FOUND : REMOVE_FAILURE;
+    model.globalFailure = model.inventoryStatus;
     return;
   }
   model.stale = true;
@@ -247,6 +256,17 @@ function fail(model, kind, status, code, scope, meta, extra = null) {
     read: READ_FAILURE, arm: ARM_FAILURE, stop: STOP_FAILURE, steady: STEADY_FAILURE,
     overrideStart: OVERRIDE_FAILURE, overrideCancel: OVERRIDE_CANCEL_FAILURE
   }[kind] || READ_FAILURE;
+  if (meta?.target) {
+    const key = conflictKey(scope.terrarium, meta.target);
+    model.failedTargets.set(key, model.error);
+    const prior = model.observations.get(key);
+    if (prior) prior.awaiting = true;
+  } else {
+    model.globalFailure = model.error;
+    for (const binding of model.snapshot?.bindings || []) {
+      if (binding.kind === 'steady') model.observations.get(conflictKey(binding.terrariumId, binding.target)).awaiting = true;
+    }
+  }
 }
 
 function finish(model, slot) {
@@ -267,11 +287,51 @@ function finish(model, slot) {
   }
 }
 
+// Status responses include cached readings. Compare only server sample times,
+// never the browser's clock. A sibling mutation is not a readback for this plug.
+function recordObservations(model, kind, snapshot) {
+  const next = new Map();
+  for (const binding of snapshot.bindings) {
+    const { id, plugId, terrariumId, target, output, desiredOutput, override, status } = binding;
+    const key = conflictKey(terrariumId, target);
+    const prior = model.observations.get(key);
+    const observation = prior?.id === id && prior.plugId === plugId ? prior : { id, plugId, sample: 0 };
+    const { telemetry, health } = snapshot.plugs.find(plug => plug.id === plugId);
+    const sampled = telemetry?.sampledAtMs;
+    const verified = status === 'synced' && typeof output === 'boolean' &&
+      (override ? override.state === 'active' && !override.overdue && output === override.output
+        : binding.kind !== 'steady' || output === desiredOutput);
+    const healthy = snapshot.available && Number.isFinite(sampled) && sampled > 0 && health?.reachability === 'reachable' &&
+      !health.consecutiveFailures && !health.hasElectricalFault && !telemetry.errors.length && telemetry.output === output &&
+      (health.lastCheckedMs == null || health.lastCheckedMs === sampled) && (health.lastSeenMs == null || health.lastSeenMs === sampled);
+    const conflicting = status === 'synced' && (health || telemetry || observation.sample) &&
+      (!healthy || sampled < observation.sample || (sampled === observation.sample && !override &&
+        typeof observation.last === 'boolean' && observation.last !== output));
+    if (model.uncertainSchedules.has(key) || (binding.kind === 'steady' && (status === 'pending' || conflicting))) observation.awaiting = true;
+    else if (kind === 'read' && verified && healthy && sampled > observation.sample) observation.awaiting = false;
+    if (verified && !observation.awaiting && !override && binding.kind === 'steady') observation.last = output;
+    if (Number.isFinite(sampled)) observation.sample = Math.max(observation.sample, sampled);
+    next.set(key, observation);
+  }
+  model.observations = next;
+  for (const key of model.failedTargets.keys()) {
+    if (!next.get(key)?.awaiting) model.failedTargets.delete(key);
+  }
+}
+
 function accept(model, kind, snapshot, meta) {
+  if (kind === 'steady' && !snapshot.bindings.some(binding => binding.id === meta.bindingId &&
+      binding.terrariumId === model.scope.terrarium && binding.target === meta.target &&
+      binding.kind === 'steady' && binding.desiredOutput === meta.output)) {
+    fail(model, kind, undefined, undefined, model.scope, meta);
+    return;
+  }
+  recordObservations(model, kind, snapshot);
   model.snapshot = snapshot;
   model.stale = false;
+  model.globalFailure = '';
   model.error = '';
-  if (kind === 'read') model.scheduleChecking = false;
+  if (kind === 'read') model.scheduleChecking.clear();
   if (kind === 'overrideStart' || kind === 'overrideCancel') model.overrideErrors.delete(meta?.target);
   if (kind === 'remove') {
     model.inventoryStatus = 'Plug removed.';
@@ -428,9 +488,27 @@ function bindingPath(scope) {
   return `${API}/binding?${new URLSearchParams({ terrarium: scope.terrarium })}`;
 }
 
+// Keep the rendered owner and original nodes across confirmation. A newly
+// hydrated row can have exactly the same IDs and values as the old one.
+function scheduleGuard(model, control, target) {
+  const panel = control.closest('section[data-plug-target]');
+  const owner = model.panelOwners.get(panel);
+  const legacy = TARGETS.find(item => item.key === target);
+  const container = () => legacy ? model.doc.getElementById(legacy.tableId) : panel?.closest('[data-hw-card]');
+  const rows = () => Array.from(container()?.querySelectorAll(legacy ? 'tbody tr' : '[data-hw-timer-row], [data-hw-trigger-row]') || []);
+  const original = rows();
+  return () => {
+    if (!owner || !current(model, owner.scope) || owner.baseline !== model.ctx.state.currentBaseline ||
+        !matchingPanel(model, panel, target) || !panel.contains(control) || control.closest('[hidden]')) return false;
+    const binding = localBindings(model).find(item => item.target === target);
+    const latest = rows();
+    return owner.bindingId === binding?.id && original.length === latest.length && original.every((row, i) => row === latest[i]);
+  };
+}
+
 function stop(model, target, bindingId) {
   const scope = model.scope;
-  const binding = localBindings(model).find(item => item.target === target && (!bindingId || item.id === bindingId));
+  const binding = localBindings(model).find(item => item.target === target && item.id === bindingId);
   if (!current(model, scope) || model.busy || !binding || binding.status === 'stop_pending') return;
   void request(model, 'stop', bindingPath(scope), 'DELETE', { target, bindingId: binding.id }, { target, bindingId: binding.id });
 }
@@ -455,7 +533,8 @@ async function startOverride(model, button) {
   const bindingId = button.dataset.plugBindingId;
   const hardwareType = button.dataset.plugHardwareType || null;
   const binding = localBindings(model).find(item => item.target === target && item.id === bindingId);
-  if (!panel || !binding || binding.status === 'stop_pending' || binding.status === 'attention') return;
+  const eligible = scheduleGuard(model, button, target);
+  if (!eligible() || !binding || statusKey(model, binding) !== 'synced' || binding.override) return;
   const output = panel.querySelector('[data-plug-override-action]')?.value === 'true';
   const durChoice = panel.querySelector('[data-plug-override-duration]')?.value || '';
   const rawSec = durChoice === 'custom'
@@ -480,10 +559,15 @@ async function startOverride(model, button) {
     durationSec: rawSec, expiresAtMs: Date.now() + rawSec * 1000, timezone: model.snapshot?.timezone || null
   });
   const approved = await confirm(copy).catch(() => false);
-  if (model.dialog !== dialog || !current(model, scope)) return;
+  if (model.dialog !== dialog) return;
   model.dialog = null;
   model.busy = false;
-  if (approved) {
+  if (!current(model, scope)) return syncSmartPlugSync(model.ctx);
+  const latest = localBindings(model).find(item => item.target === target && item.id === bindingId);
+  const device = model.snapshot?.plugs.find(item => item.id === binding.plugId);
+  if (approved && eligible() && !model.stale && latest?.plugId === binding.plugId && latest.kind === binding.kind &&
+      latest.desiredOutput === binding.desiredOutput && statusKey(model, latest) === 'synced' && !latest.override &&
+      !(output && (device?.health?.hasElectricalFault || device?.telemetry?.errors.length))) {
     void request(model, 'overrideStart', overridePath(scope), 'POST',
       { target, bindingId: binding.id, output, durationSec: rawSec }, { target, bindingId: binding.id });
   } else {
@@ -497,7 +581,8 @@ function cancelOverride(model, button) {
   const target = button.dataset.plugTarget;
   const bindingId = button.dataset.plugBindingId;
   const overrideId = button.dataset.plugOverrideId;
-  if (!current(model, scope) || model.busy || !target || !bindingId || !overrideId) return;
+  const binding = localBindings(model).find(item => item.target === target && item.id === bindingId);
+  if (model.busy || !overrideId || binding?.override?.id !== overrideId || !scheduleGuard(model, button, target)()) return;
   void request(model, 'overrideCancel', overridePath(scope), 'DELETE',
     { target, bindingId, overrideId }, { target, bindingId });
 }
@@ -512,8 +597,8 @@ async function openAuditForPlug(model, plugId) {
 function setSteadyOutput(model, target, output) {
   const scope = model.scope;
   const binding = localBindings(model).find(item => item.target === target && item.kind === 'steady');
-  if (!current(model, scope) || model.busy || model.stale || !binding || binding.status === 'stop_pending' || binding.status === 'attention') return;
-  void request(model, 'steady', bindingPath(scope), 'PATCH', { target, bindingId: binding.id, output: Boolean(output) }, { target, bindingId: binding.id });
+  if (!current(model, scope) || model.busy || model.stale || !binding || statusKey(model, binding) !== 'synced' || binding.override) return;
+  void request(model, 'steady', bindingPath(scope), 'PATCH', { target, bindingId: binding.id, output }, { target, bindingId: binding.id, output });
 }
 
 function armCandidate(model, key, plugId) {
@@ -521,6 +606,7 @@ function armCandidate(model, key, plugId) {
   const legacyTarget = cardId ? null : TARGETS.find(item => item.key === key);
   if ((!legacyTarget && !cardId) || model.stale || !model.snapshot?.available
     || model.snapshot.bindings.some(binding => binding.plugId === plugId || (binding.terrariumId === model.scope.terrarium && binding.target === key))
+    || model.uncertainSchedules.has(conflictKey(model.scope.terrarium, key))
     || model.armConflicts.has(conflictKey(model.scope.terrarium, key)) || model.ctx.deps?.hasPendingSettingsWrite?.(model.scope.terrarium)) return null;
   const plug = model.snapshot.plugs.find(item => item.id === plugId);
   if (!plug) return null;
@@ -536,7 +622,7 @@ function armCandidate(model, key, plugId) {
   };
 }
 
-async function arm(model, target, plugId) {
+async function arm(model, target, plugId, eligible) {
   const scope = model.scope;
   const confirm = model.ctx.deps?.showConfirmDialog;
   if (!current(model, scope) || scope.surface !== 'schedules' || model.busy || !confirm) return;
@@ -560,9 +646,10 @@ async function arm(model, target, plugId) {
     title: 'Link a dedicated test bulb?', confirmLabel: 'Link bench plug', message,
     acknowledge: { label: 'Only a dedicated test bulb is connected, physically separate from any enclosure.' }
   }).catch(() => false);
-  if (model.dialog !== dialog || !current(model, scope)) return;
+  if (model.dialog !== dialog) return;
   model.dialog = null; model.busy = false;
-  const stillEligible = armCandidate(model, target, plugId);
+  if (!current(model, scope)) return syncSmartPlugSync(model.ctx);
+  const stillEligible = eligible() && armCandidate(model, target, plugId);
   if (approved && stillEligible && JSON.stringify(stillEligible) === JSON.stringify(candidate)) {
     const payload = { target, plugId, bulbOnly: true };
     if (candidate.kind === 'steady') payload.expectedSteady = candidate.expectedSteady;
@@ -575,13 +662,15 @@ async function arm(model, target, plugId) {
 function toggleTiming(model, control) {
   const panel = control.closest('section[data-plug-target]');
   const target = panel.dataset.plugTarget;
+  const eligible = scheduleGuard(model, control, target);
   const link = control.checked;
-  control.checked = localBindings(model).some(binding => binding.target === target);
-  if (control.getAttribute('aria-disabled') === 'true' || link === control.checked || !current(model, model.scope)) return;
-  if (!link) { stop(model, target); return; }
+  const binding = localBindings(model).find(item => item.target === target);
+  control.checked = Boolean(binding);
+  if (control.getAttribute('aria-disabled') === 'true' || link === control.checked || !eligible()) return;
+  if (!link) { stop(model, target, binding.id); return; }
   const select = panel.querySelector('[data-plug-choice]');
   if (!select.value) select.focus();
-  else void arm(model, target, select.value);
+  else void arm(model, target, select.value, eligible);
 }
 
 function toggleSteady(model, control) {
@@ -590,7 +679,7 @@ function toggleSteady(model, control) {
   const nextOutput = control.checked;
   const binding = localBindings(model).find(item => item.target === target && item.kind === 'steady');
   control.checked = Boolean(binding?.desiredOutput);
-  if (control.getAttribute('aria-disabled') === 'true' || !binding || nextOutput === control.checked || !current(model, model.scope)) return;
+  if (control.getAttribute('aria-disabled') === 'true' || !binding || nextOutput === control.checked || !scheduleGuard(model, control, target)()) return;
   setSteadyOutput(model, target, nextOutput);
 }
 
@@ -599,28 +688,81 @@ export function syncSmartPlugSync(ctx) {
   if (!model) return;
   const admitted = hasAdmission(model);
   model.el.setup.hidden = !admitted;
-  TARGETS.forEach(target => { const panel = model.doc.getElementById(target.sectionId); if (panel) panel.hidden = !admitted; });
-  model.doc.querySelectorAll('section[data-hw-plug-panel]').forEach(panel => { panel.hidden = !admitted; });
   const scope = visibleScope(model, admitted);
+  const resumed = [];
+  const loaded = loadedBaselineForms.get(model.doc.getElementById('baseline-form'));
+  if (loaded && !loaded.uncertain && loaded.saved === ctx.state.currentBaseline && matchingBaseline(model, loaded.terrarium)) {
+    for (const [key, held] of model.uncertainSchedules) {
+      if (held.terrarium !== loaded.terrarium || held.original.has(loaded)) continue;
+      model.uncertainSchedules.delete(key);
+      resumed.push(key);
+    }
+  }
   if (model.scope?.key !== scope?.key) {
     resetScope(model, scope);
     if (scope) void readStatus(model);
+  } else if (scope && resumed.length) {
+    resumed.forEach(key => model.scheduleChecking.add(key));
+    refreshSavedStatus(model);
   }
   paintPlugSync(model);
 }
 
-export function smartPlugScheduleSaved(ctx, terrarium) {
+function changedTargets(terrarium, patch, previous) {
+  const keys = new Set(Object.keys(patch.schedules || {}).map(target => conflictKey(terrarium, target)));
+  if (patch.hardware) {
+    const before = new Map(previous?.hardware?.map(card => [card.id, card]));
+    const after = new Map(patch.hardware.map(card => [card.id, card]));
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+      if (JSON.stringify(before.get(id)) !== JSON.stringify(after.get(id))) keys.add(conflictKey(terrarium, hardwareTargetKey(id)));
+    }
+  }
+  return keys;
+}
+
+// A lost save receipt can mean the server already changed the plug's intent.
+// Keep the hold across tab and surface changes until a new baseline is bound.
+export function smartPlugScheduleUncertain(ctx, terrarium, patch, previous) {
+  const model = controllers.get(ctx);
+  if (!model || !patch) return;
+  const keys = changedTargets(terrarium, patch, previous);
+  if (!keys.size) return;
+  const form = loadedBaselineForms.get(model.doc.getElementById('baseline-form'));
+  // Remember the editor generation without retaining another enclosure's baseline.
+  const held = { terrarium, original: new WeakSet(form ? [form] : []) };
+  for (const key of keys) {
+    model.uncertainSchedules.set(key, held);
+    const prior = model.observations.get(key);
+    if (prior) prior.awaiting = true;
+  }
+  if (model.request?.kind === 'read') {
+    cancelRequest(model);
+    if (!model.snapshot) void readStatus(model);
+  }
+  paintPlugSync(model);
+  poll(model);
+}
+
+export function smartPlugScheduleSaved(ctx, terrarium, patch, previous) {
   syncSmartPlugSync(ctx);
   const model = controllers.get(ctx);
   if (!model || model.scope?.terrarium !== terrarium || !current(model, model.scope)) return;
   if (!localBindings(model).length && model.request?.kind !== 'arm' && model.request?.kind !== 'read') return;
-  model.scheduleChecking = true;
+  const keys = patch ? changedTargets(terrarium, patch, previous) : localBindings(model).map(b => conflictKey(terrarium, b.target));
+  if (patch && !keys.size) return;
+  for (const key of keys) model.scheduleChecking.add(key);
+  // A confirmed retry publishes its replacement form immediately after this
+  // hook. Let that publication start the read, not the old form's callback.
+  if (![...keys].some(key => model.uncertainSchedules.has(key))) refreshSavedStatus(model);
+  paintPlugSync(model);
+}
+
+function refreshSavedStatus(model) {
   if (model.busy) model.refreshAfterWrite = true;
   else {
     cancelRequest(model);
     void readStatus(model);
   }
-  paintPlugSync(model);
 }
 
 function elements(doc) {
@@ -646,7 +788,8 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
   const win = ctx.deps?.window || globalThis.window;
   const model = {
     ctx, doc, win, el,
-    choiceKeys: new WeakMap(), armConflicts: new Set(), armNotices: new Map(),
+    observations: new Map(), uncertainSchedules: new Map(),
+    choiceKeys: new WeakMap(), panelOwners: new WeakMap(), armConflicts: new Set(), armNotices: new Map(),
     overrideErrors: new Map(), assignmentItems: new Map()
   };
   model.audit = createSmartPlugAuditController({ doc, win, ctx, getPlugs: () => model.snapshot?.plugs || [] });
@@ -672,7 +815,7 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
     return false;
   };
   const observer = new win.MutationObserver(records => {
-    if (records.some(({ target }) => target === el.pane || target.matches('#baseline-form, .settings-subpage-panel, .settings-section-content, #settings-environmental-hardware-section, #hardware-cards-list, #settings-lighting-section, #settings-water-cycles-section, #settings-fans-section, .schedule-table > tbody'))) sync();
+    if (records.some(({ target }) => target === el.pane || target.matches('#baseline-form, .settings-subpage-panel, .settings-section-content, #settings-environmental-hardware-section, #hardware-cards-list, #settings-lighting-section, #settings-water-cycles-section, #settings-fans-section, .schedule-table > tbody, [data-hw-triggers-body]'))) sync();
   });
   observer.observe(el.pane, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] });
   on(win, 'pagehide', () => { model.pageHidden = true; sync(); });
@@ -716,7 +859,10 @@ export function initializeSmartPlugSync(ctx, { signal } = {}) {
   on(el.setupRetry, 'click', refresh);
   on(el.assignmentList, 'click', event => {
     const button = event.target.closest('[data-plug-stop]');
-    if (button && button.getAttribute('aria-disabled') !== 'true') stop(model, button.dataset.plugTarget, button.dataset.plugBindingId);
+    if (button && model.scope?.surface === 'setup' && !button.closest('[hidden]') && button.getAttribute('aria-disabled') !== 'true' &&
+        model.assignmentItems.get(button.dataset.plugBindingId) === button.closest('[data-plug-assignment-id]')) {
+      stop(model, button.dataset.plugTarget, button.dataset.plugBindingId);
+    }
   });
   on(el.list, 'click', event => {
     const probe = event.target.closest('[data-plug-probe]');
