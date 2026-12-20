@@ -22,7 +22,7 @@ import {
 } from '../../public/app/domain/hardware-cards.js';
 import { lightingWindowMinutes, isDayBucket } from '../../public/app/domain/target-bands.js';
 import { buildScheduleOverlayEventsFromPayload } from '../../public/app/features/environmental-event-overlays.js';
-import { init as initSettingsState, isSettingsFormDirty, markSettingsFormClean } from '../../public/app/features/settings/state.js';
+import { init as initSettingsState, isSettingsFormDirty, loadedBaselineForms, markSettingsFormClean } from '../../public/app/features/settings/state.js';
 import {
   initHardwareCards,
   bindHardwareCards,
@@ -272,6 +272,34 @@ describe('hardware-cards UI, icon picker keyboard/ARIA, dirty state, and Smart P
     markSettingsFormClean('enclosureBaseline');
     return { ctx, confirmMock, fetchMock };
   }
+
+  it.each(['enclosure', 'account', 'revision', 'replacement', 'feature'])('retires a manual setup confirmation on %s change', async change => {
+    const baseline = { schedules: { mist_king: [{ time: '9am', duration: '20 seconds', desc: 'Mist' }] } };
+    const { ctx, confirmMock, fetchMock } = mountDom({ baseline });
+    const form = document.getElementById('baseline-form');
+    const loaded = { terrarium: 'cloud', saved: baseline, revision: 'a'.repeat(64) };
+    loadedBaselineForms.set(form, loaded);
+    syncHardwareCardsSurface(ctx);
+    const start = document.getElementById('hardware-cards-start-empty');
+    const decision = Promise.withResolvers();
+    confirmMock.mockReturnValueOnce(decision.promise);
+    expect(start.hidden).toBe(false);
+    start.click();
+    start.click();
+    expect(confirmMock).toHaveBeenCalledOnce();
+    if (change === 'enclosure') ctx.state.activeTerrarium = 'fern';
+    if (change === 'account') ctx.state.auth.userId = 'new-owner';
+    if (change === 'revision') loaded.revision = 'b'.repeat(64);
+    if (change === 'replacement') loadedBaselineForms.set(form, { ...loaded });
+    if (change === 'feature') ctx.state.experimentalFeatures.features.hardware_cards = false;
+    decision.resolve(true);
+    await decision.promise;
+    await Promise.resolve();
+    expect(document.getElementById('btn-add-hardware-card').disabled).toBe(true);
+    expect(document.getElementById('hardware-cards-review').hidden).toBe(true);
+    expect(document.querySelectorAll('[data-hw-card]')).toHaveLength(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
   it('hides legacy schedule sections when ON, supports CRUD, keyboard icon picker, validation, and dirty tracking', async () => {
     const { ctx, confirmMock } = mountDom({

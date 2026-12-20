@@ -15,6 +15,7 @@ async function setupHardwareCardsBrowser(page, { smartPlugOn = false, hardwareCa
     hardwareCardsOn,
     smartPlugOn,
     patches: [],
+    plugChanges: [],
     savedBaseline: {
       primary_resident_id: 'resident',
       resident: { id: 'resident', name: 'Fern', species: 'Abronia graminea', active: true },
@@ -51,6 +52,7 @@ async function setupHardwareCardsBrowser(page, { smartPlugOn = false, hardwareCa
   await page.route(url => url.pathname === '/api/baseline', async route => {
     const req = route.request();
     const headers = { 'X-Baseline-Revision': contextEpoch(state.savedBaseline) };
+    if (state.collapsedLighting && !state.savedBaseline.hardware) headers['X-Baseline-Hardware-Import'] = 'lighting-transitions';
     if (req.method() === 'POST') {
       expect(req.headers()['x-baseline-revision']).toBe(headers['X-Baseline-Revision']);
       const patch = req.postDataJSON();
@@ -71,6 +73,7 @@ async function setupHardwareCardsBrowser(page, { smartPlugOn = false, hardwareCa
   });
   await page.route(url => url.pathname.startsWith('/api/smart-plug-sync'), async route => {
     const req = route.request();
+    if (req.method() !== 'GET') state.plugChanges.push(req.method());
     if (req.method() === 'PATCH') {
       if (state.holdChange) await state.holdChange;
       if (state.failChange) return route.fulfill({ status: 503, json: {} });
@@ -136,6 +139,73 @@ test('No partial or zero-intensity plan can become a linkable preview', async ({
   }
   expect(state.patches).toEqual([]);
 });
+
+for (const reason of ['short pulse', 'collapsed lighting']) {
+  test(`Separate manual setup preserves originals and requires final review: ${reason}`, async ({ page }, info) => {
+    const { state } = await setupHardwareCardsBrowser(page, { smartPlugOn: reason === 'short pulse' });
+    state.collapsedLighting = reason === 'collapsed lighting';
+    if (!state.collapsedLighting) state.savedBaseline.schedules.mist_king = [pulse];
+    const original = structuredClone(state.savedBaseline.schedules);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(envUrl);
+    const section = page.locator('#settings-environmental-hardware-section');
+    const start = section.getByRole('button', { name: 'Start with empty cards' });
+    const add = section.locator('#btn-add-hardware-card');
+    const review = section.locator('#hardware-cards-reviewed');
+    const notice = section.locator('#hardware-cards-projection-notice');
+    await expect(notice).toContainText('Cannot import');
+    await expect(start).toBeVisible();
+    await start.click();
+    const dialog = page.getByRole('dialog', { name: 'Set up hardware separately?' });
+    await expect(dialog).toContainText('example-treebark');
+    await expect(dialog).toContainText('original schedules');
+    await expect(dialog).toContainText('No plugs will be linked');
+    await dialog.screenshot({ path: info.outputPath('manual-dialog.png'), animations: 'disabled' });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(start).toBeFocused();
+    await expect(add).toBeDisabled();
+    expect(await section.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await start.press('Enter');
+    await dialog.getByRole('button', { name: 'Start with empty cards' }).click();
+    await expect(add).toBeFocused();
+    await expect(notice).toContainText('Only the cards you save');
+    await expect(review).toBeHidden();
+    await expect(section.locator('[data-hw-card]')).toHaveCount(0);
+    await section.screenshot({ path: info.outputPath('manual-empty.png'), animations: 'disabled' });
+    await add.click();
+    await section.locator('#hardware-card-type-picker [data-hw-type="fan"]').click();
+    const name = section.locator('[data-hw-field="name"]');
+    await name.fill('Separate fan');
+    await expect(review).toBeVisible();
+    await expect(review).not.toBeChecked();
+    await page.locator('#btn-save-baseline').click();
+    await expect(page.locator('#baseline-validation-error')).toContainText('Review and confirm');
+    await review.check();
+    await name.fill('Reviewed fan');
+    await expect(review).not.toBeChecked();
+    expect(state.patches).toEqual([]);
+    await review.check();
+    await page.locator('#btn-save-baseline').click();
+    await expect(review).toBeHidden();
+    await expect(notice).toBeHidden();
+    expect(state.patches).toHaveLength(1);
+    expect(state.savedBaseline.hardware.map(card => card.name)).toEqual(['Reviewed fan']);
+    expect(state.savedBaseline.schedules).toEqual(original);
+    await page.reload();
+    await expect(name).toHaveValue('Reviewed fan');
+    await expect(start).toBeHidden();
+    state.hardwareCardsOn = false;
+    await page.goto(envUrl.replace('environmental-hardware', state.collapsedLighting ? 'lighting' : 'water-cycles'));
+    const originalEnd = state.collapsedLighting ? '#table-main-lights .input-end' : '#table-mist-king .input-end';
+    await expect(page.locator(originalEnd)).toHaveValue(state.collapsedLighting ? '20:00' : '23:59:30');
+    expect(state.plugChanges).toEqual([]);
+  });
+}
 
 test('A reviewed midnight schedule can be accepted without fabricating an edit', async ({ page }) => {
   const { state } = await setupHardwareCardsBrowser(page);
@@ -285,6 +355,96 @@ for (const smartPlugOn of [false, true]) {
     expect(state.savedBaseline.hardware).toEqual([{ ...saved[0], name: 'Renamed' }, ...saved.slice(1)]);
   });
 }
+
+for (const existing of [true, false]) {
+  test(`Mode changes preserve edited and added rules across reload (existing ${existing})`, async ({ page }) => {
+    const { state } = await setupHardwareCardsBrowser(page, { smartPlugOn: true });
+    state.savedBaseline.hardware = existing ? validateAndNormalizeHardwareCards([{
+      id: 'hw_11111111', type: 'fan', icon: 'fan', name: 'Bench fan', mode: 'timer_and_trigger',
+      timers: [{ id: 't_12345678', label: 'Morning', start_time: '08:00', end_time: '08:30', chart_visible: false }],
+      triggers: [{ id: 'tr_12345678', sensor_label: 'Upper', metric: 'temperature_c', direction: 'above',
+        threshold: 20, release_deadband: 1, max_duration_sec: 45, cooldown_sec: 600, max_runs_per_24h: 4, max_stale_sec: 120 }]
+    }]) : [];
+    await page.goto(envUrl);
+    const card = page.locator('[data-hw-card]');
+    const mode = card.locator('select[data-hw-field="mode"]');
+    if (!existing) {
+      await page.locator('#btn-add-hardware-card').click();
+      await page.locator('#hardware-card-type-picker [data-hw-type="fan"]').click();
+      await card.locator('[data-hw-field="name"]').fill('Bench fan');
+      await mode.selectOption('timer_and_trigger');
+    }
+    const starts = card.locator('[data-hw-timer-field="start_time"]');
+    const labels = card.locator('[data-hw-trigger-field="sensor_label"]');
+    const priority = card.locator('[data-hw-field="trigger_precedence"]');
+    await starts.first().fill('07:00');
+    await labels.first().fill('Canopy');
+    await priority.selectOption('timer_plus_override');
+    await card.locator('[data-hw-action="add-timer"]').click();
+    await card.locator('[data-hw-action="add-trigger"]').click();
+    await starts.last().fill('21:00');
+    await labels.last().fill('Floor');
+    await mode.selectOption('always_on');
+    await page.locator('#btn-save-baseline').click();
+    await expect(page.locator('#settings-dirty-status')).toBeHidden();
+    expect(state.patches).toHaveLength(1);
+    const saved = state.savedBaseline.hardware[0];
+    expect(saved.timers.map(t => t.start_time)).toEqual(['07:00', '21:00']);
+    expect(saved.triggers.map(rule => rule.sensor_label)).toEqual(['Canopy', 'Floor']);
+    expect(saved.trigger_precedence).toBe('timer_plus_override');
+    await page.reload();
+    await expect(mode).toHaveValue('always_on');
+    await mode.selectOption('timer_and_trigger');
+    await expect(starts.first()).toHaveValue('07:00');
+    await expect(starts.last()).toHaveValue('21:00');
+    await expect(labels.first()).toHaveValue('Canopy');
+    await expect(labels.last()).toHaveValue('Floor');
+    await expect(priority).toHaveValue('timer_plus_override');
+  });
+}
+
+test('incomplete inactive rows stay editable, and a hidden feature cannot commit them', async ({ page }) => {
+  const { state } = await setupHardwareCardsBrowser(page, { smartPlugOn: true });
+  state.savedBaseline.hardware = [];
+  await page.goto(envUrl);
+  await page.locator('#btn-add-hardware-card').click();
+  await page.locator('#hardware-card-type-picker [data-hw-type="fan"]').click();
+  const card = page.locator('[data-hw-card]');
+  const mode = card.locator('[data-hw-field="mode"]');
+  const save = page.locator('#btn-save-baseline');
+  const message = page.locator('#baseline-validation-error');
+  await card.locator('[data-hw-field="name"]').fill('Draft fan');
+  await card.locator('[data-hw-timer-field="end_time"]').fill('');
+  await mode.selectOption('always_on');
+  await save.click();
+  await expect(message).toContainText('incomplete timer');
+  await mode.selectOption('timer_and_trigger');
+  await expect(card.locator('[data-hw-timer-field="end_time"]')).toHaveValue('');
+  await card.locator('[data-hw-timer-field="end_time"]').fill('11:00');
+  await card.locator('[data-hw-trigger-field="sensor_label"]').fill('Floor');
+  await card.locator('[data-hw-trigger-field="threshold"]').fill('');
+  await mode.selectOption('always_on');
+  await save.click();
+  await expect(message).toContainText('incomplete rule');
+  await mode.selectOption('timer_and_trigger');
+  await expect(card.locator('[data-hw-trigger-field="threshold"]')).toHaveValue('');
+  await card.locator('[data-hw-trigger-field="threshold"]').fill('0');
+  await card.locator('[data-hw-field="trigger_precedence"]').selectOption('timer_plus_override');
+  await mode.selectOption('timer');
+  state.smartPlugOn = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(mode.locator('option[value="trigger"]')).toHaveCount(0);
+  await save.click();
+  await expect(message).toContainText('Trigger edits are hidden');
+  expect(state.patches).toEqual([]);
+  state.smartPlugOn = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(mode.locator('option[value="trigger"]')).toHaveCount(1);
+  await save.click();
+  await expect(page.locator('#settings-dirty-status')).toBeHidden();
+  expect(state.savedBaseline.hardware[0]).toMatchObject({ mode: 'timer', trigger_precedence: 'timer_plus_override',
+    timers: [{ end_time: '11:00' }], triggers: [{ sensor_label: 'Floor', threshold: 0 }] });
+});
 
 test('An explicit timer removal survives a return to the original mode', async ({ page }) => {
   const { state } = await setupHardwareCardsBrowser(page);
@@ -508,6 +668,9 @@ test('A failed On request leaves the relay unknown until a new read, and a forei
   await expect(card.locator('[data-plug-steady-toggle]')).toBeHidden();
   await expect(summary).toContainText('Relay state unknown');
   Object.assign(local, { desiredOutput: true, output: true });
+  const sampledAtMs = Date.now();
+  state.plugs[0].telemetry = { output: true, errors: [], sampledAtMs };
+  state.plugs[0].health = { reachability: 'reachable', lastCheckedMs: sampledAtMs, lastSeenMs: sampledAtMs };
   await card.locator('[data-plug-retry]').click();
   await expect(summary).toContainText('Verified On');
   await expect(card.locator('[data-plug-steady-toggle]')).toBeChecked();

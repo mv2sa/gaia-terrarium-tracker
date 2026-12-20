@@ -641,6 +641,27 @@ changes before a successful readback. A further ten submitted-patch cases cover 
 stored without an explicit timing mode. Six simulated transitions check that a schedule save,
 Stop or cancellation suspends both automatic shutoff and resumption claims until fresh readback.
 
+#### Hardware review · Round 1
+
+Both reviews of [#98](https://github.com/mv2sa/gaia-terrarium-tracker/pull/98) covered the same
+revision, `a8e7e05`. Follow-up tests used only temporary records and simulated plug responses.
+
+- A committed schedule with a lost, malformed or server-error response left obsolete override
+  verification visible. The browser now retires the earlier status request, keeps the draft and
+  reconciles against the saved hours without posting twice. Each relay retains its own last
+  observation. A successful operation on another plug or a cached read cannot verify a failed change.
+- A 20-second mist appeared as 19.8 seconds. The flat baseline API, editor and saved record now
+  preserve 20 and 80 seconds across a start change, including midnight. An explicitly stored numeric
+  duration retains priority. Manual End edits stay wall-clock edits in all five schedule tables.
+- Switching modes lost new and edited timers, triggers and precedence. New and existing card tests
+  now cover mode changes, save and reload. An unchanged eligible binding may also survive a refresh
+  during override confirmation; replacement plugs, scope changes and faults still prevent dispatch.
+- The [Owner approved separate manual setup](https://github.com/mv2sa/gaia-terrarium-tracker/pull/98#issuecomment-7888449364)
+  when a complete import is impossible. Confirmation opens an empty draft for the named enclosure.
+  The keeper must review and save the new cards before card mode uses them. Browser tests cover
+  cancellation, editing after review, reload and turning the feature off. The original schedules
+  remain available and the setup sends no plug changes.
+
 ## Original audit
 
 **Start with the writes.** Gaia can acknowledge a note under the wrong resident, archive the wrong

@@ -285,7 +285,7 @@ export function hardwareCardInfo(model, cardId) {
   };
 }
 
-function statusKey(model, binding) {
+export function statusKey(model, binding) {
   if (binding.uncertain) return 'uncertain';
   if (model.request?.kind === 'stop' && model.request.meta?.bindingId === binding.id) return 'stopping';
   if (binding.status === 'stop_pending') return binding.status;
@@ -293,9 +293,11 @@ function statusKey(model, binding) {
   if (binding.status === 'attention' && binding.legacyBinding) return 'legacy_binding';
   if (binding.status === 'attention' && binding.featureDisabled) return 'feature_disabled';
   if (binding.overrideInterrupted) return 'override_interrupted';
-  if (model.globalFailure || model.failedTargets.has(conflictKey(binding.terrariumId, binding.target))) return 'stale';
+  const key = conflictKey(binding.terrariumId, binding.target);
+  if (model.globalFailure || model.failedTargets.has(key) || model.uncertainSchedules.has(key)) return 'stale';
   if (model.request?.meta?.bindingId === binding.id) return 'pending';
-  if (model.scheduleChecking?.has(conflictKey(binding.terrariumId, binding.target))) return 'checking';
+  if (model.scheduleChecking.has(key)) return 'checking';
+  if (binding.status === 'synced' && model.observations.get(key)?.awaiting) return 'stale';
   if (binding.status === 'synced' && binding.override?.overdue) return 'pending';
   if (binding.kind === 'steady' && binding.status === 'synced' && !binding.override &&
       (typeof binding.output !== 'boolean' || binding.output !== binding.desiredOutput)) return 'stale';
@@ -410,6 +412,17 @@ export function restoreInventoryFocus(model, plugId) {
   else focusInventoryFallback(el, remaining, 0);
 }
 
+function markHistoricalReading(container, historical) {
+  const note = container.querySelector('[data-last-reading]');
+  if (!historical) note?.remove();
+  else if (!note && !container.hidden) {
+    const label = container.ownerDocument.createElement('strong');
+    label.dataset.lastReading = '';
+    label.textContent = 'Last plug reading';
+    container.prepend(label);
+  }
+}
+
 function paintInventory(model) {
   const { el, snapshot, busy, stale } = model;
   const plugs = snapshot?.plugs || [];
@@ -499,6 +512,8 @@ function paintInventory(model) {
   plugs.forEach((plug, index) => {
     const telemetry = el.list.children[index].querySelector('[data-plug-telemetry]');
     renderPlugTelemetryBlock(telemetry, plug, { tempUnit, showDisclaimer: false });
+    const binding = bindings.find(item => item.plugId === plug.id);
+    markHistoricalReading(telemetry, binding && statusKey(model, binding) !== 'synced');
   });
   el.list.querySelectorAll('[data-plug-remove], [data-plug-probe]').forEach(button => button.setAttribute('aria-disabled', String(busy || stale)));
   if (el.inventoryTelemetryNote) {
@@ -584,10 +599,12 @@ function paintChoices(model, card, plugs, allPlugs) {
 }
 
 function targetStatus(model, targetKey, linked, info) {
+  const key = conflictKey(model.scope.terrarium, targetKey);
+  if (model.uncertainSchedules.has(key)) return 'Save status unknown. Check saved settings before relying on this schedule.';
+  if (model.failedTargets.has(key)) return model.failedTargets.get(key);
   if (model.request?.kind === 'arm' && model.request.meta?.target === targetKey) return 'Requesting a link to the saved schedule…';
   if (!linked && model.armConflicts.has(conflictKey(model.scope.terrarium, targetKey))) return 'The saved schedule changed. Reload this page to review it and confirm again.';
-  if (model.error) return model.failedTargets.get(conflictKey(model.scope.terrarium, targetKey)) ||
-    model.globalFailure || 'Refresh plug status before making changes.';
+  if (model.error) return model.globalFailure || 'Refresh plug status before making changes.';
   if (!model.snapshot) return 'Checking plug status…';
   if (!model.snapshot.available && !linked) return 'Smart plug setup is unavailable on this server. Check Setup & Hardware → Smart Plug Sync.';
   if (!model.snapshot.plugs.length && !linked) return 'Register a bench plug in Setup & Hardware → Smart Plug Sync first.';
@@ -612,8 +629,10 @@ function targetHelp(model, targetKey, linked, info, plugs) {
 function relaySummary(model, linked) {
   const state = statusKey(model, linked);
   const output = linked.output ? 'On' : 'Off';
-  const last = linked.status === 'synced' && typeof linked.output === 'boolean' && linked.output === linked.desiredOutput && !linked.override
-    ? ` Last verified: ${output}.` : '';
+  const key = conflictKey(linked.terrariumId, linked.target);
+  const prior = model.observations.get(key)?.last;
+  const last = typeof prior === 'boolean' ? ` Last verified: ${prior ? 'On' : 'Off'}.` : '';
+  if (model.uncertainSchedules.has(key)) return `Relay state unknown.${last}`;
   if (state === 'stale') return `Relay state unknown.${last} Refresh plug status.`;
   if (linked.override?.overdue) return 'Override deadline passed. Saved relay state is not yet verified.';
   if (linked.override) return 'Temporary override. The permanent setting does not show current power.';
@@ -623,7 +642,7 @@ function relaySummary(model, linked) {
     if (model.request?.kind === 'overrideStart' && model.request.meta?.bindingId === linked.id) return `Override pending.${last}`;
     const requested = model.request?.kind === 'steady' && model.request.meta?.bindingId === linked.id
       ? model.request.meta.output : linked.desiredOutput;
-    return typeof requested === 'boolean' ? `Pending: switching plug ${requested ? 'On' : 'Off'}…${last}` : 'Pending relay verification.';
+    return typeof requested === 'boolean' ? `Pending: switching plug ${requested ? 'On' : 'Off'}…${last}` : `Pending relay verification.${last}`;
   }
   return 'Relay state unknown. Check plug status before relying on this switch.';
 }
@@ -637,16 +656,20 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
   }
   panel.hidden = false;
   model.panelOwners.set(panel, { scope: model.scope, baseline: model.ctx.state.currentBaseline, bindingId: linked?.id });
+  const key = conflictKey(model.scope.terrarium, targetKey);
+  const uncertain = model.uncertainSchedules.has(key);
+  if (uncertain) info = { ...info, hours: '', armable: false };
   const plugs = model.snapshot?.available ? model.snapshot.plugs.filter(plug => !model.snapshot.bindings.some(binding => binding.plugId === plug.id)) : [];
   const find = selector => panel.querySelector(selector);
   const statusEl = find('[data-plug-target-status]');
   const statusText = targetStatus(model, targetKey, linked, info);
-  const timingChanged = !linked && model.armConflicts.has(conflictKey(model.scope.terrarium, targetKey));
+  const timingChanged = !linked && model.armConflicts.has(key);
   setText(statusEl, statusText);
-  statusEl.dataset.state = model.error || timingChanged || (statusText && statusText === model.armNotices.get(targetKey)) ? 'notice' : 'ready';
+  statusEl.dataset.state = uncertain || model.failedTargets.has(key) || model.error || timingChanged ||
+    (statusText && statusText === model.armNotices.get(targetKey)) ? 'notice' : 'ready';
   find('[data-plug-retry]').setAttribute('aria-disabled', String(Boolean(model.request) || model.busy));
   find('[data-plug-open-setup]').setAttribute('aria-disabled', String(Boolean(model.busy)));
-  find('[data-plug-retry]').hidden = !model.error && !(linked && statusKey(model, linked) === 'stale');
+  find('[data-plug-retry]').hidden = uncertain || (!model.error && !(linked && statusKey(model, linked) === 'stale'));
   find('[data-plug-open-setup]').hidden = !(!model.error && model.snapshot?.available && !linked && (!model.snapshot.plugs.length || !plugs.length));
   find('[data-plug-target-control]').hidden = !(linked || (model.snapshot && info.reason !== 'empty' && info.reason !== 'unsaved'));
   setText(find('[data-plug-target-name]'), targetLabel);
@@ -655,7 +678,7 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
   const select = paintChoices(model, panel, plugs, model.snapshot?.plugs || []);
   const needsTz = info.kind !== 'steady';
   const canArm = !linked && plugs.length > 0 && !model.stale && info.armable && info.clean && (!needsTz || Boolean(model.snapshot?.timezone))
-    && !model.armConflicts.has(conflictKey(model.scope.terrarium, targetKey)) && !model.ctx.deps?.hasPendingSettingsWrite?.(model.scope.terrarium);
+    && !model.armConflicts.has(key) && !model.ctx.deps?.hasPendingSettingsWrite?.(model.scope.terrarium);
   select.disabled = model.busy || !canArm;
   select.setAttribute('aria-label', `Registered plug for ${targetLabel}${info.hours ? `, ${info.hours}` : ''}`);
   const toggle = find('[data-plug-toggle]');
@@ -670,14 +693,14 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
       const steadyToggle = find('[data-plug-steady-toggle]');
       const steadySummary = find('[data-plug-steady-summary]');
       const disabledSteady = model.busy || model.stale || statusKey(model, linked) !== 'synced' || Boolean(linked.override);
-      steadyToggle.closest('label').hidden = typeof linked.desiredOutput !== 'boolean';
+      steadyToggle.closest('label').hidden = uncertain || typeof linked.desiredOutput !== 'boolean';
       steadyToggle.checked = linked.desiredOutput === true;
       steadyToggle.setAttribute('aria-disabled', String(disabledSteady));
       setText(steadySummary, relaySummary(model, linked));
     }
   }
   const help = find('[data-plug-help]');
-  setText(help, targetHelp(model, targetKey, linked, info, plugs));
+  setText(help, uncertain ? '' : targetHelp(model, targetKey, linked, info, plugs));
   help.hidden = !help.textContent;
   const status = find('[data-plug-status]');
   status.hidden = !linked;
@@ -701,13 +724,11 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
       const tempUnit = model.ctx?.state?.currentConfig?.temperatureUnit;
       renderPlugTelemetryBlock(telemetryEl, linkedPlug, { tempUnit, showDisclaimer: true });
       const status = statusKey(model, linked);
-      const historical = telemetryEl.querySelector('[data-last-reading]');
-      if (status === 'synced') historical?.remove();
-      else if (!historical && !telemetryEl.hidden) {
-        const note = telemetryEl.ownerDocument.createElement('strong');
-        note.dataset.lastReading = '';
-        note.textContent = 'Last plug reading';
-        telemetryEl.prepend(note);
+      markHistoricalReading(telemetryEl, status !== 'synced');
+      if (uncertain) {
+        overrideEl.hidden = true;
+        overrideEl.replaceChildren();
+        return;
       }
       // The last snapshot can still be synced while a save, stop or cancellation
       // awaits readback. Use the same pending state for the countdown and its badge.

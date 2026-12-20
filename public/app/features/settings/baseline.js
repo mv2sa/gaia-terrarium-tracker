@@ -42,7 +42,7 @@ import {
   announceBaselineError,
   focusBaselineField
 } from './baseline-validation.js';
-import { smartPlugScheduleSaved, syncSmartPlugSync } from './smart-plug-sync.js';
+import { smartPlugScheduleSaved, smartPlugScheduleUncertain, syncSmartPlugSync } from './smart-plug-sync.js';
 import {
   populateHardwareCards, collectHardwareCardsDraft, initialHardwareCardsDraft, isHardwareCardsModeActive,
   legacyScheduleSnapshot, prepareHardwareSave
@@ -507,7 +507,7 @@ function schedulePreviewText(tr) {
     text = 'Not shown on charts: start time required';
     preview.className = 'schedule-preview warning';
   } else if (duration) {
-    const interval = duration < 1 ? `${Number((duration * 60).toPrecision(12))} sec` : `${duration} min`;
+    const interval = Number.isInteger(duration) ? `${duration} min` : `${Number((duration * 60).toPrecision(12))} sec`;
     text = `${chart}: from ${start} for ${interval}${maximum}`;
     preview.className = 'schedule-preview valid';
   } else if (end) {
@@ -555,8 +555,15 @@ function attachSchedulePreview(tr, row) {
   scheduleTimings.set(tr, timing);
   if (timing.duration_minutes) {
     const start = tr.querySelector('.input-start');
+    // A manual End edit switches this row to clock time. Returning to a
+    // previously derived display value must not silently restore the duration.
+    const editEnd = () => {
+      if (end.value !== timing.end_time) timing.duration_minutes = null;
+    };
+    end.addEventListener('input', editEnd);
+    end.addEventListener('change', editEnd);
     const moveEnd = () => {
-      if (end.value !== timing.end_time) return;
+      if (!timing.duration_minutes || end.value !== timing.end_time) return;
       const minutes = scheduleTime.parseClockMinutes(start.value);
       end.value = minutes === null ? '' : scheduleTime.eventLabelForMinutes(minutes + timing.duration_minutes);
       timing.end_time = end.value;
@@ -768,6 +775,7 @@ async function submitChanges(url, loaded, patch, ctx) {
   const body = await resp?.json().catch(() => null);
   if (resp && !resp.ok && settingsContextIsCurrent(ctx)) {
     if (resp.status < 500) loaded.uncertain = null;
+    else if (patch.hardware || patch.schedules) throw new Error(unknownSave);
     return { rejected: true, body };
   }
   const receipt = resp && savedSettings(resp, body, loaded, patch);
@@ -864,6 +872,11 @@ export async function saveBaseline() {
       publishSave(receipt, saveTerrarium);
     } else if (appState.activeTerrarium === saveTerrarium) refreshAfterStaleWrite = true;
   } catch (err) {
+    // A lost response can follow a committed write. The original patch stays
+    // on this form for reconciliation before a retry can send another write.
+    if (loadedForms.get(form) === loaded && (loaded.uncertain?.hardware || loaded.uncertain?.schedules)) {
+      smartPlugScheduleUncertain(activeCtx, saveTerrarium, loaded.uncertain, loaded.saved);
+    }
     if (settingsContextIsCurrent(saveCtx) || appState.activeTerrarium === saveTerrarium) {
       showToast(err.message, 'error');
     }

@@ -23,6 +23,7 @@ import {
   hardwareTargetKey,
   createEmptyHardwareCard,
   createEmptyTimerRow,
+  validateHardwareCardDraft,
   createEmptyTriggerRule
 } from '../../domain/hardware-cards.js';
 import { isSettingsFormDirty, loadedBaselineForms, markSettingsFormClean, snapshotFormFields, updateSettingsDirtyIndicator } from './state.js';
@@ -39,6 +40,9 @@ let activeCtx = null;
 let linkedTargets = new Set();
 const initialDrafts = new WeakMap();
 const savedCardRows = new WeakMap();
+const starterRows = new WeakMap();
+const manualDrafts = new WeakMap();
+let setupReview = null;
 
 function doc() {
   return activeCtx?.deps?.document || (typeof document !== 'undefined' ? document : null);
@@ -407,8 +411,12 @@ function updateEmptyAndCountState() {
   if (!list) return;
   const total = list.querySelectorAll('[data-hw-card]').length;
   if (count) count.textContent = `${total} of ${MAX_HARDWARE_CARDS} cards`;
-  const blocked = Boolean(list.dataset.importIssue);
+  const manual = manualDrafts.has(list);
+  const blocked = Boolean(list.dataset.importIssue) && !manual;
+  const start = d.getElementById('hardware-cards-start-empty');
+  if (start) start.hidden = !blocked;
   if (addBtn) {
+    addBtn.hidden = blocked;
     addBtn.disabled = blocked || total >= MAX_HARDWARE_CARDS;
     if (addBtn.disabled) delete addBtn.dataset.hydraPanelDisabled;
   }
@@ -427,13 +435,15 @@ function updateEmptyAndCountState() {
   }
   const notice = d?.getElementById('hardware-cards-projection-notice');
   if (notice) {
-    notice.hidden = !blocked && !list.dataset.projected;
-    notice.textContent = blocked
+    notice.hidden = !blocked && !manual && !list.dataset.projected;
+    notice.textContent = manual
+      ? 'Manual setup. Only the cards you save will be used in card mode. Turn off Hardware Cards to use your original schedules.'
+      : blocked
       ? `Cannot import ${list.dataset.importIssue}. Schedules are unchanged. Turn off Hardware Cards to review the original tables.`
       : list.dataset.projected ? 'Preview only. Review all cards before saving. Your original schedules stay in the legacy tables.' : '';
   }
   const review = d.getElementById('hardware-cards-review');
-  if (review) review.hidden = !list.dataset.projected;
+  if (review) review.hidden = !list.dataset.projected && !(manual && total);
 }
 
 function draftScopeKey(ctx = activeCtx) {
@@ -443,6 +453,8 @@ function draftScopeKey(ctx = activeCtx) {
 
 function clearCardListDraft(list) {
   if (!list) return;
+  setupReview?.abort();
+  manualDrafts.delete(list);
   initialDrafts.delete(list);
   list.innerHTML = '';
   delete list.dataset.hwDraftScope;
@@ -499,15 +511,31 @@ export function legacyScheduleSnapshot() {
   return JSON.stringify(LEGACY_SECTION_IDS.map(id => snapshotFormFields(doc()?.getElementById(id))));
 }
 
-// A mode switch hides controls but does not delete those stored rules. Keep
-// the exact source rows by ID, except for rows the keeper actually removed.
-function retainedRows(el, kind, rows = []) {
-  const attribute = `data-hw-${kind}-id`;
-  const ids = new Set([...el.querySelectorAll(`[${attribute}]`)].map(row => row.getAttribute(attribute)));
-  return rows.filter(row => !row.id || ids.has(row.id));
+// A mode switch hides controls without deleting the keeper's edits. Only the
+// untouched starter row added automatically by the editor can be omitted.
+function rememberStarter(row) {
+  if (row) starterRows.set(row, JSON.stringify(snapshotFormFields(row)));
 }
 
-export function prepareHardwareSave(patch, { originalLegacy, saved, collapsedLighting }) {
+function draftRows(el, kind, active) {
+  return [...el.querySelectorAll(`[data-hw-${kind}-row]`)].filter(row =>
+    active || !starterRows.has(row) || JSON.stringify(snapshotFormFields(row)) !== starterRows.get(row));
+}
+
+function inactiveRuleIssue(card) {
+  if (card.mode === 'timer_and_trigger') return null;
+  if (card.mode !== 'timer' && card.timers.length && validateHardwareCardDraft({ ...card, mode: 'timer' }).some(e => e.field.startsWith('timers'))) {
+    return { message: `Switch ${card.name} to Timer to finish or remove the incomplete timer before saving.` };
+  }
+  if (card.mode !== 'trigger' && card.triggers.length && (card.triggers.some(rule => Object.values(rule).includes(null)) ||
+      validateHardwareCardDraft({ ...card, mode: 'trigger' }).some(e => e.field.startsWith('triggers')))) {
+    return { message: `Switch ${card.name} to Trigger to finish or remove the incomplete rule before saving.` };
+  }
+  return null;
+}
+
+export function prepareHardwareSave(patch, loaded) {
+  const { originalLegacy, saved, collapsedLighting } = loaded;
   const list = doc()?.getElementById('hardware-cards-list');
   if (!list) return null;
   const field = doc().getElementById('hardware-cards-reviewed');
@@ -523,18 +551,23 @@ export function prepareHardwareSave(patch, { originalLegacy, saved, collapsedLig
     if (field?.checked) patch.hardware = collectHardwareCardsDraft();
     else if (patch.hardware) return { field, message: 'Review and confirm the imported cards before saving.' };
   }
-  if ((collapsedLighting || list.dataset.importIssue) && patch.hardware) return { message: 'Cannot import these schedules. Review the original tables.' };
-  if (patch.hardware && !isSmartPlugEnabled()) {
-    for (const card of patch.hardware) {
-      if (card.mode !== 'trigger' && card.mode !== 'timer_and_trigger') continue;
+  if ((collapsedLighting || list.dataset.importIssue) && patch.hardware) {
+    if (manualDrafts.get(list) !== loaded || !patch.hardware.length) return { message: 'Cannot import these schedules. Review the original tables.' };
+    if (!field?.checked) return { field, message: 'Review and confirm the new cards before saving.' };
+  }
+  for (const card of patch.hardware || []) {
+    if (!isSmartPlugEnabled()) {
       const prior = saved.hardware?.find(item => item.id === card.id);
       const before = initial.find(item => item.id === card.id);
-      if (prior?.mode !== card.mode || prior.trigger_precedence !== card.trigger_precedence ||
-          JSON.stringify(before?.triggers) !== JSON.stringify(card.triggers)) {
+      const activates = card.mode === 'trigger' || card.mode === 'timer_and_trigger';
+      if ((activates && prior?.mode !== card.mode) || before?.trigger_precedence !== card.trigger_precedence ||
+          JSON.stringify(before?.triggers || []) !== JSON.stringify(card.triggers)) {
         return { message: 'Trigger edits are hidden. Review them when Smart Plug Sync is available or reload to discard them.' };
       }
-      card.triggers = prior.triggers;
+      if (prior?.triggers) card.triggers = prior.triggers;
     }
+    const issue = inactiveRuleIssue(card);
+    if (issue) return issue;
   }
   return null;
 }
@@ -557,17 +590,14 @@ export function collectHardwareCardsDraft() {
     const icon = el.querySelector('[data-hw-field="icon"]')?.value?.trim() || spec.defaultIcon;
     const description = el.querySelector('[data-hw-field="description"]')?.value?.trim() || '';
     const mode = el.querySelector('[data-hw-field="mode"]')?.value || spec.baseModes[0];
-    const timers = (mode === 'timer' || mode === 'timer_and_trigger')
-      ? Array.from(el.querySelectorAll('[data-hw-timer-row]')).map(row => ({
+    const timers = draftRows(el, 'timer', mode === 'timer' || mode === 'timer_and_trigger').map(row => ({
         id: row.dataset.hwTimerId,
         label: row.querySelector('[data-hw-timer-field="label"]')?.value?.trim() || '',
         start_time: row.querySelector('[data-hw-timer-field="start_time"]')?.value?.trim() || '',
         end_time: row.querySelector('[data-hw-timer-field="end_time"]')?.value?.trim() || '',
         chart_visible: row.querySelector('[data-hw-timer-field="chart_visible"]')?.checked !== false
-      }))
-      : retainedRows(el, 'timer', saved?.timers);
-    const triggers = (mode === 'trigger' || mode === 'timer_and_trigger')
-      ? Array.from(el.querySelectorAll('[data-hw-trigger-row]')).map(row => ({
+      }));
+    const triggers = draftRows(el, 'trigger', mode === 'trigger' || mode === 'timer_and_trigger').map(row => ({
         id: row.dataset.hwTriggerId,
         sensor_label: row.querySelector('[data-hw-trigger-field="sensor_label"]')?.value?.trim() || '',
         metric: row.querySelector('[data-hw-trigger-field="metric"]')?.value || 'humidity_pct',
@@ -578,8 +608,7 @@ export function collectHardwareCardsDraft() {
         cooldown_sec: triggerNumber(row, 'cooldown_sec'),
         max_runs_per_24h: triggerNumber(row, 'max_runs_per_24h'),
         max_stale_sec: triggerNumber(row, 'max_stale_sec')
-      }))
-      : retainedRows(el, 'trigger', saved?.triggers);
+      }));
     const card = { id, type, name, icon, description, mode, timers, triggers };
     if (spec.supportsPhotoperiod) {
       card.photoperiod_primary = Boolean(el.querySelector('[data-hw-field="photoperiod_primary"]')?.checked);
@@ -588,9 +617,10 @@ export function collectHardwareCardsDraft() {
       const uvbDate = el.querySelector('[data-hw-field="uvb_last_changed_date"]')?.value?.trim() || '';
       if (uvbDate) card.uvb_last_changed_date = uvbDate;
     }
-    if (mode === 'timer_and_trigger') {
-      card.trigger_precedence = el.querySelector('[data-hw-field="trigger_precedence"]')?.value || 'window_gated';
-    } else if (saved?.trigger_precedence) card.trigger_precedence = saved.trigger_precedence;
+    const precedence = el.querySelector('[data-hw-field="trigger_precedence"]')?.value;
+    if (mode === 'timer_and_trigger' || saved?.trigger_precedence || precedence === 'timer_plus_override') {
+      card.trigger_precedence = precedence || 'window_gated';
+    }
     cards.push(card);
   }
   return cards;
@@ -711,6 +741,7 @@ export function syncHardwareCardsSurface(ctx = activeCtx) {
   }
 
   const active = isHardwareCardsModeActive(activeCtx);
+  if (!active) setupReview?.abort();
   const wasActive = section.dataset.hwSurfaceActive === 'true';
   const wasDirty = isSettingsFormDirty('enclosureBaseline');
   const smartPlugOn = isSmartPlugEnabled(activeCtx);
@@ -788,6 +819,7 @@ function handleModeChange(cardEl, selectEl) {
     if (showTimers && !cardEl.querySelector('[data-hw-timer-row]')) {
       const tbody = cardEl.querySelector('[data-hw-timers-body]');
       if (tbody) tbody.insertAdjacentHTML('beforeend', renderTimerRowMarkup(cardEl.dataset.hwId, createEmptyTimerRow()));
+      rememberStarter(tbody?.lastElementChild);
     }
   }
   if (triggersSection) {
@@ -795,10 +827,42 @@ function handleModeChange(cardEl, selectEl) {
     if (showTriggers && !cardEl.querySelector('[data-hw-trigger-row]')) {
       const body = cardEl.querySelector('[data-hw-triggers-body]');
       if (body) body.insertAdjacentHTML('beforeend', renderTriggerRuleMarkup(cardEl.dataset.hwId, type, createEmptyTriggerRule(type), 0));
+      rememberStarter(body?.lastElementChild);
     }
   }
   if (precedenceWrap) precedenceWrap.hidden = mode !== 'timer_and_trigger';
   updateSettingsDirtyIndicator();
+}
+
+async function startManualSetup(button, signal) {
+  const ctx = activeCtx;
+  const list = doc().getElementById('hardware-cards-list');
+  const form = doc().getElementById('baseline-form');
+  const loaded = loadedBaselineForms.get(form);
+  const revision = loaded?.revision;
+  const scope = draftScopeKey(ctx);
+  const current = () => button.isConnected && !button.closest('[hidden]') && !signal?.aborted && ctx === activeCtx &&
+    isHardwareCardsModeActive(ctx) && scope === draftScopeKey() && list?.dataset.hwDraftScope === scope &&
+    list.dataset.importIssue && !manualDrafts.has(list) && !list.childElementCount && revision && !loaded.uncertain &&
+    loadedBaselineForms.get(form) === loaded && loaded.revision === revision && loaded.terrarium === ctx.state.activeTerrarium &&
+    loaded.terrarium === ctx.state.baselineFormTerrarium && !ctx.deps?.hasPendingSettingsWrite?.(loaded.terrarium);
+  if (setupReview || !current()) return;
+  const review = new AbortController();
+  setupReview = review;
+  try {
+    const name = ctx.deps?.getTerrariumName?.();
+    const target = name && name !== loaded.terrarium ? `${name} (${loaded.terrarium})` : loaded.terrarium;
+    const confirm = ctx.deps?.showConfirmDialog || showConfirmDialog;
+    const approved = await confirm({
+      title: 'Set up hardware separately?', confirmLabel: 'Start with empty cards', cancelLabel: 'Cancel',
+      message: `No schedules will be imported for ${target}. After you review and save, card mode will use only your new cards. Turn off Hardware Cards to use the original schedules again. No plugs will be linked.`,
+      signal: review.signal, scrollable: true, reviewLabel: 'Manual hardware setup'
+    }).catch(() => false);
+    if (!approved || review.signal.aborted || !current()) return;
+    manualDrafts.set(list, loaded);
+    updateEmptyAndCountState();
+    doc().getElementById('btn-add-hardware-card')?.focus();
+  } finally { setupReview = null; }
 }
 
 async function handleRemoveCard(cardEl) {
@@ -871,6 +935,10 @@ export function bindHardwareCards(ctx, { signal } = {}) {
     const actionEl = event.target.closest('[data-hw-action]');
     if (!actionEl || !section.contains(actionEl)) return;
     const action = actionEl.dataset.hwAction;
+    if (action === 'start-empty') {
+      void startManualSetup(actionEl, signal);
+      return;
+    }
     if (['create-card', 'pick-icon', 'add-timer', 'remove-timer', 'add-trigger', 'remove-trigger'].includes(action)) uncheckReview();
     if (action === 'toggle-add-picker') {
       const picker = doc()?.getElementById('hardware-card-type-picker');
@@ -884,7 +952,7 @@ export function bindHardwareCards(ctx, { signal } = {}) {
     }
     if (action === 'create-card') {
       const list = doc()?.getElementById('hardware-cards-list');
-      if (!list || list.dataset.importIssue || list.querySelectorAll('[data-hw-card]').length >= MAX_HARDWARE_CARDS) return;
+      if (!list || (list.dataset.importIssue && !manualDrafts.has(list)) || list.querySelectorAll('[data-hw-card]').length >= MAX_HARDWARE_CARDS) return;
       const card = createEmptyHardwareCard(actionEl.dataset.hwType);
       list.insertAdjacentHTML('beforeend', renderHardwareCardMarkup(card, { smartPlugOn: isSmartPlugEnabled() }));
       list.dataset.hwDraftScope = draftScopeKey();
@@ -892,6 +960,7 @@ export function bindHardwareCards(ctx, { signal } = {}) {
       updateEmptyAndCountState();
       updateSettingsDirtyIndicator();
       const created = list.querySelector(`[data-hw-card][data-hw-id="${card.id}"]`);
+      rememberStarter(created?.querySelector('[data-hw-timer-row]'));
       created?.querySelector('[data-hw-field="name"]')?.focus();
       announce(`Added ${HARDWARE_TYPES[card.type]?.label || 'hardware'} card.`);
       return;

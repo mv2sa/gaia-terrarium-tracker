@@ -1,4 +1,7 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '../../public/app/app-state.js';
 import * as baseline from '../../public/app/features/settings/baseline.js';
@@ -44,6 +47,24 @@ const next = 'b'.repeat(64);
 const response = (body, version = revision) => ({ ok: true, json: async () => body,
   headers: { get: key => key === 'X-Baseline-Revision' ? version : null } });
 const empty = { resident: null, residents: [], primary_resident_id: null };
+
+// Exercise the flat GET projection, the real browser form and the versioned POST
+// together. A hand-built browser response cannot detect rounding in the reader.
+function mountLegacyApi(dir, schedules) {
+  const require = createRequire(import.meta.url);
+  const { settingsApi } = require('../helpers/settings-api');
+  const paths = { notesDir: dir, terrariumId: 'synthetic-a', terrarium: { name: 'Test' }, configFile: path.join(dir, 'config.json'),
+    baselineJsonFile: path.join(dir, 'baseline.json'), baselineFile: path.join(dir, 'baseline.txt') };
+  fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({ ...empty, schedules }));
+  const { http } = settingsApi({ paths, fs, current: false, mock: vi.fn });
+  const receipts = [];
+  vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
+    const result = options.method === 'POST' ? await http.post(url).set(options.headers).send(JSON.parse(options.body)) : await http.get(url);
+    receipts.push(result.ok ? result.status : result.body);
+    return { ok: result.ok, status: result.status, headers: { get: key => result.headers[key.toLowerCase()] }, json: async () => result.body };
+  }));
+  return { saved: () => JSON.parse(fs.readFileSync(paths.baselineJsonFile)), receipts };
+}
 const envelope = (data, version) => ({ outcome: 'not_applicable', data: { ...empty, ...data, context_epoch: version }, context: { context_epoch: version } });
 async function load(data, version = revision) {
   const mock = vi.fn().mockResolvedValue(response(data, version));
@@ -472,6 +493,48 @@ describe('Settings save contract', () => {
     expect(mock).not.toHaveBeenCalled();
     expect(table.querySelector('.input-end').getAttribute('aria-invalid')).toBe('true');
     expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+  });
+
+  it('round trips exact text durations and numeric precedence through the flat API and editor', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'settings-elapsed-'));
+    try {
+      const rows = [{ duration: '20 seconds' }, { duration: '80 seconds' }, { duration: '20 seconds', duration_minutes: 0.25 }]
+        .map((timing, i) => ({ id: `jet-${i}`, time: '8 am', desc: `Jet ${i}`, chart_visible: false, ...timing }));
+      const { saved, receipts } = mountLegacyApi(dir, { mist_king: rows });
+      await baseline.loadBaseline();
+      const values = () => Array.from(document.querySelectorAll('#table-mist-king .input-end'), el => el.value);
+      expect(receipts).toEqual([200]);
+      expect(saved().schedules.mist_king).toEqual(rows);
+      expect(values()).toEqual(['08:00:20', '08:01:20', '08:00:15']);
+      for (const input of document.querySelectorAll('#table-mist-king .input-start')) {
+        input.value = '23:59';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await baseline.saveBaseline();
+      expect(receipts).toEqual([200, 200]);
+      expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(false);
+      expect(saved().schedules.mist_king.map(row => row.duration_minutes)).toEqual([20 / 60, 80 / 60, 0.25]);
+      await baseline.loadBaseline();
+      expect(receipts).toEqual([200, 200, 200]);
+      expect(values()).toEqual(['23:59:20', '00:00:20', '23:59:15']);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each(['main_lights', 'uvb_lights', 'fogger', 'mist_king', 'ventilation'])('an explicit %s end stays wall-clock when moved back to the old preview', async group => {
+    const row = { id: 'timed', label: 'Brief', desc: 'Pulse', start_time: '08:00', timing_mode: 'duration', duration_minutes: 30 };
+    const nested = ['uvb_lights', 'ventilation'].includes(group);
+    const mock = await load(envelope({ schedules: { [group]: nested ? { timer: [row] } : [row] } }, revision));
+    const table = field(`table-${group.replace('_', '-')}`);
+    for (const [part, value] of [['end', '08:45'], ['start', '08:15'], ['end', '08:30']]) {
+      const input = table.querySelector(`.input-${part}`);
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await baseline.saveBaseline();
+    const posted = JSON.parse(mock.mock.calls[0][1].body).schedules[group];
+    const [entry] = nested ? posted.timer : posted;
+    expect(entry).toMatchObject({ timing_mode: 'wall_clock_end', start_time: '08:15', end_time: '08:30' });
+    expect(entry).not.toHaveProperty('duration_minutes');
   });
 
   const elapsedCases = ['main_lights', 'uvb_lights', 'fogger', 'mist_king', 'ventilation'].flatMap(group => [

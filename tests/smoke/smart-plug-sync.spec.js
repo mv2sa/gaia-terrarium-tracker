@@ -133,7 +133,11 @@ async function mockHardware(page, initial = {}) {
     expect(posted).toEqual({ schedules: { ventilation: { timer: [mock.baseline.schedules.ventilation.timer[0], { ...fanTiming, end_time: '20:00' }] } } });
     expect(posted.schedules.ventilation.timer[1].id).toBe(fanTiming.id);
     mock.baseline = { ...mock.baseline, ...mergeSettingsFields(mock.baseline, posted, {}) };
-    mock.bindings = mock.bindings.map(item => ({ ...item, status: 'pending' }));
+    mock.writes = (mock.writes || 0) + 1;
+    mock.bindings = mock.bindings.map(item => ({ ...item, override: undefined, status: 'pending' }));
+    if (mock.saveReply === 'lost') return route.abort('failed');
+    if (mock.saveReply === 'unreadable') return route.fulfill({ status: 200, contentType: 'application/json', body: '{' });
+    if (mock.saveReply === 'server error') return route.fulfill({ status: 500, json: { error: 'Save unconfirmed' } });
     return route.fulfill({ headers: { 'X-Baseline-Revision': contextEpoch(mock.baseline) },
       json: { ok: true, baseline: mock.baseline, baseline_markdown_status: 'current' } });
   });
@@ -198,6 +202,55 @@ test('Saved hours lose previous verification immediately and a failed check requ
   await fans(page).locator('[data-plug-retry]').click();
   await expect(fanStatus(page)).toContainText('Pending');
 });
+
+for (const saveReply of ['lost', 'unreadable', 'server error']) {
+  test(`Uncertain schedule after a committed save (${saveReply}) retires previous verification until reconciled`, async ({ page }) => {
+    const sample = (sampledAtMs, output) => ({ ...plug, telemetry: { output, sampledAtMs, errors: [] },
+      health: { reachability: 'reachable', lastCheckedMs: sampledAtMs, lastSeenMs: sampledAtMs } });
+    const observed = Date.now();
+    const active = { ...binding, output: true, override: { id: 'temporary', output: true, state: 'active',
+      hardwareTimerExpected: true, expiresAtMs: Date.now() + 900000 } };
+    const { mock, calls } = await mockHardware(page, { enabled: true, plugs: [sample(observed, true)], bindings: [active], saveReply });
+    await page.goto(fansUrl);
+    const panel = page.locator('#smart-plug-fan-section');
+    await expect(panel).toContainText('Plug auto-off verified');
+    const old = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const sent = Promise.withResolvers();
+    await page.route(url => url.pathname === API, async route => {
+      started.resolve();
+      await old.promise;
+      try { await route.fulfill({ json: { available: true, timezone, plugs: [sample(observed, true)], bindings: [active] } }); }
+      finally { sent.resolve(); }
+    }, { times: 1 });
+    // Start a refresh before the POST. Its cached observation may arrive after
+    // the server has accepted the new hours and cancelled the override.
+    await panel.locator('[data-plug-retry]').dispatchEvent('click');
+    await started.promise;
+    try {
+      await fans(page).getByLabel('End', { exact: true }).last().fill('20:00');
+      await page.locator('#btn-save-baseline').click();
+      await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+      await expect(page.locator('#settings-dirty-status')).toBeVisible();
+      expect(mock.writes).toBe(1);
+      await expect(fanStatus(page)).toContainText(/unverified|unknown/i);
+    } finally { old.resolve(); }
+    await sent.promise;
+    await expect(panel).not.toContainText(/auto-off verified|do not change the plug|active on plug|Synced/);
+    await expect(fans(page).getByLabel('End', { exact: true }).last()).toHaveValue('20:00');
+    await page.locator('#btn-save-baseline').click();
+    await expect(page.locator('#settings-dirty-status')).toBeHidden();
+    await expect(panel.locator('[data-plug-hours]')).toContainText('17:30–20:00');
+    await expect(fanStatus(page)).toContainText('Pending');
+    mock.plugs = [sample(observed + 1000, false)];
+    mock.bindings = [{ ...binding, output: false }];
+    await panel.locator('[data-plug-retry]').dispatchEvent('click');
+    await expect(fanStatus(page)).toContainText('Synced');
+    await expect(panel).not.toContainText('Plug auto-off verified');
+    expect(mock.writes).toBe(1);
+    expect(calls.filter(call => call.method !== 'GET')).toHaveLength(0);
+  });
+}
 
 test('Returning to Settings after a tab change requires fresh plug status', async ({ page }) => {
   const { mock } = await mockHardware(page, { enabled: true, plugs: [plug], bindings: [{ ...binding, status: 'pending' }] });

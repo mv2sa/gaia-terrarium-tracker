@@ -3,16 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const express = require('express');
-const request = require('supertest');
-const { createBaselineRouter } = require('../routes/baseline');
-const { createConfigRouter } = require('../routes/config');
-const { createConfigService } = require('../lib/services/config');
-const { createCareService } = require('../lib/services/care');
-const { createBaselineService } = require('../lib/services/baseline');
-const { createBaselineResidentHelpers } = require('../lib/baseline-residents');
-const { createAtomicBaselinePersistence } = require('../lib/occupancy-persistence');
-const { canonicalizeBaselineSchedules, formatScheduleEntry } = require('../lib/environment-events');
+const { settingsApi } = require('./helpers/settings-api');
 const { emptyAuthority } = require('../lib/residentless-creation');
 const { contextEpoch } = require('../lib/occupancy-authority');
 const { readLegacySettings, assertReadableLegacyUpdate } = require('../lib/baseline-settings');
@@ -31,24 +22,8 @@ const revision = 'X-Baseline-Revision';
 const url = '/api/baseline?terrarium=test-habitat';
 const update = async (http, data) => http.post(url).set(revision, await baselineRevision(http, url)).send(data);
 const saved = () => JSON.parse(fs.readFileSync(paths.baselineJsonFile));
-const care = createCareService();
 function setup(current, io = fs) {
-  let service;
-  const residents = createBaselineResidentHelpers({ ...care, path, residentIdPattern: /^[a-z0-9-]+$/,
-    residentPhotoSlots: [], residentPhotoQuality: new Set(), maxActiveResidents: 5,
-    cameraLocationValues: new Set(['unknown']), cameraLocationLabels: { unknown: 'Unknown' },
-    normalizeResidentReferenceScores: () => ({}), emptyBaseline: () => service.emptyBaseline(),
-    normalizeBaselineCareProfiles: data => service.normalizeBaselineCareProfiles(data) });
-  service = createBaselineService({ ...care, ...residents, fs: io, formatScheduleEntry,
-    persistBaseline: createAtomicBaselinePersistence({ fs: io }) });
-  const alias = jest.fn();
-  const app = express(); app.use(express.json());
-  app.use((req, res, next) => { req.tPaths = paths; next(); });
-  app.use(createBaselineRouter({ ...care, ...residents, ...service, fs: io, baselineService: service,
-    capabilities: { nullable_wire_contract: current }, canonicalizeBaselineSchedules,
-    syncRegistryPrimaryResident: alias, logger: { log: jest.fn(), error: jest.fn() } }));
-  app.use(createConfigRouter(createConfigService({ fs: io, withConfigDefaults: care.withConfigDefaults })));
-  return { http: request(app), alias };
+  return settingsApi({ paths, fs: io, current, mock: jest.fn });
 }
 
 function seed(current) {
@@ -1058,6 +1033,22 @@ test('a duplicate lighting identity cannot overwrite either source record', asyn
 describe.each(['main_lights', 'uvb_lights'])('legacy paired %s', key => {
   const group = rows => key === 'main_lights' ? rows : { timer: rows };
   const rows = data => data.schedules[key].timer || data.schedules[key];
+  test('manual hardware setup leaves every original lighting transition and mist duration on disk', async () => {
+    const data = seed(false);
+    data.schedules[key] = group([{ action: 'ON', time: '7:00 am' }, { action: '40%', time: '8:00 am' }, { action: 'OFF', time: '7:00 pm' }]);
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(data));
+    const { http } = setup(false);
+    const read = await http.get(url).expect(200);
+    expect(read.headers['x-baseline-hardware-import']).toBe('lighting-transitions');
+    const fan = { id: 'hw_11111111', name: 'Separate fan', type: 'fan', mode: 'always_on', timers: [] };
+    const receipt = await http.post(url).set(revision, read.headers['x-baseline-revision']).send({ hardware: [fan] }).expect(200);
+    const fresh = await http.get(url).expect(200);
+    for (const reply of [receipt, fresh]) expect(reply.headers['x-baseline-hardware-import']).toBeUndefined();
+    expect(fresh.body.hardware).toMatchObject([fan]);
+    expect(saved().hardware).toEqual(fresh.body.hardware);
+    expect(saved().schedules).toEqual(data.schedules);
+  });
+
   test.each([false, true])('checks collapsed lighting before import on read and unrelated save (cards saved: %s)', async existing => {
     const data = seed(false);
     if (existing) data.hardware = [];

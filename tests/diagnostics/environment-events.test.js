@@ -165,6 +165,10 @@ describe('environment-events', () => {
     expect(envEvents.formatScheduleEntry({ start_time: '08:15', end_time: '09:00', max_intensity_pct: 80, action: 'run', desc: 'Fan cleanout' })).toBe('08:15-09:00 max 80% run (Fan cleanout)');
     expect(envEvents.formatScheduleEntry({ end_time: '09:00', action: 'OFF', desc: 'No start' })).toBe('-09:00 OFF (No start)');
     expect(envEvents.formatScheduleEntry({ time: '8:00am', duration: '2 minutes' })).toBe('8:00am for 2 minutes');
+    expect(envEvents.formatScheduleEntry({ start_time: '23:59', end_time: '23:59', timing_mode: 'duration',
+      duration_minutes: 20 / 60, duration: '20 seconds' })).toBe('23:59 for 20 seconds');
+    expect(envEvents.formatScheduleEntry({ start_time: '23:59', timing_mode: 'duration',
+      duration_minutes: 0.25, duration: '20 seconds' })).toBe('23:59 for 15 seconds');
     expect(envEvents.formatScheduleEntry(null)).toBe('Not configured');
     expect(envEvents.formatScheduleEntry()).toBe('Not configured');
   });
@@ -276,6 +280,37 @@ describe('environment-events', () => {
   describe('window-aware environment occurrences', () => {
     const { resolveTrendWindow } = require('../../lib/trend-window');
     const envLib = require('../../lib/environment-events');
+
+    test('elapsed text keeps the exact seconds on either side of midnight and in the recurring summary', () => {
+      const baseline = { schedules: { mist_king: [{ time: '11:59 pm', duration: '80 seconds', desc: 'Evening pulse' }] } };
+      const opts = { date: '2026-06-19', asOf: '2026-06-21T12:00:00Z', timezone: 'UTC' };
+      const window = resolveTrendWindow({ ...opts, range: '1d' });
+      const result = envLib.buildEnvironmentOccurrencesForWindow(baseline, window);
+      expect(result.warnings).toEqual([]);
+      expect(result.events.map(event => [event.starts_at, event.ends_at])).toEqual([
+        ['2026-06-19T00:00:00.000Z', '2026-06-19T00:00:20.000Z'],
+        ['2026-06-19T23:59:00.000Z', '2026-06-20T00:00:00.000Z']
+      ]);
+      const summary = envLib.buildEnvironmentEventsResponse(baseline, { ...opts, range: '7d' });
+      expect(summary.events).toHaveLength(1);
+      expect(Date.parse(summary.events[0].ends_at) - Date.parse(summary.events[0].starts_at)).toBe(80000);
+    });
+
+    test('card timers reject equal clocks and missing spring-forward endpoints without dropping a valid sibling', () => {
+      const timers = [['07:00', '07:00'], ['02:30', '03:45'], ['01:00', '02:15'], ['10:00', '10:01']]
+        .map(([start_time, end_time], index) => ({ id: `row-${index}`, start_time, end_time }));
+      const baseline = { hardware: [{ id: 'mist', type: 'mister', mode: 'timer', name: 'Mister', timers }] };
+      const opts = { date: '2026-03-08', hardwareCardsEnabled: true };
+      const summary = envLib.buildEnvironmentEventsResponse(baseline, { ...opts, range: '7d' });
+      expect(summary.warnings).toMatchObject([{ path: 'hardware[0].timers[0]' }]);
+      expect(summary.events).toHaveLength(3);
+      const day = envLib.buildEnvironmentEventsResponse(baseline, { ...opts, range: '1d' });
+      expect(day.warnings).toEqual(summary.warnings);
+      const window = resolveTrendWindow({ range: '1d', date: opts.date, asOf: '2026-06-19T12:00:00Z', timezone: 'America/New_York' });
+      const result = envLib.buildEnvironmentOccurrencesForWindow(baseline, window, opts);
+      expect(result.warnings.map(item => item.path)).toEqual(['hardware[0].timers[0]', 'hardware[0].timers[1]', 'hardware[0].timers[2]']);
+      expect(result.events).toMatchObject([{ starts_at: '2026-03-08T14:00:00.000Z', ends_at: '2026-03-08T14:01:00.000Z' }]);
+    });
 
     test('buildEnvironmentOccurrencesForWindow keeps events within the selected calendar day', () => {
       const window = resolveTrendWindow({

@@ -83,11 +83,18 @@ the initiating Owner session is still active and outside Demo Mode.
   status unverified. Card names come from the saved enclosure and card together. A matching card
   ID in another enclosure cannot supply a local name or enable a local action. During a baseline
   switch, schedule controls wait for the matching enclosure. Confirmations expire if their card
-  or schedule rows are replaced. Setup retains its separately scoped Stop action.
+  or schedule rows are replaced. An unchanged binding can survive a status refresh during an
+  override confirmation. The plug, binding, saved intent and eligibility must still agree.
+  Setup retains its separately scoped Stop action.
+- When a schedule save has no trustworthy receipt, the affected hours and countdown lose their
+  verification immediately. The editor retains the draft. Reconcile the baseline before checking
+  the affected plug again. A late status response cannot confirm the save.
 - **Last known setting** shows the last reported permanent setting. A pending change or failed readback
   shows the last verified state separately when available. Treat the current relay state as unknown
   until a fresh check confirms it. A second failure on another plug leaves the first failure
-  visible. A failed status read affects all plugs. The test-bulb restriction still applies.
+  visible. A failed status read affects all plugs. A cached response or a successful change to
+  another plug cannot resolve an uncertain relay change. Recovery requires a newer healthy sample
+  for that binding and plug, with matching output. The test-bulb restriction still applies.
 - **Synced** means Gaia last read back all expected ON/OFF plug jobs (two per daily cycle, up to 20
   per plug) and the relay state. It is not a measurement of actual equipment or proof that the bulb
   is working. Overnight cycles span midnight. After a successful save, Gaia updates the jobs and
