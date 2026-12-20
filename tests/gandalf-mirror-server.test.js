@@ -82,11 +82,13 @@ describe('mirror fail-closed lifecycle and process ownership', () => {
     const identities = [];
     for (let i = 0; i < 2; i++) {
       const token = crypto.randomUUID();
-      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-        env: { MIRROR_PROCESS_TOKEN: token }, stdio: 'ignore'
+      const child = spawn(process.execPath, ['-e', "setInterval(() => {}, 1000); process.send('ready', () => process.disconnect());"], {
+        env: { MIRROR_PROCESS_TOKEN: token }, stdio: ['ignore', 'ignore', 'ignore', 'ipc']
       });
       children.push(child);
-      await once(child, 'spawn');
+      // Wait for the child to run its own code before checking its process identity.
+      const [ready] = await within(Promise.race([once(child, 'message'), once(child, 'exit')]), 2000);
+      expect(ready).toBe('ready');
       identities.push(mirror.identifyProcess(child.pid, token));
     }
     fs.mkdirSync(root, { mode: 0o700 });
