@@ -239,6 +239,8 @@ describe('stabilization preference and render contract', () => {
     let resolveStart;
     fetch.mockImplementationOnce(() => new Promise(resolve => { resolveStart = resolve; }));
     document.getElementById('btn-generate-timelapse').click();
+    fetch.mockResolvedValueOnce(response({ status: 'rendering', renderId: 'started' }));
+    await checkRenderStatus();
     document.getElementById('btn-cancel-timelapse').click();
     await vi.waitFor(() => expect(ports.showToast).toHaveBeenCalledWith('Cancellation requested. Checking progress…', 'info'));
     resolveStart(response({ status: 'started' }));
@@ -248,7 +250,7 @@ describe('stabilization preference and render contract', () => {
   });
 
   it.each(['enclosure switch', 'abort and rebind', 'abort and remount'])('releases Cancel after a pending cancellation and %s', async scope => {
-    mount();
+    mount('fern-house', { timelapseRenderId: 'former' });
     const cancel = document.getElementById('btn-cancel-timelapse');
     let resolveCancel;
     fetch.mockImplementationOnce(() => new Promise(resolve => { resolveCancel = resolve; }));
@@ -262,22 +264,22 @@ describe('stabilization preference and render contract', () => {
       ctx = { state: { activeTerrarium: 'other-house', terrariumsRegistry: [{ id: 'other-house' }] } };
       bindTimelapseControls(ctx, ports, { signal: controller.signal });
       init(ctx, ports, { signal: controller.signal });
-      expect(cancel.disabled).toBe(false);
     } else {
       controller.abort();
       mount('other-house');
-      expect(document.getElementById('btn-cancel-timelapse').disabled).toBe(false);
     }
+    expect(document.getElementById('btn-cancel-timelapse').disabled).toBe(true);
     resolveCancel(response({ status: 'idle', action: 'Generation cancelled.' }));
-    await vi.waitFor(() => expect(cancel.disabled).toBe(false));
+    await Promise.resolve();
     expect(ports.showToast).not.toHaveBeenCalled();
-    fetch.mockResolvedValue(response({ status: 'rendering', stabilization: { status: 'pending' } }));
+    fetch.mockResolvedValue(response({ status: 'rendering', renderId: 'successor', stabilization: { status: 'pending' } }));
     await checkRenderStatus();
     const nextCancel = document.getElementById('btn-cancel-timelapse');
     expect(nextCancel.disabled).toBe(false);
     nextCancel.click();
     await vi.waitFor(() => expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/timelapse/cancel?'))).toHaveLength(2));
     expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/timelapse/cancel?'))[1][0]).toContain('terrarium=other-house');
+    expect(JSON.parse(fetch.mock.calls.filter(([url]) => url.startsWith('/api/timelapse/cancel?'))[1][1].body)).toEqual({ renderId: 'successor' });
     await vi.waitFor(() => expect(nextCancel.disabled).toBe(false));
   });
 

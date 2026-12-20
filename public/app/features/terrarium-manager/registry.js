@@ -1,4 +1,4 @@
-import { captureRecordActor } from '../evidence/record-actor.js';
+import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 
 export function registryDefault({ terrariums, default_terrarium: preferred }) {
   const animals = terrariums.filter(row => row && row.role !== 'reference');
@@ -20,6 +20,22 @@ export function validateRegistryRead(data, demo) {
   }
 }
 
+// Only repeat the read, never the mutation. A newer publication can supersede
+// either attempt, including while a response body is being decoded.
+async function refreshAfterWrite(current, demo) {
+  for (let attempt = 0; attempt < 2 && current(); attempt++) {
+    try {
+      const response = await fetch('/api/terrariums', { cache: 'no-store' });
+      if (!current() || [401, 403].includes(response.status)) break;
+      if (!response.ok) continue;
+      const data = await response.json();
+      validateRegistryRead(data, demo);
+      if (data.terrariums.length && !data.needs_setup) return data;
+    } catch { /* A transient read failure may recover on the second attempt. */ }
+  }
+  return null;
+}
+
 // A successful write confirms its own change. Its list is a snapshot that can
 // predate another completed write. Only refresh the list in that case, without
 // replaying the write, navigating or clearing drafts in the current enclosure.
@@ -27,32 +43,34 @@ export function captureRegistryWrite(state, onSelectionRemoved) {
   const sameActor = captureRecordActor({ state });
   const startingList = state.terrariumsRegistry;
   const startingSequence = state.registryRequestSequence;
-  async function publish(receipt) {
+  function ready(ctx) {
+    if (!sameActor() || !recordWriteReady({ ...ctx, state })) return false;
+    if (!state.registryRefreshRequired) return true;
+    (ctx?.actions?.showToast || ctx?.deps?.showToast)?.('Reload the enclosure list before making another change.', 'error');
+    return false;
+  }
+  async function publish(receipt, savedMessage) {
     if (!sameActor()) return false;
     const currentList = state.terrariumsRegistry;
-    const refresh = startingList !== currentList || startingSequence !== state.registryRequestSequence;
+    const refresh = state.registryRefreshRequired || startingList !== currentList || startingSequence !== state.registryRequestSequence;
     const sequence = state.registryRequestSequence = (state.registryRequestSequence || 0) + 1;
-    let data = receipt;
-    if (refresh) {
-      const response = await fetch('/api/terrariums', { cache: 'no-store' });
-      const latest = response.ok ? await response.json() : null;
-      if (!sameActor() || sequence !== state.registryRequestSequence || currentList !== state.terrariumsRegistry) return false;
-      validateRegistryRead(latest, state.demoModeActive);
-      data = latest;
+    const current = () => sameActor() && sequence === state.registryRequestSequence && currentList === state.terrariumsRegistry;
+    const data = refresh ? await refreshAfterWrite(current, state.demoModeActive) : receipt;
+    if (!current()) return false;
+    const fallback = validList(data?.terrariums) && !data.needs_setup && registryDefault(data);
+    if (!fallback) {
+      state.registryRefreshRequired = true;
+      throw new Error(`${savedMessage} Could not refresh the enclosure list. Reload before making another change.`);
     }
-    if (!validList(data?.terrariums) || !data.terrariums.length || data.needs_setup === true) {
-      throw new Error('Could not refresh the enclosure list. Reload before making another change.');
-    }
-    const fallback = registryDefault(data);
     const selected = state.activeTerrarium;
     // Only a previously registered selection can disappear. An unknown explicit
     // URL must never be redirected to the default enclosure's data.
     const removed = currentList.some(row => row.id === selected) && !data.terrariums.some(row => row.id === selected);
-    if (removed && !fallback) throw new Error('No remaining enclosure could be verified. Reload the enclosure list.');
+    state.registryRefreshRequired = false;
     state.terrariumsRegistry = data.terrariums;
     state.defaultTerrarium = fallback;
     if (removed) onSelectionRemoved();
     return { removedSelection: removed };
   }
-  return { sameActor, publish };
+  return { sameActor, ready, publish };
 }

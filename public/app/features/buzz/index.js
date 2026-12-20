@@ -165,7 +165,7 @@ async function confirmBrowserRemoval(model, button) {
   model.removalReview = model.confirming = review;
   try {
     const answer = model.ctx.deps.showConfirmDialog({
-      title: 'Remove all my browsers?', variant: 'danger', signal: review.signal, scrollable: true, reviewLabel: 'Browser removal',
+      title: 'Remove all my browsers?', variant: 'danger', signal: review.signal, scrollable: true, actionReview: true, reviewLabel: 'Browser removal',
       message: 'Closed-tab Web Push will stop on every browser linked to your account, including this one. Turn it back on separately on each browser. Incident history and open-tab alerts stay unchanged.',
       confirmLabel: 'Remove all my browsers', cancelLabel: 'Cancel'
     });

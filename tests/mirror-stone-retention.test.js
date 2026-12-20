@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { createArchiveCoverage, manifestMembership } = require('../lib/backup-archive-coverage');
+const { acquireFdFlock } = require('../lib/backup-retention-fences');
 const { BACKUP_WIRE_FORMAT } = require('../lib/backup-manifest-v2');
 const { createBackupExportArtifacts } = require('../lib/backup-export-artifacts');
 const { createBackupArchiveToFile } = require('../lib/backup-export');
@@ -209,10 +210,11 @@ test('compaction bounds the advisory index and an evicted receipt becomes unknow
   } finally { removeOwnedFixture(stagingDir, { allConsumersClosed: true }); }
 });
 
-test('a missing, malformed or interrupted private index gives no coverage assurance', () => {
+test('only the lock owner can replace interrupted coverage; damaged hints never transfer to a fresh index', () => {
   const stagingDir = createPrivateFixtureRoot('coverage-index');
   try {
-    const index = createArchiveCoverage({ fs, path, stagingDir });
+    const logger = { warn: jest.fn() };
+    const index = createArchiveCoverage({ fs, path, stagingDir, logger });
     const receipt = Buffer.from('synthetic-receipt');
     expect(index.snapshot()).toBeNull();
     index.record(receipt, null);
@@ -226,18 +228,53 @@ test('a missing, malformed or interrupted private index gives no coverage assura
     expect(index.snapshot()(receipt)).toEqual(membership);
     const second = Buffer.from('another-receipt');
     fs.writeFileSync(`${file}.tmp`, 'other writer', { mode: 0o600 });
+    const fd = fs.openSync(stagingDir, 'r');
+    try {
+      acquireFdFlock({ fd });
+      index.record(second, membership);
+      index.record(second, membership);
+      expect(index.snapshot()(second)).toBeUndefined();
+      expect(fs.readFileSync(`${file}.tmp`, 'utf8')).toBe('other writer');
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/writer busy/i));
+    } finally { fs.closeSync(fd); }
     index.record(second, membership);
-    expect(index.snapshot()(second)).toBeUndefined();
-    expect(fs.readFileSync(`${file}.tmp`, 'utf8')).toBe('other writer');
-    fs.unlinkSync(`${file}.tmp`);
+    expect(index.snapshot()(second)).toEqual(membership);
+    expect(index.snapshot()(receipt)).toEqual(membership);
+    expect(fs.existsSync(`${file}.tmp`)).toBe(false);
     const saved = JSON.parse(fs.readFileSync(file));
-    for (const malformed of [{}, { records: [['bogus', membership]] }, { ...saved, checksum: 'incorrect' }]) {
-      fs.writeFileSync(file, JSON.stringify(malformed));
+    for (const malformed of ['{', 'null', '{}', '{"records":[null]}', JSON.stringify({ records: [['bogus', membership]] }),
+      JSON.stringify({ ...saved, checksum: 'incorrect' })]) {
+      fs.writeFileSync(file, malformed);
+      expect(index.snapshot()?.(receipt)).toBeUndefined();
       index.record(second, membership);
       expect(index.snapshot()(receipt)).toBeUndefined();
-      expect(JSON.parse(fs.readFileSync(file))).toEqual(malformed);
+      expect(index.snapshot()(second)).toEqual(membership);
     }
+    expect(logger.warn).toHaveBeenCalledTimes(3);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/interrupted/i));
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/damaged/i));
     fs.chmodSync(file, 0o644);
+    const previous = fs.readFileSync(file);
+    index.record(receipt, membership);
+    expect(index.snapshot()).toBeNull();
+    expect(fs.readFileSync(file)).toEqual(previous);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/unavailable/i));
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(/another-receipt|coverage-index|synthetic-receipt|east/);
+  } finally { removeOwnedFixture(stagingDir, { allConsumersClosed: true }); }
+});
+
+test('unsafe temporary entries and unavailable diagnostics cannot affect verified deliveries', () => {
+  const stagingDir = createPrivateFixtureRoot('coverage-temp');
+  try {
+    const index = createArchiveCoverage({ fs, path, stagingDir, logger: { warn() { throw new Error('offline'); } } });
+    const unrelated = path.join(stagingDir, 'unrelated');
+    const temp = path.join(stagingDir, '.backup-archive-coverage-v1.json.tmp');
+    fs.writeFileSync(unrelated, 'untouched', { mode: 0o600 });
+    fs.symlinkSync(unrelated, temp);
+    index.record(Buffer.from('first'), membership);
+    expect(fs.readlinkSync(temp)).toBe(unrelated);
+    expect(fs.readFileSync(unrelated, 'utf8')).toBe('untouched');
     expect(index.snapshot()).toBeNull();
   } finally { removeOwnedFixture(stagingDir, { allConsumersClosed: true }); }
 });

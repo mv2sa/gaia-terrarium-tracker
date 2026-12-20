@@ -14,6 +14,7 @@ import {
 
 function resetAppState() {
   const next = createInitialAppState({ now: () => new Date('2026-07-10T12:00:00Z') });
+  delete appState.experimentalFeatures;
   Object.assign(appState, next);
 }
 
@@ -143,11 +144,12 @@ describe('terrarium manager feature', () => {
       expect(ids()).toEqual(change === 'created' ? ['west', 'fern', 'moss'] : ['fern']);
       expect(appState.defaultTerrarium).toBe('fern');
       expect(deps.syncStateToUrl).not.toHaveBeenCalled();
-      expect(latest).toHaveBeenCalledOnce();
+      expect(latest).toHaveBeenCalledTimes(change === 'refresh failed' ? 2 : 1);
+      expect(deps.showToast).toHaveBeenCalledWith(expect.stringMatching(/Removed East.*kept/i), 'success');
       expect(fetch.mock.calls.filter(([, options]) => options?.method === 'DELETE')).toHaveLength(change === 'created' ? 1 : 2);
     });
 
-    it('reconciles the active enclosure when the newest refresh belongs to a different removal', async () => {
+    it.each(['ready', 'first read failed'])('reconciles the active enclosure when the newest refresh belongs to a different removal (%s)', async outcome => {
       const { first, latest, fetch, ids, deps } = setup();
       const last = { id: 'moss', name: 'Moss' };
       appState.terrariumsRegistry = [east, west, fern, last];
@@ -158,7 +160,9 @@ describe('terrarium manager feature', () => {
         if (url === '/api/terrariums/fern') return fernReply.promise;
         return regular(url, options);
       });
-      latest.mockReturnValueOnce(fernRefresh.promise).mockResolvedValueOnce(reply({ terrariums: [room, last], default_terrarium: null }));
+      latest.mockReturnValueOnce(fernRefresh.promise);
+      if (outcome === 'first read failed') latest.mockResolvedValueOnce({ ok: false, status: 503 });
+      latest.mockResolvedValueOnce(reply({ terrariums: [room, last], default_terrarium: null }));
       const writes = () => fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE').map(([url]) => url);
       const a = removeActiveTerrarium();
       await vi.waitFor(() => expect(writes()).toHaveLength(1));
@@ -182,6 +186,53 @@ describe('terrarium manager feature', () => {
       expect(document.getElementById('terrarium-switcher').value).toBe('moss');
       expect(deps.syncStateToUrl).toHaveBeenLastCalledWith(appState.selectedDate, 'tab-report', 'moss');
       expect(writes()).toEqual(['/api/terrariums/east', '/api/terrariums/west', '/api/terrariums/fern']);
+      expect(latest).toHaveBeenCalledTimes(outcome === 'ready' ? 2 : 3);
+      for (const name of ['East', 'West', 'Fern']) {
+        expect(deps.showToast).toHaveBeenCalledWith(expect.stringContaining(`Removed ${name}`), 'success');
+      }
+    });
+
+    it.each(['offline', 'http', 'invalid'])('distinguishes a committed deletion from a failed refresh (%s)', async failure => {
+      const { first, fetch, latest, deps } = setup();
+      document.getElementById('preserve-terrarium-data').checked = false;
+      const pending = removeActiveTerrarium();
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+      await switchActiveTerrarium('west');
+      const current = [west, fern];
+      appState.terrariumsRegistry = current;
+      if (failure === 'offline') latest.mockRejectedValue(new Error('Failed to fetch'));
+      else latest.mockResolvedValue(failure === 'http' ? { ok: false, status: 503 } : reply({ terrariums: 'invalid' }));
+      first.resolve(removed('east', [west, fern], 'west', false));
+      await pending;
+      expect(deps.showToast).toHaveBeenCalledWith(expect.stringMatching(/Removed East.*deleted.*could not refresh.*reload/i), 'error');
+      expect(appState.terrariumsRegistry).toBe(current);
+      expect(appState.activeTerrarium).toBe('west');
+      await removeActiveTerrarium();
+      expect(fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE')).toHaveLength(1);
+    });
+
+    it.each([true, false])('acknowledges removal after switching enclosures (preserve=%s)', async preserve => {
+      const { first, fetch, deps } = setup();
+      document.getElementById('preserve-terrarium-data').checked = preserve;
+      const pending = removeActiveTerrarium();
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+      await switchActiveTerrarium('west');
+      first.resolve(removed('east', [west, fern], 'west', preserve));
+      await pending;
+      expect(deps.showToast).toHaveBeenCalledWith(expect.stringMatching(preserve ? /Removed East.*kept/i : /Removed East.*deleted/i), 'success');
+      expect(appState.activeTerrarium).toBe('west');
+    });
+
+    it('holds a confirmed removal until the returning account has been checked', async () => {
+      const { deps, first, fetch } = setup();
+      deps.showConfirmDialog.mockImplementationOnce(async () => {
+        appState.experimentalFeatures = { recordCheckRequired: true, recordProbe: {} };
+        return true;
+      });
+      first.resolve(removed('east', [west, fern], 'west'));
+      await removeActiveTerrarium();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(appState.activeTerrarium).toBe('east');
     });
 
     it('keeps a still-valid selection made during reconciliation and updates its picker options', async () => {

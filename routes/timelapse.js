@@ -14,6 +14,7 @@ const {
   projectCoverage, videoArtifactIdentity
 } = require('../lib/timelapse-stabilization-status');
 const { encodeTimelapseVideo, expectedEncodedFrames } = require('../lib/timelapse-encoder');
+const { generatedTimelapseFilename } = require('../lib/timelapse-video-artifacts');
 const { normalizeRange, TIMELAPSE_RANGE_INVALID } = require('../lib/timelapse-coverage');
 const { sanitizeStorageDiagnostic, createStorageError, formatStorageFailure } = require('../lib/timelapse-storage-budget');
 
@@ -46,6 +47,8 @@ const TIMELAPSE_SAFE_ERROR_CODES = new Set([
   'TIMELAPSE_NO_MATCHING_FRAMES',
   'TIMELAPSE_RANGE_INVALID',
   'TIMELAPSE_ENCODE_VERIFICATION',
+  'TIMELAPSE_DATED_COLLISION',
+  'TIMELAPSE_DATED_LINK_FAILED',
   'TIMELAPSE_QUALITY_BUSY',
   'TIMELAPSE_QUALITY_CACHE_UNAVAILABLE',
   'TIMELAPSE_STAGING_LIMIT',
@@ -71,6 +74,10 @@ function formatTimelapseRenderError(err) {
     return 'No camera photos were found matching the selected dates, times, and quality settings.';
   }
   if (err.code === 'TIMELAPSE_RANGE_INVALID') return rangeInvalidBody(err).error;
+  if (err.code === 'TIMELAPSE_DATED_COLLISION') return 'A video with this name already exists. It was kept. Generate again to use a new name.';
+  if (err.code === 'TIMELAPSE_DATED_LINK_FAILED') {
+    return 'Could not save the dated video. Existing videos were kept. Ask the server operator to check write access and support for hard links on video storage.';
+  }
   if (err.code === 'TIMELAPSE_ENCODE_VERIFICATION') {
     return 'Video encoding did not complete. Existing videos were left unchanged.';
   }
@@ -205,7 +212,13 @@ function finalizeRenderSuccess({
   try {
     if (dated) fs.linkSync(tempOutputPath, outputPath);
     else fs.renameSync(tempOutputPath, outputPath);
-  } catch (error) { throw storageWriteFailure(error, 'output'); }
+  } catch (error) {
+    const failure = storageWriteFailure(error, 'output');
+    if (!dated || failure.storage) throw failure;
+    throw Object.assign(new Error('Dated video publication failed.'), {
+      code: error.code === 'EEXIST' ? 'TIMELAPSE_DATED_COLLISION' : 'TIMELAPSE_DATED_LINK_FAILED'
+    });
+  }
   renderState.renderPublished = true;
   if (dated) {
     try { fs.unlinkSync(tempOutputPath); } catch { /* retried in cleanupRenderExecution */ }
@@ -642,11 +655,15 @@ function createTimelapseRouter(deps) {
       if (!deleteGeneratedTimelapseVideo) {
         return res.status(500).json({ error: 'Timelapse video deletion is not configured.' });
       }
-      if (req.body?.version !== undefined) {
-        const video = listGeneratedTimelapseVideos(req.tPaths.terrariumId).find(v => v.filename === filename);
-        if (!video || !req.body.version || artifactVersion(req.tPaths.terrariumId, video) !== req.body.version) {
-          return res.status(409).json({ error: 'The saved video changed. Select it again before deleting.' });
-        }
+      if (!generatedTimelapseFilename(filename)) return res.status(400).json({ error: 'Invalid timelapse video filename.' });
+      const version = req.body?.version;
+      if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version)) {
+        return res.status(409).json({ error: 'Refresh the video list and select the video again before deleting.' });
+      }
+      const video = listGeneratedTimelapseVideos(req.tPaths.terrariumId).find(v => v.filename === filename);
+      if (!video) return res.status(404).json({ error: 'Timelapse video not found. Refresh the video list.' });
+      if (artifactVersion(req.tPaths.terrariumId, video) !== version) {
+        return res.status(409).json({ error: 'The saved video changed. Select it again before deleting.' });
       }
       const result = deleteGeneratedTimelapseVideo(req.tPaths.terrariumId, filename);
       const renderState = getRenderState(req.tPaths.terrariumId);
@@ -944,8 +961,8 @@ function createTimelapseRouter(deps) {
       return res.json({ message: 'No timelapse generation in progress.' });
     }
     const renderState = getRenderState(terrariumId);
-    if (req.body?.renderId && req.body.renderId !== renderState.renderId) {
-      return res.status(409).json({ message: 'A different render is running. Check progress before cancelling.' });
+    if (typeof req.body?.renderId !== 'string' || !req.body.renderId.trim() || req.body.renderId !== renderState.renderId) {
+      return res.status(409).json({ message: 'Check the current generation progress before cancelling.' });
     }
     if (renderState.renderPublished) return res.json({ message: 'Timelapse generation is already complete.' });
     controller.abort();

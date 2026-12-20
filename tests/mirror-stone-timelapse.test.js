@@ -9,6 +9,7 @@ const express = require('express');
 const request = require('supertest');
 const { createTerrariumsService } = require('../lib/services/terrariums');
 const { createTimelapseService } = require('../lib/services/timelapse');
+const { generatedTimelapseFilename } = require('../lib/timelapse-video-artifacts');
 const { createTimelapseRouter } = require('../routes/timelapse');
 const { closeEncodeSuccess, createMarkerSources, decodeFrame, decodeVideoFrames, hashFiles } = require('./helpers/timelapse-encoding-fixtures');
 
@@ -57,7 +58,7 @@ function fixture(overrides = {}) {
     remove: () => terrariums.deleteTerrarium('east', { preserveData: false }),
     start: (body = {}) => client.post('/api/timelapse/render').send(body),
     status: async () => (await client.get('/api/timelapse/render-status')).body,
-    cancel: () => client.post('/api/timelapse/cancel').send({}),
+    cancel: () => client.post('/api/timelapse/cancel').send({ renderId: state.renderId }),
     complete: async bytes => {
       fs.writeFileSync(spawn.mock.calls.at(-1)[1].at(-1), bytes);
       closeEncodeSuccess(child, spawn);
@@ -88,6 +89,20 @@ test('both same-day synthetic selections decode independently and leave original
   expect(clips.map(file => decodeFrame(decodeVideoFrames(file)[0]).id)).toEqual([0, 1]);
   expect(hashFiles(jpeg)).toEqual(before);
 }, 30000);
+
+test('listing and removal share the same generated video names and exclude unpublished and unrelated files', async () => {
+  const f = fixture();
+  const clips = ['timelapse.mp4', 'timelapse_2026-12-02.mp4', 'timelapse_2026-12-02_2.mp4'];
+  const other = ['timelapse_.mp4', 'timelapse.mp4.tmp', 'other.mp4', 'timelapse_2.mp4.part'];
+  fs.mkdirSync(f.output);
+  for (const name of [...clips, ...other]) fs.writeFileSync(path.join(f.output, name), 'saved');
+  expect([...clips, ...other].filter(generatedTimelapseFilename)).toEqual(clips);
+  expect((await f.client.get('/api/timelapse/videos')).body.videos.map(video => video.filename).sort()).toEqual(clips);
+  for (const name of other) {
+    await f.client.delete(`/api/timelapse/videos/${name}`).send({ version: 'f'.repeat(64) }).expect(400);
+    expect(fs.readFileSync(path.join(f.output, name), 'utf8')).toBe('saved');
+  }
+});
 
 test('a stale service lookup cannot select the default enclosure’s clips or render state', () => {
   const f = fixture();
@@ -162,6 +177,20 @@ test('postpublication cleanup and admission for retry both keep the enclosure bu
   expect(f.remove().body.removed).toBe('east');
 });
 
+test('missing, empty and stale render identities leave the active job running', async () => {
+  const f = fixture();
+  await f.start();
+  const { renderId } = await f.status();
+  expect(renderId).toEqual(expect.any(String));
+  for (const value of [undefined, null, '', '  ', 1, 'previous']) {
+    const result = await f.client.post('/api/timelapse/cancel').send({ renderId: value });
+    expect(result.status).toBe(409);
+    expect((await f.status()).renderId).toBe(renderId);
+  }
+  await f.complete('kept');
+  expect(fs.readFileSync(path.join(f.output, 'timelapse.mp4'), 'utf8')).toBe('kept');
+});
+
 test('a cancellation bound to an older job cannot abort its successor', async () => {
   const f = fixture();
   await f.start();
@@ -201,7 +230,21 @@ test('publication refuses an intervening dated file without replacing its bytes'
   fs.writeFileSync(target, 'existing');
   await f.complete('new');
   expect(fs.readFileSync(target, 'utf8')).toBe('existing');
-  expect((await f.status()).status).toBe('error');
+  expect(await f.status()).toMatchObject({ status: 'error', error: expect.stringMatching(/already exists/i) });
+});
+
+test.each(['EPERM', 'EOPNOTSUPP', 'EXDEV', 'ENOSPC', 'EDQUOT'])('dated publication keeps prior videos and explains %s', async code => {
+  const f = fixture({ fs: { ...fs, linkSync() { throw Object.assign(new Error('private location'), { code }); } } });
+  await f.start();
+  await f.complete('existing');
+  await f.start({ output: 'dated' });
+  await f.complete('new');
+  const status = await f.status();
+  expect(status.status).toBe('error');
+  expect(status.error).toMatch(({ ENOSPC: /space/i, EDQUOT: /quota/i })[code] || /hard links/i);
+  expect(status.error).not.toContain('private location');
+  expect(fs.readdirSync(f.output)).toEqual(['timelapse.mp4']);
+  expect(fs.readFileSync(path.join(f.output, 'timelapse.mp4'), 'utf8')).toBe('existing');
 });
 
 test('removal and retry wait through cancellation and staging cleanup; no late publication', async () => {
@@ -248,7 +291,10 @@ test('a replacement loses poster and HD attribution and cannot be deleted by an 
   fs.writeFileSync(path.join(f.output, original.filename), 'replacement');
   expect(await f.status()).toMatchObject({ posterUrl: null, videoDownscaleHd: null });
   const url = `/api/timelapse/videos/${original.filename}`;
-  expect((await f.client.delete(url).send({ version: original.version })).status).toBe(409);
+  for (const version of [undefined, null, '', false, original.version]) {
+    expect((await f.client.delete(url).send({ version })).status).toBe(409);
+    expect(fs.readFileSync(path.join(f.output, original.filename), 'utf8')).toBe('replacement');
+  }
   const [latest] = (await f.client.get('/api/timelapse/videos')).body.videos;
   expect((await f.client.delete(url).send({ version: latest.version })).status).toBe(200);
   expect((await f.status()).videoExists).toBe(false);

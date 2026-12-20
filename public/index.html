@@ -1593,12 +1593,12 @@
                         <span class="data-report-progress-pct" id="timelapse-progress-pct">0%</span>
                         <span class="data-report-progress-elapsed" id="timelapse-progress-elapsed">0s elapsed</span>
                       </div>
-                      <div class="data-report-progress-desc" id="timelapse-progress-desc" role="status">Starting render…</div>
-                      <div class="data-report-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                      <div class="data-report-progress-desc" id="timelapse-progress-desc">Starting render…</div>
+                      <div class="data-report-progress-bar" role="progressbar" aria-label="Timelapse generation" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                         <div class="data-report-progress-fill" id="timelapse-progress-fill"></div>
                       </div>
                       <div class="timelapse-cancel-action">
-                        <button type="button" id="btn-cancel-timelapse" class="btn secondary"><span class="icon ph ph-stop" aria-hidden="true"></span> Cancel generation</button>
+                        <button type="button" id="btn-cancel-timelapse" class="btn secondary" disabled><span class="icon ph ph-stop" aria-hidden="true"></span> Cancel generation</button>
                       </div>
                     </div>
                     <div id="timelapse-player-card" class="timelapse-player-card" hidden>
@@ -1655,6 +1655,7 @@
                 </div>
                 <p id="timelapse-quality-cache-status" class="timelapse-quality-cache-status" role="status" aria-atomic="true"></p>
               </div>
+              <span id="timelapse-progress-phase" class="visually-hidden" role="status"></span>
             </div>
             <form id="baseline-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
               <div class="settings-header">

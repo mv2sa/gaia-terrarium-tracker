@@ -354,6 +354,12 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
     const pending = Promise.withResolvers();
     const fetch = lastLoadedFetchMock.mockClear().mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ terrariums: [west], default_terrarium: null }) });
+    const original = appState.experimentalFeatures;
+    appState.experimentalFeatures = { recordCheckRequired: true, recordProbe: {} };
+    await saveTerrariumBranding({ preventDefault: vi.fn(), target: document.getElementById('terrarium-branding-form') });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(document.getElementById('terrarium-display-name').disabled).toBe(false);
+    appState.experimentalFeatures = original;
     const save = saveTerrariumBranding({ preventDefault: vi.fn(), target: document.getElementById('terrarium-branding-form') });
     expect(fetch.mock.calls[0][1].method).toBe('PATCH');
     Object.assign(appState, { activeTerrarium: 'west', defaultTerrarium: 'west', terrariumsRegistry: [west] });

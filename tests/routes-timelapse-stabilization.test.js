@@ -77,6 +77,9 @@ describe('routes/timelapse.js stabilization contract', () => {
       getTerrariumTimelapseVideoUrl: (_, fn = 'timelapse.mp4') => `/videos/${fn}`,
       timelapseImageUrl: (photo, id) => `/images?terrarium=${id}&frame=${encodeURIComponent(photo)}`,
       findLatestGeneratedTimelapseVideo: jest.fn(() => null),
+      listGeneratedTimelapseVideos: () => fs.readdirSync(root).filter(name => name.endsWith('.mp4')).map(filename => ({
+        filename, ...fs.statSync(path.join(root, filename))
+      })),
       deleteGeneratedTimelapseVideo: jest.fn((_id, _fn) => ({ deleted: true })),
       dateFactory: () => new Date('2026-10-10T12:00:00Z'),
       logger: { log: jest.fn(), error: jest.fn(), warn: jest.fn() }
@@ -378,7 +381,7 @@ describe('routes/timelapse.js stabilization contract', () => {
       await enteringRetry;
 
       try {
-        const cancelRes = await client.post('/api/timelapse/cancel').send({});
+        const cancelRes = await client.post('/api/timelapse/cancel').send({ renderId: state.renderId });
         expect(cancelRes.status).toBe(200);
         expect(cancelRes.body.message).toBe('Cancelling generation…');
         expect(state.renderActive).toBe(true);
@@ -424,7 +427,7 @@ describe('routes/timelapse.js stabilization contract', () => {
       expect(state.stabilization).toEqual({ status: 'aligned', alignedFrames: 1, retainedArea: 0.95 });
 
       // Cancel while cleanup is hanging
-      const cancelRes = await client.post('/api/timelapse/cancel').send({});
+      const cancelRes = await client.post('/api/timelapse/cancel').send({ renderId: state.renderId });
       expect(cancelRes.status).toBe(200);
       expect(cancelRes.body.message).toBe('Timelapse generation is already complete.');
 
@@ -477,7 +480,7 @@ describe('routes/timelapse.js stabilization contract', () => {
 
       try {
         expect(state.renderPublished).toBe(false);
-        const cancelRes = await client.post('/api/timelapse/cancel').send({});
+        const cancelRes = await client.post('/api/timelapse/cancel').send({ renderId: state.renderId });
         expect(cancelRes.body.message).toBe('Cancelling generation…');
         expect(state.renderActive).toBe(true);
       } finally { resolveCleanup(); }
@@ -526,7 +529,7 @@ describe('routes/timelapse.js stabilization contract', () => {
       expect(state.pct).toBe(40);
 
       // Abort controller
-      await client.post('/api/timelapse/cancel').send({});
+      await client.post('/api/timelapse/cancel').send({ renderId: state.renderId }).expect(200);
       expect(state.pct).toBe(0);
 
       // stdout chunk arrives after cancel
@@ -553,7 +556,7 @@ describe('routes/timelapse.js stabilization contract', () => {
       await client.post('/api/timelapse/render').send({});
       await tick();
 
-      await client.post('/api/timelapse/cancel').send({});
+      await client.post('/api/timelapse/cancel').send({ renderId: state.renderId }).expect(200);
       expect(state.action).toBe('Generation cancelled.');
 
       capturedOnProgress({ pct: 50, action: 'Stale action', phase: 'staging' });
@@ -644,13 +647,20 @@ describe('routes/timelapse.js stabilization contract', () => {
       expect(thirdStatus.body.stabilization).toBeNull();
     });
 
+    async function deleteListed(requester, filename) {
+      const videos = (await requester.get('/api/timelapse/videos')).body.videos;
+      const { version } = videos.find(video => video.filename === filename);
+      expect(version).toMatch(/^[a-f0-9]{64}$/);
+      return requester.delete(`/api/timelapse/videos/${filename}`).send({ version });
+    }
+
     test('DELETE /api/timelapse/videos clears stabilization and video identity', async () => {
       deps.deleteGeneratedTimelapseVideo = jest.fn(() => ({ deleted: true }));
       state.outputPath = outputPath;
       state.stabilization = { status: 'aligned', alignedFrames: 2, retainedArea: 0.9 };
       state.stabilizationVideoIdentity = `${outputPath}:1:2:3:4:5`;
 
-      const res = await client.delete(`/api/timelapse/videos/${path.basename(outputPath)}`);
+      const res = await deleteListed(client, path.basename(outputPath));
       expect(res.status).toBe(200);
       expect(state.outputPath).toBeNull();
       expect(state.videoUrl).toBeNull();
@@ -665,7 +675,8 @@ describe('routes/timelapse.js stabilization contract', () => {
       state.stabilization = { status: 'aligned', alignedFrames: 2, retainedArea: 0.9 };
       state.stabilizationVideoIdentity = `${outputPath}:1:2:3:4:5`;
 
-      const res = await client.delete('/api/timelapse/videos/other_video.mp4');
+      fs.writeFileSync(path.join(root, 'timelapse_other.mp4'), 'second clip');
+      const res = await deleteListed(client, 'timelapse_other.mp4');
       expect(res.status).toBe(200);
       expect(state.outputPath).toBe(outputPath);
       expect(state.videoUrl).toBe('/videos/timelapse.mp4');
@@ -676,15 +687,17 @@ describe('routes/timelapse.js stabilization contract', () => {
     test('DELETE /api/timelapse/videos error handling branches', async () => {
       const mountDeleteApp = deleteFn => {
         const delApp = express();
+        delApp.use(express.json());
         delApp.use((req, _res, next) => { req.tPaths = tPaths; next(); });
         delApp.use(createTimelapseRouter({ ...deps, deleteGeneratedTimelapseVideo: deleteFn }));
         return request(delApp);
       };
 
       expect((await mountDeleteApp(null).delete('/api/timelapse/videos/clip.mp4')).status).toBe(500);
-      expect((await mountDeleteApp(() => { throw Object.assign(new Error('not found'), { code: 'TIMELAPSE_NOT_FOUND' }); }).delete('/api/timelapse/videos/absent.mp4')).status).toBe(404);
-      expect((await mountDeleteApp(() => { throw Object.assign(new Error('invalid name'), { code: 'INVALID_TIMELAPSE_FILENAME' }); }).delete('/api/timelapse/videos/invalid.mp4')).status).toBe(400);
-      expect((await mountDeleteApp(() => { throw new Error('disk failure'); }).delete('/api/timelapse/videos/file.mp4')).status).toBe(500);
+      for (const [code, status] of [['TIMELAPSE_NOT_FOUND', 404], ['INVALID_TIMELAPSE_FILENAME', 400], ['UNSAFE_TIMELAPSE_PATH', 400], ['EIO', 500]]) {
+        const failing = mountDeleteApp(() => { throw Object.assign(new Error('deletion failed'), { code }); });
+        expect((await deleteListed(failing, 'timelapse.mp4')).status).toBe(status);
+      }
     });
   });
 

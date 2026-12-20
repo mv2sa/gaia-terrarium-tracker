@@ -515,7 +515,8 @@ describe('EX-08 daily-best Approach A quality selection and video retention', ()
       accepting = true;
 
       // DELETE video success
-      const delRes = await request(app).delete('/api/timelapse/videos/timelapse_to_delete.mp4');
+      const version = listRes.body.videos.find(video => video.filename === 'timelapse_to_delete.mp4').version;
+      const delRes = await request(app).delete('/api/timelapse/videos/timelapse_to_delete.mp4').send({ version });
       expect(delRes.status).toBe(200);
       expect(delRes.body).toEqual({ deleted: true, filename: 'timelapse_to_delete.mp4' });
       expect(fs.existsSync(path.join(outputDir, 'timelapse_to_delete.mp4'))).toBe(false);
@@ -526,7 +527,9 @@ describe('EX-08 daily-best Approach A quality selection and video retention', ()
       fs.writeFileSync(path.join(outputDir, 'timelapse_different.mp4'), 'bytes');
       state.outputPath = path.join(outputDir, 'timelapse_active.mp4');
       state.videoUrl = '/timelapse/timelapse_active.mp4';
-      const diffDel = await request(app).delete('/api/timelapse/videos/timelapse_different.mp4');
+      const listed = (await request(app).get('/api/timelapse/videos')).body.videos;
+      const other = listed.find(video => video.filename === 'timelapse_different.mp4');
+      const diffDel = await request(app).delete('/api/timelapse/videos/timelapse_different.mp4').send({ version: other.version });
       expect(diffDel.status).toBe(200);
       expect(state.outputPath).toBe(path.join(outputDir, 'timelapse_active.mp4'));
 
@@ -539,7 +542,7 @@ describe('EX-08 daily-best Approach A quality selection and video retention', ()
     expect(listResInvalid.status).toBe(200);
 
       // DELETE nonexistent
-      const notFoundRes = await request(app).delete('/api/timelapse/videos/timelapse_nonexistent.mp4');
+      const notFoundRes = await request(app).delete('/api/timelapse/videos/timelapse_nonexistent.mp4').send({ version });
       expect(notFoundRes.status).toBe(404);
 
       // DELETE invalid name
@@ -567,16 +570,20 @@ describe('EX-08 daily-best Approach A quality selection and video retention', ()
 
       // DELETE unexpected error
       const brokenApp = express();
+      brokenApp.use(express.json());
       brokenApp.use((req, _res, next) => { req.tPaths = tPaths; next(); });
       brokenApp.use(createTimelapseRouter({
         fs, path,
         getTerrariumTimelapseVideoPath: deps.getTerrariumTimelapseVideoPath,
         getTerrariumTimelapseVideoUrl: deps.getTerrariumTimelapseVideoUrl,
+        listGeneratedTimelapseVideos: service.listGeneratedTimelapseVideos,
         deleteGeneratedTimelapseVideo: () => { throw new Error('disk-crash'); },
         getRenderState: () => state,
         logger: { log: jest.fn(), error: jest.fn() }
       }));
-      const brokenDel = await request(brokenApp).delete('/api/timelapse/videos/timelapse_fail.mp4');
+      fs.writeFileSync(path.join(outputDir, 'timelapse_fail.mp4'), 'bytes');
+      const failedClip = (await request(brokenApp).get('/api/timelapse/videos')).body.videos.find(v => v.filename === 'timelapse_fail.mp4');
+      const brokenDel = await request(brokenApp).delete('/api/timelapse/videos/timelapse_fail.mp4').send({ version: failedClip.version });
       expect(brokenDel.status).toBe(500);
 
       // DELETE missing function

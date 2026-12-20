@@ -268,18 +268,18 @@
 /* These are native links with button chrome. Leave ordinary text links untouched. */
 .timelapse-controls-panel a.btn { text-decoration: none; }
 #btn-remove-terrarium { white-space: normal; overflow-wrap: anywhere; }
-.system-dialog-card:has(.system-dialog-message:is([aria-label="Video removal"], [aria-label="Video cancellation"], [aria-label="Enclosure removal"], [aria-label="Browser removal"])) {
+.system-dialog-card.action-review {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   max-height: calc(100dvh - var(--space-8));
   overflow-wrap: anywhere;
   overflow-y: auto;
 }
-.system-dialog-card:has(.system-dialog-message:is([aria-label="Video removal"], [aria-label="Video cancellation"], [aria-label="Enclosure removal"], [aria-label="Browser removal"])) .system-dialog-copy {
+.action-review .system-dialog-copy {
   min-height: 0;
   overflow-y: auto;
 }
-.system-dialog-card:has(.system-dialog-message:is([aria-label="Video removal"], [aria-label="Video cancellation"], [aria-label="Enclosure removal"], [aria-label="Browser removal"])) .btn {
+.action-review .btn {
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -287,12 +287,12 @@
 /* On short screens the title and actions can consume the entire card. Let the
    card scroll and reserve a readable, keyboard-focusable part of the review. */
 @media (max-height: 32rem) {
-  .system-dialog-card:has(.system-dialog-message:is([aria-label="Video removal"], [aria-label="Video cancellation"], [aria-label="Enclosure removal"], [aria-label="Browser removal"])) {
+  .system-dialog-card.action-review {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: max-content auto;
     padding-block: var(--space-3);
   }
-  .system-dialog-message:is([aria-label="Video removal"], [aria-label="Video cancellation"], [aria-label="Enclosure removal"], [aria-label="Browser removal"]) {
+  .action-review .system-dialog-message {
     min-block-size: min(4.5em, 65dvh);
     scroll-margin-block: var(--space-2);
   }

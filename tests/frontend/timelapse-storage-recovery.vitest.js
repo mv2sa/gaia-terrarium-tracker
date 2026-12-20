@@ -232,6 +232,10 @@ describe('storage diagnostics and recovery in the actual timelapse fragment', ()
 
   it('retires the diagnostic after cancellation completes its status check', async () => {
     await failure();
+    status = { status: 'rendering', renderId: 'new-attempt' };
+    await checkRenderStatus();
+    status = { status: 'idle', action: 'Generation cancelled.' };
+    post = { ok: true, json: async () => ({ message: 'Cancelling generation…' }) };
     el('btn-cancel-timelapse').click();
     await vi.waitFor(() => expect(ports.checkRenderStatus).toHaveBeenCalledTimes(1));
     await ports.checkRenderStatus.mock.results[0].value;

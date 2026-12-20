@@ -365,15 +365,18 @@ describe('retained timelapse HTTP contract', () => {
     await tick();
     expect(state.coverage).toBeNull();
     state.coverage = { selected: { count: 1 } };
-    await client.post('/api/timelapse/cancel').send({});
+    await client.post('/api/timelapse/cancel').send({ renderId: state.renderId }).expect(200);
     expect(state.coverage).toBeNull();
-    const route = createTimelapseRouter({ ...deps, deleteGeneratedTimelapseVideo: () => ({ deleted: true }) });
+    const route = createTimelapseRouter({ ...deps, deleteGeneratedTimelapseVideo: () => ({ deleted: true }),
+      listGeneratedTimelapseVideos: () => [{ filename: 'timelapse.mp4', ...fs.statSync(outputPath) }] });
     const delApp = express();
+    delApp.use(express.json());
     delApp.use((req, res, next) => { req.tPaths = tPaths; next(); });
     delApp.use(route);
     state.coverage = { selected: { count: 1 } };
     state.coverageVideoIdentity = 'id';
-    expect((await request(delApp).delete('/api/timelapse/videos/timelapse.mp4')).status).toBe(200);
+    const [clip] = (await request(delApp).get('/api/timelapse/videos')).body.videos;
+    expect((await request(delApp).delete('/api/timelapse/videos/timelapse.mp4').send({ version: clip.version })).status).toBe(200);
     expect(state.coverage).toBeNull();
     expect(state.coverageVideoIdentity).toBeNull();
   });
@@ -788,7 +791,8 @@ describe('retained timelapse HTTP contract', () => {
     expect(state.status).toBe('rendering');
 
     // Cancel while rendering
-    const cancelRes = await request(app).post('/api/timelapse/cancel').send({});
+    const { renderId } = (await request(app).get('/api/timelapse/render-status')).body;
+    const cancelRes = await request(app).post('/api/timelapse/cancel').send({ renderId });
     expect(cancelRes.status).toBe(200);
     expect(cancelRes.body.message).toBe('Cancelling generation…');
     expect(state.renderActive).toBe(true);

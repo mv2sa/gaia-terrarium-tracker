@@ -125,7 +125,7 @@ export function populateBrandingForm(t = call('getActiveTerrarium'), { force = f
 export async function saveTerrariumBranding(e) {
   e.preventDefault();
   const terrarium = appState.activeTerrarium;
-  const { sameActor, publish } = captureRegistryWrite(appState, () => call('replaceRemovedSelection'));
+  const { sameActor, ready, publish } = captureRegistryWrite(appState, () => call('replaceRemovedSelection'));
   const btnSave = e.target.querySelector('button[type="submit"]');
   const name = document.getElementById('terrarium-display-name')?.value.trim() || '';
   const icon = document.getElementById('terrarium-icon')?.value.trim() || '';
@@ -166,7 +166,7 @@ export async function saveTerrariumBranding(e) {
 
   let saveSucceeded = false;
   try {
-    if (!sameActor()) return;
+    if (!ready(activeCtx)) return;
     const resp = await fetch(`/api/terrariums/${encodeURIComponent(terrarium)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -179,7 +179,7 @@ export async function saveTerrariumBranding(e) {
     }
 
     const data = await resp.json();
-    if (!await publish(data)) return;
+    if (!await publish(data, 'Dashboard configuration saved.') || !sameActor()) return;
     call('populateSwitcher', appState.activeTerrarium);
     if (terrarium !== appState.activeTerrarium || !appState.terrariumsRegistry.some(row => row.id === terrarium)) return;
     saveSucceeded = true;
@@ -203,7 +203,7 @@ export async function saveTerrariumBranding(e) {
     populateBrandingForm(call('getActiveTerrarium'), { force: true });
     showToast('Dashboard configuration saved!', 'success');
   } catch (err) {
-    showToast(err.message, 'error');
+    if (sameActor()) showToast(err.message, 'error');
   } finally {
     if (sensorDisableDiscardConfirmed && !saveSucceeded) {
       setSensorAssignmentControlsEnabled(true);

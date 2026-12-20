@@ -40,7 +40,7 @@ for (const [reviewLabel, title, message, confirmLabel] of [
     for (const scale of [100, 200]) {
       await page.evaluate(options => {
         document.documentElement.style.fontSize = `${options.scale}%`;
-        window.showConfirmDialog({ ...options, scrollable: true, cancelLabel: 'Cancel', variant: 'danger' });
+        window.showConfirmDialog({ ...options, scrollable: true, actionReview: true, cancelLabel: 'Cancel', variant: 'danger' });
       }, { reviewLabel, title, message, confirmLabel, scale });
       const review = page.getByRole('region', { name: reviewLabel });
       await expect(review).toBeFocused();
@@ -109,6 +109,40 @@ test('an out-of-order removal receipt cannot resurrect an enclosure or move a ne
   expect(writes).toEqual([['DELETE', east.id], ['DELETE', west.id]]);
 });
 
+test('leaving the removal section, subpage or tab retires file deletion and its confirmation', async ({ page }) => {
+  const writes = await twoEnclosures(page);
+  await page.goto('/?tab=tab-settings&settings=setup-hardware&section=manage-terrariums-section');
+  const preserve = page.locator('#preserve-terrarium-data');
+  const section = page.locator('#manage-terrariums-section .settings-section-toggle').first();
+  const remove = page.locator('#btn-remove-terrarium');
+  for (const [away, back] of [[section, section],
+    [page.locator('#settings-subpage-chip-timelapse-capture'), page.locator('#settings-subpage-chip-setup-hardware')],
+    [page.locator('.tab-btn[data-tab="tab-timeline"]'), page.locator('.tab-btn[data-tab="tab-settings"]')]]) {
+    await preserve.uncheck();
+    await away.click();
+    await back.click();
+    await expect(preserve).toBeChecked();
+    await expect(remove).toHaveText('Remove from list');
+    await preserve.uncheck();
+    await remove.click();
+    await expect(page.locator('#system-dialog-confirm')).toHaveText('Delete data and remove');
+    await away.evaluate(button => button.click());
+    await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    await back.click();
+    await expect(preserve).toBeChecked();
+  }
+  expect(writes).toEqual([]);
+  await page.route(url => url.pathname === '/api/terrariums/example-treebark', route => {
+    expect(route.request().postDataJSON()).toEqual({ preserveData: true });
+    return route.fulfill({ status: 409, json: { error: 'Synthetic refusal' } });
+  });
+  await remove.click();
+  await expect(page.locator('#system-dialog-confirm')).toHaveText('Remove from list');
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/terrariums/example-treebark');
+  await page.locator('#system-dialog-confirm').click();
+  expect((await response).status()).toBe(409);
+});
+
 test('removal defaults to keeping data after Escape, switching and refusal', async ({ page }) => {
   const writes = await twoEnclosures(page);
   await page.goto('/?tab=tab-settings&settings=setup-hardware&section=manage-terrariums-section');
@@ -148,6 +182,28 @@ test('removal defaults to keeping data after Escape, switching and refusal', asy
   await expect(preserve).toBeChecked();
   await expect(remove).toBeHidden();
 });
+
+for (const action of ['delete', 'cancel']) {
+  test(`leaving timelapse closes the ${action} review without sending a request`, async ({ page }) => {
+    const writes = await twoEnclosures(page);
+    await page.route('**/api/timelapse/cancel?*', route => {
+      writes.push(route.request().url());
+      return route.fulfill({ status: 409, json: {} });
+    });
+    if (action === 'cancel') await page.route('**/api/timelapse/render-status?*', route => route.fulfill({
+      json: { status: 'rendering', phase: 'encoding', renderId: 'synthetic' }
+    }));
+    await page.goto('/?tab=tab-settings&settings=timelapse-capture');
+    if (action === 'delete') await page.locator('#timelapse-video-select').selectOption('timelapse_2026-10-01.mp4');
+    await page.locator(`#btn-${action}-timelapse`).click();
+    await expect(page.locator('#system-dialog-modal .action-review')).toBeVisible();
+    await page.locator('#settings-subpage-chip-setup-hardware').evaluate(button => button.click());
+    await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    await page.locator('#settings-subpage-chip-timelapse-capture').click();
+    await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    expect(writes).toEqual([]);
+  });
+}
 
 test('video deletion retires on Back despite identical names; success loads the surviving clip', async ({ page }) => {
   const writes = await twoEnclosures(page);

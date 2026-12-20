@@ -4,6 +4,7 @@ import {
   invalidateSettingsForms,
   isSettingsFormDirty,
   markSettingsFormClean,
+  onSettingsSectionExit,
   populateBrandingForm,
   setConfigFormSaveReady,
   setSettingsCapabilityEmpty,
@@ -195,6 +196,7 @@ export async function fetchTerrariums() {
     const data = await resp.json();
     if (!current()) return { stale: true, needsSetup: false };
     validateRegistryRead(data, demo);
+    appState.registryRefreshRequired = false;
     // Registry reads are the authoritative refresh boundary used after restore and other fleet
     // changes. A restore can replace config for inactive enclosures too, so no per-enclosure
     // snapshot survives a successful registry refresh.
@@ -723,7 +725,7 @@ export async function removeActiveTerrarium() {
 
   const review = new AbortController();
   removalReview = review;
-  const { sameActor, publish } = captureRegistryWrite(appState, replaceRemovedSelection);
+  const { sameActor, ready, publish } = captureRegistryWrite(appState, replaceRemovedSelection);
   const target = `${currentT.name || currentT.id} (${currentT.id})`;
   const isCurrent = () => !review.signal.aborted && sameActor() && currentT === getActiveTerrarium() && !hasPendingSettingsWrite(currentT.id);
   try {
@@ -731,13 +733,13 @@ export async function removeActiveTerrarium() {
       title: preserveData ? `Remove ${currentT.name || currentT.id}?` : 'Delete saved data and remove from list?',
       message: preserveData ? `Remove ${target} from the switcher? Its saved data will stay on disk. Generated videos are kept too.`
         : `Remove ${target} from the switcher and permanently delete its notes, photos, reports, settings and generated videos? Original camera frames stay unchanged.`,
-      icon: '🗑️', signal: review.signal, scrollable: true, reviewLabel: 'Enclosure removal',
+      icon: '🗑️', signal: review.signal, scrollable: true, actionReview: true, reviewLabel: 'Enclosure removal',
       confirmLabel: preserveData ? 'Remove from list' : 'Delete data and remove',
       cancelLabel: 'Cancel', variant: preserveData ? 'primary' : 'danger'
     });
     if (!confirmed || !isCurrent()) return;
     if (anySettingsFormDirty() && !await confirmDiscardSettingsChanges({ reason: 'remove a terrarium' })) return;
-    if (!isCurrent()) return;
+    if (!isCurrent() || !ready(activeCtx)) return;
   } finally {
     removalReview = null;
   }
@@ -762,24 +764,23 @@ export async function removeActiveTerrarium() {
     }
 
     const data = await resp.json();
+    if (!sameActor()) return;
     if (data?.removed !== currentT.id || data.preservedData !== preserveData || !Array.isArray(data.terrariums)
       || data.terrariums.some(t => !t?.id || t.id === currentT.id)
       || !data.terrariums.some(t => t.role !== 'reference' && (data.default_terrarium === null || t.id === data.default_terrarium))) {
       throw new Error('Removal could not be verified. Reload the enclosure list before retrying.');
     }
-    const selected = appState.activeTerrarium;
-    const publication = await publish(data);
-    if (!publication) return;
+    const outcome = `Removed ${target} from the switcher. Saved data and generated videos were ${preserveData ? 'kept' : 'deleted'}.`;
     appState.configCacheByTerrarium.delete(currentT.id);
-    if (!publication.removedSelection) {
+    const publication = await publish(data, outcome);
+    if (!sameActor()) return;
+    if (publication && !publication.removedSelection) {
       invalidateRegistryReadiness();
       populateSwitcher(appState.activeTerrarium);
     }
-    if (selected === currentT.id && !appState.terrariumsRegistry.some(t => t.id === currentT.id)) {
-      showToast(`Removed ${currentT.name || currentT.id} from the switcher.`, 'success');
-    }
+    if (!appState.terrariumsRegistry.some(t => t.id === currentT.id)) showToast(outcome, 'success');
   } catch (err) {
-    showToast(err.message, 'error');
+    if (sameActor()) showToast(err.message, 'error');
   } finally {
     finishSettingsWrite(currentT.id);
     if (preserve) preserve.checked = true;
@@ -1011,11 +1012,15 @@ export function bindTerrariumManagerControls(ctx, ports = {}, { signal } = {}) {
   if (btnRemoveTerrarium) {
     const preserve = doc.getElementById('preserve-terrarium-data');
     preserve?.addEventListener('change', updateTerrariumRemovalControls, options);
-    doc.defaultView?.addEventListener('pagehide', () => removalReview?.abort(), options);
-    doc.defaultView?.addEventListener('pageshow', () => {
+    const resetRemoval = () => {
+      removalReview?.abort();
       if (preserve) preserve.checked = true;
       updateTerrariumRemovalControls();
-    }, options);
+    };
+    onSettingsSectionExit('manage-terrariums-section', resetRemoval, signal);
+    signal?.addEventListener('abort', resetRemoval, { once: true });
+    doc.defaultView?.addEventListener('pagehide', resetRemoval, options);
+    doc.defaultView?.addEventListener('pageshow', resetRemoval, options);
     btnRemoveTerrarium.addEventListener('click', removeActiveTerrarium, options);
   }
 }

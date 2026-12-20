@@ -788,6 +788,23 @@ the verified tree. MS-63–65 and MS-88 bring the merged count to 41 of 88.
   a valid new selection and an explicit unknown ID. All three registry write responses and new
   archive evidence now distinguish a legacy Room Reference without changing stored rows or archives.
 
+#### Removal · Hosted review and storage decisions
+
+- The [Owner decision for #101](https://github.com/mv2sa/gaia-terrarium-tracker/pull/101#issuecomment-7895477868)
+  retains the bounded local coverage index and requires hard links for dated videos. A busy writer
+  keeps its temporary file. After interruption, new verified deliveries can record evidence again.
+  A damaged index leaves the earlier coverage unknown. Unsupported video storage reports the hard
+  link requirement and preserves existing clips.
+- Requests without the listed video version or the active render ID reproduced unconfirmed deletion
+  and cancellation. Both operations now require matching identities. A pending account check holds
+  writes. Leaving the Settings section, subpage or tab closes the review and resets preservation.
+- Confirmed changes remain distinct from list refresh failures. A failed overlapping read gets one
+  retry. If the list stays unavailable, further registry writes wait for a fresh list. Removal
+  feedback identifies the original enclosure and whether the keeper kept or deleted its files.
+- Cleanup failures stay visible after input edits and immediate cancellation. Progress announces
+  phase changes separately from frame counts. Reversed ranges mark the start field on blur and
+  clear when the keeper corrects either endpoint.
+
 ## Original audit
 
 **Start with the writes.** Gaia can acknowledge a note under the wrong resident, archive the wrong

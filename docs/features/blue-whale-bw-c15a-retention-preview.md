@@ -46,6 +46,15 @@ at most 1,024 records and 256 KiB). It contains no names, notes or paths. Older 
 Neither archive, receipt nor recovery journal format changes. A failed index update cannot fail a
 verified delivery, affect source release, add a deletion candidate or remove a protection.
 
+Writers take a nonblocking exclusive lock on the private export staging directory. The operating
+system releases it when the writer exits. The next writer discards a stranded private `.tmp` file
+under that lock. If the bounded private index fails decoding or checksum verification, the next
+verified receipt starts a fresh index. No membership is recovered from invalid or temporary bytes.
+The backup logger warns once per condition per service lifetime. A busy writer skips the update.
+For an unavailable index, check permissions, free space and filesystem locking. Unsafe or oversized
+files are left untouched: stop all export and schedule writers before an operator inspects and
+isolates the affected index or its `.tmp` file. Keep delivery receipts, journals and archives intact.
+
 Managed encrypted exports do not publish membership. Older, evicted or unrecognized receipts, an
 unavailable or damaged index, an interrupted update or a preview without the installation's index
 leave coverage incomplete. The warning says an enclosure's last backup may be lost. Never infer

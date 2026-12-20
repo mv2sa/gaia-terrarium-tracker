@@ -26,6 +26,7 @@ beforeEach(() => {
 
 afterEach(() => {
   controller.abort();
+  delete appState.experimentalFeatures;
   vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
@@ -76,6 +77,31 @@ function pickSheet(text) {
   Object.defineProperty(input, 'files', { configurable: true, value: [new File([text], 'import.md')] });
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
+
+it('a pending account check keeps the wizard draft and sends no creation request', async () => {
+  enterResident(false);
+  appState.experimentalFeatures = { recordCheckRequired: true, recordProbe: {} };
+  el('onboarding-create').click();
+  await vi.waitFor(() => expect(el('onboarding-create').disabled).toBe(false));
+  expect(post).not.toHaveBeenCalled();
+  expect(el('ob-name').value).toBe('Canopy');
+  expect(el('onboarding-overlay').hidden).toBe(false);
+});
+
+it('identifies a committed creation when a newer list cannot be read and prevents duplicate submission', async () => {
+  const pending = Promise.withResolvers();
+  post.mockReturnValueOnce(pending.promise).mockRejectedValue(new Error('Offline'));
+  enterResident(false);
+  el('onboarding-create').click();
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+  appState.terrariumsRegistry = [{ id: 'west' }];
+  pending.resolve({ ok: true, json: async () => receipt });
+  await vi.waitFor(() => expect(el('onboarding-error').textContent).toMatch(/Created Canopy.*could not refresh.*reload/i));
+  el('onboarding-create').click();
+  await vi.waitFor(() => expect(el('onboarding-create').disabled).toBe(false));
+  expect(post.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['POST', 'GET', 'GET']);
+  expect(toast).toHaveBeenCalledWith(expect.stringMatching(/Reload the enclosure list/), 'error');
+});
 
 it('reconciles a late creation without restoring a removed enclosure or changing the newer selection', async () => {
   const east = { id: 'east', name: 'East' }, west = { id: 'west', name: 'West' };

@@ -560,17 +560,19 @@ async function submitOnboarding() {
   if (createBtn) { createBtn.disabled = true; createBtn.textContent = 'Creating...'; }
   clearOnboardingError();
 
+  const { sameActor, ready, publish } = captureRegistryWrite(appState, () => call('replaceRemovedSelection'));
   try {
     const previous = appState.activeTerrarium;
-    const { sameActor, publish } = captureRegistryWrite(appState, () => call('replaceRemovedSelection'));
     const proceed = await confirmDiscardSettingsChanges({
       reason: 'create a new enclosure',
       resetOnConfirm: false
     });
-    if (proceed !== true || !sameActor() || previous !== appState.activeTerrarium) return;
+    if (proceed !== true || previous !== appState.activeTerrarium || !ready(activeCtx)) return;
     const data = await createOnboardingTerrarium(payload);
-    if (!await publish(data) || !appState.terrariumsRegistry.some(row => row.id === data.created)) {
-      throw new Error('The enclosure list changed. Check the list before trying again.');
+    const result = await publish(data, `Created ${payload.name}.`);
+    if (!sameActor()) return;
+    if (!result || !appState.terrariumsRegistry.some(row => row.id === data.created)) {
+      throw new Error(`Created ${payload.name}. The enclosure list changed. Reload to check the current list.`);
     }
     const followCreation = previous === appState.activeTerrarium &&
       appState.terrariumsRegistry.some(row => row.id === data.created && row.role !== 'reference');
@@ -619,7 +621,7 @@ async function submitOnboarding() {
       'success'
     );
   } catch (err) {
-    setOnboardingError(err.message);
+    if (sameActor()) setOnboardingError(err.message);
   } finally {
     submitInFlight = false;
     if (createBtn) { createBtn.disabled = false; createBtn.textContent = 'Create Terrarium'; }
