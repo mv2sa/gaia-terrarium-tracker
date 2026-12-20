@@ -216,6 +216,35 @@ test('upgrades the previous builtin pin only when the profile and environment ar
   await expect(migrateProfile(opts)).rejects.toThrow('GAIA_QUEUE_PROFILE_SCHEMA');
 });
 
+test('refuses retired v2.27.0 profiles and unfinished v2.27.0 -> v2.28.1 journals', async () => {
+  const retiredV227Pin = 'd8e319e15d3afde8bc7759a19192aba924ff3e23203fc29ce61f92f505fdf9bc';
+  const result = initProfile({ ...options, port: await freeEphemeralPort() });
+  const profilePath = path.join(result.profileDir, 'profile.json');
+  const journalPath = path.join(result.profileDir, '.migrate-pin.json');
+  const profile = JSON.parse(fs.readFileSync(profilePath, 'utf8'));
+  const writeProfile = value => fs.writeFileSync(profilePath, `${JSON.stringify(value)}\n`);
+  const opts = { store, verifyBinary: options.verifyBinary, resolveCommonDir: options.resolveCommonDir,
+    probeDaemon: async () => false, scanProcesses: () => ({ status: 'clear' }) };
+
+  // 1. Retired v2.27.0 builtin profile is rejected by both loadProfile and migrateProfile.
+  writeProfile({ ...profile, sha256: retiredV227Pin });
+  expect(() => loadProfile(store, options)).toThrow('GAIA_QUEUE_PROFILE_SCHEMA');
+  await expect(migrateProfile(opts)).rejects.toThrow('GAIA_QUEUE_PROFILE_SCHEMA');
+
+  // 2. Unfinished v2.27.0 -> v2.28.1 pin-upgrade journal is rejected as incomplete.
+  fs.writeFileSync(journalPath, `${JSON.stringify({ version: 1, fromSha256: retiredV227Pin, toSha256: PREVIOUS_PIN })}\n`);
+  await expect(migrateProfile(opts)).rejects.toThrow('GAIA_QUEUE_PROFILE_MIGRATION_INCOMPLETE');
+  fs.unlinkSync(journalPath);
+
+  // 3. Retired v2.27.0 legacy Basic Auth profile is rejected instead of migrating directly.
+  const legacy = { ...profile, passwordFile: path.join(result.profileDir, 'basic-auth.password'), sha256: retiredV227Pin };
+  delete legacy.authMode;
+  delete legacy.tokenSecretFile;
+  delete legacy.userId;
+  writeProfile(legacy);
+  await expect(migrateProfile(opts)).rejects.toThrow('GAIA_QUEUE_PROFILE_SCHEMA');
+});
+
 test('bcrypt matches standard OpenBSD vectors and enforces cost and 72-byte bounds', () => {
   const vectors = [
     ['', '$2a$06$DCq7YPn5Rq63x1Lad4cll.TV4S6ytwfsfvkgY8jIucDrjc8deX1s.'],

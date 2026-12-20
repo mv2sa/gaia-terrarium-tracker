@@ -362,12 +362,18 @@ node scripts/local-ci/queue/cli.js reconcile [REQUEST_ID] [--apply] [--quarantin
   `/tmp`, real `HOME` for headless read-only `gh`, and a dedicated clean `master` service worktree).
   Optional tailnet UI access uses `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`
   (tailnet-only, never Funnel; never print or commit UI auth credentials or token signing secrets).
-  To upgrade an existing legacy Basic Auth profile: (1) confirm zero active, queued, or submitting
-  runs (`status --json`) and stop `gaia-ci-queue.service` (keep the service stopped through
-  cutover, keeping a rollback copy of any prior binary), (2) update the dedicated `serviceCheckout`
-  to the merged commit first so workers understand the builtin profile schema and pinned binary
-  digest, (3) if the host still has the previous stock v2.28.1 binary, atomically replace it with
-  the checksum- and attestation-verified stock v2.31.1 binary, (4) run
+  `profile-migrate` upgrades only from the immediately preceding stock pin (`v2.28.1`,
+  `PREVIOUS_PIN`) and refuses retired digests (including `v2.27.0`). Before advancing
+  `serviceCheckout` to a `v2.31.1` commit, any host still on a retired `v2.27.0` Basic Auth or
+  builtin profile — or holding an unfinished `v2.27.0 → v2.28.1` `.migrate-pin.json` journal —
+  must first complete its intermediate `v2.28.1` migration and journal recovery on a `v2.28.1`
+  checkout and pass `profile-verify`.
+  To upgrade an existing legacy Basic Auth profile already pinned to `v2.28.1`: (1) confirm zero
+  active, queued, or submitting runs (`status --json`) and stop `gaia-ci-queue.service` (keep the
+  service stopped through cutover, keeping a rollback copy of any prior binary), (2) update the
+  dedicated `serviceCheckout` to the merged `v2.31.1` commit first so workers understand the
+  builtin profile schema and pinned binary digest, (3) atomically replace the `v2.28.1` binary with
+  the checksum- and attestation-verified stock `v2.31.1` binary, (4) run
   `node <serviceCheckout>/scripts/local-ci/queue/cli.js profile-migrate` (dry-run) then
   `profile-migrate --apply` (which holds the queue directory lock and loopback listener guard,
   inhibits concurrent Dagu config reads via `0000` `config.yaml` + `/proc` scan across cutover and
@@ -377,14 +383,15 @@ node scripts/local-ci/queue/cli.js reconcile [REQUEST_ID] [--apply] [--quarantin
   48-character passwords are preserved; manually set legacy passwords longer than 72 bytes are
   refused (`GAIA_QUEUE_LEGACY_PASSWORD_TOO_LONG`, never truncated) and must be rotated privately to
   24–72 characters in `basic-auth.password` before retrying. To upgrade an existing builtin profile
-  from the previous stock pin (v2.28.1) to v2.31.1: (1) confirm zero active, queued, or submitting
-  runs (`status --json`) and stop `gaia-ci-queue.service` (keeping a rollback copy of the v2.28.1
-  binary), (2) update `serviceCheckout` to the merged v2.31.1 commit first, (3) atomically replace
-  the operator binary with the checksum- and attestation-verified stock v2.31.1 binary, (4) run
-  `profile-migrate` (dry-run) then `profile-migrate --apply` (verifying idle state, `/proc` clear,
-  port guard, checkout parity, and the new binary digest before atomically updating `profile.json`),
-  and (5) verify with `profile-verify` before starting `gaia-ci-queue.service` on separate Owner
-  approval. Monitor via **Queues** or **Workflows → `ci-all` → History** on stock v2.31.1.
+  from the immediately preceding stock pin (`v2.28.1`) to `v2.31.1`: (1) confirm zero active,
+  queued, or submitting runs (`status --json`) and stop `gaia-ci-queue.service` (keeping a rollback
+  copy of the `v2.28.1` binary), (2) update `serviceCheckout` to the merged `v2.31.1` commit first,
+  (3) atomically replace the operator binary with the checksum- and attestation-verified stock
+  `v2.31.1` binary, (4) run `profile-migrate` (dry-run) then `profile-migrate --apply` (verifying
+  idle state, `/proc` clear, port guard, checkout parity, and the new binary digest before
+  atomically updating `profile.json`), and (5) verify with `profile-verify` before starting
+  `gaia-ci-queue.service` on separate Owner approval. Monitor via **Queues** or
+  **Workflows → `ci-all` → History** on stock `v2.31.1`.
 
 ### Disposable queue qualification
 
