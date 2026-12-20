@@ -5,8 +5,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { trustedDirectory } = require('../../delivery/admin-store-private');
 
-const PIN = 'b8524bf3e428d87f265da9303038d4de3b3ad544223e905cf49025d4a5b2ddbc';
-const PREVIOUS_PIN = 'd8e319e15d3afde8bc7759a19192aba924ff3e23203fc29ce61f92f505fdf9bc';
+const PIN = '07e58727492f9dbd74d545fd5091642c1ba3fd1067bdb5fb33bee015ec0f16a6';
+const PREVIOUS_PIN = 'b8524bf3e428d87f265da9303038d4de3b3ad544223e905cf49025d4a5b2ddbc';
 const BINARY_LIMIT = 256 * 1024 * 1024;
 
 function safeArgument(value) {

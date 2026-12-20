@@ -4,9 +4,9 @@ description: "Reliable agent worktrees, validation concurrency, continuation, an
 status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "Live capacity-one Dagu v2.28.1 queue is healthy. serviceCheckout advanced through 142383b to 63695fc."
-next: "Maintain capacity-one queue operation and evaluate future capacity-two trials only after primary CI host RAM upgrade and secondary runner review."
-updated: "2026-12-17"
+current: "Stock Dagu v2.31.1 pin bump prepared and disposable-qualified; live capacity-one queue remains healthy on v2.28.1 pending PR merge and cutover."
+next: "Merge the v2.31.1 pin bump, advance serviceCheckout, and cut over gaia-ci-queue.service via profile-migrate; keep capacity at one."
+updated: "2026-12-20"
 ---
 
 # Project Agent Enablement — Execution Tracker
@@ -20,6 +20,30 @@ truthful developer commands, and concise authoritative guidance.
 
 AE-01 is delivered. The 2026-11-26 authorization covered **AE-02 source and disposable
 verification only**; it initially deferred live activation and AE-03–07. Later decisions follow.
+
+## Stock Dagu v2.31.1 pin bump (2026-12-20)
+
+Updated the pinned Linux x86-64 stock Dagu binary from v2.28.1 (`b8524bf3…`) to v2.31.1
+(`07e58727492f9dbd74d545fd5091642c1ba3fd1067bdb5fb33bee015ec0f16a6`), verified against official
+release `checksums.txt` (`883c77a5…`) and GitHub Sigstore build provenance attestation for
+`dagu_2.31.1_linux_amd64.tar.gz`. Stock v2.31.1 includes
+[Dagu PR #5311](https://github.com/dagucloud/dagu/pull/5311) fixing
+[Dagu #5310](https://github.com/dagucloud/dagu/issues/5310) (stale SSE dashboards and inflated
+elapsed duration on tab resume and server restart) as well as earlier v2.29+ run-refresh fixes
+([Dagu #4388](https://github.com/dagucloud/dagu/issues/4388)).
+
+- **Pin upgrade path preserved:** Shifted `PREVIOUS_PIN` to v2.28.1 (`b8524bf3…`) and `PIN` to
+  v2.31.1 (`07e58727…`) in `scripts/local-ci/ae02/profile.js` so `profile-migrate` upgrades
+  existing `builtin` v2.28.1 profiles atomically without altering credentials or `users/`.
+- **Off-slot qualification:** Disposable read-only Chromium smoke against `/queues/ae-pilot`
+  confirmed running/queued items visible with zero selection or dequeue controls (`run_dags: false`,
+  `write_dags: false`). All three persistent queue `bwrap` modes (`fifo` including real-binary
+  v2.28.1 → v2.31.1 `profile-migrate` pin upgrade and HTTP 401/403 checks, `cancel-stop`, and
+  `crash-reboot`) and all three AE-03 `bwrap` modes (`success`, `stop`, and `cancel`) passed
+  against verified stock v2.31.1.
+- **Cutover sequence:** Live `gaia-ci-queue.service` stays untouched until the pin-bump PR passes
+  `npm run ci:all` and merges, after which `serviceCheckout` advances to `master` and
+  `profile-migrate --apply` + `profile-verify` perform the verified v2.31.1 cutover.
 
 ## Stock Dagu v2.28.1 pin bump (2026-12-10)
 
