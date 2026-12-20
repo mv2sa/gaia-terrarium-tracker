@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Waves 1 and 2 merged. Wave 3 covers schedules, destructive actions, Timeline records and Trends."
-next: "Reproduce the 18 Wave 3 findings on the verified base, then integrate and review each change."
+current: "Hardware schedules and status have merged. Wave 3 now covers note recipients, valid dates and measurement history."
+next: "Verify and review Records, then deliver enclosure removal, timelapse, retention and Trends."
 updated: "2026-12-20"
 availability: "partial"
-availability_note: "35 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "37 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -674,6 +674,53 @@ Changing End from 08:30 to 08:45 and back preserved elapsed timing on disk even 
 showed clock time. Ten cases across all five tables now exercise that edit alone and alongside a
 rename through the real API, save and reload. Four additional checks cover independent main and UVB
 timers next to dimming steps. Only the selected interval changes; its original neighbors stay intact.
+
+### W3 · Hardware merged · 2026-12-20
+
+[Hardware #98](https://github.com/mv2sa/gaia-terrarium-tracker/pull/98) merged as `3c3b580`
+after independent review and all 44 full CI commands (run `7d087cb9-ecf3-45dc-a119-86c6d927190d`). The merge preserved
+the verified tree. MS-47 and MS-48 bring the merged count to 37 of 88. All plug checks used
+simulated responses. The bench-only restriction remains in force.
+
+### W3 · Records and history
+
+- **MS-63, MS-88.** A delayed Timeline refresh could unlock a different resident's pending save.
+  Each editor now releases its own write before refreshing the original day. The log shows the
+  enclosure, date and recipient. An uncertain save keeps its exact payload and recovery controls
+  after reopening or switching recipients; discarding it requires confirmation. A quarantined row
+  with no recipient does not disable the other residents. The Timeline refresh preserves filters.
+  A slow history request previously kept the original Timeline card stale if the keeper closed
+  Notes after saving. The refresh now starts as soon as Gaia confirms the write. A failed reload
+  keeps the pending recipient, read-only text, reload and discard actions together. Checks include
+  a changed recipient, a second edit while Timeline prepares the list, and keyboard focus after
+  the refreshed action appears. The isolated follow-up passed 201 frontend and three browser cases.
+- **MS-64.** February 30 reached the general-note write path. The day picker, URL state, note
+  services and Timeline index now use Gregorian calendar dates in years 0001–9999. A rejected date
+  leaves the last valid day selected and visible. No old files are rewritten.
+- **MS-65.** Retry after a failed snout-vent lookup could select Total Length. The retry retains
+  the requested date, series and correction record. Graphs and accessible values clear together
+  on a new history request. Skipped records stay visible as a warning. Unit preference recovery
+  preserves the chosen unit, entry and target draft without submitting them automatically.
+- **TB-08–09, TB-51–52.** Removed the repeated Timeline introduction and shortened the date and
+  target help. Verified the visible instructions at narrow widths and 200% text. The original
+  measurement and note references passed all 89 comparisons on the predecessor. Review covered
+  33 changed images: 18 log examples, six Length and nine Weight. The integrated rerun passed
+  128 comparisons with reference updates disabled. All six Arcadia comparisons passed unchanged.
+
+#### Records · Independent review corrections
+
+- Editing the enclosure text during a save left the next overwrite unconfirmed. The saved note
+  now refreshes Timeline while the newer text remains open. Follow-up edits from a later page
+  retain the verified roster revision even if the refreshed first page omits the resident.
+- Cancelling a date change could redirect a failed measurement lookup. Both Weight and Length
+  now retry the date and series of the actual failed request. Neither action posts a measurement.
+- A verified account or Demo change retires private note and measurement editors. A current
+  Timeline denial clears drafts before decoding the response. Tests also cover a superseded
+  denial and a failed account check that must preserve the current keeper’s draft.
+- A second foreground visit could reuse an earlier account check while Settings was still loading.
+  The return now retires that read and requires fresh verification before a record write. Tests
+  hold the first response across an account or Demo change. A stalled enclosure write releases
+  its lock on access loss; its late rejection cannot unlock the next save or issue a stale error.
 
 ## Original audit
 

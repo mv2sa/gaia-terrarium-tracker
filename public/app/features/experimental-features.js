@@ -161,9 +161,13 @@ async function decode(response) {
   return Object.fromEntries(Object.entries(features).filter(([key]) => !RETIRED_FLAGS.has(key)));
 }
 
-async function probeIdentity(fetchImpl, signal) {
+async function probeIdentity(ctx, fetchImpl, signal) {
   const auth = await readAuthState(fetchImpl, { signal });
   if (signal.aborted) throw new Error('Account check interrupted');
+  // An account change is already conclusive. A delayed Demo read must not
+  // extend the lifetime of the previous keeper's record editors.
+  const account = experimentalIdentityKey({ state: { auth, demoModeActive: ctx.state.demoModeActive } });
+  if (account !== experimentalIdentityKey(ctx)) return account;
   let demoModeActive = false;
   if (auth.authenticated) {
     const response = await fetchImpl('/api/demo/status', { cache: 'no-store', signal });
@@ -180,6 +184,7 @@ async function probeIdentity(fetchImpl, signal) {
 }
 
 function closeKeeperScope(ctx) {
+  ctx.actions?.invalidateEvidenceViews?.({ accessLost: state(ctx).scopeChanged === true });
   ctx.actions?.invalidateKeeperCare?.();
   ctx.actions?.invalidateKeeperReview?.({ reason: 'auth', refresh: false });
   ctx.actions?.invalidateKeeperSettings?.({ access: true });
@@ -222,7 +227,7 @@ async function requestDecision(ctx, feature, enabled) {
     const fetchImpl = ctx.deps?.fetch || ctx.deps?.window?.fetch || globalThis.fetch;
     const options = { cache: 'no-store', signal: controller.signal };
     if (!feature) {
-      const verified = await probeIdentity(fetchImpl, controller.signal);
+      const verified = await probeIdentity(ctx, fetchImpl, controller.signal);
       if (!current()) return;
       if (verified !== s.identity) {
         // This tab still has the old dashboard scope. Don't publish the foreign scope
@@ -232,6 +237,9 @@ async function requestDecision(ctx, feature, enabled) {
         closeKeeperScope(ctx);
         return;
       }
+      // This check covers the actor and workspace, regardless of whether the
+      // optional feature settings can subsequently be read.
+      s.recordCheckRequired = false;
       if (!experimentalIdentityEligible(ctx)) return;
       s.authorityVerified = true;
       renderSurfaces(ctx, workStatus(ctx));
@@ -329,14 +337,23 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
     input?.addEventListener('change', () => write(ctx, feature, input.checked), options);
   }
   subscribeAuthState(() => { void syncExperimentalIdentity(ctx); }, { signal });
+  let returning = false;
   const refresh = () => {
-    if (doc(ctx)?.visibilityState !== 'hidden') void requestDecision(ctx);
+    if (returning || s.suspended || s.scopeChanged || doc(ctx)?.visibilityState === 'hidden') return;
+    // Coalesce notifications from the same return, never two different visits.
+    // A previous GET can still be waiting on either identity or feature settings.
+    returning = true;
+    queueMicrotask(() => { returning = false; });
+    s.recordCheckRequired = true;
+    detachRead(s);
+    void requestDecision(ctx);
   };
   ctx.deps?.window?.addEventListener('focus', refresh, options);
   ctx.deps?.window?.addEventListener('pagehide', event => {
     if (!event.persisted || s.suspended) return;
     s.identityGeneration++;
-    Object.assign(s, { suspended: true, features: UNKNOWN, authorityVerified: false, needsRefresh: false });
+    returning = false;
+    Object.assign(s, { suspended: true, features: UNKNOWN, authorityVerified: false, needsRefresh: false, recordCheckRequired: true });
     detachRead(s);
     render(ctx);
   }, options);
@@ -344,7 +361,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
     if (!s.suspended) { refresh(); return; }
     if (!event.persisted) return;
     s.suspended = false;
-    void requestDecision(ctx);
+    refresh();
   }, options);
   doc(ctx)?.addEventListener('visibilitychange', refresh, options);
   initializeSmartPlugSync(ctx, { signal });

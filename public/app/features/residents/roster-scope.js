@@ -1,3 +1,5 @@
+import { captureRecordActor } from '../evidence/record-actor.js';
+
 // The shared baseline can also be refreshed by Trends. A Settings action must
 // still belong to the roster that the keeper saw, not just the latest read.
 const settingsRosters = new WeakMap();
@@ -37,6 +39,7 @@ export function captureRosterScope(state, resident, archived = false) {
 // instance: a re-render may re-use both the resident ID and the revision.
 export function captureHistoryAction(state, trigger, key) {
   const { activeTerrarium: terrarium, evidenceEpoch } = state;
+  const sameActor = captureRecordActor({ state });
   const resident = trigger.dataset[key];
   const archived = trigger.dataset.archived === 'true';
   const roster = trigger.closest('#resident-roster, #resident-roster-archived');
@@ -44,7 +47,7 @@ export function captureHistoryAction(state, trigger, key) {
   // Timeline note links carry their own revision, independent of Settings.
   const scope = roster ? captureRosterScope(state, resident, archived) : null;
   const timelineRevision = roster ? undefined : trigger.dataset.rosterRevision;
-  const rosterCurrent = () => Boolean(resident && trigger.isConnected && trigger.dataset[key] === resident &&
+  const rosterCurrent = () => Boolean(sameActor() && resident && trigger.isConnected && trigger.dataset[key] === resident &&
     (trigger.dataset.archived === 'true') === archived && (!card || card.dataset.residentId === resident) &&
     (roster ? roster.contains(trigger) && (roster.id === 'resident-roster-archived') === archived && scope.current()
       : terrarium && state.activeTerrarium === terrarium && state.evidenceEpoch === evidenceEpoch &&

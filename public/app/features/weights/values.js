@@ -28,11 +28,7 @@ export function installationDate(instant, timezone) {
   return `${fields.year.padStart(4, '0')}-${fields.month}-${fields.day}`;
 }
 
-export function validDate(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
-  const at = Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value;
-}
+export { isValidCivilDate as validDate } from '../../domain/civil-date.js';
 
 // UTC is only a plotting/formatting coordinate for a calendar day, never a
 // measurement instant or a value sent to the API.

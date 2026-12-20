@@ -1,7 +1,7 @@
 import { compareSourceWeights, displayWeight, plotWeight, sourceGrams, validWeight, WEIGHT_UNITS } from './values.js';
 
 const TARGET_LABEL = 'Current keeper-set target';
-export const TARGET_HELP = 'A reference range you set. It does not change recorded weights.';
+export const TARGET_HELP = 'Reference only. Recorded weights stay unchanged.';
 
 export function targetErrors(target) {
   const errors = {};

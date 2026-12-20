@@ -8,7 +8,15 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
   let generation = 0;
   let selectedDate = '';
   let recordedDate = '';
+  let failedLookup = null;
+  function clearRetry() { failedLookup = null; }
+  function retry() {
+    if (!failedLookup || failedLookup.correction !== view.correction) return false;
+    const { date, series, submission } = failedLookup;
+    return choose(date, { series, submission });
+  }
   function clear() {
+    clearRetry();
     generation++; selectedDate = ''; recordedDate = '';
     view.dateBusy = false; view.dateFailed = false; view.dateMode = false;
     if (!el('date-picker')) return;
@@ -47,13 +55,17 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
     }
     if (!current()) return false;
     const token = ++generation;
+    // A cancelled or invalid selection never started a request and cannot
+    // replace the date, series or correction associated with the Retry button.
+    const attempted = { date, series: weight ? null : series ?? view.seriesKey, submission, correction: view.correction };
     view.dateBusy = true; view.dateFailed = false; availability();
     if (doc.activeElement === domAction('date-retry')) el('measured').focus({ preventScroll: true });
     domAction('date-retry').hidden = true;
     status('date-status', 'Loading this date…');
     try {
-      const data = await lookup(date, series);
+      const data = await lookup(date, attempted.series);
       if (!current() || token !== generation) return false;
+      clearRetry();
       const record = data.items[0];
       if (record && !view.dateMode) {
         // Never replace a keeper's new-entry draft without a deliberate decision.
@@ -81,6 +93,7 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
       return true;
     } catch (error) {
       if (current() && token === generation && !view.scopeChanged) {
+        failedLookup = attempted;
         view.dateFailed = true;
         status('date-status', error.status === 409 ? 'History changed. Retry loading history before choosing this date again. Your entry is kept.' : error.message, true);
         domAction('date-retry').hidden = false;
@@ -103,5 +116,5 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
     availability(); el('recorded-date').focus();
     } finally { opening = false; }
   }
-  return { clear, choose, chooseRecorded, syncRecorded, open, matches: date => date === selectedDate };
+  return { clear, clearRetry, retry, choose, chooseRecorded, syncRecorded, open, matches: date => date === selectedDate };
 }

@@ -887,7 +887,7 @@
     <h2 id="sg-weight-targets-title">Keeper-set weight targets</h2><p class="section-desc">Synthetic examples. The current target is reference context, not an assessment of recorded measurements.</p>
     <div class="style-guide-weight-targets">
       <section class="weight-target-group" aria-labelledby="sg-target-set-eyebrow sg-target-set-title">
-        <p class="evidence-eyebrow" id="sg-target-set-eyebrow">Set target</p><h3 id="sg-target-set-title">Weight target</h3><p id="sg-target-set-help" class="section-desc">A reference range you set. It does not change recorded weights.</p>
+        <p class="evidence-eyebrow" id="sg-target-set-eyebrow">Set target</p><h3 id="sg-target-set-title">Weight target</h3><p id="sg-target-set-help" class="section-desc">Reference only. Recorded weights stay unchanged.</p>
         <div class="weight-preference"><label for="sg-target-display">Shared display unit</label><select id="sg-target-display" class="custom-select"><option>g</option><option>oz</option><option>lb</option><option>kg</option></select></div>
         <div class="weight-target-grid">
           <div class="form-group"><label for="sg-target-lower">Lower value</label><input id="sg-target-lower" type="text" inputmode="decimal" value="00040.00" aria-describedby="sg-target-set-help"></div>
@@ -899,7 +899,7 @@
         <div class="weight-target-chart-sample" role="img" aria-label="Synthetic graph with straight connections between weight points and a band labeled Current keeper-set target behind them."><div class="weight-target-band-sample">Current keeper-set target</div><svg class="weight-target-connection-sample" width="128" height="68" viewBox="0 0 128 68" aria-hidden="true"><path d="M4 39 L64 4 L124 64" fill="none" stroke="currentColor" stroke-width="2"/></svg><i class="weight-target-point-sample" aria-hidden="true"></i></div>
       </section>
       <section class="weight-target-group" aria-labelledby="sg-target-equal-eyebrow sg-target-equal-title">
-        <p class="evidence-eyebrow" id="sg-target-equal-eyebrow">Equal bounds · Reference line</p><h3 id="sg-target-equal-title">Weight target</h3><p class="section-desc">A reference range you set. It does not change recorded weights.</p>
+        <p class="evidence-eyebrow" id="sg-target-equal-eyebrow">Equal bounds · Reference line</p><h3 id="sg-target-equal-title">Weight target</h3><p class="section-desc">Reference only. Recorded weights stay unchanged.</p>
         <div class="weight-target-grid">
           <div class="form-group"><label for="sg-target-equal-lower">Lower value</label><input id="sg-target-equal-lower" type="text" inputmode="decimal" value="42.50"></div>
           <div class="form-group"><label for="sg-target-equal-upper">Upper value</label><input id="sg-target-equal-upper" type="text" inputmode="decimal" value="42.50"></div>
@@ -910,11 +910,11 @@
         <div class="weight-target-chart-sample" role="img" aria-label="Synthetic graph with straight connections between weight points and a reference line labeled Current keeper-set target behind them."><div class="weight-target-band-sample weight-target-line-sample">Current keeper-set target</div><svg class="weight-target-connection-sample" width="128" height="68" viewBox="0 0 128 68" aria-hidden="true"><path d="M4 39 L64 4 L124 64" fill="none" stroke="currentColor" stroke-width="2"/></svg><i class="weight-target-point-sample" aria-hidden="true"></i></div>
       </section>
       <section class="weight-target-group" aria-labelledby="sg-target-archived-eyebrow sg-target-archived-title">
-        <p class="evidence-eyebrow" id="sg-target-archived-eyebrow">Archived resident · Read-only</p><h3 id="sg-target-archived-title">Weight target</h3><p class="section-desc">A reference range you set. It does not change recorded weights.</p>
+        <p class="evidence-eyebrow" id="sg-target-archived-eyebrow">Archived resident · Read-only</p><h3 id="sg-target-archived-title">Weight target</h3><p class="section-desc">Reference only. Recorded weights stay unchanged.</p>
         <p class="weight-target-bounds">00040.00–48.5 g</p><p class="weight-target-bounds">Current keeper-set target: 40–48.5 g</p><p class="evidence-meta">No target editing controls appear for archived residents.</p>
       </section>
       <section class="weight-target-group" aria-labelledby="sg-target-error-eyebrow sg-target-error-title">
-        <p class="evidence-eyebrow" id="sg-target-error-eyebrow">Validation error</p><h3 id="sg-target-error-title">Weight target</h3><p class="section-desc">A reference range you set. It does not change recorded weights.</p>
+        <p class="evidence-eyebrow" id="sg-target-error-eyebrow">Validation error</p><h3 id="sg-target-error-title">Weight target</h3><p class="section-desc">Reference only. Recorded weights stay unchanged.</p>
         <div class="weight-target-grid">
           <div class="form-group"><label for="sg-target-error-lower">Lower value</label><input id="sg-target-error-lower" type="text" inputmode="decimal" value="48.5"></div>
           <div class="form-group"><label for="sg-target-error-upper">Upper value</label><input id="sg-target-error-upper" type="text" inputmode="decimal" value="40" class="field-invalid" aria-invalid="true" aria-describedby="sg-target-error-upper-message"><span id="sg-target-error-upper-message" class="field-error">Upper value must be at least the lower value.</span></div>
@@ -983,6 +983,7 @@ Recorded its new position.</p><button type="button" class="btn secondary">View a
       <article class="glass-card timeline-entry timeline-entry-note"><header class="timeline-entry-header"><span class="evidence-source-label">Notes</span><span>Jan 3, 2026</span></header><div class="timeline-entry-body"><div class="timeline-note"><h3>Resident note · Fern</h3><p class="raw-note-text">This note's history could not be read.</p><button type="button" class="btn secondary">View all notes for Fern</button></div></div></article>
     </div>
     <section class="glass-card caretaker-modal-card" aria-labelledby="sg-caretaker-title"><div class="caretaker-modal-header"><h3 id="sg-caretaker-title" class="caretaker-modal-title"><span class="icon ph ph-notepad" aria-hidden="true"></span> Daily Caretaker Log</h3><button type="button" class="btn-close" aria-label="Close example caretaker log"><span class="icon ph ph-x" aria-hidden="true"></span></button></div>
+      <p class="evidence-meta">Orchard · 2026-08-01</p>
       <div class="form-group"><label for="sg-caretaker-target" class="form-label">Note for</label><select id="sg-caretaker-target" class="custom-select"><option value="">Enclosure</option><option value="fern" selected>Fern</option><option value="moss">Moss (archived)</option></select></div>
       <label for="sg-caretaker-text" class="form-label">Caretaker note for the selected date</label><textarea id="sg-caretaker-text" class="caretaker-note-input" rows="4">Moved the cork perch.
 Recorded its new position.</textarea><div class="caretaker-modal-actions"><button type="button" class="btn primary">Save Note</button><button type="button" class="btn secondary">Close</button></div>

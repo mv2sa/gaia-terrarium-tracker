@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindCaretakerControls } from '../../public/app/features/observations/caretaker-controls.js';
-import { caretakerAuthorityLost } from '../../public/app/features/observations/caretaker-note.js';
+import { caretakerAuthorityLost, loadCaretakerNote } from '../../public/app/features/observations/caretaker-note.js';
 import { init as initCaretakerModal } from '../../public/app/features/core/caretaker-modal.js';
 
 const draftKey = 'desert-1:2026-05-10:enclosure';
@@ -79,6 +79,108 @@ describe('caretaker note acknowledgement response lifetime', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     document.body.innerHTML = '';
+  });
+
+  it('acknowledges an enclosure write without closing or replacing a later edit and confirms the next overwrite', async () => {
+    const reply = Promise.withResolvers();
+    const harness = createHarness(vi.fn().mockReturnValueOnce(reply.promise));
+    const { modal, input, save } = await clickSave(harness, 'First note');
+    input.value = 'Second draft';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    reply.resolve(new Response('saved'));
+    await vi.waitFor(() => expect(save.disabled).toBe(false));
+    expect(harness.ctx.state.hasExistingNote).toBe(true);
+    expect(harness.ctx.state.currentCaretakerNote.note).toBe('First note');
+    expect(harness.ports.refreshTimeline).toHaveBeenCalledExactlyOnceWith({
+      expectedScope: { terrarium: 'desert-1', date: '2026-05-10', epoch: 1 }, editor: false
+    });
+    expect(input.value).toBe('Second draft');
+    expect(input.dataset.noteDirty).toBe('true');
+    expect(harness.ctx.state.caretakerDrafts.get(draftKey)).toBe('Second draft');
+    expect(modal.hidden).toBe(false);
+    harness.ports.showConfirmDialog.mockResolvedValueOnce(false);
+    save.click();
+    await vi.waitFor(() => expect(harness.ports.showConfirmDialog).toHaveBeenCalledOnce());
+    expect(harness.fetchSpy).toHaveBeenCalledOnce();
+    expect(input.value).toBe('Second draft');
+  });
+
+  it('a verified actor change during overwrite confirmation retires the original request', async () => {
+    const harness = createHarness(vi.fn());
+    const decision = Promise.withResolvers();
+    harness.ports.showConfirmDialog.mockReturnValueOnce(decision.promise);
+    harness.ctx.state.hasExistingNote = true;
+    harness.ctx.state.auth = { enabled: true, authenticated: true, role: 'keeper', userId: 'one' };
+    document.getElementById('btn-caretaker-toggle').click();
+    document.getElementById('btn-save-note').click();
+    await vi.waitFor(() => expect(harness.ports.showConfirmDialog).toHaveBeenCalledOnce());
+    harness.ctx.state.auth = { ...harness.ctx.state.auth, userId: 'two' };
+    decision.resolve(true);
+    await decision.promise;
+    expect(harness.fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('a rejected Timeline refresh after an acknowledged enclosure save cannot unlock or misreport a second save', async () => {
+    const refresh = Promise.withResolvers();
+    const next = Promise.withResolvers();
+    const harness = createHarness(vi.fn().mockResolvedValueOnce(new Response('saved')).mockReturnValueOnce(next.promise));
+    harness.ports.refreshTimeline.mockReturnValueOnce(refresh.promise);
+    const { modal, input, save } = await clickSave(harness);
+    await vi.waitFor(() => expect(harness.ports.refreshTimeline).toHaveBeenCalledOnce());
+    const ready = !save.disabled;
+    modal.hidden = false;
+    input.value = 'Second note';
+    input.dataset.noteDirty = 'true';
+    save.click();
+    await vi.waitFor(() => expect(harness.fetchSpy).toHaveBeenCalledTimes(2));
+    refresh.reject(new Error('Timeline unavailable'));
+    await refresh.promise.catch(() => {});
+    expect(ready).toBe(true);
+    expect(harness.fetchSpy).toHaveBeenCalledTimes(2);
+    expect(harness.ports.showToast).toHaveBeenCalledExactlyOnceWith('Caretaker note saved.', 'success');
+    expect(harness.ctx.state.caretakerNoteSaving).toBe(true);
+    expect(save.disabled).toBe(true);
+    expect(modal.hidden).toBe(false);
+    expect(input.value).toBe('Second note');
+    next.resolve(new Response('saved'));
+    await vi.waitFor(() => expect(modal.hidden).toBe(true));
+  });
+
+  it('rejects an impossible general-note day before reading or writing', async () => {
+    const { ctx, fetchSpy } = createHarness(vi.fn().mockResolvedValue(new Response('{"note":""}')));
+    ctx.state.selectedDate = '2026-02-30';
+    document.getElementById('btn-save-note').click();
+    await Promise.resolve();
+    await loadCaretakerNote(ctx, { terrarium: ctx.state.activeTerrarium, date: ctx.state.selectedDate });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(ctx.state.caretakerNoteReady).toBe(false);
+    expect(document.querySelector('[data-caretaker-note-status]').textContent).toMatch(/valid date/i);
+  });
+
+  it('a retired enclosure write cannot release a new save when its transport finally rejects', async () => {
+    const old = Promise.withResolvers();
+    const next = Promise.withResolvers();
+    const harness = createHarness(vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise));
+    const { ctx, ports } = harness;
+    const { save, input } = await clickSave(harness, 'Original');
+    caretakerAuthorityLost(ctx);
+    expect(ctx.state.caretakerNoteSaving).toBe(false);
+    ctx.state.caretakerNoteReady = true;
+    save.disabled = false;
+    input.value = 'New note';
+    input.dataset.noteDirty = 'true';
+    save.click();
+    await vi.waitFor(() => expect(harness.fetchSpy).toHaveBeenCalledTimes(2));
+    old.reject(new Error('Old request failed'));
+    await old.promise.catch(() => {});
+    expect(ports.showToast).not.toHaveBeenCalled();
+    expect(ctx.state.caretakerNoteSaving).toBe(true);
+    expect(save.disabled).toBe(true);
+    expect(save.textContent).toContain('Saving');
+    expect(input.value).toBe('New note');
+    next.resolve(new Response('saved'));
+    await vi.waitFor(() => expect(ports.refreshTimeline).toHaveBeenCalledOnce());
+    expect(ports.showToast).toHaveBeenCalledExactlyOnceWith('Caretaker note saved.', 'success');
   });
 
   it('drains one opaque non-JSON success response without clone, parse, or another POST', async () => {

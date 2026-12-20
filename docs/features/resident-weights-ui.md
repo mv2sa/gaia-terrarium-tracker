@@ -33,6 +33,9 @@ a baseline clean or submit unrelated Settings drafts.
   edit fields and original-entry details keep the exact source strings. Plot positions stay unrounded.
 - Entry uses g, oz, lb or kg, measurement date, and an optional plain-text note. The shared
   resident preference is saved immediately upon selection and defaults new entries without changing a draft.
+  A failed preference save offers **Reload** and preserves drafts. See the shared
+  [measurement recovery rules](resident-lengths-ui.md#recovery-and-presentation) for date retries,
+  unreadable records and the explicit unit retry.
 - Native date fields send exact `measured_date` strings. The API's installation timezone defines
   today; no browser-local timestamp, UTC midnight or DST offset is sent as measurement authority.
   Future dates fail client validation and remain server-validated; occupancy is server-authoritative.

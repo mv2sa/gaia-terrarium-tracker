@@ -1,6 +1,7 @@
 /* v8 ignore start -- Tab/URL DOM orchestration extracted from public/app.js; pure URL helpers stay covered in tab-url-state tests. */
 import { appState } from '../../app-state.js';
 import * as tabUrlState from './tab-url-state.js';
+import { readHeaderDate, retainHeaderDate } from './header-date.js';
 import {
   DEFAULT_SETTINGS_SUBPAGE_ID,
   activateSettingsSubPage,
@@ -139,6 +140,7 @@ function syncStateToUrl(date, tabId, terrariumId, {
   reportScope,
   replace = false
 } = {}) {
+  date = tabUrlState.resolveSelectedDate(date, null) || retainHeaderDate(activeCtx);
   if (tabId === 'tab-uploads') setTimelineTypes(activeCtx, ['upload']);
   tabId = tabUrlState.resolveTargetTab(tabId) || 'tab-overview';
   const params = new URLSearchParams(window.location.search);
@@ -220,7 +222,7 @@ function loadStateFromUrl() {
   const currentState = state();
   const previousTerrarium = currentState.activeTerrarium;
   const params = new URLSearchParams(window.location.search);
-  const dateParam = params.get('date');
+  const selectedDate = readHeaderDate(activeCtx);
   const tabParam = params.get('tab');
   const terrariumParam = params.get('terrarium');
   const settingsParam = params.get('settings');
@@ -251,8 +253,7 @@ function loadStateFromUrl() {
   // Update theme and hide/show tabs based on activeTerrarium
   call('applyTerrariumSettings');
 
-  const today = new Date().toLocaleDateString('en-CA');
-  currentState.selectedDate = tabUrlState.resolveSelectedDate(dateParam, today);
+  currentState.selectedDate = selectedDate;
   if (dateInput) {
     dateInput.value = currentState.selectedDate;
   }

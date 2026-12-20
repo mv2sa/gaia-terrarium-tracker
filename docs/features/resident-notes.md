@@ -248,11 +248,25 @@ same validation and quarantine projection as `/api/resident-notes` (never a seco
 The Daily Caretaker Log keeps its compact pre-Logbook layout: one textarea, **Save Note** and
 **Close**, with one labeled **Note for** select above the textarea. **Enclosure** is the
 default; the other options are the enclosure's residents from the loaded roster, archived residents
-marked **(archived)**. There is no separate resident-note list, add or edit section, or link form.
+marked **(archived)**. The log itself names the enclosure and date. An unnamed resident uses the
+species, with the resident ID when needed to distinguish similar choices. A quarantined row with
+no recipient ID does not block access to other residents' notes. The log has no separate
+resident-note list, add or edit section, or link form.
 
-- **Enclosure** edits the general caretaker note exactly as before: the same GET, POST,
-  prefill, overwrite confirmation and **Caretaker note saved.** toast. Closing with an unsaved draft
-  is silent and keeps it for its date.
+- Day files, caretaker reads and writes, Timeline ranges and browser navigation use real Gregorian
+  dates from `0001-01-01` through `9999-12-31`. An invalid selection retains the previous valid day
+  and warns the keeper. No repair or rewrite of old day files occurs.
+- Each save releases its own editor before refreshing a visible Timeline for the same day and
+  enclosure. A late refresh cannot unlock another save. Editing through **View all notes** keeps
+  the selected Timeline sources and returns focus to the refreshed card when available. Closing
+  Notes during its history reload cannot cancel that Timeline update. Follow-up writes still
+  require the original recipient and roster revision. A failed refresh or a first page without
+  the original action does not invalidate a separately verified history. A contradictory roster
+  revision or a changed recipient does.
+
+- **Enclosure** keeps the same GET, POST, prefill and overwrite confirmation. Editing during a save
+  leaves the newer draft open. The acknowledged note appears in Timeline and the next overwrite
+  still needs confirmation. Closing with an unsaved draft is silent and keeps it for its date.
 - With a resident selected, the textarea loads that resident's available note with the latest
   `created_at` from `GET /api/resident-notes?terrarium=...&date=...` (unavailable entries are
   ignored), or is empty when there is none. Unchanged text says **No changes to save.** without a
@@ -262,7 +276,11 @@ marked **(archived)**. There is no separate resident-note list, add or edit sect
   saved for <name>.**
 - Resident writes send the operation UUID, recipient epoch, text and (on create) date. Uncertain
   writes keep their exact request even across baseline changes. **Retry same note** can confirm a
-  committed write without binding a draft to a replacement. Discard warns it may already be saved.
+  committed write without binding a draft to a replacement. Closing and reopening the log or
+  switching recipients retains the read-only text and retry instructions. **Discard draft** asks
+  for confirmation because the note may already be saved. Cancelling keeps the exact request.
+  If reopening fails to load the roster or history, the pending draft stays copyable. **Reload**
+  checks history without sending the note. **Discard draft** remains available.
   `NOTE_UNCHANGED` shows **No changes to save.** Unreadable history keeps the draft with **Reload**;
   nothing is resubmitted automatically. Occupancy and date errors appear inline.
 - The day editor requires a verified roster revision matching the date history. It fetches a fresh
@@ -272,7 +290,14 @@ marked **(archived)**. There is no separate resident-note list, add or edit sect
   for** swaps to that target's draft or loaded text without prompting, and closing dirty drafts is
   silent. The unload guard covers dirty drafts, retry payloads and pending writes; pending writes
   block closing, date changes and Back/Forward. Authority loss clears every draft, retry payload and
-  the dropdown's resident names.
+  the dropdown's resident names. A verified account or Demo change retires open editors and
+  pending requests, including measurement retries. A current Timeline 401 or 403 clears private
+  records before reading the response body. A superseded denial, unchanged account or transient
+  network failure cannot discard the current keeper's draft.
+- Returning to a tab starts a fresh account and workspace check even if an older Settings read
+  is still pending. Record writes wait for a matching result. Rechecking does not resubmit them.
+  Losing access releases a stalled enclosure save immediately so the keeper can close the log.
+  Cancelling the browser request cannot establish whether the server already saved the note.
 
 ## Backup, restore and demo
 

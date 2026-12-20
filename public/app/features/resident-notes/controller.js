@@ -7,6 +7,7 @@ import { formatWeightDate } from '../weights/values.js';
 import { installationDate, noteCharacters, noteLimit, noteTextError, noteDateError, validNoteHistory, validNoteItem } from './values.js';
 import { notesDialogMarkup, renderNotesList, renderNotesError, renderNotesFilterResults } from './view.js';
 import { createNotesRequest } from './transport.js';
+import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 
 export function openResidentNotes(ctx, scope) {
   scope = { ...scope };
@@ -20,11 +21,69 @@ export function openResidentNotes(ctx, scope) {
   const form = el('notes-editor'), date = el('notes-date'), input = el('notes-text');
   const filters = el('notes-filters'), search = el('notes-search'), filterDate = el('notes-filter-date');
   const focusAnchor = () => modal.querySelector('.weight-dialog-footer [data-notes-close]');
-  const view = { epoch: ctx.state.evidenceEpoch || 0, generation: 0, invalid: false, disposed: false, ready: false, loading: false,
+  const view = { epoch: ctx.state.evidenceEpoch || 0, generation: 0, saveToken: 0, activeSave: null, invalid: false, disposed: false, ready: false, loading: false,
     busy: false, dirty: false, items: [], unavailable: [], skipped: false, timezone: null, contextEpoch: null,
-    draft: null, operation: null, controllers: new Set(), choosing: false, closing: false, scopeChanged: false };
+    draft: null, operation: null, uncertainBlocked: false, controllers: new Set(), choosing: false, closing: false, confirming: false, scopeChanged: false };
   let renderedList = null;
-  const current = () => !view.invalid && modal.isConnected && view.epoch === (ctx.state.evidenceEpoch || 0) && scope.terrarium === ctx.state.activeTerrarium;
+  const sameActor = captureRecordActor(ctx);
+  const current = () => !view.invalid && sameActor() && modal.isConnected && view.epoch === (ctx.state.evidenceEpoch || 0) && scope.terrarium === ctx.state.activeTerrarium;
+  const originTimeline = scope.timelineRevision ? {
+    terrarium: scope.terrarium,
+    date: ctx.state.selectedDate || null,
+    epoch: ctx.state.evidenceEpoch || 0
+  } : null;
+  const originalRosterCurrent = scope.rosterCurrent;
+  let timelineSelfRefreshed = false;
+  let reboundTrigger = null;
+  if (originTimeline && typeof originalRosterCurrent === 'function') {
+    scope.rosterCurrent = () => {
+      if (!timelineSelfRefreshed) return originalRosterCurrent();
+      if (!current() || !canRefreshOriginTimeline()) return false;
+      if (!reboundTrigger) bindRefreshedTrigger();
+      if (reboundTrigger) return reboundTrigger.isConnected && matchesTrigger(reboundTrigger);
+      // The first page may omit this resident, or a refresh may fail. Keep the
+      // independently verified history unless Timeline shows contrary evidence.
+      return view.contextEpoch === scope.timelineRevision &&
+        [...doc.querySelectorAll('#timeline-list [data-resident-notes]')].every(button =>
+          button.dataset.rosterRevision === scope.timelineRevision && button.dataset.residentNotes !== scope.resident);
+    };
+  }
+  function timelineVisible() {
+    if (typeof ctx.deps.getActiveTabId === 'function') return ctx.deps.getActiveTabId() === 'tab-timeline';
+    const pane = doc.getElementById('tab-timeline');
+    return pane ? pane.classList.contains('active') : true;
+  }
+  function canRefreshOriginTimeline(savedDate) {
+    return Boolean(
+      originTimeline &&
+      !view.invalid &&
+      !view.scopeChanged &&
+      ctx.state.activeTerrarium === originTimeline.terrarium &&
+      (ctx.state.evidenceEpoch || 0) === originTimeline.epoch &&
+      (!originTimeline.date || ctx.state.selectedDate === originTimeline.date) &&
+      (!originTimeline.date || !savedDate || savedDate === originTimeline.date) &&
+      timelineVisible() &&
+      typeof ctx.actions?.refreshTimeline === 'function'
+    );
+  }
+  function matchesTrigger(button) {
+    return button.dataset.residentNotes === scope.resident &&
+      (button.dataset.archived === 'true') === !!scope.archived &&
+      button.dataset.rosterRevision === scope.timelineRevision;
+  }
+  function bindRefreshedTrigger() {
+    reboundTrigger = [...doc.querySelectorAll('#timeline-list [data-resident-notes]')].find(matchesTrigger);
+    if (reboundTrigger) scope.trigger = reboundTrigger;
+  }
+  async function refreshOriginatingTimeline(savedDate) {
+    if (!canRefreshOriginTimeline(savedDate)) return;
+    timelineSelfRefreshed = true;
+    reboundTrigger = null;
+    try { await ctx.actions.refreshTimeline({ expectedScope: originTimeline, editor: false }); }
+    catch (_) { return; } // Timeline owns its load failure; the note has already been saved.
+    if (view.disposed || view.invalid || !canRefreshOriginTimeline(savedDate)) return;
+    bindRefreshedTrigger();
+  }
   const url = suffix => `/api/resident-notes${suffix || ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: scope.resident })}`;
   const formatTime = ctx.deps.formatWeightTime || formatDisplayDateTime;
   const request = createNotesRequest(ctx, view, current, invalidate);
@@ -117,7 +176,7 @@ export function openResidentNotes(ctx, scope) {
     [date, input].forEach(clearFieldValidity); status('notes-save-status', ''); availability();
   }
   function finish() {
-    view.draft = null; view.operation = null; view.dirty = false;
+    view.draft = null; view.operation = null; view.uncertainBlocked = false; view.dirty = false;
     date.value = ''; input.value = ''; [date, input].forEach(clearFieldValidity);
     el('notes-editor-title').textContent = 'Add note';
     el('notes-compose-slot').append(el('notes-save-status')); status('notes-save-status', ''); availability();
@@ -149,9 +208,11 @@ export function openResidentNotes(ctx, scope) {
       ? 'The residents or enclosure settings changed. Refresh Timeline before opening these notes.'
       : 'The residents or enclosure settings changed. Close, refresh Settings and reopen this resident’s notes.', true);
   }
-  function blockChangedResident() {
+  function blockChangedResident(keepUncertain = false) {
+    const hadUncertain = keepUncertain && !!view.operation;
     view.ready = false;
     view.scopeChanged = true;
+    view.uncertainBlocked = hadUncertain;
     if (scope.timelineRevision && scope.trigger?.isConnected) {
       const refresh = doc.querySelector('[data-timeline-refresh]');
       if (refresh) { refresh.hidden = false; refresh.textContent = 'Refresh Timeline'; }
@@ -165,9 +226,13 @@ export function openResidentNotes(ctx, scope) {
       view.draft.unavailable = true;
       status('notes-load-status', '');
       el('notes-editor-title').textContent = 'Kept draft';
-      status('notes-save-status', scope.timelineRevision
-        ? 'The residents or enclosure settings changed. Copy your text, then close and refresh Timeline before reopening these notes.'
-        : 'The residents or enclosure settings changed. Copy your text, then close, refresh Settings and reopen this resident’s notes.', true);
+      status('notes-save-status', hadUncertain
+        ? (scope.timelineRevision
+          ? 'This note may already be saved. Copy your text, then close, refresh Timeline and check this resident’s notes before entering it again.'
+          : 'This note may already be saved. Copy your text, then close, refresh Settings and check this resident’s notes before entering it again.')
+        : (scope.timelineRevision
+          ? 'The residents or enclosure settings changed. Copy your text, then close and refresh Timeline before reopening these notes.'
+          : 'The residents or enclosure settings changed. Copy your text, then close, refresh Settings and reopen this resident’s notes.'), true);
     } else changedHistoryStatus();
     availability();
   }
@@ -179,7 +244,7 @@ export function openResidentNotes(ctx, scope) {
     modal.querySelector('[data-notes-reload]').hidden = false;
   }
   async function load(recoverFocus = false) {
-    if (!current() || view.busy || view.loading || view.scopeChanged) return false;
+    if (!current() || view.busy || view.loading || view.confirming || view.scopeChanged) return false;
     const recovering = !!view.draft?.unavailable;
     const generation = ++view.generation;
     view.loading = true; view.ready = false; availability();
@@ -197,7 +262,7 @@ export function openResidentNotes(ctx, scope) {
       if (!current() || generation !== view.generation) return false;
       if (!validNoteHistory(data, scope)) throw new Error('The response did not match this resident. Retry loading.');
       const expectedEpoch = view.contextEpoch || scope.timelineRevision;
-      if (expectedEpoch && expectedEpoch !== data.context_epoch) { blockChangedResident(); return false; }
+      if (expectedEpoch && expectedEpoch !== data.context_epoch) { blockChangedResident(true); return false; }
       assertHistoryRoster(scope, data);
       installationDate(new Date(), data.installation_timezone);
       view.contextEpoch = data.context_epoch;
@@ -213,11 +278,11 @@ export function openResidentNotes(ctx, scope) {
       return true;
     } catch (error) {
       if (!current() || generation !== view.generation) return false;
-      if (['NOTE_EPOCH_CONFLICT', 'NOTE_RESIDENT_NOT_FOUND', 'RESIDENT_ROSTER_CHANGED'].includes(error.code)) blockChangedResident();
+      if (['NOTE_EPOCH_CONFLICT', 'NOTE_RESIDENT_NOT_FOUND', 'RESIDENT_ROSTER_CHANGED'].includes(error.code)) blockChangedResident(error.code === 'RESIDENT_ROSTER_CHANGED');
       else showLoadFailure(error, listState);
       return false;
     } finally {
-      if (current()) {
+      if (current() && generation === view.generation) {
         view.loading = false; availability();
         if (recoverFocus && recovering && !deliberate && [focusAnchor(), el('notes-title')].includes(doc.activeElement)) {
           (view.draft.unavailable ? modal.querySelector('[data-notes-reload-draft]') || el('notes-title') : input).focus();
@@ -233,7 +298,7 @@ export function openResidentNotes(ctx, scope) {
   }
   async function submit(event) {
     event.preventDefault();
-    if (!current() || !view.ready || view.loading || view.busy || view.draft?.unavailable) return;
+    if (!current() || !view.ready || view.loading || view.busy || view.confirming || view.closing || view.draft?.unavailable || !recordWriteReady(ctx)) return;
     try {
       if (!view.operation) {
         assertHistoryRoster(scope);
@@ -251,23 +316,29 @@ export function openResidentNotes(ctx, scope) {
       return;
     }
     const returnTo = form.contains(doc.activeElement) ? view.draft.noteId : undefined;
+    const saveToken = ++view.saveToken;
+    view.activeSave = saveToken;
     view.busy = true; view.dirty = true; availability(); status('notes-save-status', 'Saving note…');
     let focusMoved = false;
     const trackFocus = () => { focusMoved = true; };
     modal.addEventListener('focusin', trackFocus); modal.addEventListener('pointerdown', trackFocus);
     try {
       const saved = await request(view.operation.path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(view.operation.payload) });
-      if (!current()) return;
+      if (!current() || view.activeSave !== saveToken) return;
       if (!validNoteItem(saved) || saved.note_id !== (view.draft.noteId || view.operation.payload.operation_id) || saved.date !== view.draft.date) throw new Error('The save response could not be matched.');
-      view.busy = false; finish();
-      const refreshed = await load();
+      view.activeSave = null; view.busy = false; finish();
+      // Start the history check against the original button. Closing this dialog
+      // can abort its history request, but must not cancel the Timeline update.
+      const history = load();
+      void refreshOriginatingTimeline(saved.date);
+      const refreshed = await history;
       if (current()) {
         status('notes-save-status', refreshed ? 'Note saved.' : view.scopeChanged ? 'Note saved. Do not enter it again.'
           : 'Note saved, but notes could not be loaded. Retry loading to see it; do not enter it again.', !refreshed);
         if (returnTo !== undefined && !focusMoved) focusEditorTrigger(returnTo);
       }
     } catch (error) {
-      if (!current()) return;
+      if (!current() || view.activeSave !== saveToken) return;
       const editable = [400, 404, 422].includes(error.status) || ['NOTE_OUTSIDE_RESIDENCY', 'NOTE_OPERATION_CONFLICT'].includes(error.code);
       if (error.code === 'NOTE_EPOCH_CONFLICT' || error.code === 'NOTE_RESIDENT_NOT_FOUND') {
         blockChangedResident();
@@ -293,13 +364,21 @@ export function openResidentNotes(ctx, scope) {
       }
     } finally {
       modal.removeEventListener('focusin', trackFocus); modal.removeEventListener('pointerdown', trackFocus);
-      if (current()) { view.busy = false; availability(); }
+      if (view.activeSave === saveToken) {
+        view.activeSave = null;
+        if (current()) { view.busy = false; availability(); }
+      }
     }
   }
   async function discard() {
-    return !(view.dirty || view.operation) || await ctx.deps.showConfirmDialog({ title: 'Discard unsaved note changes?',
-      message: view.operation ? 'This submitted note may already be saved. Discarding removes its exact retry information. Check notes before entering it again. Saved notes and baseline edits stay unchanged.' : 'Only this note draft will be discarded. Saved notes and baseline edits stay unchanged.',
-      confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
+    if (!(view.dirty || view.operation || view.uncertainBlocked)) return true;
+    if (view.confirming) return false;
+    view.confirming = true;
+    try {
+      return await ctx.deps.showConfirmDialog({ title: 'Discard unsaved note changes?',
+        message: view.operation || view.uncertainBlocked ? 'This submitted note may already be saved. Discarding removes its exact retry information. Check notes before entering it again. Saved notes and baseline edits stay unchanged.' : 'Only this note draft will be discarded. Saved notes and baseline edits stay unchanged.',
+        confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
+    } finally { view.confirming = false; }
   }
   async function choose(noteId) {
     if (!current() || !view.ready || view.busy || view.loading || view.operation || view.choosing) return;
@@ -329,6 +408,8 @@ export function openResidentNotes(ctx, scope) {
   function dispose() {
     if (view.disposed) return;
     const refresh = view.scopeChanged && scope.timelineRevision && doc.querySelector('[data-timeline-refresh]:not([hidden])');
+    // A deferred Timeline preparation can replace the button after the initial refresh returns.
+    if (timelineSelfRefreshed && !scope.trigger?.isConnected && canRefreshOriginTimeline()) bindRefreshedTrigger();
     const trigger = scope.trigger;
     view.disposed = true; view.invalid = true; view.generation++; view.controllers.forEach(controller => controller.abort());
     scrub(); listeners.abort(); ctx.state.reloadBlockers.delete(blocker);

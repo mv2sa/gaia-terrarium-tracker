@@ -82,7 +82,8 @@ describe('event listener seam contract', () => {
       fetchData: vi.fn()
     });
 
-    bindShellListeners(ctx, ports);
+    const controller = new AbortController();
+    bindShellListeners(ctx, ports, { signal: controller.signal });
 
     document.querySelector('.tab-btn').click();
     expect(ports.switchTab).toHaveBeenCalledWith('tab-trends');
@@ -96,6 +97,54 @@ describe('event listener seam contract', () => {
     expect(state.selectedDate).toBe('2026-07-09');
     expect(ports.fetchData).toHaveBeenCalled();
     expect(ports.syncStateToUrl).toHaveBeenCalledWith('2026-07-09', 'tab-report', 'gaia');
+    controller.abort();
+  });
+
+  it('keeps the previous day and open log when a date is cleared, then accepts a leap day', async () => {
+    document.body.innerHTML = '<input type="date" id="date-select" value="2024-02-28"><div id="caretaker-modal"></div>';
+    const controller = new AbortController();
+    const state = { selectedDate: '2024-02-28', activeTerrarium: 'fern' };
+    const showToast = vi.fn();
+    const ports = createDummyPorts({ getActiveTabId: () => 'tab-timeline', closeCaretakerModal: vi.fn(async () => true) });
+    bindShellListeners({ state, actions: { showToast } }, ports, { signal: controller.signal });
+    try {
+      const date = document.getElementById('date-select');
+      date.value = '';
+      date.dispatchEvent(new Event('change'));
+      await Promise.resolve();
+      expect(date.value).toBe('2024-02-28');
+      expect(state.selectedDate).toBe(date.value);
+      expect(showToast).toHaveBeenCalledWith(expect.stringContaining('2024-02-28'), 'error');
+      expect(ports.closeCaretakerModal).not.toHaveBeenCalled();
+      expect(ports.syncStateToUrl).not.toHaveBeenCalled();
+      expect(ports.fetchData).not.toHaveBeenCalled();
+      date.value = '2024-02-29';
+      date.dispatchEvent(new Event('change'));
+      await vi.waitFor(() => expect(ports.fetchData).toHaveBeenCalledOnce());
+      expect(ports.syncStateToUrl).toHaveBeenCalledWith('2024-02-29', 'tab-timeline', 'fern');
+      expect(ports.closeCaretakerModal).toHaveBeenCalledOnce();
+    } finally { controller.abort(); }
+  });
+
+  it('corrects an invalid history date before deciding whether to discard a Settings draft', () => {
+    const controller = new AbortController();
+    const state = { activeTerrarium: 'fern', selectedDate: '2024-02-29', activeSettingsSubPage: 'residents-care', activeSettingsSection: null };
+    const showToast = vi.fn();
+    const ports = createDummyPorts({ getActiveTabId: () => 'tab-settings', resolveSettingsSubPageId: value => value });
+    bindShellListeners({ state, actions: { showToast } }, ports, { signal: controller.signal });
+    const previous = location.href;
+    try {
+      history.replaceState({ extra: true }, '', '/?tab=tab-settings&settings=residents-care&terrarium=fern&date=bad#draft');
+      window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+      expect(ports.confirmDiscardSettingsChanges).not.toHaveBeenCalled();
+      expect(showToast).toHaveBeenCalledOnce();
+      expect(new URL(location.href).searchParams.get('date')).toBe('2024-02-29');
+      expect(location.hash).toBe('#draft');
+      expect(history.state).toMatchObject({ date: '2024-02-29', extra: true });
+    } finally {
+      controller.abort();
+      history.replaceState(null, '', previous);
+    }
   });
 
   it('fails early at initialization if any required shell port is missing', () => {

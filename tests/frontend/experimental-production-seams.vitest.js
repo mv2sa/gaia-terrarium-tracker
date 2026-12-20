@@ -7,6 +7,9 @@ function pathOf(input) {
 }
 
 afterEach(() => {
+  // Each fixture boots a new shell on the same window. Retire the preceding
+  // shell's foreground subscriptions before replacing its document and fetch.
+  window.dispatchEvent(new Event('pagehide'));
   vi.resetModules();
   window.localStorage.clear();
   document.body.innerHTML = '';

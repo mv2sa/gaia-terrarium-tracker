@@ -8,7 +8,10 @@ The frontend dashboard synchronizes its active view state (selected date, active
 
 - **Query Parameters**:
   - `tab`: The active panel: `tab-overview`, `tab-timeline`, `tab-trends`, `tab-reports`, or `tab-settings`. Legacy `tab-report` resolves to Overview, and `tab-observations`/`tab-uploads` resolve to Timeline (Uploads selects that source).
-  - `date`: The selected date string in `YYYY-MM-DD` format.
+  - `date`: A real calendar day in `YYYY-MM-DD` format. Omitting the parameter opens today. An
+    empty or invalid explicit date keeps the last valid day, names that day in the warning and
+    corrects the current history entry without changing the requested enclosure or source filters.
+    Clearing the header picker restores its prior value before any draft prompt or data request.
   - `terrarium`: The active terrarium enclosure ID (e.g., `terrarium-a` or `terrarium-b`).
   - `reportScope`: The explicit report enclosure/reference-zone ID, only while `tab=tab-reports`. Without it Reports defaults to the header enclosure; an unknown explicit ID remains explicit and blocks generation. Selecting a reference zone does not change `terrarium` or the animal picker. See [Reports](reports-workspace.md).
   - `settings`: The active settings subpage ID when on the settings tab (e.g., `setup-hardware`, `timelapse-capture`, `residents-care`, `environmental-setup`, `bioactive-inventory`, `data-support`).

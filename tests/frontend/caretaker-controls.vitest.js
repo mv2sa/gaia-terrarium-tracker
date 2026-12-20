@@ -491,14 +491,16 @@ describe('bindCaretakerControls', () => {
       expect(focusSpy).not.toHaveBeenCalled();
     });
 
-    it('handles save when noteInput element is missing from DOM', async () => {
+    it('refuses to overwrite the saved note with a blank when the input is missing', async () => {
       document.getElementById('txt-caretaker-note').remove();
       vi.stubGlobal('fetch', vi.fn(async () => successResponse()));
       bindCaretakerControls(ctx, ports, { signal: controller.signal });
 
       const saveBtn = document.getElementById('btn-save-note');
       saveBtn.click();
-      await vi.waitFor(() => expect(ports.showToast).toHaveBeenCalledWith('Caretaker note saved.', 'success'));
+      await vi.waitFor(() => expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('editor is unavailable'), 'error'));
+      expect(fetch).not.toHaveBeenCalled();
+      expect(ports.refreshTimeline).not.toHaveBeenCalled();
     });
   });
 

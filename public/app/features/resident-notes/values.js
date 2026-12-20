@@ -4,7 +4,29 @@ export { installationDate };
 export const noteCharacters = value => [...value].length;
 const linkedNoteLimit = 16000;
 export const noteLimit = item => item?.source ? linkedNoteLimit : 4000;
-export const residentNoteName = resident => resident?.name ? `${resident.name}${resident.archived || resident.active === false ? ' (archived)' : ''}` : 'Unknown resident';
+function baseResidentLabel(resident, knownRoster = false) {
+  const name = typeof resident?.name === 'string' ? resident.name.trim() : '';
+  if (name) return name;
+  const species = typeof resident?.species === 'string' ? resident.species.trim() : '';
+  if (species) return species;
+  if (resident?.id && (knownRoster || typeof resident.name === 'string')) return `Unnamed resident (${resident.id})`;
+  return 'Unknown resident';
+}
+
+export function residentLabel(resident, roster = null) {
+  const known = Array.isArray(roster);
+  const label = baseResidentLabel(resident, known);
+  if (!known || !resident?.id || label === 'Unknown resident' || label === `Unnamed resident (${resident.id})`) return label;
+  const needle = label.toLowerCase();
+  const duplicate = roster.some(row => row && row.id !== resident.id && baseResidentLabel(row, true).toLowerCase() === needle);
+  return duplicate ? `${label} (${resident.id})` : label;
+}
+
+export function residentNoteName(resident, roster = null) {
+  const label = residentLabel(resident, roster);
+  if (label === 'Unknown resident') return label;
+  return `${label}${resident?.archived || resident?.active === false ? ' (archived)' : ''}`;
+}
 const uuid = value => typeof value === 'string' && /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(value);
 
 export function currentNoteFilter(text, date) {
@@ -36,17 +58,20 @@ export function validNoteItem(item) {
 
 export function validNoteHistory(data, scope) {
   if (typeof data?.context_epoch !== 'string' || !/^[a-f0-9]{64}$/.test(data.context_epoch)) return false;
-  const matches = scope.date ? data.date === scope.date && data.items?.every(item => item.date === scope.date && typeof item.resident_id === 'string')
-    && data.unavailable?.every(item => item.date === scope.date && typeof item.resident_id === 'string') : data.resident_id === scope.resident;
+  const matches = scope.date
+    ? data.date === scope.date
+      && data.items?.every(item => !!item && item.date === scope.date && typeof item.resident_id === 'string')
+      && data.unavailable?.every(item => !!item && item.date === scope.date && (item.resident_id === null || typeof item.resident_id === 'string'))
+    : data.resident_id === scope.resident;
   return data.terrarium_id === scope.terrarium && matches && (!scope.date || validGeneralNote(data.general_note))
     && typeof data.installation_timezone === 'string' && Array.isArray(data.items) && data.items.every(validNoteItem)
-    && Array.isArray(data.unavailable) && data.unavailable.every(item => uuid(item.note_id))
+    && Array.isArray(data.unavailable) && data.unavailable.every(item => uuid(item?.note_id))
     && Number.isSafeInteger(data.skipped_lines) && data.skipped_lines >= 0;
 }
 
 function validGeneralNote(note) {
   // Older date-view fixtures omit this optional field; never invent a source for them.
-  return note == null || (typeof note.timestamp === 'string' && typeof note.note === 'string'
+  return note == null || ((note.timestamp === null || typeof note.timestamp === 'string') && typeof note.note === 'string'
     && /^[a-f\d]{64}$/.test(note.line_sha256) && Array.isArray(note.linked_resident_ids)
     && note.linked_resident_ids.every(id => typeof id === 'string'));
 }

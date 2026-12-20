@@ -27,6 +27,8 @@ import { bindResidentWeights, invalidateResidentWeights } from './app/features/w
 import { bindResidentNotes, invalidateResidentNotes } from './app/features/resident-notes/index.js';
 import { invalidateLightboxMedia as invalidateLightboxMediaFeature } from './app/core/lightbox-recovery.js';
 import * as tabUrlController from './app/features/core/tab-url-controller.js';
+import { retainHeaderDate } from './app/features/core/header-date.js';
+import { isValidCivilDate } from './app/domain/civil-date.js';
 import {
   bindOverview,
   loadOverview as loadOverviewFeature,
@@ -332,6 +334,7 @@ async function exitDemoMode() {
 }
 
 function setSelectedDateAndSync(date = new Date().toLocaleDateString('en-CA'), tabId = getActiveTabId()) {
+  if (!isValidCivilDate(date)) date = retainHeaderDate(appContext);
   appState.selectedDate = date;
   if (dateInput) dateInput.value = date;
   syncStateToUrl(appState.selectedDate, tabId, appState.activeTerrarium);
@@ -368,7 +371,9 @@ function stopOverviewLivePoll() {
 function stopLiveCameraFeeds() { return stopLiveCameraFeedsFeature(); }
 function startLiveMonitorMode() { return startLiveMonitorModeFeature(appContext); }
 function syncLiveMonitorMode(...args) { return syncLiveMonitorModeFeature(...args); }
-function refreshTimeline() { return getActiveTabId() === 'tab-timeline' ? loadTimeline(appContext, { refresh: true }) : undefined; }
+function refreshTimeline({ expectedScope, editor } = {}) {
+  if (getActiveTabId() === 'tab-timeline') return loadTimeline(appContext, { refresh: true, expectedScope, editor });
+}
 function invalidateEvidenceViews(options = {}) {
   const result = invalidateEvidenceViewsFeature(appContext, options);
   if (options.scopeChanged !== false) invalidateReports({ reason: 'evidence-reset' });
