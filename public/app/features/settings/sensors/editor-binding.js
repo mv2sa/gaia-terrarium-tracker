@@ -31,13 +31,18 @@ export function logicalMode(capabilities) {
   return capabilities.logicalSeriesAvailable ? 1 : 0;
 }
 
+export async function readFleetMaps(response) {
+  if (!response.ok || response.redirected) throw new Error('Could not check the sensor nodes. Try again.');
+  const maps = await response.json();
+  if (!Array.isArray(maps) || !maps.every(map => isValidCanaryNodeMap(map) && map.probes.every(p => p && typeof p === 'object')) ||
+      new Set(maps.map(m => m.node_id)).size !== maps.length) throw new Error('Could not verify the sensor maps. Try again.');
+  return maps;
+}
+
 // Nothing is published until the caller rechecks the editor generation. Each
 // logical response must agree with the headers from this particular map read.
 export async function readProjection(response, mapPayload) {
-  if (!response.ok || response.redirected) throw new Error('Could not check the sensor nodes. Try again.');
-  const maps = mapPayload === undefined ? await response.json() : mapPayload;
-  if (!Array.isArray(maps) || !maps.every(map => isValidCanaryNodeMap(map) && map.probes.every(p => p && typeof p === 'object')) ||
-      new Set(maps.map(m => m.node_id)).size !== maps.length) throw new Error('Could not verify the sensor maps. Try again.');
+  const maps = mapPayload ?? await readFleetMaps(response);
   const mapCapabilities = sensorsState.sensorV10.parseSensorMapCapabilities(response.headers);
   if (mapCapabilities.malformed || !['enabled', 'disabled'].includes(mapCapabilities.controlsHeader)) {
     throw Object.assign(new Error('Sensor controls could not be verified. Reload the map.'), { controlsUnavailable: true });

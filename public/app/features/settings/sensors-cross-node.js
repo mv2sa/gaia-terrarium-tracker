@@ -4,7 +4,7 @@
 // retains series identity; cross-terrarium changes belong to Reassign.
 import { appState } from '../../app-state.js';
 import * as sensorAssignment from '../../domain/sensor-assignment.js';
-import { bindEditor, publishProjection, readProjection } from './sensors/editor-binding.js';
+import { bindEditor, publishProjection, readFleetMaps, readProjection } from './sensors/editor-binding.js';
 import { moveReceipt } from './sensors/state.js';
 
 const CROSSNODE_AUTO_POLL_INTERVAL_MS = 2000;
@@ -227,16 +227,17 @@ export function createCrossNodeController(host) {
   async function checkReceipt(pending, current) {
     const { operationId, connecting, sourceNodeId, request } = pending;
     const response = await host.assignmentApi().fetchOperation(operationId);
-    if (!response.ok) return false;
+    if (!response.ok || response.redirected) throw new Error('Operation status unavailable');
     const result = await response.json();
-    if (!current() || result?.operation_id !== operationId) return false;
-    pending.active = null;
+    if (!current()) return false;
+    if (result?.operation_id !== operationId) throw new Error('Operation changed');
     if (result.phase === 'unknown') {
       pending.retryable = true;
       return false;
     }
-    if (result.node_id !== (connecting ? request.node_id : sourceNodeId)) return false;
+    if (result.node_id !== (connecting ? request.node_id : sourceNodeId)) throw new Error('Unexpected node');
     if (!['committed', 'cancelled'].includes(result.phase)) {
+      if (!['requested', 'published', 'acknowledged', 'switched'].includes(result.phase)) throw new Error('Unexpected phase');
       pending.active = sensorAssignment.canaryPendingView(result);
       pending.unconfirmed = false;
       return false;
@@ -265,17 +266,20 @@ export function createCrossNodeController(host) {
       (!host.contextIsCurrent || host.contextIsCurrent(context));
     const { sourceNodeId, scope } = assignmentCrossNode;
     let snapshot;
+    // The receipt survives a failed check. Cancellation and replay permission
+    // belong only to the latest successful check, including when Close races it.
+    pending.active = null;
     pending.retryable = false;
+    pending.error = null;
     try {
       const response = await host.assignmentApi().fetchMap();
-      const maps = response.ok && !response.redirected ? await response.json() : null;
+      const maps = await readFleetMaps(response);
       if (!isCurrent()) return;
       // The pending operation belongs to the map, even when its logical
       // annotations are unavailable or assignment editing has been disabled.
-      if (Array.isArray(maps)) pending.active = activeMove(pending, maps);
+      pending.active = activeMove(pending, maps);
       if (pending.active) {
         pending.unconfirmed = false;
-        pending.error = null;
         return 'waiting';
       }
       if (pending.connecting) {
@@ -289,7 +293,6 @@ export function createCrossNodeController(host) {
         if (!await checkReceipt(pending, isCurrent) || !isCurrent()) return 'waiting';
       }
       if (!pending.rejected && !snapshot.mapCapabilities.assignmentControlsEnabled) throw new Error('Assignment controls are off. Check again before continuing.');
-      pending.error = null;
     } catch (err) {
       if (!isCurrent()) return;
       pending.error = /controls/i.test(err.message) ? err.message : 'Could not check the move. Try again.';
@@ -361,15 +364,11 @@ export function createCrossNodeController(host) {
     await pollSourceCleared(1);
   }
 
-  function resume(saved, maps) {
-    const prior = assignmentCrossNode;
+  function resume(saved, maps, error = null) {
     reset();
-    assignmentCrossNode = { ...saved, operationId: saved.request.operation_id, step: 'waiting', unconfirmed: true, closed: true };
-    const active = maps ? activeMove(assignmentCrossNode, maps) : prior?.active;
-    if (active?.operationId === assignmentCrossNode.operationId) {
-      assignmentCrossNode.active = active;
-      assignmentCrossNode.unconfirmed = false;
-    }
+    assignmentCrossNode = { ...saved, operationId: saved.request.operation_id, step: 'waiting', closed: true, error };
+    assignmentCrossNode.active = activeMove(assignmentCrossNode, maps);
+    assignmentCrossNode.unconfirmed = !assignmentCrossNode.active;
     render();
   }
 
@@ -450,7 +449,12 @@ export function createCrossNodeController(host) {
   function close() {
     if (assignmentCrossNode?.busy) return;
     const saved = receipt.read();
-    if (saved) return resume(saved);
+    if (saved) {
+      if (assignmentCrossNode?.operationId !== saved.request.operation_id) return resume(saved);
+      stopAutoPoll();
+      assignmentCrossNode = { ...assignmentCrossNode, closed: true, retryable: false };
+      return render();
+    }
     reset();
     return host.settleAfterMutation();
   }

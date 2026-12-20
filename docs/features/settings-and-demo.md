@@ -256,8 +256,10 @@ stays in keyboard navigation with its reason linked to the menu item.
 If either reply is lost, **Check now** verifies the original operation with
 `GET /api/sensors/map?operation_id=…`. A different keeper removing the probe does not confirm
 this move. The same tab keeps the original request across Close and reload. The matching node's
-phase and any blocked code stay visible. **Cancel** is available only for that move's unblocked
-`requested` phase. Cancelling a destination request leaves the source removed and monitoring
+phase and any blocked code are shown after a successful check. **Cancel** is available only for
+that move's unblocked `requested` phase. A failed or redirected status check keeps the original
+request but withdraws the phase and Cancel until a fresh matching response arrives. Closing or
+reloading cannot restore a stale action. Cancelling a destination request leaves the source removed and monitoring
 interrupted. If cancellation is unconfirmed, check the original request again. Only an explicit
 **Retry same request** resends an unknown operation with its original ID. A delayed scan cannot
 lift a failed refresh hold. Each reload checks the new control headers and matching logical

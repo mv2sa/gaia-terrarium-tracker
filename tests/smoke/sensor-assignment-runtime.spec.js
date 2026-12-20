@@ -710,6 +710,7 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
       const probes = [{ channel: 0, terrarium: smokeTerrarium.id, label: 'Canopy' }];
       const north = { node_id: 'north', node_version: 'a'.repeat(64), probes, unresolved_operation: null };
       const south = { node_id: 'south', node_version: 'b'.repeat(64), probes: [], unresolved_operation: null };
+      let offline = false;
       const writes = [];
       await context.route(/\/api\/sensors\//, async route => {
         const req = route.request(), url = new URL(req.url());
@@ -722,6 +723,7 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
           north.unresolved_operation = { operation_id: body.operation_id, phase: 'requested', blocked_code: null, intent: 'save', desired_probes: [] };
           return route.fulfill({ status: 201, json: { operation_id: body.operation_id, result: 'transition' } });
         }
+        if (url.pathname.endsWith('/map') && offline) return route.fulfill({ status: 503, json: {} });
         if (url.pathname.endsWith('/map')) return route.fulfill({ json: [north, south], headers: {
           'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' } });
         if (url.pathname.endsWith('/logical-series')) return route.fulfill({ json: { contract_version: 'sensor-logical-series-browser-v1',
@@ -743,12 +745,25 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
         await expect(page.locator('#system-dialog-confirm')).toHaveText('Start the move');
         await page.locator('#system-dialog-confirm').click();
         await expect(action('crossnode-cancel')).toBeVisible();
-        await action('crossnode-close').click(); await expect(action('crossnode-cancel')).toBeVisible();
+        await action('crossnode-close').click(); await expect(action('crossnode-close')).toHaveCount(0);
+        await expect(action('crossnode-cancel')).toBeVisible();
         await page.reload({ waitUntil: 'networkidle' }); await open();
         await expect(action('crossnode-cancel')).toHaveAccessibleName('Cancel removal on north');
         await verifyNoHorizontalOverflow(page);
         await expect(page.locator('.toast')).toHaveCount(0, { timeout: 8000 });
         await section.screenshot({ path: testInfo.outputPath(`move-cancel-${viewport.name}.png`), animations: 'disabled' });
+        offline = true;
+        await action('crossnode-check-now').click();
+        await expect(section).toContainText('Could not check the move');
+        await expect(action('crossnode-cancel')).toHaveCount(0);
+        await action('crossnode-close').click();
+        await expect(action('crossnode-close')).toHaveCount(0);
+        await expect(section.locator('[aria-invalid="true"]')).toHaveCount(0);
+        await expect(action('crossnode-cancel')).toHaveCount(0);
+        await section.screenshot({ path: testInfo.outputPath(`move-offline-${viewport.name}.png`), animations: 'disabled' });
+        offline = false;
+        await action('crossnode-check-now').click();
+        await expect(action('crossnode-cancel')).toHaveAccessibleName('Cancel removal on north');
         await action('crossnode-cancel').click();
         await expect(section.locator('#sensor-canary-node')).toBeVisible();
         expect(writes.map(w => w.path)).toEqual(['/api/sensors/map', '/api/sensors/map/cancel']);

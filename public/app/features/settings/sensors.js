@@ -1,7 +1,7 @@
 import { appState } from '../../app-state.js';
 import * as sensorAssignment from '../../domain/sensor-assignment.js';
 import { bindLiveValidityClearing } from '../../core/form-validation.js';
-import { bindEditor, lockReviewControls, logicalMode, publishProjection, readProjection } from './sensors/editor-binding.js';
+import { bindEditor, lockReviewControls, logicalMode, publishProjection, readFleetMaps, readProjection } from './sensors/editor-binding.js';
 import {
   confirmDiscardSettingsChanges,
   isSettingsFormDirty,
@@ -96,6 +96,16 @@ export async function loadSensorAssignment({ admit = false } = {}) {
   }
 }
 
+async function resumePendingMove(receipt, current, maps) {
+  await Promise.all([sensorUi(), v10()]);
+  if (!current()) return;
+  const controller = await crossNodeController();
+  if (!current()) return;
+  sensorsState.assignmentLoading = false;
+  sensorsState.assignmentV8Active = true;
+  controller.resume(receipt, maps, maps ? null : 'Could not check the move. Try again.');
+}
+
 async function loadSensorAssignmentCurrent({ admit }) {
   const section = document.getElementById('sensor-assignment-section');
   const body = document.getElementById('sensor-assignment-body');
@@ -134,6 +144,7 @@ async function loadSensorAssignmentCurrent({ admit }) {
   if (actions) actions.hidden = true;
 
   let mapPayload;
+  const receipt = moveReceipt().read();
   try {
     const resp = await assignmentApi().fetchMap();
     if (!current()) return;
@@ -142,12 +153,13 @@ async function loadSensorAssignmentCurrent({ admit }) {
       throw new Error(data.code === 'PI_OFFLINE' ? '__offline__' : (data.error || data.code || 'Failed to load sensors'));
     }
     const capabilities = (await v10()).parseSensorMapCapabilities(resp.headers);
-    mapPayload = await resp.json();
+    mapPayload = receipt ? await readFleetMaps(resp) : await resp.json();
     if (!current()) return;
     sensorsState.assignmentCapabilities = capabilities;
     sensorsState.assignmentLogicalSeriesAvailable = logicalMode(capabilities);
   } catch (err) {
     if (!current()) return;
+    if (receipt) return resumePendingMove(receipt, current);
     sensorsState.assignmentLoading = false;
     body.innerHTML = `<p class="section-desc">${err.message === '__offline__'
       ? 'Sensor hub is offline. Probe assignment is unavailable right now.'
@@ -156,17 +168,11 @@ async function loadSensorAssignmentCurrent({ admit }) {
     return;
   }
 
+  if (receipt) return resumePendingMove(receipt, current, mapPayload);
   if (sensorAssignment.isV8SensorMapResponse(mapPayload)) {
     await sensorUi();
     if (!current()) return;
     sensorsState.assignmentLoading = false;
-    const receipt = moveReceipt().read();
-    if (receipt) {
-      const controller = await crossNodeController();
-      if (!current()) return;
-      sensorsState.assignmentV8Active = true;
-      return controller.resume(receipt, mapPayload);
-    }
     loadAssignmentEditor(mapPayload);
     if (sensorsState.assignmentLogicalSeriesAvailable) {
       await Promise.race([
@@ -610,6 +616,7 @@ export function setupSensorAssignment() {
   const body = document.getElementById('sensor-assignment-body');
   if (body) body.dataset.sensorEventsBound = 'true';
   bindLiveValidityClearing(body, field => {
+    if (!field.matches?.('input,select,textarea')) return null;
     if (sensorsState.assignmentView === 'logical-action' || sensorsState.assignmentView === 'crossnode') return invalid(field);
     if (sensorsState.assignmentView !== 'editor') return null; // not a managed field outside the live editor
     if (!field.matches?.('[data-assignment-field]')) return null;

@@ -180,7 +180,7 @@ it.each(['unknown', 'wrong node', 'wrong id', 'offline'])('requires proof of our
   expect(field('crossnode-dest-node').value).toBe('south'); expect(api.saveMap).toHaveBeenCalledOnce();
 });
 
-it.each(['removal', 'connection'])('keeps only the requested %s cancellable through Close, reload, blocking and cancellation', async step => {
+async function requestedMove(step) {
   const controller = await loadFleet();
   const connecting = step === 'connection';
   const node = connecting ? destination : source;
@@ -198,7 +198,11 @@ it.each(['removal', 'connection'])('keeps only the requested %s cancellable thro
   });
   await controller.startMove(scope, source.node_id);
   if (connecting) { await controller.openDestinationReview(); await controller.confirmDestinationAdd(); }
-  const id = send.mock.calls[0][0].operation_id;
+  return { controller, connecting, node, id: send.mock.calls[0][0].operation_id };
+}
+
+it.each(['removal', 'connection'])('keeps only the requested %s cancellable through Close, reload, blocking and cancellation', async step => {
+  const { controller, connecting, node, id } = await requestedMove(step);
   const check = () => {
     expect(document.body.textContent).toContain('requested');
     expect(action('crossnode-cancel').getAttribute('aria-label')).toContain(node.node_id);
@@ -222,6 +226,54 @@ it.each(['removal', 'connection'])('keeps only the requested %s cancellable thro
   expect(api.saveMap).toHaveBeenCalledOnce(); expect(api.moveDestination).toHaveBeenCalledTimes(connecting ? 1 : 0);
   expect(toast).toHaveBeenCalledWith(expect.stringMatching(connecting ? /monitoring.*interrupted/i : /source assignment is unchanged/i),
     connecting ? 'warning' : 'success');
+});
+
+const failedChecks = ['503', 'redirect', 'network', 'malformed', 'status redirect', 'status 503', 'wrong node'];
+it.each(['removal', 'connection'].flatMap(step => failedChecks.map(reason => [step, reason])))(
+  'withdraws %s cancellation after %s until fresh confirmation, including Close', async (step, reason) => {
+    const { controller, node, id } = await requestedMove(step);
+    expect(action('crossnode-cancel')).not.toBeNull();
+    const requested = node.unresolved_operation;
+    const redirect = body => ({ ok: true, redirected: true, json: async () => body });
+    if (reason === '503') api.fetchMap.mockResolvedValueOnce(reply({}, 503));
+    else if (reason === 'redirect') api.fetchMap.mockResolvedValueOnce(redirect(maps));
+    else if (reason === 'network') api.fetchMap.mockRejectedValueOnce(new Error('Interrupted'));
+    else if (reason === 'malformed') api.fetchMap.mockResolvedValueOnce(reply({}));
+    else {
+      node.unresolved_operation = null;
+      const status = { ...requested, node_id: node.node_id };
+      if (reason === 'status redirect') api.fetchOperation.mockResolvedValueOnce(redirect(status));
+      else if (reason === 'status 503') api.fetchOperation.mockResolvedValueOnce(reply({}, 503));
+      else api.fetchOperation.mockResolvedValueOnce(reply({ ...status, node_id: 'other' }));
+    }
+    await controller.checkNow();
+    expect(action('crossnode-cancel')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/requested|you can cancel/i);
+    expect(document.body.textContent).toMatch(/could not check/i);
+    action('crossnode-check-now').focus(); action('crossnode-close').focus();
+    expect(document.querySelector('button[aria-invalid="true"]')).toBeNull();
+    await controller.close();
+    expect(action('crossnode-cancel')).toBeNull(); expect(action('crossnode-retry')).toBeNull();
+    await controller.cancel(id); expect(api.cancelOperation).not.toHaveBeenCalled();
+    node.unresolved_operation = { ...requested, phase: 'published' };
+    await controller.checkNow();
+    expect(document.body.textContent).toContain('published'); expect(action('crossnode-cancel')).toBeNull();
+    expect(api.saveMap).toHaveBeenCalledOnce(); expect(api.moveDestination).toHaveBeenCalledTimes(step === 'connection' ? 1 : 0);
+  });
+
+it.each(['removal', 'connection'])('rejects a redirected %s reload and ignores a late requested response after Close', async step => {
+  const { controller, id } = await requestedMove(step);
+  api.fetchMap.mockResolvedValueOnce({ ok: true, redirected: true, json: async () => maps });
+  await loadSensorAssignment({ admit: true });
+  expect(action('crossnode-cancel')).toBeNull(); expect(action('crossnode-check-now')).not.toBeNull();
+  await controller.checkNow(); expect(action('crossnode-cancel')).not.toBeNull();
+  let release;
+  api.fetchMap.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  const checking = controller.checkNow();
+  await controller.close(); release(reply(maps)); await checking;
+  expect(action('crossnode-cancel')).toBeNull();
+  await controller.cancel(id); expect(api.cancelOperation).not.toHaveBeenCalled();
+  await controller.checkNow(); expect(action('crossnode-cancel')).not.toBeNull();
 });
 
 it.each(['lost reply', 'published', 'wrong receipt'])('checks the original operation after an uncertain cancellation: %s', async outcome => {

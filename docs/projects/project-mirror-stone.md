@@ -472,6 +472,15 @@ probes before another sample cannot restore a shared reading or its aggregate. B
 fields now prevent an undated sibling from borrowing the live or cycling feed's time. Legacy shared
 clocks remain supported.
 
+The [third review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7880232438)
+found that a failed status check could leave Cancel visible. Sixteen regressions reproduced this
+across both steps. The editor now keeps the request but withdraws cancellation after a failed,
+redirected or mismatched check. Close cannot revive a previous result. A published operation
+remains read-only. Only fresh confirmation of an unblocked request restores Cancel. The mobile
+capture also revealed validation marking **Check now** invalid on blur, shifting **Close** during
+the click. Validation now applies only to fields. The browser checks that Close actually dismisses
+the expanded view and leaves no invalid control.
+
 ### W2 · Resident note and measurement review · 2026-12-20
 
 The [owner decision on #94](https://github.com/mv2sa/gaia-terrarium-tracker/pull/94#issuecomment-7878370558)
