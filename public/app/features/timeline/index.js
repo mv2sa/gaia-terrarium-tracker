@@ -8,7 +8,13 @@ import { residentNoteName } from '../resident-notes/values.js';
 
 function residentNoteMarkup(item, caption) {
   const name = residentNoteName(item.resident);
-  const action = item.resident?.name && item.resident.id ? `<button type="button" class="btn secondary" data-resident-notes="${escapeAttr(item.resident.id)}" data-resident-name="${escapeAttr(item.resident.name)}" data-archived="${!!item.resident.archived}">View all notes for ${escapeHtml(name)}</button>` : '';
+  const revision = item.resident?.context_epoch;
+  let action = '';
+  if (item.resident?.name && item.resident.id) {
+    action = typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision)
+      ? `<button type="button" class="btn secondary" data-resident-notes="${escapeAttr(item.resident.id)}" data-roster-revision="${revision}" data-resident-name="${escapeAttr(item.resident.name)}" data-archived="${!!item.resident.archived}">View all notes for ${escapeHtml(name)}</button>`
+      : '<button type="button" class="btn secondary" data-refresh-note-scope>Refresh Timeline to open this resident’s notes</button>';
+  }
   const text = item.unavailable ? "This note's history could not be read." : typeof item.note === 'string' ? item.note : '';
   return `<div class="timeline-note"><h3>Resident note · ${escapeHtml(name)}${item.edited && !item.unavailable ? ' <span class="evidence-revision">Edited</span>' : ''}</h3>${caption.html}${item.source && !item.unavailable ? `<p class="evidence-meta">Linked from the general note for ${escapeHtml(evidenceDate(item.source.date))}</p>` : ''}<p class="raw-note-text">${escapeHtml(text)}</p>${action}</div>`;
 }
@@ -45,7 +51,7 @@ export function bindTimeline(ctx) {
       ctx.deps.syncStateToUrl(ctx.state.selectedDate, 'tab-timeline', ctx.state.activeTerrarium);
       loadTimeline(ctx, { editor: false });
     }
-    if (event.target.closest('[data-timeline-refresh]')) loadTimeline(ctx, { refresh: true });
+    if (event.target.closest('[data-timeline-refresh], [data-refresh-note-scope]')) loadTimeline(ctx, { refresh: true });
      if (event.target.closest('[data-timeline-more]')) loadTimeline(ctx, { append: true });
   });
 }

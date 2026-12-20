@@ -40,12 +40,12 @@ it('sorts notes newest first, preserves plain text and revisions, and discloses 
   expect(el('notes-editor').parentElement.id).toBe('notes-compose-slot'); expect(feature.view.dirty).toBe(false);
 });
 
-it('creates exact source text and calendar date with only the date, text and secure UUID, then refreshes without affecting baseline drafts', async () => {
+it('creates exact source text and calendar date with the history epoch and secure UUID, then refreshes without affecting baseline drafts', async () => {
   const { handlers } = open(); await ready(); draft(); submit();
   await vi.waitFor(() => expect(el('notes-save-status').textContent).toBe('Note saved.'));
   const [path, options] = handlers.post.mock.calls[0];
   expect(path).toBe('/api/resident-notes?terrarium=custom&resident_id=animal'); expect(options.method).toBe('POST');
-  expect(JSON.parse(options.body)).toEqual({ date: '2026-01-03', note: '  Keeper text\nwith line breaks  ', operation_id: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/) });
+  expect(JSON.parse(options.body)).toEqual({ context_epoch: history().context_epoch, date: '2026-01-03', note: '  Keeper text\nwith line breaks  ', operation_id: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/) });
   expect(el('notes-list').textContent).toContain('  Keeper text\nwith line breaks  '); expect(el('notes-text').value).toBe('');
   expect(document.querySelector('#baseline-form input').value).toBe('Unrelated draft'); expect(feature.view.dirty).toBe(false);
 });
@@ -55,7 +55,7 @@ it('edits in the shared form without a revision precondition, preserves date, an
   await vi.waitFor(() => expect(el('notes-text').value).toBe('Synthetic note')); expect(feature.view.dirty).toBe(false);
   edit('notes-text', 'Corrected note'); submit(); await vi.waitFor(() => expect(el('notes-save-status').textContent).toBe('Note saved.'));
   expect(handlers.post.mock.calls[0][0]).toBe(`/api/resident-notes/${id}/revisions?terrarium=custom&resident_id=animal`);
-  expect(JSON.parse(handlers.post.mock.calls[0][1].body)).toEqual({ operation_id: expect.any(String), note: 'Corrected note' });
+  expect(JSON.parse(handlers.post.mock.calls[0][1].body)).toEqual({ operation_id: expect.any(String), context_epoch: history().context_epoch, note: 'Corrected note' });
   expect(el('notes-list').textContent).toContain('Corrected note'); expect(el('notes-list').textContent).toContain('Synthetic note');
   expect(el('notes-list').querySelectorAll('.notes-revision')).toHaveLength(2);
   expect(el('notes-editor-title').textContent).toBe('Add note'); expect(el('notes-text').value).toBe('');
@@ -212,7 +212,7 @@ it('explicit Reload restores the same note target and draft, and only a later Sa
   submit(); await vi.waitFor(() => expect(el('notes-save-status').textContent).toBe('Note saved.'));
   expect(handlers.post).toHaveBeenCalledTimes(2); expect(handlers.post.mock.calls[1][0]).toBe(`/api/resident-notes/${id}/revisions?terrarium=custom&resident_id=animal`);
   const payload = JSON.parse(handlers.post.mock.calls[1][1].body);
-  expect(payload).toEqual({ operation_id: expect.any(String), note: 'Kept draft' }); expect(payload.operation_id).not.toBe(JSON.parse(handlers.post.mock.calls[0][1].body).operation_id);
+  expect(payload).toEqual({ operation_id: expect.any(String), context_epoch: data.context_epoch, note: 'Kept draft' }); expect(payload.operation_id).not.toBe(JSON.parse(handlers.post.mock.calls[0][1].body).operation_id);
 });
 
 it.each(['missing', 'quarantined', 'different note'])('explicit Reload keeps the draft blocked when its chain is %s', async outcome => {
@@ -277,9 +277,53 @@ it('mismatched and malformed reads never paint private text for another resident
   expect(el('resident-notes-modal').textContent).not.toContain('Foreign private text'); expect(feature.view.items).toEqual([]);
 });
 
-it('loads resident history without requiring an obsolete mutation epoch', async () => {
-  const data = history([item()]); delete data.context_epoch;
-  open(data); await ready(); expect(el('notes-list').textContent).toContain('Synthetic note');
+it.each([undefined, '', 23, 'malformed'])('refuses to open an unbound note editor with history epoch %s', async context_epoch => {
+  open(history([item()], { context_epoch }));
+  await vi.waitFor(() => expect(el('notes-load-status').getAttribute('role')).toBe('alert'));
+  expect(el('notes-add').disabled).toBe(true);
+  expect(el('notes-list').textContent).not.toContain('Synthetic note');
+});
+
+it.each(['create', 'revise'])('pins the independent Timeline %s to the loaded authority and keeps a rejected draft copyable', async mode => {
+  const data = history([item()], { context_epoch: 'e'.repeat(64) });
+  const { handlers } = open(data); await ready();
+  if (mode === 'revise') click('[data-notes-edit]');
+  draft('Private draft');
+  data.context_epoch = 'b'.repeat(64);
+  handlers.post.mockResolvedValueOnce(response({ code: 'NOTE_EPOCH_CONFLICT' }, 409));
+  submit();
+  await vi.waitFor(() => expect(feature.view.busy).toBe(false));
+  expect(JSON.parse(handlers.post.mock.calls[0][1].body).context_epoch).toBe('e'.repeat(64));
+  expect(el('notes-save-status').textContent).toContain('Copy');
+  expect(el('notes-text').value).toBe('Private draft');
+  expect(el('notes-text').readOnly).toBe(true);
+  expect(el('notes-fields').disabled).toBe(false);
+  expect(el('notes-save').disabled).toBe(true);
+  expect(feature.view.dirty).toBe(true);
+  submit();
+  expect(handlers.post).toHaveBeenCalledOnce();
+  click('[data-notes-cancel]');
+  await vi.waitFor(() => expect(feature.view.draft).toBeNull());
+  expect(el('notes-load-status').textContent).toMatch(/refresh Settings.*reopen/i);
+  expect(document.activeElement).toBe(document.querySelector('.weight-dialog-footer [data-notes-close]'));
+});
+
+it('never adopts a newer epoch when reloading an unavailable Timeline note with matching IDs', async () => {
+  const data = history([item()]);
+  const { handlers } = open(data); await ready();
+  click('[data-notes-edit]'); edit('notes-text', 'Private draft');
+  handlers.post.mockResolvedValueOnce(response({ code: 'NOTE_REVISION_CONFLICT' }, 409));
+  submit();
+  await vi.waitFor(() => expect(feature.view.draft.unavailable).toBe(true));
+  data.context_epoch = 'b'.repeat(64);
+  data.items = [item({ note: 'Different enclosure' })];
+  click('[data-notes-reload-draft]');
+  await vi.waitFor(() => expect(feature.view.loading).toBe(false));
+  expect(el('notes-text').value).toBe('Private draft');
+  expect(el('resident-notes-modal').textContent).not.toContain('Different enclosure');
+  expect(el('notes-save').disabled).toBe(true);
+  submit();
+  expect(handlers.post).toHaveBeenCalledOnce();
 });
 
 it('dirty close/cancel and note replacement require confirmation, preserve on cancellation and restore trigger focus on close', async () => {

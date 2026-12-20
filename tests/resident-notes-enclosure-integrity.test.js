@@ -81,14 +81,14 @@ describe('resident-notes enclosure-wide decide integrity', () => {
     await s.service.create({
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      body: { operation_id: id(99), date: '2026-08-01', note: 'Other day note' }
+      body: { operation_id: id(99), context_epoch: s.authority.context_epoch, date: '2026-08-01', note: 'Other day note' }
     });
 
     // 2. Create target note on 2026-08-02
     await s.service.create({
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      body: { operation_id: id(1), date: '2026-08-02', note: 'Target day root' }
+      body: { operation_id: id(1), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Target day root' }
     });
 
     const targetDayFile = path.join(s.obsDir, '2026-08-02-observations.jsonl');
@@ -99,7 +99,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(99), note: 'Collision revise' }
+      body: { operation_id: id(99), context_epoch: s.authority.context_epoch, note: 'Collision revise' }
     })).rejects.toMatchObject({ code: 'NOTE_OPERATION_CONFLICT', status: 409 });
 
     // Assert target day file is byte-identical (no extra append)
@@ -123,7 +123,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
     await s.service.create({
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      body: { operation_id: id(1), date: '2026-08-02', note: 'Target day root' }
+      body: { operation_id: id(1), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Target day root' }
     });
 
     const targetDayFile = path.join(s.obsDir, '2026-08-02-observations.jsonl');
@@ -134,7 +134,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(88), note: 'Orphan collision revise' }
+      body: { operation_id: id(88), context_epoch: s.authority.context_epoch, note: 'Orphan collision revise' }
     })).rejects.toMatchObject({ code: 'NOTE_OPERATION_CONFLICT', status: 409 });
 
     const bytesAfter = fs.readFileSync(targetDayFile);
@@ -179,7 +179,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(2), note: 'New edit' }
+      body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'New edit' }
     })).rejects.toMatchObject({ code: 'NOTE_HISTORY_UNAVAILABLE', status: 503 });
 
     const bytesAfter = fs.readFileSync(targetDayFile);
@@ -213,7 +213,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(2), note: 'New edit' }
+      body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'New edit' }
     })).rejects.toMatchObject({ code: 'NOTE_REVISION_CONFLICT', status: 409 });
 
     const bytesAfter = fs.readFileSync(targetDayFile);
@@ -234,7 +234,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
     await s.service.create({
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      body: { operation_id: id(1), date: '2026-08-02', note: 'Initial root' }
+      body: { operation_id: id(1), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Initial root' }
     });
 
     const [resA, resB] = await Promise.all([
@@ -242,13 +242,13 @@ describe('resident-notes enclosure-wide decide integrity', () => {
         request: {},
         query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         noteId: id(1),
-        body: { operation_id: id(2), note: 'Edit A' }
+        body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'Edit A' }
       }),
       s.service.revise({
         request: {},
         query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         noteId: id(1),
-        body: { operation_id: id(3), note: 'Edit B' }
+        body: { operation_id: id(3), context_epoch: s.authority.context_epoch, note: 'Edit B' }
       })
     ]);
 
@@ -304,7 +304,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
 
     await expect(s.service.revise({
       request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      noteId: id(1), body: { operation_id: id(2), note: 'New edit' }
+      noteId: id(1), body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'New edit' }
     })).rejects.toMatchObject({ code: 'NOTE_HISTORY_UNAVAILABLE', status: 503 });
 
     const bytesAfter = fs.readFileSync(targetDayFile);
@@ -330,7 +330,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
                 actor: { kind: 'keeper', label: 'Keeper' },
                 request_hash: computeRequestHash(crypto, {
                   operation: 'revise',
-                  body: { operation_id: id(2), note: 'Replay in decide' },
+                  body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'Replay in decide' },
                   terrarium_id: 'habitat-1',
                   resident_id: 'res-active',
                   note_id: id(1)
@@ -355,7 +355,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
                 actor: { kind: 'keeper', label: 'Keeper' },
                 request_hash: computeRequestHash(crypto, {
                   operation: 'revise',
-                  body: { operation_id: id(4), note: 'Quarantine in decide' },
+                  body: { operation_id: id(4), context_epoch: s.authority.context_epoch, note: 'Quarantine in decide' },
                   terrarium_id: 'habitat-1',
                   resident_id: 'res-active',
                   note_id: id(1)
@@ -380,27 +380,27 @@ describe('resident-notes enclosure-wide decide integrity', () => {
 
     await s.service.create({
       request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      body: { operation_id: id(1), date: '2026-08-02', note: 'Root note' }
+      body: { operation_id: id(1), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Root note' }
     });
     mockDecide = true;
 
     // 1. Replay in decide returns replayed: true
     const resReplay = await s.service.revise({
       request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      noteId: id(1), body: { operation_id: id(2), note: 'Replay in decide' }
+      noteId: id(1), body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'Replay in decide' }
     });
     expect(resReplay.replayed).toBe(true);
 
     // 2. Conflict in decide throws 409 NOTE_OPERATION_CONFLICT
     await expect(s.service.revise({
       request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      noteId: id(1), body: { operation_id: id(3), note: 'Different text than conflictRow' }
+      noteId: id(1), body: { operation_id: id(3), context_epoch: s.authority.context_epoch, note: 'Different text than conflictRow' }
     })).rejects.toMatchObject({ code: 'NOTE_OPERATION_CONFLICT', status: 409 });
 
     // 3. Quarantined replay in decide returns replayed: true and unavailable: true
     const resQuarantine = await s.service.revise({
       request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      noteId: id(1), body: { operation_id: id(4), note: 'Quarantine in decide' }
+      noteId: id(1), body: { operation_id: id(4), context_epoch: s.authority.context_epoch, note: 'Quarantine in decide' }
     });
     expect(resQuarantine.replayed).toBe(true);
     expect(resQuarantine.item.unavailable).toBe(true);
@@ -439,7 +439,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(2), note: 'New edit' }
+      body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'New edit' }
     })).rejects.toMatchObject({ code: 'NOTE_HISTORY_UNAVAILABLE', status: 503 });
 
     const bytesAfter = fs.readFileSync(targetDayFile);
@@ -455,7 +455,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
     const res = await s.service.create({
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-      body: { operation_id: id(100), date: newDate, note: 'First note on new date' }
+      body: { operation_id: id(100), context_epoch: s.authority.context_epoch, date: newDate, note: 'First note on new date' }
     });
 
     expect(res.replayed).toBe(false);
@@ -498,7 +498,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(2), note: 'Successful edit despite non-canonical files' }
+      body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'Successful edit despite non-canonical files' }
     });
 
     expect(res.replayed).toBe(false);
@@ -535,7 +535,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(2), note: 'Cap test' }
+      body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'Cap test' }
     })).rejects.toMatchObject({ code: 'NOTE_SCAN_LIMIT', status: 503 });
 
     const bytesAfter = fs.readFileSync(targetDayFile);
@@ -570,7 +570,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(2), note: 'EACCES test' }
+      body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'EACCES test' }
     })).rejects.toMatchObject({ code: 'NOTE_HISTORY_UNAVAILABLE', status: 503 });
 
     const bytesAfter = fs.readFileSync(targetDayFile);
@@ -606,7 +606,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(2), note: 'Dir removed test' }
+      body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'Dir removed test' }
     })).rejects.toMatchObject({ code: 'NOTE_HISTORY_UNAVAILABLE', status: 503 });
   });
 
@@ -639,7 +639,7 @@ describe('resident-notes enclosure-wide decide integrity', () => {
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       noteId: id(1),
-      body: { operation_id: id(2), note: 'Stat fail test' }
+      body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'Stat fail test' }
     })).rejects.toMatchObject({ code: 'NOTE_HISTORY_UNAVAILABLE', status: 503 });
   });
 });

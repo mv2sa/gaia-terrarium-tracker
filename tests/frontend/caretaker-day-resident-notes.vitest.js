@@ -20,7 +20,7 @@ async function day(items = [], extra = {}) {
   const data = history(items.map(row => ({ resident_id: 'animal', ...row })), { date: '2026-01-03', ...extra }); delete data.resident_id;
   const fixture = setup(data), { ctx } = fixture;
   document.body.insertAdjacentHTML('beforeend', '<div id="caretaker-modal" role="dialog"><div class="caretaker-modal-card"><h3 id="caretaker-modal-title" tabindex="-1">Daily Caretaker Log</h3><button id="btn-caretaker-toggle">Open</button><select id="caretaker-note-target"><option value="">Enclosure</option></select><textarea id="txt-caretaker-note"></textarea><div data-caretaker-note-status hidden></div><div id="caretaker-resident-status" hidden></div><button id="btn-save-note">Save Note</button><button id="btn-caretaker-cancel">Close</button></div></div>');
-  Object.assign(ctx.state, { selectedDate: data.date, baselineFormTerrarium: 'custom', currentBaseline: { residents: [{ id: 'animal', name: 'Fern', active: true }, { id: 'archived', name: 'Moss', active: false }] } });
+  Object.assign(ctx.state, { selectedDate: data.date, baselineFormTerrarium: 'custom', currentBaseline: { context_epoch: data.context_epoch, residents: [{ id: 'animal', name: 'Fern', active: true }, { id: 'archived', name: 'Moss', active: false }] } });
   Object.assign(ctx.deps, { showToast: vi.fn(), captureRequestContext: () => ({ terrarium: ctx.state.activeTerrarium, date: ctx.state.selectedDate }), requestContextIsCurrent: captured => captured.date === ctx.state.selectedDate && captured.terrarium === ctx.state.activeTerrarium, apiPathForTerrarium: path => path });
   ctx.actions = { refreshTimeline: vi.fn(async () => {}) };
   vi.stubGlobal('fetch', vi.fn(async () => response({ note: 'General saved text' })));
@@ -41,11 +41,11 @@ it('loads the latest root by created_at, ignoring unavailable entries and older 
   select('animal'); expect(el('txt-caretaker-note').value).toBe('Latest root');
   select('archived'); expect(el('txt-caretaker-note').value).toBe('');
 });
-it('creates exact text for the selected resident using only the date, text and secure operation UUID, then refreshes once', async () => {
+it('creates exact text for the selected resident using the history epoch, date and secure operation UUID, then refreshes once', async () => {
   const { handlers, ctx } = await day(); select('animal'); edit('  Resident text\nSecond line  ');
   await feature.submit(() => closeCaretakerModal(true));
   expect(handlers.post.mock.calls[0][0]).toBe('/api/resident-notes?terrarium=custom&resident_id=animal');
-  expect(JSON.parse(handlers.post.mock.calls[0][1].body)).toEqual({ date: '2026-01-03', note: '  Resident text\nSecond line  ', operation_id: expect.stringMatching(/^[\da-f-]{36}$/) });
+  expect(JSON.parse(handlers.post.mock.calls[0][1].body)).toEqual({ context_epoch: history().context_epoch, date: '2026-01-03', note: '  Resident text\nSecond line  ', operation_id: expect.stringMatching(/^[\da-f-]{36}$/) });
   expect(ctx.deps.showToast).toHaveBeenCalledWith('Note saved for Fern.', 'success'); expect(ctx.actions.refreshTimeline).toHaveBeenCalledOnce();
   expect(el('caretaker-modal').hidden).toBe(true); expect(ctx.state.currentCaretakerNote.note).toBe('General saved text');
 });
@@ -53,7 +53,7 @@ it('unchanged resident text makes no request, while changed text confirms before
   const { handlers, ctx } = await day([item({ revision_id: leaf })]); select('animal');
   await feature.submit(vi.fn()); expect(handlers.post).not.toHaveBeenCalled(); expect(el('caretaker-resident-status').textContent).toBe('No changes to save.');
   edit('Edited text'); ctx.deps.showConfirmDialog.mockResolvedValueOnce(false); await feature.submit(vi.fn()); expect(handlers.post).not.toHaveBeenCalled();
-  await feature.submit(vi.fn()); expect(JSON.parse(handlers.post.mock.calls[0][1].body)).toEqual({ operation_id: expect.any(String), note: 'Edited text' });
+  await feature.submit(vi.fn()); expect(JSON.parse(handlers.post.mock.calls[0][1].body)).toEqual({ operation_id: expect.any(String), context_epoch: history().context_epoch, note: 'Edited text' });
   expect(ctx.deps.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: "Update Fern's note for this date? Earlier versions stay in that resident's Notes." }));
 });
 it('a native CR/LF presentation difference alone is not an edit', async () => {
@@ -74,10 +74,72 @@ it('does not confuse a resident id named enclosure with the whole-enclosure draf
   edit('General draft'); select('enclosure'); edit('Grove draft'); select(''); expect(el('txt-caretaker-note').value).toBe('General draft');
   select('enclosure'); expect(el('txt-caretaker-note').value).toBe('Grove draft');
 });
-it('never reclassifies a resident’s text as the general note if that resident disappears from the roster', async () => {
-  const { ctx } = await day(); select('animal'); edit('Resident draft'); ctx.state.currentBaseline.residents = []; await feature.load();
+it.each(['create', 'revise'])('recovers a removed resident’s %s draft without reclassifying it as a general note', async mode => {
+  const { ctx, handlers, data } = await day(mode === 'create' ? [] : [item()]);
+  select('animal'); edit('Resident draft');
+  ctx.state.currentBaseline.residents = [];
+  ctx.state.currentBaseline.context_epoch = data.context_epoch = 'b'.repeat(64);
+  await feature.load();
   expect(el('caretaker-note-target').value).toBe(''); expect(el('txt-caretaker-note').value).toBe('General saved text');
   expect(ctx.state.caretakerResidentDrafts.size).toBe(1); expect(el('caretaker-resident-status').textContent).toContain('no longer in the roster');
+  ctx.state.selectedDate = '2026-01-04'; data.date = ctx.state.selectedDate; data.items = [];
+  await loadCaretakerNote(ctx); await feature.load();
+  expect(el('caretaker-note-target').options).toHaveLength(1);
+  data.date = ctx.state.selectedDate = '2026-01-03'; await loadCaretakerNote(ctx); await feature.load();
+  expect(el('caretaker-note-target').textContent).toContain('Fern');
+  select('animal'); await feature.load();
+  const text = el('txt-caretaker-note'); text.focus(); text.select();
+  expect(document.activeElement).toBe(text); expect(text.readOnly).toBe(true);
+  expect(text.value.slice(text.selectionStart, text.selectionEnd)).toBe('Resident draft');
+  expect(el('btn-save-note').disabled).toBe(true); await feature.submit(vi.fn());
+  expect(handlers.post).not.toHaveBeenCalled();
+  document.querySelector('[data-caretaker-resident-action="discard"]').click();
+  await vi.waitFor(() => expect(ctx.state.caretakerResidentDrafts.size).toBe(0));
+  expect(el('caretaker-note-target').options).toHaveLength(1);
+  expect(text.value).toBe('General saved text');
+});
+
+it('refetches an unversioned roster and never pairs its cached name with replacement history', async () => {
+  const { ctx, handlers, data } = await day();
+  delete ctx.state.currentBaseline.context_epoch;
+  data.context_epoch = 'b'.repeat(64);
+  handlers.history.mockResolvedValueOnce(response({ data: { context_epoch: data.context_epoch, residents: [{ id: 'animal', name: 'Oak' }] } }));
+  await feature.load();
+  expect(handlers.history.mock.calls.at(-2)[0]).toBe('/api/baseline?terrarium=custom');
+  expect(el('caretaker-note-target').textContent).toContain('Oak');
+  expect(el('caretaker-note-target').textContent).not.toContain('Fern');
+  handlers.history.mockResolvedValueOnce(response(ctx.state.currentBaseline));
+  await feature.load();
+  expect(feature.view.ready).toBe(false); expect(el('caretaker-note-target').options).toHaveLength(1);
+  expect(handlers.post).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('only retries the original uncertain payload after a roster change (removed: %s)', async removed => {
+  const { ctx, handlers, data } = await day(); select('animal'); edit('Uncertain');
+  handlers.post.mockRejectedValueOnce(new Error('Lost reply'));
+  await feature.submit(vi.fn());
+  const [url, original] = handlers.post.mock.calls[0];
+  ctx.state.currentBaseline.context_epoch = data.context_epoch = 'c'.repeat(64);
+  ctx.state.currentBaseline.residents = removed ? [] : [{ id: 'animal', name: 'Oak' }];
+  await feature.load(); select('animal');
+  expect(el('btn-save-note').textContent).toBe('Retry same note');
+  expect(el('btn-save-note').disabled).toBe(false);
+  expect(el('caretaker-note-target').selectedOptions[0].textContent).toContain('Fern');
+  ctx.deps.showConfirmDialog.mockResolvedValueOnce(false);
+  document.querySelector('[data-caretaker-resident-action="discard"]').click();
+  await vi.waitFor(() => expect(feature.view.confirming).toBe(false));
+  expect(ctx.deps.showConfirmDialog.mock.calls.at(-1)[0].message).toContain('already be saved');
+  if (removed) handlers.post.mockResolvedValueOnce(response({ code: 'NOTE_RESIDENT_NOT_FOUND' }, 404));
+  else handlers.post.mockResolvedValueOnce(response(item({ note_id: JSON.parse(original.body).operation_id, note: 'Uncertain' }), 200));
+  await feature.submit(vi.fn());
+  expect(handlers.post.mock.calls[1][0]).toBe(url); expect(handlers.post.mock.calls[1][1].body).toBe(original.body);
+  if (removed) {
+    expect(el('btn-save-note').disabled).toBe(true); expect(el('txt-caretaker-note').readOnly).toBe(true);
+    expect(feature.view.draft.operation).toBeNull(); expect(el('txt-caretaker-note').value).toBe('Uncertain');
+  } else {
+    expect(ctx.state.caretakerResidentDrafts.size).toBe(0);
+    expect(ctx.deps.showToast.mock.calls[0][0]).not.toContain('Oak');
+  }
 });
 it('reverting resident text to the loaded value clears its dirty draft and unload blocker', async () => {
   const { ctx } = await day([item()]); select('animal'); edit('Changed'); expect(ctx.state.caretakerResidentDrafts.size).toBe(1);
@@ -154,7 +216,66 @@ it('explicit Reload restores the same chain target and draft, and only a later S
   expect(document.activeElement).toBe(el('txt-caretaker-note')); expect(handlers.post).toHaveBeenCalledOnce();
   await feature.submit(vi.fn()); expect(handlers.post).toHaveBeenCalledTimes(2);
   expect(handlers.post.mock.calls[1][0]).toBe(`/api/resident-notes/${id}/revisions?terrarium=custom&resident_id=animal`);
-  expect(JSON.parse(handlers.post.mock.calls[1][1].body)).toEqual({ operation_id: expect.any(String), note: 'Kept draft' });
+  expect(JSON.parse(handlers.post.mock.calls[1][1].body)).toEqual({ operation_id: expect.any(String), context_epoch: data.context_epoch, note: 'Kept draft' });
+});
+
+it.each(['create', 'revise'])('keeps a stale day %s copyable across matching IDs and never retries it against a replacement', async mode => {
+  const { handlers, ctx, data } = await day(mode === 'create' ? [] : [item()]);
+  edit('General draft'); select('animal'); edit('Private text');
+  handlers.post.mockResolvedValueOnce(response({ code: 'NOTE_EPOCH_CONFLICT' }, 409));
+  const close = vi.fn();
+  await feature.submit(close);
+  expect(close).not.toHaveBeenCalled();
+  expect(el('caretaker-resident-status').textContent).toContain('Copy');
+  expect(el('txt-caretaker-note').readOnly).toBe(true);
+  expect(el('txt-caretaker-note').disabled).toBe(false);
+  expect(el('btn-save-note').disabled).toBe(true);
+  expect(feature.view.draft.operation).toBeNull();
+  select(''); expect(el('txt-caretaker-note').value).toBe('General draft');
+  ctx.state.currentBaseline.context_epoch = data.context_epoch = 'b'.repeat(64);
+  await feature.load(); select('animal');
+  expect(el('txt-caretaker-note').value).toBe('Private text');
+  expect(el('btn-save-note').disabled).toBe(true);
+  await feature.submit(close);
+  expect(handlers.post).toHaveBeenCalledOnce();
+  ctx.deps.showConfirmDialog.mockResolvedValueOnce(false);
+  const discard = () => document.querySelector('[data-caretaker-resident-action="discard"]').click();
+  discard(); await vi.waitFor(() => expect(feature.view.confirming).toBe(false));
+  expect(el('txt-caretaker-note').value).toBe('Private text');
+  discard(); await vi.waitFor(() => expect(el('btn-save-note').disabled).toBe(false));
+  expect(ctx.state.caretakerResidentDrafts.size).toBe(0);
+  expect(el('txt-caretaker-note').value).not.toBe('Private text');
+  expect(handlers.post).toHaveBeenCalledOnce();
+  select(''); expect(el('txt-caretaker-note').value).toBe('General draft');
+});
+
+it('cannot rebind a kept edit when date history reloads with the same resident and note IDs but a different epoch', async () => {
+  const { handlers, ctx, data } = await day([item()]);
+  select('animal'); edit('Original draft');
+  handlers.post.mockResolvedValueOnce(response({ code: 'NOTE_REVISION_CONFLICT' }, 409));
+  await feature.submit(vi.fn());
+  ctx.state.currentBaseline.context_epoch = data.context_epoch = 'b'.repeat(64);
+  await feature.load();
+  expect(el('txt-caretaker-note').value).toBe('Original draft');
+  expect(el('btn-save-note').disabled).toBe(true);
+  await feature.submit(vi.fn());
+  expect(handlers.post).toHaveBeenCalledOnce();
+});
+
+it('does not mix the name from a cached roster with a newer history response', async () => {
+  const { handlers, data } = await day();
+  data.context_epoch = 'b'.repeat(64);
+  await feature.load();
+  expect(feature.view.ready).toBe(false);
+  expect(el('caretaker-resident-status').textContent).toMatch(/enclosure settings/i);
+  handlers.history.mockResolvedValueOnce(response({ data: { context_epoch: data.context_epoch, residents: [{ id: 'animal', name: 'New name' }] } }));
+  await feature.load(true);
+  expect(feature.view.ready).toBe(true);
+  expect(el('caretaker-note-target').textContent).toContain('New name');
+  handlers.history.mockResolvedValueOnce(response({ data: { context_epoch: data.context_epoch, residents: [{ id: 'animal', name: 'New name' }] } }));
+  await feature.load();
+  expect(feature.view.ready).toBe(true);
+  expect(handlers.history.mock.calls.at(-2)[0]).toBe('/api/baseline?terrarium=custom');
 });
 it.each(['missing', 'quarantined', 'different note'])('explicit log Reload keeps the draft blocked when its chain is %s', async outcome => {
   const { handlers } = await day([item()]); select('animal'); edit('Kept draft');
@@ -218,9 +339,9 @@ it('a timed-out write remains locked for exact retry and ignores its late succes
   feature.invalidate(); pending.resolve(response(item({ note_id: operation.payload.operation_id, revision_id: operation.payload.operation_id }), 201)); await vi.advanceTimersByTimeAsync(0); expect(feature.view.draft).toBeNull();
 });
 it('loads the baseline roster when it is not already loaded and safely retries malformed data', async () => {
-  const { handlers, ctx, data } = await day(); ctx.state.baselineFormTerrarium = 'other'; handlers.history.mockResolvedValueOnce(response({ data: { residents: [{ id: 'animal', name: 'Fern' }] } })).mockResolvedValueOnce(response(data));
+  const { handlers, ctx, data } = await day(); ctx.state.baselineFormTerrarium = 'other'; handlers.history.mockResolvedValueOnce(response({ data: { context_epoch: data.context_epoch, residents: [{ id: 'animal', name: 'Fern' }] } })).mockResolvedValueOnce(response(data));
   await feature.load(); expect(handlers.history.mock.calls.at(-2)[0]).toBe('/api/baseline?terrarium=custom');
-  handlers.history.mockResolvedValueOnce(response({ data: {} })); await feature.load(); expect(el('caretaker-resident-status').textContent).toContain('roster could not be loaded');
+  handlers.history.mockResolvedValueOnce(response({ data: {} })); await feature.load(); expect(el('caretaker-resident-status').textContent).toContain('roster could not be verified');
 });
 it.each([401, 403])('resident POST %s scrubs all drafts, names and exact retry data before reading a body', async status => {
   const { handlers, ctx } = await day(); edit('Private general draft'); select('animal'); edit('Private resident draft'); const json = vi.fn();

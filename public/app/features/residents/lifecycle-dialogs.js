@@ -8,10 +8,15 @@
 // dialog is a plain confirm/alert surface and was never designed to host structured form fields).
 import { appState } from '../../app-state.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
+import { applyFieldValidity } from '../../core/form-validation.js';
+import { registerSettingsInvalidationHook } from '../settings/state.js';
+import { installationDate, validDate } from '../weights/values.js';
+import { captureRosterScope } from './roster-scope.js';
 import * as modalFocus from '../core/modal-focus.js';
 import {
   LIFECYCLE_ARCHIVE_REASONS,
   MAX_ACTIVE_RESIDENTS,
+  hasLifecycleAuthority,
   normalizedResidentRosterForClient,
   uniqueResidentId
 } from './model.js';
@@ -23,6 +28,7 @@ let isSubmitting = false;
 export function init(ctx) {
   activeCtx = ctx;
   isSubmitting = false;
+  registerSettingsInvalidationHook(invalidateLifecycleDialog);
   lifecycle.init(ctx);
   return ctx;
 }
@@ -77,16 +83,18 @@ function confirmDiscardSettingsChanges(...args) { return call('confirmDiscardSet
 // clears `enclosureBaseline` is `applyLifecycleSuccess()` below, once the roster has genuinely
 // been replaced by a committed server response (including the postcommit-after-reported-error
 // branch in `handleLifecycleError()`, which is a real, applied success).
-async function confirmProceedWithUnsavedBaseline(reason) {
+async function confirmProceedWithUnsavedBaseline(reason, resident, archived) {
+  const scope = captureRosterScope(appState, resident, archived);
+  if (isSubmitting || !hasLifecycleAuthority(appState.currentBaseline) || !scope.current()) return null;
+  const generation = openGeneration;
+  const instance = modal();
   const proceed = await confirmDiscardSettingsChanges({ reason, dirtyKeys: ['enclosureBaseline'], resetOnConfirm: false });
-  return proceed === true;
+  return proceed === true && generation === openGeneration && instance === modal() && scope.current() ? scope : null;
 }
 
 let previousFocus = null;
-// Guards the deferred initial-focus `setTimeout` below against firing after a later open/close
-// has already moved on (e.g. a fast submit resolves before the next tick): the scheduled callback
-// only acts if this token still matches, so a stale callback from an earlier open can never steal
-// focus back into a modal a later interaction has already closed or reopened.
+// Consent, submission, completion and deferred focus all belong to one opening
+// of the shared modal. A close or scope invalidation retires every callback.
 let openGeneration = 0;
 
 function modal() { return document.getElementById('resident-lifecycle-modal'); }
@@ -98,39 +106,65 @@ function cancelBtn() { return document.getElementById('resident-lifecycle-modal-
 function closeBtn() { return document.getElementById('resident-lifecycle-modal-close'); }
 function titleEl() { return document.getElementById('resident-lifecycle-modal-title'); }
 
-// A sane UI ceiling for the date pickers below (the server is the exact civil-day/timezone
-// authority -- see `lib/resident-lifecycle.js` -- this only keeps the calendar picker from
-// inviting an obviously-future date before the request is even sent).
-function todayInputValue() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-}
-
-function dateToggleGroupHtml({ idPrefix, nowLabel, dateLabel }) {
+function dateToggleGroupHtml({ idPrefix, nowLabel, dateLabel, kind = 'arrival' }) {
   return `
     <div class="form-group">
       <label class="settings-check-row">
         <input type="checkbox" id="${idPrefix}-now" checked>
         <span>${escapeHtml(nowLabel)}</span>
       </label>
-      <div id="${idPrefix}-date-group" hidden>
+      <div id="${idPrefix}-date-group" class="form-group" hidden>
         <label for="${idPrefix}-date">${escapeHtml(dateLabel)}</label>
-        <input type="date" id="${idPrefix}-date" class="custom-date-input" max="${todayInputValue()}">
+        <input type="date" id="${idPrefix}-date" class="custom-date-input" data-lifecycle-date="${kind}" disabled>
       </div>
     </div>`;
 }
 
-function wireDateToggle(idPrefix) {
-  const now = document.getElementById(`${idPrefix}-now`);
-  const group = document.getElementById(`${idPrefix}-date-group`);
-  if (!now || !group) return;
-  now.addEventListener('change', () => { group.hidden = now.checked; });
+// Null is the API's explicit Now. A blank or partial calendar entry must never
+// take that path, including either half of a succession. A departure closes
+// at the start of the *next* installation day; arrivals can start today.
+function lifecycleDateError(value, field, departure, lastDay) {
+  if (value === null) return '';
+  if (!validDate(value) || value > field.max) {
+    return departure ? 'Enter a date before today.' : 'Enter today’s date or an earlier date.';
+  }
+  if (!departure && (lastDay === null || (lastDay && value <= lastDay))) {
+    return lastDay === null ? 'For a departure now, select Arriving now.' : 'Choose an arrival date after the last full day.';
+  }
+  return '';
 }
 
-function dateToggleValue(idPrefix) {
-  const now = document.getElementById(`${idPrefix}-now`);
-  if (!now || now.checked) return null;
-  return document.getElementById(`${idPrefix}-date`)?.value || null;
+function bindLifecycleDates(root, timezone) {
+  const choices = Array.from(root.querySelectorAll('[data-lifecycle-date]'), field => ({
+    field, kind: field.dataset.lifecycleDate, now: document.getElementById(field.id.replace(/-date$/, '-now'))
+  }));
+  function read({ submit = false, blurred } = {}) {
+    const today = installationDate(new Date(), timezone);
+    const dates = {};
+    let firstInvalid;
+    for (const { field, kind, now } of choices) {
+      if (!root.contains(field) || !root.contains(now)) return null;
+      const departure = kind === 'departure';
+      field.max = departure ? new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10) : today;
+      field.parentElement.hidden = field.disabled = now.checked;
+      field.required = !now.checked;
+      const value = now.checked ? null : field.value;
+      dates[`${kind}Date`] = value;
+      const message = lifecycleDateError(value, field, departure, dates.departureDate);
+      if (submit || field === blurred || field.hasAttribute('aria-invalid')) applyFieldValidity(field, message);
+      if (message) firstInvalid ||= field;
+    }
+    if (submit && firstInvalid) firstInvalid.focus();
+    return firstInvalid ? null : dates;
+  }
+  for (const { field, now } of choices) {
+    now.addEventListener('change', () => read());
+    field.addEventListener('input', () => read());
+    field.addEventListener('change', () => read());
+    field.addEventListener('blur', () => read({ blurred: field }));
+  }
+  read();
+  return () => read({ submit: true });
 }
 
 function reasonSelectHtml(id) {
@@ -193,6 +227,8 @@ export function closeLifecycleModal() {
   if (isSubmitting) return;
   const m = modal();
   if (!m || m.hidden) return;
+  openGeneration++;
+  if (submitBtn()) submitBtn().onclick = null;
   releaseFieldDrafts(bodyEl(), { owner: 'residents' });
   m.hidden = true;
   document.removeEventListener('keydown', onLifecycleModalKeydown, true);
@@ -208,20 +244,38 @@ export function closeLifecycleModal() {
   else document.getElementById('btn-add-resident')?.focus();
 }
 
-function openLifecycleModal({ title, bodyHtml, submitLabel, onSubmit }) {
+export function invalidateLifecycleDialog() {
+  openGeneration++;
+  if (!modal() || modal().hidden) return;
+  setSubmitting(false);
+  closeLifecycleModal();
+  bodyEl()?.replaceChildren();
+  if (titleEl()) titleEl().textContent = '';
+}
+
+function openLifecycleModal({ scope, title, bodyHtml, submitLabel, onSubmit }) {
   if (isSubmitting) return;
   const m = modal();
-  if (!m) return;
+  if (!m || !scope.current() || !bodyEl()) return;
   releaseFieldDrafts(bodyEl(), { owner: 'residents' });
   previousFocus = document.activeElement;
   if (titleEl()) titleEl().textContent = title;
-  if (bodyEl()) bodyEl().innerHTML = bodyHtml;
+  bodyEl().innerHTML = bodyHtml;
+  const readDates = bindLifecycleDates(bodyEl(), appState.currentBaseline.installation_timezone);
+  const generation = ++openGeneration;
+  const ownsDialog = () => generation === openGeneration && m === modal() && !m.hidden;
   setModalError('');
   setSubmitting(false);
   const btn = submitBtn();
   if (btn) {
     btn.textContent = submitLabel;
-    btn.onclick = () => { onSubmit(); };
+    btn.onclick = () => {
+      if (!ownsDialog() || isSubmitting) return;
+      if (!scope.current()) return invalidateLifecycleDialog();
+      setModalError('');
+      const dates = readDates();
+      if (dates) return submitLifecycleChange(scope, ownsDialog, () => onSubmit({ scope, ...dates }));
+    };
   }
   m.hidden = false;
   lockBodyScroll('resident-lifecycle');
@@ -229,8 +283,28 @@ function openLifecycleModal({ title, bodyHtml, submitLabel, onSubmit }) {
   // Guard against a fast submit/close resolving before this fires: focusing back into a modal
   // that has already closed (or been reopened for a different action) would silently steal focus
   // from wherever the later interaction already (correctly) placed it.
-  const generation = ++openGeneration;
-  setTimeout(() => { if (!m.hidden && generation === openGeneration) focusableInModal()[0]?.focus(); }, 0);
+  setTimeout(() => { if (ownsDialog() && !m.contains(document.activeElement)) focusableInModal()[0]?.focus(); }, 0);
+}
+
+async function submitLifecycleChange(scope, ownsDialog, prepare) {
+  const change = prepare();
+  if (!change) return;
+  setSubmitting(true);
+  try {
+    const result = await change.request;
+    if (!ownsDialog() || !scope.current()) return;
+    applyLifecycleSuccess(result);
+    showToast(change.message, 'success');
+    setSubmitting(false);
+    closeLifecycleModal();
+  } catch (err) {
+    if (ownsDialog() && scope.current()) handleLifecycleError(err);
+  } finally {
+    if (ownsDialog()) {
+      if (scope.current()) setSubmitting(false);
+      else invalidateLifecycleDialog();
+    }
+  }
 }
 
 // Applies a successful (or exact-postcommit) lifecycle response and refreshes every roster-derived
@@ -276,12 +350,13 @@ function handleLifecycleError(err) {
 }
 
 export async function openCreateResidentDialog() {
-  const { active, primaryId } = normalizedResidentRosterForClient(appState.currentBaseline);
+  const { active, primaryId } = normalizedResidentRosterForClient(appState.currentBaseline || {});
   if (active.length >= MAX_ACTIVE_RESIDENTS) {
     showToast(`You can add up to ${MAX_ACTIVE_RESIDENTS} active residents.`, 'info');
     return;
   }
-  if (!(await confirmProceedWithUnsavedBaseline('add a resident'))) return;
+  const scope = await confirmProceedWithUnsavedBaseline('add a resident');
+  if (!scope) return;
   const hasCurrentPrimary = !!primaryId;
   const html = `
     <p>Add a new active resident to this enclosure.</p>
@@ -300,48 +375,40 @@ export async function openCreateResidentDialog() {
       ? '<label class="settings-check-row"><input type="checkbox" id="lifecycle-create-primary"><span>Make this the primary resident</span></label>'
       : '<p class="section-desc">This will be the primary resident.</p>'}
   `;
-  openLifecycleModal({ title: 'Add resident', bodyHtml: html, submitLabel: 'Add resident', onSubmit: submitCreateResident });
-  wireDateToggle('lifecycle-create');
+  openLifecycleModal({ scope, title: 'Add resident', bodyHtml: html, submitLabel: 'Add resident', onSubmit: submitCreateResident });
 }
 
-async function submitCreateResident() {
+function submitCreateResident(options) {
   const name = document.getElementById('lifecycle-create-name')?.value.trim() || '';
   const species = document.getElementById('lifecycle-create-species')?.value.trim() || '';
   if (!species) { setModalError('Species is required.'); return; }
   const used = new Set((appState.currentBaseline?.residents || []).map(r => r.id));
   const id = uniqueResidentId(name || species, used);
-  setSubmitting(true);
-  try {
-    const result = await lifecycle.createResident({
-      resident: { id, name, species },
-      arrivalDate: dateToggleValue('lifecycle-create'),
+  return {
+    request: lifecycle.createResident({
+      ...options, resident: { id, name, species },
       primary: document.getElementById('lifecycle-create-primary')?.checked === true
-    });
-    applyLifecycleSuccess(result);
-    showToast(`${name || species} added to the roster.`, 'success');
-    setSubmitting(false);
-    closeLifecycleModal();
-  } catch (err) {
-    handleLifecycleError(err);
-  } finally {
-    setSubmitting(false);
-  }
+    }),
+    message: `${name || species} added to the roster.`
+  };
 }
 
 export async function openArchiveDialog(residentId) {
-  const { active, primaryId } = normalizedResidentRosterForClient(appState.currentBaseline);
+  const { active, primaryId } = normalizedResidentRosterForClient(appState.currentBaseline || {});
   const resident = active.find(r => r.id === residentId);
   if (!resident) return;
-  if (!(await confirmProceedWithUnsavedBaseline('archive this resident'))) return;
+  const scope = await confirmProceedWithUnsavedBaseline('archive this resident', residentId);
+  if (!scope) return;
   const name = resident.name || resident.species || 'this resident';
   const others = active.filter(r => r.id !== residentId);
   const needsReplacement = primaryId === residentId && others.length > 0;
   const html = `
     <p>Archiving moves ${escapeHtml(name)} out of the active roster. Historical Timeline and Reports keep the correct resident for evidence recorded before this change.</p>
     ${reasonSelectHtml('lifecycle-archive-reason')}
-    ${dateToggleGroupHtml({ idPrefix: 'lifecycle-archive', nowLabel: 'Leaving now', dateLabel: `Last full day with ${escapeHtml(name)}` })}
+    ${dateToggleGroupHtml({ idPrefix: 'lifecycle-archive', kind: 'departure', nowLabel: 'Leaving now', dateLabel: `Last full day with ${name}` })}
     ${needsReplacement ? `
       <div class="form-group">
+        <p class="section-desc">${escapeHtml(name)} is the primary resident. Choose who becomes primary when you archive them.</p>
         <label for="lifecycle-archive-replacement">New primary resident</label>
         <select id="lifecycle-archive-replacement" class="custom-select">
           <option value="">Choose a resident</option>
@@ -350,42 +417,31 @@ export async function openArchiveDialog(residentId) {
       </div>` : ''}
   `;
   openLifecycleModal({
+    scope,
     title: `Archive ${name}`,
     bodyHtml: html,
     submitLabel: 'Archive resident',
-    onSubmit: () => submitArchive(residentId, needsReplacement)
+    onSubmit: options => submitArchive(options, needsReplacement)
   });
-  wireDateToggle('lifecycle-archive');
 }
 
-async function submitArchive(residentId, needsReplacement) {
+function submitArchive(options, needsReplacement) {
   const reason = document.getElementById('lifecycle-archive-reason')?.value || '';
   if (!reason) { setModalError('Choose an archive reason before continuing.'); return; }
   const replacementPrimaryId = needsReplacement ? (document.getElementById('lifecycle-archive-replacement')?.value || '') : '';
   if (needsReplacement && !replacementPrimaryId) { setModalError('Choose which resident becomes primary.'); return; }
-  setSubmitting(true);
-  try {
-    const result = await lifecycle.archiveResident(residentId, {
-      reason,
-      departureDate: dateToggleValue('lifecycle-archive'),
-      replacementPrimaryId: replacementPrimaryId || null
-    });
-    applyLifecycleSuccess(result);
-    showToast('Resident archived.', 'success');
-    setSubmitting(false);
-    closeLifecycleModal();
-  } catch (err) {
-    handleLifecycleError(err);
-  } finally {
-    setSubmitting(false);
-  }
+  return {
+    request: lifecycle.archiveResident(options.scope.resident, { ...options, reason, replacementPrimaryId }),
+    message: 'Resident archived.'
+  };
 }
 
 export async function openReactivateDialog(residentId) {
-  const { archived, primaryId } = normalizedResidentRosterForClient(appState.currentBaseline);
+  const { archived, primaryId } = normalizedResidentRosterForClient(appState.currentBaseline || {});
   const resident = archived.find(r => r.id === residentId);
   if (!resident) return;
-  if (!(await confirmProceedWithUnsavedBaseline('reactivate this resident'))) return;
+  const scope = await confirmProceedWithUnsavedBaseline('reactivate this resident', residentId, true);
+  if (!scope) return;
   const name = resident.name || resident.species || 'this resident';
   const isDeceasedCorrection = resident.archive_reason === 'deceased';
   const hasCurrentPrimary = !!primaryId;
@@ -406,47 +462,40 @@ export async function openReactivateDialog(residentId) {
       : `<p class="section-desc">${escapeHtml(name)} will be the primary resident.</p>`}
   `;
   openLifecycleModal({
+    scope,
     title: `Reactivate ${name}`,
     bodyHtml: html,
     submitLabel: 'Reactivate resident',
-    onSubmit: () => submitReactivate(residentId, isDeceasedCorrection)
+    onSubmit: options => submitReactivate(options, isDeceasedCorrection)
   });
-  wireDateToggle('lifecycle-reactivate');
 }
 
-async function submitReactivate(residentId, isDeceasedCorrection) {
+function submitReactivate(options, isDeceasedCorrection) {
   if (isDeceasedCorrection && document.getElementById('lifecycle-reactivate-correction')?.checked !== true) {
     setModalError('Confirm this was recorded in error before reactivating.');
     return;
   }
-  setSubmitting(true);
-  try {
-    const result = await lifecycle.reactivateResident(residentId, {
-      arrivalDate: dateToggleValue('lifecycle-reactivate'),
+  return {
+    request: lifecycle.reactivateResident(options.scope.resident, {
+      ...options,
       primary: document.getElementById('lifecycle-reactivate-primary')?.checked === true,
       correctionConfirmation: isDeceasedCorrection ? true : undefined
-    });
-    applyLifecycleSuccess(result);
-    showToast('Resident reactivated.', 'success');
-    setSubmitting(false);
-    closeLifecycleModal();
-  } catch (err) {
-    handleLifecycleError(err);
-  } finally {
-    setSubmitting(false);
-  }
+    }),
+    message: 'Resident reactivated.'
+  };
 }
 
 export async function openSuccessionDialog() {
-  const { active, primaryId } = normalizedResidentRosterForClient(appState.currentBaseline);
+  const { active, primaryId } = normalizedResidentRosterForClient(appState.currentBaseline || {});
   const outgoing = active.find(r => r.id === primaryId);
   if (!outgoing) return;
-  if (!(await confirmProceedWithUnsavedBaseline('start this succession'))) return;
+  const scope = await confirmProceedWithUnsavedBaseline('start this succession', outgoing.id);
+  if (!scope) return;
   const outgoingName = outgoing.name || outgoing.species || 'the current primary resident';
   const html = `
     <p>Succession archives ${escapeHtml(outgoingName)} and installs a new primary resident in one step.</p>
     ${reasonSelectHtml('lifecycle-succession-reason')}
-    ${dateToggleGroupHtml({ idPrefix: 'lifecycle-succession-departure', nowLabel: `${escapeHtml(outgoingName)} leaving now`, dateLabel: `Last full day with ${escapeHtml(outgoingName)}` })}
+    ${dateToggleGroupHtml({ idPrefix: 'lifecycle-succession-departure', kind: 'departure', nowLabel: `${outgoingName} leaving now`, dateLabel: `Last full day with ${outgoingName}` })}
     <div class="form-grid">
       <div class="form-group">
         <label for="lifecycle-succession-name">New resident name</label>
@@ -460,16 +509,15 @@ export async function openSuccessionDialog() {
     ${dateToggleGroupHtml({ idPrefix: 'lifecycle-succession-arrival', nowLabel: 'New resident arriving now', dateLabel: 'Arrival date' })}
   `;
   openLifecycleModal({
+    scope,
     title: `Replace ${outgoingName}`,
     bodyHtml: html,
     submitLabel: 'Start succession',
-    onSubmit: () => submitSuccession(outgoing.id)
+    onSubmit: submitSuccession
   });
-  wireDateToggle('lifecycle-succession-departure');
-  wireDateToggle('lifecycle-succession-arrival');
 }
 
-async function submitSuccession(outgoingResidentId) {
+function submitSuccession(options) {
   const reason = document.getElementById('lifecycle-succession-reason')?.value || '';
   if (!reason) { setModalError('Choose a reason before continuing.'); return; }
   const name = document.getElementById('lifecycle-succession-name')?.value.trim() || '';
@@ -477,24 +525,10 @@ async function submitSuccession(outgoingResidentId) {
   if (!species) { setModalError('The new resident\u2019s species is required.'); return; }
   const used = new Set((appState.currentBaseline?.residents || []).map(r => r.id));
   const id = uniqueResidentId(name || species, used);
-  setSubmitting(true);
-  try {
-    const result = await lifecycle.succeedResident({
-      outgoingResidentId,
-      resident: { id, name, species },
-      reason,
-      departureDate: dateToggleValue('lifecycle-succession-departure'),
-      arrivalDate: dateToggleValue('lifecycle-succession-arrival')
-    });
-    applyLifecycleSuccess(result);
-    showToast('Succession complete.', 'success');
-    setSubmitting(false);
-    closeLifecycleModal();
-  } catch (err) {
-    handleLifecycleError(err);
-  } finally {
-    setSubmitting(false);
-  }
+  return {
+    request: lifecycle.succeedResident({ ...options, outgoingResidentId: options.scope.resident, resident: { id, name, species }, reason }),
+    message: 'Succession complete.'
+  };
 }
 
 // Owns only the shared modal's own chrome (close/cancel/backdrop). The roster-level Add Resident

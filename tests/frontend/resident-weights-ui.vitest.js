@@ -17,7 +17,27 @@ it('opens independently with no visible table, caption, routine reload or empty 
   expect(el('weight-entry-form').textContent).not.toContain('CSV decimal');
   expect([...ctx.state.reloadBlockers][0]()).toBe(true);
   expect(el('baseline-draft').value).toBe('unsaved');
-  expect(el('weight-export-json').getAttribute('href')).toBe('/api/resident-weights/export?terrarium=custom&resident_id=animal&format=json');
+  expect(el('weight-export-json').getAttribute('href')).toBe(`/api/resident-weights/export?terrarium=custom&resident_id=animal&format=json&context_epoch=${epoch}`);
+});
+
+it.each(['submit','reload'])('a stale %s keeps submitted weight values copyable and revokes downloads', async phase => {
+  const { handlers } = open(); await ready(); fill('00042.20'); edit('weight-note', 'Original draft');
+  if (phase === 'submit') {
+    handlers.post.mockResolvedValueOnce(response({ code: 'WEIGHT_EPOCH_CONFLICT' }, 409)); submit();
+  } else {
+    handlers.history.mockResolvedValueOnce(response(history([], { context_epoch: 'b'.repeat(64) })));
+    click('[data-weight-reload]');
+  }
+  await vi.waitFor(() => expect(el('weight-save-status').textContent).toMatch(/copy.*refresh Settings/i));
+  expect(el('weight-save').disabled).toBe(true);
+  for (const field of [el('weight-note'), el('weight-value')]) {
+    field.focus(); field.select(); expect(document.activeElement).toBe(field); expect(field.readOnly).toBe(true);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(field.id==='weight-value' ? '00042.20' : 'Original draft');
+  }
+  expect(el('weight-export-json').hasAttribute('href')).toBe(false);
+  expect(el('weight-export-csv').hasAttribute('href')).toBe(false);
+  expect(document.querySelector('[data-weight-reload]').hidden).toBe(true);
+  submit(); expect(handlers.post).toHaveBeenCalledTimes(phase === 'submit' ? 1 : 0);
 });
 
 it('uses revision-bound pages for accessible values and a keyboard-readable recorded-date selector', async () => {
@@ -143,6 +163,43 @@ it('confirmed replacement on an empty correction day also discards both drafts',
   expect(ctx.deps.showConfirmDialog).toHaveBeenCalledOnce();
   expect(el('weight-value').value).toBe(''); expect(el('weight-display-unit').value).toBe('g');
   expect(feature.view.dirty).toBe(false); expect(feature.view.preferenceDirty).toBe(false);
+});
+
+it.each(['local', 'remote'])('a lost weight receipt remains uncertain after a %s roster change', async origin => {
+  const fixture = setup(); let current = true;
+  feature = fixture.open({ rosterCurrent: () => current, rosterRevision: epoch });
+  await ready(); fill('0042.50');
+  fixture.handlers.post.mockRejectedValueOnce(new Error('Lost receipt')); submit();
+  await vi.waitFor(() => expect(el('weight-save').textContent).toBe('Retry same weight'));
+  expect(el('weight-draft-status').textContent).toBe('Save unconfirmed');
+  current = origin !== 'local';
+  fixture.handlers.post.mockResolvedValueOnce(response({ code: 'WEIGHT_EPOCH_CONFLICT' }, 409));
+  submit(); await vi.waitFor(() => expect(feature.view.scopeChanged).toBe(true));
+  expect(el('weight-save').textContent).toBe('Save unconfirmed');
+  expect(el('weight-save-status').textContent).toMatch(/may already be saved.*check.*history before/i);
+  expect(el('weight-draft-status').textContent).not.toMatch(/unsaved/i);
+  expect(el('weight-value').value).toBe('0042.50'); expect(el('weight-value').readOnly).toBe(true);
+  expect(el('weight-save').disabled).toBe(true); submit();
+  expect(fixture.handlers.post).toHaveBeenCalledTimes(origin === 'local' ? 1 : 2);
+  fixture.ctx.deps.showConfirmDialog.mockResolvedValueOnce(false);
+  await feature.close(); expect(fixture.ctx.deps.showConfirmDialog.mock.calls.at(-1)[0].message).toContain('may already be saved');
+});
+
+it('a rejected retry and a same-roster history reload cannot settle an earlier lost reply', async () => {
+  const { handlers } = open(); await ready(); fill('007.50');
+  handlers.post.mockRejectedValueOnce(new Error('Reply lost')); submit();
+  await vi.waitFor(() => expect(el('weight-draft-status').textContent).toBe('Save unconfirmed'));
+  handlers.post.mockResolvedValueOnce(response({ code: 'WEIGHT_LOCK_BUSY' }, 409)); submit();
+  await vi.waitFor(() => expect(feature.view.conflict).toBe(true));
+  expect(el('weight-save').textContent).toBe('Save unconfirmed');
+  click('[data-weight-reload]');
+  await vi.waitFor(() => expect(el('weight-save-status').textContent).toMatch(/check the refreshed history/i));
+  expect(el('weight-value').value).toBe('007.50'); expect(el('weight-value').readOnly).toBe(true);
+  expect(handlers.post.mock.calls[1][1].body).toBe(handlers.post.mock.calls[0][1].body);
+  expect(el('weight-save').disabled).toBe(true); expect(handlers.post).toHaveBeenCalledTimes(2);
+  click('[data-weight-new]'); await ready();
+  expect(el('weight-draft-status').hidden).toBe(true);
+  expect(el('weight-save').textContent).toBe('Save weight');
 });
 
 it('retains a byte-exact date-only payload and UUID on uncertain POST retry, then loads the saved result', async () => {

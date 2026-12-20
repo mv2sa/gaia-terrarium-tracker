@@ -170,7 +170,11 @@ add `target` (the same object or `null`) next to `preferred_unit`; exports are u
 
 ## Portable export
 
-`GET /api/resident-weights/export?terrarium=...&resident_id=...[&format=json|csv]`
+`GET /api/resident-weights/export?terrarium=...&resident_id=...[&format=json|csv][&context_epoch=...]`
+
+Browser downloads include the baseline revision from the opened history. The server checks it under
+the baseline lock before reading any ledger. A mismatch returns 409 `WEIGHT_EPOCH_CONFLICT` without
+an attachment. Clients omitting the optional query parameter request current history as before.
 
 JSON (default) is `{format:"gaia-resident-weights",version:2,terrarium_id,resident_id,preferred_unit,
 revision,skipped_lines,items,records}`. Every source/canonical string and amendment is retained.

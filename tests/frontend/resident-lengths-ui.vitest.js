@@ -19,6 +19,20 @@ it('loads explicit Total Length history with blank entry type, own mm preference
   expect(el('length-recorded-date').options).toHaveLength(2); expect(el('length-accessible-values').querySelectorAll('li')).toHaveLength(1);
   expect(el('length-type').value).toBe(''); expect(el('length-labels').options[0].value).toBe('Shell width');
 });
+it('keeps a length label, value and note selectable after losing the recipient at submit', async () => {
+  const { handlers } = await open(); fillLength('other', '003.120', '2026-01-03', 'Shell width'); edit('length-note', 'Copy this');
+  handlers.post.mockResolvedValueOnce(response({ code: 'LENGTH_EPOCH_CONFLICT' }, 409)); submitLength();
+  await vi.waitFor(() => expect(el('length-save-status').textContent).toMatch(/copy.*refresh Settings/i));
+  expect(el('length-save').disabled).toBe(true);
+  for (const [name, value] of [['value','003.120'], ['label','Shell width'], ['note','Copy this']]) {
+    const field = el(`length-${name}`); field.focus(); field.select();
+    expect(document.activeElement).toBe(field); expect(field.readOnly).toBe(true);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(value);
+  }
+  expect(el('length-export-csv').hasAttribute('href')).toBe(false);
+  expect(el('length-export-json').hasAttribute('href')).toBe(false);
+  submitLength(); expect(handlers.post).toHaveBeenCalledOnce();
+});
 it('requires explicit classification and canonical Other label, submits exact decimals and null for standards', async () => {
   const fixture = await open();
   expect(el('length-type').required).toBe(true); expect(el('length-type').querySelector('option[value=""]')).not.toBeNull();
@@ -111,6 +125,22 @@ it.each([['LENGTH_OUTSIDE_RESIDENCY', 409], ['LENGTH_LABEL_RESERVED', 400], ['LE
   await vi.waitFor(() => expect(el('length-save-status').textContent).toContain('Edit your entry'));
   expect(feature.view.operation).toBeNull(); expect(el('length-entry-fields').disabled).toBe(false); expect(el('length-value').value).toBe('000120.50'); expect(el('length-type').value).toBe('svl');
 });
+it.each([['LENGTH_EPOCH_CONFLICT', 409], ['LENGTH_RESIDENT_NOT_FOUND', 404]])('lost length receipt followed by %s never claims a failed save', async (code, status) => {
+  const { handlers, ctx } = await open(); fillLength('other', '00012.500000', '2026-01-03', 'Shell width');
+  handlers.post.mockRejectedValueOnce(new Error('Reply lost')); submitLength();
+  await vi.waitFor(() => expect(el('length-save').textContent).toBe('Retry same length'));
+  handlers.post.mockResolvedValueOnce(response({ code }, status)); submitLength();
+  await vi.waitFor(() => expect(feature.view.scopeChanged).toBe(true));
+  expect(el('length-save').textContent).toBe('Save unconfirmed');
+  expect(el('length-save-status').textContent).toMatch(/may already be saved.*check.*history before/i);
+  expect(el('weight-draft-status').textContent).not.toMatch(/unsaved/i);
+  expect(el('length-label').value).toBe('Shell width'); expect(el('length-value').readOnly).toBe(true);
+  expect(handlers.post.mock.calls[1][1].body).toBe(handlers.post.mock.calls[0][1].body);
+  expect(el('length-save').disabled).toBe(true); submitLength(); expect(handlers.post).toHaveBeenCalledTimes(2);
+  ctx.deps.showConfirmDialog.mockResolvedValueOnce(false); await feature.close();
+  expect(ctx.deps.showConfirmDialog.mock.calls.at(-1)[0].message).toContain('may already be saved');
+});
+
 it('uncertain retry retains UUID, classification and complete payload; discard warns may already be saved', async () => {
   const fixture = await open(); fillLength('other', '00012.500000', '2026-01-03', 'Shell width'); fixture.handlers.post.mockRejectedValueOnce(new Error('Offline')); submitLength();
   await vi.waitFor(() => expect(el('length-save').textContent).toBe('Retry same length')); const original = fixture.handlers.post.mock.calls[0][1].body;

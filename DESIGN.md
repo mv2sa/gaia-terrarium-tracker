@@ -118,7 +118,7 @@ The main app now loads `public/app.js` as a native ES-module entrypoint served d
 
 System confirmations and alerts must use `showConfirmDialog()` and `showAlertDialog()`, never browser-native dialogs. Destructive confirmations name the affected record and what remains unchanged; detaching an assignment and deleting its shared record are separate choices. Cancel makes no destructive request. See [unused care-profile actions](docs/features/retained-frontend.md#delete-unused-care-profiles).
 
-Modal dialogs must trap keyboard focus while open, restore focus on close, and prevent Escape/Tab key handling from leaking to underlying UI. This applies to custom system dialogs and larger app modals. Long informed-consent reviews use structured headings in a focusable, viewport-bounded scroll region; preserve a content-sized card on tall screens while keeping the title and actions outside that scroll region.
+Modal dialogs must trap keyboard focus while open, restore focus on close, and prevent Escape/Tab key handling from leaking to underlying UI. A confirmation belongs to the target shown when the dialog opened. If navigation changes that target, retire the confirmation rather than redirecting it. Long informed-consent reviews use structured headings in a focusable, viewport-bounded scroll region; preserve a content-sized card on tall screens while keeping the title and actions outside that scroll region.
 
 ## Focus and keyboard access
 

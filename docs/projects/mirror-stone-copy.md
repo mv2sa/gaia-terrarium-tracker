@@ -30,6 +30,13 @@ to 6,583px (843 to 710 words). It still needs the direct Restore entry assigned 
 | TB-76–78 | TB-76 revised to give the explicit newer-record warning before proceeding. Affected paths and loss consequences also appear in conflict review. TB-77–78 applied, preserving no fallback and the separate offline action. |
 | MS-02, 34, 66, 85 | Decision-critical disclosures applied: resident references, optional sheet import, per-photo status and newer-record risk. The upload tests distinguish retryable failures from uncertain receipts. |
 
+### W2 · Lifecycle, sensors and reports
+
+| IDs | Decision and proof |
+| --- | --- |
+| TB-29 | Applied. Add Terrarium explains that reusing a removed enclosure’s name restores kept data. `tests/server/terrariums-create-restore.test.js` checks reattachment with the original name. |
+| TB-31 | Applied. The roster gives the five-resident limit. Archive identifies the outgoing primary and requires a replacement when another active resident remains. The lifecycle dialog tests verify the decision and its cancellation. |
+
 ## Where shortening helps
 
 | Task at 390 × 844 | Words before control: current → trial | Control position: current → trial | Decision |

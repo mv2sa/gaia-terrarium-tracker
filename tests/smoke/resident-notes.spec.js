@@ -4,7 +4,7 @@ const fs = require('fs');
 const { randomUUID } = require('crypto');
 const { startWeightFixture } = require('./ex04-fixture');
 
-let fixture, context, page;
+let fixture, context, page, contextEpoch;
 const terrarium = 'weight-habitat', resident = 'fern', date = '2026-01-03';
 const noteUrl = `/api/resident-notes?terrarium=${terrarium}&resident_id=${resident}`;
 test.beforeEach(async ({ browser }) => {
@@ -15,6 +15,8 @@ test.beforeEach(async ({ browser }) => {
   await context.request.get('/api/auth/status');
   const password = 'synthetic-composed-password';
   expect((await context.request.post('/api/auth/setup', { data: { setupToken: await fixture.command('token'), username: 'NotesOwner', email: 'notes-owner@example.test', password, confirmPassword: password } })).status()).toBe(200);
+  contextEpoch = (await (await context.request.get(noteUrl)).json()).context_epoch;
+  expect(contextEpoch).toMatch(/^[a-f0-9]{64}$/);
   page = await context.newPage();
 });
 test.afterEach(async () => { try { await context?.close(); } finally { await fixture?.stop(); } });
@@ -35,7 +37,7 @@ async function saved() {
 }
 
 test('submission focus survives unchanged, unavailable-history and uncertain responses without overriding a deliberate focus move', async () => {
-  expect((await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date, note: 'Synthetic saved focus note' } })).status()).toBe(201);
+  expect((await context.request.post(noteUrl, { data: { operation_id: randomUUID(), context_epoch: contextEpoch, date, note: 'Synthetic saved focus note' } })).status()).toBe(201);
   await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   for (const [status, code] of [[400, 'NOTE_UNCHANGED'], [409, 'NOTE_REVISION_CONFLICT'], [503, 'NOTE_HISTORY_UNAVAILABLE']]) {
@@ -62,7 +64,7 @@ test('submission focus survives unchanged, unavailable-history and uncertain res
 for (const width of [390, 320]) {
   test(`unavailable-history Reload preserves the draft, remains blocked until readable, then waits for Save at ${width}`, async () => {
     await page.setViewportSize({ width, height: width === 320 ? 760 : 844 }); await page.emulateMedia({ reducedMotion: 'reduce' });
-    const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date, note: 'Original keeper note.' } });
+    const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), context_epoch: contextEpoch, date, note: 'Original keeper note.' } });
     expect(created.status()).toBe(201); const original = await created.json();
     await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden(); await openNotes();
     await page.locator('[data-notes-edit]').click(); const draft = 'Kept keeper draft.\nThe text remains copyable.'; await page.locator('#notes-text').fill(draft);
@@ -73,7 +75,7 @@ for (const width of [390, 320]) {
         if (writes === 1) return route.fulfill({ status: 409, json: { code: 'NOTE_REVISION_CONFLICT', error: 'History unavailable' } });
       } else if (route.request().method() === 'GET') {
         reads++;
-        if (reads === 1) return route.fulfill({ json: { terrarium_id: terrarium, resident_id: resident, installation_timezone: 'UTC', items: [], unavailable: [{ note_id: original.note_id, date }], skipped_lines: 0 } });
+        if (reads === 1) return route.fulfill({ json: { terrarium_id: terrarium, resident_id: resident, context_epoch: contextEpoch, installation_timezone: 'UTC', items: [], unavailable: [{ note_id: original.note_id, date }], skipped_lines: 0 } });
       }
       return route.continue();
     });
@@ -90,14 +92,61 @@ for (const width of [390, 320]) {
     await page.keyboard.press('Enter'); await expect(page.locator('#notes-save')).toBeEnabled(); await expect(page.locator('#notes-text')).toBeFocused();
     await expect(page.locator('#notes-text')).toHaveValue(draft); await expect(page.locator('#notes-text')).not.toHaveAttribute('readonly', '');
     await expect(reload).toHaveCount(0); await expect(page.locator('#notes-editor-title')).toHaveText('Edit note'); expect(reads).toBe(2); expect(writes).toBe(1);
-    const payload = await saved(); expect(payload).toEqual({ operation_id: expect.any(String), note: draft }); expect(writes).toBe(2);
+    const payload = await saved(); expect(payload).toEqual({ operation_id: expect.any(String), context_epoch: contextEpoch, note: draft }); expect(writes).toBe(2);
     const history = await (await context.request.get(noteUrl)).json(); expect(history.items[0].note_id).toBe(original.note_id); expect(history.items[0].note).toBe(draft); expect(history.items[0].revisions).toHaveLength(2);
   });
 }
 
 for (const mode of ['create', 'revise']) {
+  test(`another client changing the roster blocks a ${mode} from ${mode === 'create' ? 'Settings' : 'Timeline'} without losing its draft`, async ({ browser }) => {
+    const original = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), context_epoch: contextEpoch, date, note: 'Earlier note' } });
+    expect(original.status()).toBe(201);
+    if (mode === 'create') {
+      await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+      await openNotes();
+      await page.locator('#notes-add').click();
+      await page.locator('#notes-date').fill(date);
+    } else {
+      await page.goto(`/?tab=tab-timeline&terrarium=${terrarium}&date=${date}`);
+      await page.getByRole('button', { name: 'View all notes for Fern', exact: true }).click();
+      await page.locator('[data-notes-edit]').click();
+    }
+    await page.locator('#notes-text').fill('Private unsaved draft');
+    const second = await browser.newContext({ baseURL: fixture.baseURL });
+    try {
+      await second.request.get('/api/auth/status');
+      const login = await second.request.post('/api/auth/login', { data: { email: 'notes-owner@example.test', password: 'synthetic-composed-password' } });
+      expect(login.status()).toBe(200);
+      // The same IDs and date remain eligible after this change.
+      const archive = await second.request.post(`/api/residents/${resident}/archive?terrarium=${terrarium}`, { data: {
+        operation_id: randomUUID(), expected_context_epoch: contextEpoch, reason: 'rehomed', departure_date: '2026-01-04'
+      } });
+      expect(archive.status()).toBe(200);
+      const pending = page.waitForResponse(res => res.url().includes('/api/resident-notes') && res.request().method() === 'POST');
+      await page.locator('#notes-save').click();
+      const rejected = await pending;
+      expect(rejected.request().postDataJSON().context_epoch).toBe(contextEpoch);
+      expect(rejected.status()).toBe(409);
+      expect((await rejected.json()).code).toBe('NOTE_EPOCH_CONFLICT');
+      await expect(page.locator('#notes-save')).toBeDisabled();
+      await expect(page.locator('#notes-save-status')).toContainText('Copy');
+      await expect(page.locator('#notes-text')).toHaveValue('Private unsaved draft');
+      await expect(page.locator('#notes-text')).toBeEnabled();
+      const history = await (await second.request.get(noteUrl)).json();
+      expect(history.context_epoch).not.toBe(contextEpoch);
+      expect(history.items).toHaveLength(1);
+      expect(history.items[0].note).toBe('Earlier note');
+      expect(history.items[0].revisions).toHaveLength(1);
+    } finally { await second.close(); }
+  });
+
   test(`an uncertain ${mode} retries the identical persisted request and returns 200 without a duplicate version`, async () => {
-    if (mode === 'revise') expect((await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date, note: 'Original note' } })).status()).toBe(201);
+    if (mode === 'revise') {
+      const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), context_epoch: contextEpoch, date, note: 'Original note' } });
+      expect(created.status()).toBe(201);
+    } else {
+      expect((await (await context.request.get(noteUrl)).json()).items).toHaveLength(0);
+    }
     await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
     await openNotes();
     if (mode === 'revise') await page.locator('[data-notes-edit]').click();
@@ -156,7 +205,7 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
   test(`notes and weight last controls stay above their footer after scrolling and keyboard focus at ${width}`, async ({}, info) => {
     await page.setViewportSize({ width, height }); await page.emulateMedia({ reducedMotion: 'reduce' });
     for (let index = 0; index < 3; index++) {
-      const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date: index === 2 ? '2026-01-04' : date,
+      const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), context_epoch: contextEpoch, date: index === 2 ? '2026-01-04' : date,
         note: `Synthetic keeper record ${index + 1}.\nMoved the cork perch.\nRecorded the new position.\nRetained the earlier keeper context.` } });
       expect(created.status(), await created.text()).toBe(201);
     }
@@ -233,7 +282,7 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
     const original = '<img onerror="window.notesImageExecuted=true">\nSynthetic keeper text';
     await page.locator('#notes-add').click(); await expect(page.locator('#notes-add')).toBeHidden(); await expect(page.locator('#notes-text')).toBeFocused();
     await page.locator('#notes-date').fill(date); await page.locator('#notes-text').fill(original);
-    const created = await saved(); expect(created).toEqual({ operation_id: expect.any(String), date, note: original });
+    const created = await saved(); expect(created).toEqual({ operation_id: expect.any(String), context_epoch: contextEpoch, date, note: original });
     await expect(page.locator('#notes-add')).toBeFocused();
     expect(created.operation_id).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
     await expect(page.locator('.notes-record > .notes-text')).toHaveText(original); await expect(page.locator('#notes-list img')).toHaveCount(0);
@@ -246,7 +295,7 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
     await page.locator('[data-notes-cancel]').click(); await expect(page.locator('#notes-editor')).toBeHidden(); await expect(page.locator('[data-notes-edit]')).toBeFocused();
     await page.locator('[data-notes-edit]').click();
     await page.locator('#notes-text').fill('Adjusted the cork perch.\nRecorded its new position.'); await capture('editor', width, info);
-    const revised = await saved(); expect(revised).toEqual({ operation_id: expect.any(String), note: 'Adjusted the cork perch.\nRecorded its new position.' });
+    const revised = await saved(); expect(revised).toEqual({ operation_id: expect.any(String), context_epoch: contextEpoch, note: 'Adjusted the cork perch.\nRecorded its new position.' });
     await expect(page.locator('[data-notes-edit]')).toBeFocused();
     expect(revised.operation_id).not.toBe(created.operation_id); expect(revised).not.toHaveProperty('date');
     await expect(page.locator('.notes-edited')).toHaveText('Edited'); await page.locator('.notes-versions summary').click();

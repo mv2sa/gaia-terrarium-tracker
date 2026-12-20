@@ -137,6 +137,21 @@ Settings forms that affect terrarium configuration, system engine settings, encl
 
 Destructive/lifecycle roster controls should only appear when the action is actually available; the frozen compatibility fallback above is the one case where a visibly-disabled control with explanatory copy is correct, because the underlying capability genuinely does not exist yet for that baseline. Once lifecycle authority is present, Archive is always available for any active resident (archiving the last active resident is the intentional, calm path to "No active residents", not an error to avoid); archiving the current primary while another resident remains active asks the keeper to choose the replacement primary inside the same dialog rather than blocking the action or guessing. Archived residents live in a separate, clearly labeled section below the active roster (hidden entirely when empty, never an empty-state callout for a terrarium that has never had a departure) showing name, species, archive reason, and the occupancy date range; a legacy resident archived before lifecycle reasons existed renders **Reason not recorded**, never a guessed reason. Reactivating a resident whose most recent record says `deceased` requires an explicit, distinct correction-oriented confirmation ("this was recorded in error") before the request can be sent \u2014 it corrects the record going forward and never rewrites prior history. Succession is a single action that archives the current primary and installs its replacement in one step for the common "one animal replaces another" case, offered only when there is a current primary to succeed.
 
+Resident lifecycle dialogs belong to the enclosure, resident and saved revision in view when opened.
+Back, Forward or a new selection cannot redirect a pending action, even when resident IDs and saved
+revisions match in both enclosures. Clear stale active and archived actions when switching scopes or
+when the new roster is unavailable. A late response must not replace another enclosure's roster.
+Notes and Measurements opened from a roster require the matching revision for history reads. If
+the roster is replaced before submission, keep the draft for copying without sending it. Notes
+opened from Timeline use the originating enclosure and evidence view independently of Settings.
+Reloading the same enclosure's baseline requires confirming any unsaved baseline edits before
+clearing the roster. A confirmation for a previous enclosure cannot authorize the new read.
+
+An arrival or departure uses the current instant only when the keeper explicitly selects Now.
+With Now off, require a valid calendar date before sending the request. Keep the dialog open and
+focus the missing or invalid date. For succession, validate both choices independently. A departure
+date is the last full day of occupancy in the installation timezone.
+
 ## Settings information architecture
 
 The Settings tab is the single home for both per-terrarium configuration and whole-install (global) concerns; there is no separate account/system tab. Project Hydra breaks the single long Settings page into internal sub-pages under the same top-level Settings tab so keepers can work in focused categories without losing global context.

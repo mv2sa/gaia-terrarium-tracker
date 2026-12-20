@@ -75,6 +75,22 @@ function setup(overrides = {}) {
 }
 
 describe('resident-notes create and link append-time decide integrity', () => {
+  test.each(['list', 'create'])('a replacement between the %s scan and final decision cannot acquire earlier data', async operation => {
+    let reads = 0;
+    const s = setup({ loadAuthority: () => {
+      if (++reads === 1) return s.authority;
+      const replacement = { ...s.authority, residents: s.authority.residents.map(row => ({ ...row, name: 'Replacement' })) };
+      return { ...replacement, context_epoch: contextEpoch(replacement) };
+    } });
+    const input = { request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
+      body: { operation_id: id(1), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Earlier authority' } };
+    const file = path.join(s.obsDir, '2026-08-02-observations.jsonl');
+    const before = Buffer.from('preserved line\r\n');
+    fs.writeFileSync(file, before);
+    await expect(s.service[operation](input)).rejects.toMatchObject({ status: 409, code: 'NOTE_EPOCH_CONFLICT' });
+    expect(fs.readFileSync(file)).toEqual(before);
+  });
+
   describe('create decide integrity', () => {
     test('(a) a new other-day file appearing between scan and decide reserves operation_id throws 503 without append', async () => {
       let injected = false;
@@ -107,7 +123,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
       await expect(s.service.create({
         request: {},
         query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-        body: { operation_id: id(1), date: '2026-08-02', note: 'Target create note' }
+        body: { operation_id: id(1), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Target create note' }
       })).rejects.toMatchObject({ code: 'NOTE_HISTORY_UNAVAILABLE', status: 503 });
 
       const bytesAfter = fs.readFileSync(targetDayFile);
@@ -134,7 +150,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
                   actor: { kind: 'keeper', label: 'Keeper' },
                   request_hash: computeRequestHash(crypto, {
                     operation: 'create',
-                    body: { operation_id: id(10), date: '2026-08-02', note: 'Replay in create' },
+                    body: { operation_id: id(10), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Replay in create' },
                     terrarium_id: 'habitat-1',
                     resident_id: 'res-active',
                     note_id: null
@@ -159,7 +175,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
                   actor: { kind: 'keeper', label: 'Keeper' },
                   request_hash: computeRequestHash(crypto, {
                     operation: 'create',
-                    body: { operation_id: id(12), date: '2026-08-02', note: 'Quarantine in create' },
+                    body: { operation_id: id(12), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Quarantine in create' },
                     terrarium_id: 'habitat-1',
                     resident_id: 'res-active',
                     note_id: null
@@ -189,7 +205,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
       const bytesBefore1 = fs.readFileSync(targetDayFile);
       const resReplay = await s.service.create({
         request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-        body: { operation_id: id(10), date: '2026-08-02', note: 'Replay in create' }
+        body: { operation_id: id(10), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Replay in create' }
       });
       expect(resReplay.replayed).toBe(true);
       expect(resReplay.item.note_id).toBe(id(10));
@@ -199,7 +215,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
       const bytesBefore2 = fs.readFileSync(targetDayFile);
       await expect(s.service.create({
         request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-        body: { operation_id: id(11), date: '2026-08-02', note: 'Different note than conflictRow' }
+        body: { operation_id: id(11), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Different note than conflictRow' }
       })).rejects.toMatchObject({ code: 'NOTE_OPERATION_CONFLICT', status: 409 });
       const bytesAfter2 = fs.readFileSync(targetDayFile);
       expect(bytesAfter2).toEqual(bytesBefore2);
@@ -208,7 +224,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
       const bytesBefore3 = fs.readFileSync(targetDayFile);
       const resQuarantine = await s.service.create({
         request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-        body: { operation_id: id(12), date: '2026-08-02', note: 'Quarantine in create' }
+        body: { operation_id: id(12), context_epoch: s.authority.context_epoch, date: '2026-08-02', note: 'Quarantine in create' }
       });
       expect(resQuarantine.replayed).toBe(true);
       expect(resQuarantine.item.unavailable).toBe(true);
@@ -251,6 +267,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
         query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         body: {
           operation_id: id(2),
+          context_epoch: s.authority.context_epoch,
           date: '2026-08-02',
           source_timestamp: '2026-08-02T10:00:00.000Z',
           source_line_sha256: lineHash
@@ -286,6 +303,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
                     operation: 'link',
                     body: {
                       operation_id: id(20),
+                      context_epoch: s.authority.context_epoch,
                       date: '2026-08-02',
                       source_timestamp: '2026-08-02T10:00:00.000Z',
                       source_line_sha256: lineHash
@@ -319,6 +337,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
                     operation: 'link',
                     body: {
                       operation_id: id(22),
+                      context_epoch: s.authority.context_epoch,
                       date: '2026-08-02',
                       source_timestamp: '2026-08-02T10:00:00.000Z',
                       source_line_sha256: lineHash
@@ -356,6 +375,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
         request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         body: {
           operation_id: id(20),
+          context_epoch: s.authority.context_epoch,
           date: '2026-08-02',
           source_timestamp: '2026-08-02T10:00:00.000Z',
           source_line_sha256: lineHash
@@ -371,6 +391,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
         request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         body: {
           operation_id: id(21),
+          context_epoch: s.authority.context_epoch,
           date: '2026-08-02',
           source_timestamp: '2026-08-02T10:00:00.000Z',
           source_line_sha256: 'f'.repeat(64)
@@ -385,6 +406,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
         request: {}, query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         body: {
           operation_id: id(22),
+          context_epoch: s.authority.context_epoch,
           date: '2026-08-02',
           source_timestamp: '2026-08-02T10:00:00.000Z',
           source_line_sha256: lineHash
@@ -435,6 +457,7 @@ describe('resident-notes create and link append-time decide integrity', () => {
         query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         body: {
           operation_id: id(31),
+          context_epoch: s.authority.context_epoch,
           date: '2026-08-02',
           source_timestamp: '2026-08-02T10:00:00.000Z',
           source_line_sha256: lineHash

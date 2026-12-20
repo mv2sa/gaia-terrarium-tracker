@@ -163,7 +163,7 @@ describe('composed Overview/Timeline routes', () => {
       kind: 'resident',
       date,
       note_id: opId1,
-      resident: { id: 'res-1', name: 'Gecko Resident', archived: false },
+      resident: { id: 'res-1', name: 'Gecko Resident', archived: false, context_epoch: authority.context_epoch },
       note: 'Initial gecko observation',
       edited: false,
       unavailable: false

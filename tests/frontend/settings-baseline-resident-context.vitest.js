@@ -1,14 +1,22 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '../../public/app/app-state.js';
 import { renderEmptyState, renderErrorState } from '../../public/components.js';
 import { captureRequestContext, requestContextIsCurrent } from '../../public/app/features/core/request-context.js';
+import { invalidateEvidenceViews } from '../../public/app/features/evidence/paging.js';
+import { bindResidentNotes, invalidateResidentNotes } from '../../public/app/features/resident-notes/index.js';
+import { bindResidentWeights, invalidateResidentWeights } from '../../public/app/features/weights/index.js';
+import { init as initResidents, renderResidentRoster, collectResidentsForBaseline } from '../../public/app/features/residents/index.js';
+import { edit, el, history as noteHistory, ready as notesReady } from './notes-fixture.js';
+import { deferred, epoch, fill, history as weightHistory, ready as weightReady, response } from './weight-fixture.js';
+import { fillLength, lengthHistory, lengthReady } from './length-fixture.js';
 import {
   init as initBaseline,
+  acceptCommittedRoster,
   collectBaselineDraftForSave,
   loadBaseline,
   saveBaseline
 } from '../../public/app/features/settings/baseline.js';
-import { init as initSettingsState, refreshSettingsFormsForTerrarium } from '../../public/app/features/settings/state.js';
+import { init as initSettingsState, invalidateSettingsForms, refreshSettingsFormsForTerrarium, isSettingsFormDirty, markSettingsFormClean } from '../../public/app/features/settings/state.js';
 
 // EV-01A2: `GET`/`POST /api/baseline` speak one four-outcome authority envelope once the backend
 // cutover is active, but stay their exact legacy raw shape while it is off (today's production
@@ -18,7 +26,11 @@ function baselineFormFixture() {
   document.body.innerHTML = `
     <form id="baseline-form" novalidate>
       <p id="baseline-validation-error" role="alert"></p>
+      <button type="button" id="btn-add-resident">Add resident</button>
+      <button type="button" id="btn-start-succession">Start succession</button>
       <div id="resident-roster"></div>
+      <p id="resident-roster-status"></p>
+      <section id="resident-roster-archived-section"><div id="resident-roster-archived"></div></section>
       <input id="enc-dim"><input id="enc-door"><input id="enc-camera">
       <input id="soil-litter"><input id="soil-deep"><input id="soil-drainage">
       <input id="target-temp-day-min"><input id="target-temp-day-max">
@@ -77,6 +89,51 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
   });
 
   describe('loadBaseline()', () => {
+    it.each(['unavailable', 'ambiguous', 'network', 'malformed'])('removes both rosters before fetching, including on %s', async failure => {
+      const el = id => document.getElementById(id);
+      el('resident-roster').innerHTML = '<button>Archive previous</button>';
+      el('resident-roster-archived').innerHTML = '<button>Reactivate previous</button>';
+      el('btn-add-resident').setAttribute('aria-describedby', 'resident-roster-topology-note');
+      el('resident-roster-status').textContent = '1/5 active residents configured.';
+      const request = vi.fn();
+      if (failure === 'network') request.mockRejectedValue(new Error('Offline'));
+      else request.mockResolvedValue({ ok: failure === 'malformed', json: async () => failure === 'malformed'
+        ? null : { outcome: failure, data: null, code: `RESIDENT_CONTEXT_${failure.toUpperCase()}` } });
+      vi.stubGlobal('fetch', request);
+      const loading = loadBaseline();
+      expect(el('resident-roster').textContent).not.toContain('previous');
+      expect(el('resident-roster-archived').children).toHaveLength(0);
+      expect(el('btn-add-resident').disabled).toBe(true);
+      expect(el('btn-add-resident').hasAttribute('aria-describedby')).toBe(false);
+      expect(el('btn-start-succession').hidden).toBe(true);
+      await loading;
+      expect(el('resident-roster-archived-section').hidden).toBe(true);
+      expect(el('resident-roster-archived').children).toHaveLength(0);
+      expect(el('resident-roster-status').textContent).not.toContain('1/5');
+      expect(el('resident-roster').textContent).toContain('Retry');
+      expect(appState.currentBaseline).toBeNull();
+    });
+
+    it.each([true, false])('ignores older same-scope loads and Back/Forward loads (late success: %s)', async ok => {
+      const reply = name => ({ ok: true, json: async () => ({ residents: [{ id: 'same', name }], context_epoch: 'e'.repeat(64) }) });
+      let resolveFirst, resolveSecond;
+      vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve; }))
+        .mockReturnValueOnce(new Promise(resolve => { resolveSecond = resolve; }))
+        .mockResolvedValueOnce(reply('Current')));
+      const initial = loadBaseline();
+      appState.activeTerrarium = 'other';
+      invalidateSettingsForms();
+      appState.activeTerrarium = 'gaia';
+      invalidateSettingsForms();
+      const retry = loadBaseline();
+      await loadBaseline();
+      resolveFirst(reply('Obsolete'));
+      resolveSecond(ok ? reply('Earlier') : { ok: false, json: async () => null });
+      await Promise.all([initial, retry]);
+      expect(appState.currentBaseline?.residents[0].name).toBe('Current');
+      expect(document.getElementById('resident-roster').textContent).not.toContain('Retry');
+    });
+
     it.each(['markdown-only', 'unavailable'])('restore reload distinguishes %s from a verified baseline', async status => {
       initSettingsState({ deps: { captureRequestContext, requestContextIsCurrent, loadBaseline,
         applyTerrariumSettings: vi.fn(), getActiveTabId: () => 'tab-overview', fetchConfig: () => {
@@ -192,6 +249,257 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
       await loadBaseline();
 
       expect(appState.currentBaseline).toBeNull();
+    });
+  });
+
+  describe('archived history actions on the published roster', () => {
+    const ctx = { state: appState, actions: { invalidateResidentNotes, invalidateResidentWeights }, deps: {
+      document, window, escapeHtml: String, escapeAttr: String, renderResidentRoster, collectResidentsForBaseline,
+      collectCareProfilesForBaseline: () => [], renderEmptyState, renderErrorState,
+      apiPathForTerrarium: (path, terrarium) => `${path}?terrarium=${terrarium}`,
+      temperatureUnit: () => 'c', temperatureUnitLabel: () => '°C', convertTempC: value => value,
+      openModal: modal => { modal.hidden = false; }, closeModal: modal => { modal.hidden = true; },
+      lockBodyScroll: vi.fn(), unlockBodyScroll: vi.fn(), showConfirmDialog: vi.fn(async () => true)
+    } };
+    function navigate(terrarium) {
+      appState.activeTerrarium = terrarium;
+      invalidateEvidenceViews(ctx);
+      invalidateSettingsForms();
+    }
+    const trigger = kind => el('resident-roster-archived').querySelector(`[data-resident-${kind === 'notes' ? 'notes' : 'weights'}]`);
+    const roster = () => {
+      const resident = { id: 'other', name: 'Active', species: 'Synthetic', active: true };
+      return { context_epoch: epoch, primary_resident_id: resident.id, resident, residents: [resident,
+        { id: 'same--id', name: appState.activeTerrarium, species: 'Synthetic', active: false }
+      ] };
+    };
+    beforeAll(() => {
+      bindResidentNotes(ctx);
+      bindResidentWeights(ctx);
+    });
+    beforeEach(async () => {
+      initBaseline(ctx);
+      initResidents(ctx);
+      vi.stubGlobal('fetch', vi.fn(async () => response(roster())));
+      ctx.deps.fetch = vi.fn(async path => {
+        const scope = { terrarium_id: appState.activeTerrarium, resident_id: 'same--id', context_epoch: appState.currentBaseline.context_epoch };
+        if (path.startsWith('/api/resident-notes')) return response(noteHistory([], scope));
+        if (path.startsWith('/api/resident-lengths')) return response(lengthHistory([], 'total', scope));
+        return response(weightHistory([], scope));
+      });
+      await loadBaseline();
+    });
+    afterEach(() => {
+      invalidateResidentNotes();
+      invalidateResidentWeights();
+      document.querySelector('[data-notes-close], [data-weight-close]')?.click();
+    });
+
+    it.each(['cancel', 'switch', 'confirm'])('preserves dirty fields while confirming an in-place Settings reload: %s', async outcome => {
+      const prompt = deferred();
+      const confirm = vi.fn(() => prompt.promise);
+      initSettingsState({ deps: { captureRequestContext, requestContextIsCurrent, showConfirmDialog: confirm } });
+      markSettingsFormClean('enclosureBaseline');
+      const original = trigger('weight'); edit('enc-dim', 'Unsaved size');
+      expect(isSettingsFormDirty('enclosureBaseline')).toBe(true);
+      fetch.mockClear();
+      const loading = loadBaseline();
+      expect(original.isConnected).toBe(true); expect(fetch).not.toHaveBeenCalled();
+      expect(confirm).toHaveBeenCalledOnce();
+      if (outcome === 'switch') navigate('second');
+      prompt.resolve(outcome !== 'cancel'); await loading;
+      if (outcome === 'confirm') {
+        expect(fetch).toHaveBeenCalledOnce(); expect(original.isConnected).toBe(false);
+        expect(isSettingsFormDirty('enclosureBaseline')).toBe(false);
+      } else {
+        expect(fetch).not.toHaveBeenCalled();
+        if (outcome === 'cancel') {
+          expect(trigger('weight')).toBe(original); expect(el('enc-dim').value).toBe('Unsaved size');
+          expect(isSettingsFormDirty('enclosureBaseline')).toBe(true);
+        } else {
+          expect(appState.activeTerrarium).toBe('second');
+          expect(appState.baselineFormTerrarium).toBeNull();
+          expect(original.isConnected).toBe(false);
+        }
+      }
+    });
+
+    it.each(['notes', 'weight'])('rejects a detached or superseded %s button during lazy open', async kind => {
+      const button = trigger(kind);
+      button.click();
+      renderResidentRoster(appState.currentBaseline);
+      await vi.dynamicImportSettled();
+      expect(ctx.deps.fetch).not.toHaveBeenCalled();
+      trigger(kind).click();
+      appState.currentBaseline.context_epoch = 'b'.repeat(64);
+      await vi.dynamicImportSettled();
+      expect(ctx.deps.fetch).not.toHaveBeenCalled();
+      trigger(kind).click();
+      await vi.dynamicImportSettled();
+      expect(ctx.deps.fetch).not.toHaveBeenCalled();
+    });
+
+    it('shows Retry without either roster when the read revision disagrees with the authority', async () => {
+      fetch.mockResolvedValueOnce({ ...response(roster()), headers: { get: () => 'b'.repeat(64) } });
+      await loadBaseline();
+      expect(el('resident-roster').textContent).toContain('Retry');
+      expect(document.querySelector('.resident-card')).toBeNull();
+      expect(el('btn-add-resident').disabled).toBe(true);
+      expect(appState.currentBaseline).toBeNull();
+      await loadBaseline();
+      expect(trigger('notes').dataset.residentName).toBe('gaia');
+    });
+
+    it('opens Timeline notes without a mounted Settings roster and keeps the Timeline scope', async () => {
+      navigate('second');
+      const button = document.createElement('button');
+      button.dataset.residentNotes = 'same--id';
+      button.dataset.residentName = 'Fern';
+      document.body.append(button);
+      ctx.deps.fetch.mockResolvedValueOnce(response(noteHistory([], { terrarium_id: 'second', resident_id: 'same--id' })));
+      button.click();
+      await notesReady();
+      expect(el('notes-title').textContent).toBe('Notes: Fern');
+      expect(ctx.deps.fetch.mock.calls[0][0]).toBe('/api/resident-notes?terrarium=second&resident_id=same--id');
+    });
+
+    it.each(['notes', 'weight', 'length'])('refuses %s history from another revision with matching IDs', async kind => {
+      const stale = { terrarium_id: 'gaia', resident_id: 'same--id', context_epoch: 'b'.repeat(64) };
+      if (kind === 'length') {
+        trigger(kind).click(); await weightReady();
+        ctx.deps.fetch.mockResolvedValueOnce(response(lengthHistory([], 'total', stale)));
+        el('length-tab').click();
+      } else {
+        ctx.deps.fetch.mockResolvedValueOnce(response(kind === 'notes' ? noteHistory([], stale) : weightHistory([], stale)));
+        trigger(kind).click();
+      }
+      const status = kind === 'notes' ? 'notes-load-status' : `${kind}-history-status`;
+      await vi.waitFor(() => expect(el(status)?.textContent).toMatch(/refresh Settings/i));
+      expect(document.querySelector(`[data-${kind}-reload]`).hidden).toBe(true);
+      expect(el(kind === 'notes' ? 'notes-add' : `${kind}-save`).disabled).toBe(true);
+    });
+
+    it.each(['notes', 'weight', 'length'])('blocks an already-open %s draft after a same-enclosure roster refresh', async kind => {
+      trigger(kind).click();
+      if (kind === 'notes') {
+        await notesReady(); el('notes-add').click(); edit('notes-text', 'Unsubmitted draft');
+      } else {
+        await weightReady();
+        if (kind === 'length') { el('length-tab').click(); await lengthReady(); fillLength('total'); }
+        else fill();
+      }
+      const draft = el(kind === 'notes' ? 'notes-text' : `${kind}-value`);
+      const value = draft.value;
+      await loadBaseline();
+      ctx.deps.fetch.mockClear();
+      el(kind === 'notes' ? 'notes-editor' : `${kind}-entry-form`).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(el(`${kind}-save-status`).textContent).toMatch(/refresh Settings/i));
+      expect(ctx.deps.fetch).not.toHaveBeenCalled();
+      expect(draft.value).toBe(value);
+      expect(draft.readOnly).toBe(true); draft.focus(); expect(document.activeElement).toBe(draft);
+      expect(el(`${kind}-save`).disabled).toBe(true);
+    });
+
+    it.each(['weight', 'length'])('revokes %s exports and keeps the exact draft selectable on remote changes', async kind => {
+      trigger(kind).click(); await weightReady();
+      if (kind === 'length') { el('length-tab').click(); await lengthReady(); fillLength('other', '007.200', '2026-01-03', 'Shell'); }
+      else fill('007.200');
+      edit(`${kind}-note`, 'Keep all of this');
+      for (const format of ['json', 'csv']) {
+        const url = new URL(el(`${kind}-export-${format}`).href);
+        expect(url.searchParams.get('context_epoch')).toBe(epoch);
+        expect(url.searchParams.get('format')).toBe(format);
+      }
+      ctx.deps.fetch.mockResolvedValueOnce(response({ context_epoch: 'b'.repeat(64) }));
+      const submit = () => el(`${kind}-entry-form`).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      submit();
+      await vi.waitFor(() => expect(el(`${kind}-save-status`).textContent).toMatch(/refresh Settings/i));
+      for (const [id, value] of [['value', '007.200'], ['note', 'Keep all of this'], ...(kind === 'length' ? [['label','Shell']] : [])]) {
+        const field = el(`${kind}-${id}`); field.focus(); field.select();
+        expect(document.activeElement).toBe(field); expect(field.readOnly).toBe(true);
+        expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(value);
+      }
+      expect(el(`${kind}-save`).disabled).toBe(true);
+      expect(document.querySelector(`[data-${kind}-reload]`).hidden).toBe(true);
+      expect(document.querySelector(`[data-${kind}-date-retry]`).hidden).toBe(true);
+      for (const fmt of ['json', 'csv']) expect(el(`${kind}-export-${fmt}`).hasAttribute('href')).toBe(false);
+      ctx.deps.fetch.mockClear(); submit(); expect(ctx.deps.fetch).not.toHaveBeenCalled();
+    });
+
+    it.each(['notes', 'weight', 'length'])('blocks stale archived %s submissions through Back, delayed load and Forward', async kind => {
+      trigger(kind).click();
+      if (kind === 'notes') {
+        await notesReady();
+        el('notes-add').click();
+        edit('notes-date', '2025-01-03');
+        edit('notes-text', 'Private note');
+      } else {
+        await weightReady();
+        if (kind === 'weight') fill();
+        else {
+          el('length-tab').click();
+          await lengthReady();
+          fillLength('total');
+        }
+      }
+      const form = el(kind === 'notes' ? 'notes-editor' : `${kind}-entry-form`);
+      const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      const lookup = deferred();
+      if (kind !== 'notes') {
+        // Navigation after Save starts, while the submitted date is still being checked.
+        ctx.deps.fetch.mockReturnValueOnce(lookup.promise);
+        submit();
+      }
+      const [lastRead, options] = ctx.deps.fetch.mock.calls.at(-1);
+      expect(new URL(lastRead, 'http://localhost').searchParams.get('measured_date')).toBe(kind === 'notes' ? null : '2026-01-03');
+      const reads = ctx.deps.fetch.mock.calls.length;
+      expect(reads).toBe({ notes: 1, weight: 2, length: 3 }[kind]);
+      for (const [url] of ctx.deps.fetch.mock.calls) {
+        expect(url).toContain('terrarium=gaia');
+        expect(url).toContain('resident_id=same--id');
+      }
+      navigate('second');
+      expect(options.signal.aborted).toBe(kind !== 'notes');
+      expect(el('resident-roster-archived').children).toHaveLength(0);
+      expect(el('resident-roster').children).toHaveLength(0);
+      const pending = deferred();
+      fetch.mockReturnValueOnce(pending.promise);
+      const loading = loadBaseline();
+      submit();
+      pending.resolve(response(roster()));
+      await loading;
+      expect(trigger(kind).dataset.residentName).toBe('second');
+      submit();
+      navigate('gaia');
+      await loadBaseline();
+      expect(trigger(kind).dataset.residentName).toBe('gaia');
+      const measurement = { terrarium_id: 'gaia', resident_id: 'same--id', measured_date: '2026-01-03' };
+      lookup.resolve(response(kind === 'length' ? lengthHistory([], 'total', measurement) : weightHistory([], measurement)));
+      submit();
+      await lookup.promise;
+      expect(ctx.deps.fetch).toHaveBeenCalledTimes(reads);
+      expect(fetch.mock.calls.every(([, options]) => !options?.method)).toBe(true);
+    });
+
+    it('uses the committed roster revision for both new actions and the next sparse Settings save', async () => {
+      const next = { ...roster(), context_epoch: 'b'.repeat(64) };
+      next.residents[1].name = 'Updated';
+      appState.currentBaseline = next;
+      renderResidentRoster(next);
+      acceptCommittedRoster(epoch, next);
+      trigger('notes').click();
+      await notesReady();
+      expect(el('notes-title').textContent).toBe('Notes: Updated');
+      document.querySelector('[data-notes-close]').click();
+      el('enc-door').value = 'Hinged';
+      const saved = { ...next, context_epoch: 'c'.repeat(64), enclosure: { door: 'Hinged' } };
+      fetch.mockResolvedValueOnce(response({ ok: true, baseline: saved }));
+      await saveBaseline();
+      expect(fetch).toHaveBeenLastCalledWith('/api/baseline?terrarium=gaia', expect.objectContaining({
+        headers: expect.objectContaining({ 'X-Baseline-Revision': next.context_epoch }),
+        body: JSON.stringify({ enclosure: { door: 'Hinged' } })
+      }));
+      expect(appState.currentBaseline).toEqual(saved);
     });
   });
 

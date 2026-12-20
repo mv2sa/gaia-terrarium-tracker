@@ -10,12 +10,14 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
   const select = doc.getElementById('caretaker-note-target'), input = doc.getElementById('txt-caretaker-note');
   const save = doc.getElementById('btn-save-note'), status = doc.getElementById('caretaker-resident-status');
   const drafts = state.caretakerResidentDrafts ||= new Map();
-  const view = { invalid: false, busy: false, confirming: false, loading: false, ready: false, generation: 0, controllers: new Set(), items: [], residents: [], draft: null };
+  const view = { invalid: false, busy: false, confirming: false, loading: false, ready: false, generation: 0, controllers: new Set(),
+    items: [], residents: [], draft: null, contextEpoch: null, staleEpoch: null };
   let scope = null, displayedTarget = '';
   const key = target => `${scope.terrarium}:${scope.date}:${target ? `resident:${target}` : 'enclosure'}`;
   const current = () => !view.invalid && scope?.terrarium === state.activeTerrarium && scope?.date === state.selectedDate && scope?.epoch === (state.evidenceEpoch || 0);
   const request = createNotesRequest(ctx, view, current, authorityLost);
   const resident = () => view.residents.find(row => row.id === select.value);
+  const validEpoch = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   const latest = () => view.items.filter(item => item.resident_id === select.value).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || null;
   function retainDialogFocus(node) {
     if (node?.contains(doc.activeElement)) doc.getElementById('caretaker-modal-title')?.focus();
@@ -25,16 +27,56 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     retainDialogFocus(status);
     status.replaceChildren(); status.hidden = !text;
     const copy = doc.createElement('p'); copy.textContent = text; copy.setAttribute('role', failed ? 'alert' : 'status'); status.append(copy);
-    if (action) { const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn secondary small'; button.textContent = 'Reload'; button.dataset.caretakerResidentAction = action; status.append(button); }
+    if (action) {
+      const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn secondary small';
+      button.textContent = action === 'discard' ? 'Discard draft' : 'Reload';
+      button.dataset.caretakerResidentAction = action; status.append(button);
+    }
   };
+  function keepStaleDraft(draft) {
+    if (draft.operation) {
+      message('This note may already be saved. Retry sends only the original request. Check the resident before entering it again.', true, 'discard');
+      return;
+    }
+    draft.stale = true;
+    message('The residents or enclosure settings changed. Copy your text before discarding this draft. It won’t be saved to the new roster.', true, 'discard');
+  }
+  function renderTargets() {
+    const labels = new Map(view.residents.map(row => [row.id, residentNoteName(row)]));
+    for (const [draftKey, draft] of drafts) {
+      if (draftKey !== key(draft.residentId)) continue;
+      draft.removed = !labels.has(draft.residentId);
+      if (draft.removed || draft.stale || draft.contextEpoch !== view.contextEpoch) {
+        if (!draft.operation) draft.stale = true;
+        labels.set(draft.residentId, `${draft.residentName} · Kept draft`);
+      }
+    }
+    select.replaceChildren(new Option('Enclosure', ''), ...Array.from(labels, ([id, name]) => new Option(name, id)));
+  }
+  async function discardStaleDraft() {
+    const draft = view.draft;
+    if (!current() || !(draft?.stale || draft?.operation) || view.confirming || view.loading || view.busy) return;
+    view.confirming = true; availability();
+    try {
+      const confirmed = await deps.showConfirmDialog({ title: 'Discard this resident note draft?',
+        message: draft.operation ? 'This note may already be saved. Discarding removes its exact retry information. Check the resident’s notes before entering it again.'
+          : 'Only this draft will be removed. Saved notes and your other drafts stay unchanged.',
+        confirmLabel: 'Discard draft', cancelLabel: 'Keep draft' });
+      if (!confirmed || !current() || view.draft !== draft) return;
+      drafts.delete(key(draft.residentId));
+      renderTargets();
+      select.value = ''; paint();
+    } finally { view.confirming = false; availability(); }
+    await load();
+  }
   function availability() {
     if (view.invalid) return;
     const focused = doc.activeElement, draft = view.draft;
     select.disabled = view.loading || view.busy || view.confirming || state.caretakerNoteSaving;
-    input.readOnly = !!draft?.operation || !!draft?.unavailable || view.confirming;
+    input.readOnly = !!draft?.operation || !!draft?.unavailable || !!draft?.stale || view.confirming;
     input.disabled = view.busy;
-    save.disabled = view.busy || view.confirming || state.caretakerNoteSaving || (select.value ? !view.ready || view.loading || draft?.unavailable : state.caretakerNoteReady === false);
-    save.textContent = view.busy ? 'Saving…' : draft?.operation ? 'Retry same note' : 'Save Note';
+    save.disabled = view.busy || view.confirming || state.caretakerNoteSaving || (select.value ? !view.ready || view.loading || draft?.unavailable || draft?.stale : state.caretakerNoteReady === false);
+    save.textContent = view.busy ? 'Saving…' : draft?.operation && !draft.stale ? 'Retry same note' : 'Save Note';
     if (focused && (focused.matches(':disabled') || focused.closest('[hidden]'))) doc.getElementById('btn-caretaker-cancel')?.focus({ preventScroll: true });
   }
   function stash() {
@@ -42,8 +84,8 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     if (view.draft) {
       if (!view.draft.operation) view.draft.note = input.value;
       input.dataset.noteDirty = String(view.draft.note !== view.draft.original || !!view.draft.operation);
-      if (input.dataset.noteDirty === 'true') drafts.set(key(select.value), view.draft);
-      else drafts.delete(key(select.value));
+      if (input.dataset.noteDirty === 'true') drafts.set(key(view.draft.residentId), view.draft);
+      else drafts.delete(key(view.draft.residentId));
     } else if (input.dataset.noteDirty === 'true') (state.caretakerDrafts ||= new Map()).set(key(''), input.value);
   }
   function paint() {
@@ -52,11 +94,12 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     if (select.value) input.dataset.preserveWhitespace = 'true'; else delete input.dataset.preserveWhitespace;
     if (select.value) {
       const item = latest(), baseline = doc.createElement('textarea'); baseline.value = item?.note || '';
-      view.draft = drafts.get(key(select.value)) || { note: baseline.value, original: baseline.value, item, operation: null, unavailable: false };
+      view.draft = drafts.get(key(select.value)) || { residentId: select.value, residentName: resident()?.name || 'Unknown resident', contextEpoch: view.contextEpoch,
+        note: baseline.value, original: baseline.value, item, operation: null, unavailable: false };
       input.value = view.draft.note;
       input.dataset.noteDirty = String(input.value !== view.draft.original || !!view.draft.operation);
-      if (view.draft.unavailable) message(unavailableMessage, true, 'reload');
-      else if (view.draft.operation) message('The submitted note may already be saved. Retry sends the exact same note, without duplicating it.', true);
+      if (view.draft.stale || view.draft.operation || !resident() || view.draft.contextEpoch !== view.contextEpoch || view.draft.contextEpoch === view.staleEpoch) keepStaleDraft(view.draft);
+      else if (view.draft.unavailable) message(unavailableMessage, true, 'reload');
     } else {
       view.draft = null;
       const draft = state.caretakerDrafts?.get(key(''));
@@ -70,7 +113,7 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     const earlyDraft = !scope && input.dataset.noteDirty === 'true' ? input.value : null;
     stash(); view.generation++; view.controllers.forEach(controller => controller.abort());
     scope = { ...next, epoch: state.evidenceEpoch || 0 };
-    Object.assign(view, { invalid: false, ready: false, loading: false, items: [], residents: [], draft: null });
+    Object.assign(view, { invalid: false, ready: false, loading: false, items: [], residents: [], draft: null, contextEpoch: null });
     select.replaceChildren(new Option('Enclosure', '')); select.value = ''; displayedTarget = '';
     delete input.dataset.preserveWhitespace;
     state.currentCaretakerNote = null; state.hasExistingNote = false;
@@ -79,22 +122,42 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     clearFieldValidity(input); clearFieldValidity(select); message(); input.readOnly = false; input.disabled = false; availability();
   }
   async function load(recoverFocus = false) {
-    if (!current() || view.busy || view.loading) return;
+    if (!current() || view.busy || view.loading || view.confirming) return;
     const recovering = !!view.draft?.unavailable;
     const generation = ++view.generation; view.loading = true; view.ready = false; availability();
     try {
-      const baseline = state.baselineFormTerrarium === scope.terrarium ? state.currentBaseline : await request(`/api/baseline?terrarium=${encodeURIComponent(scope.terrarium)}`);
-      const residents = (baseline?.data || baseline)?.residents;
-      if (!Array.isArray(residents)) throw new Error('The resident roster could not be loaded. Retry before choosing a resident.');
+      const cached = state.baselineFormTerrarium === scope.terrarium && validEpoch(state.currentBaseline?.context_epoch) &&
+        state.currentBaseline.context_epoch !== view.staleEpoch;
+      const baseline = cached ? state.currentBaseline : await request(`/api/baseline?terrarium=${encodeURIComponent(scope.terrarium)}`);
+      if (!current() || generation !== view.generation) return;
+      const roster = baseline?.data || baseline;
+      const residents = roster?.residents;
+      if (!validEpoch(roster?.context_epoch) || !Array.isArray(residents) || residents.some(r => !r || typeof r.id !== 'string' || !r.id) ||
+          new Set(residents.map(r => r.id)).size !== residents.length) {
+        stash(); view.residents = []; view.items = []; view.contextEpoch = null; renderTargets(); paint();
+        throw new Error('The resident roster could not be verified. Reload before choosing a resident.');
+      }
       const data = await request(`/api/resident-notes?${new URLSearchParams({ terrarium: scope.terrarium, date: scope.date })}`);
       if (!current() || generation !== view.generation) return;
       if (!validNoteHistory(data, scope)) throw new Error('Notes could not be matched to this date. Retry loading.');
-      view.residents = residents; view.items = data.items; view.timezone = data.installation_timezone;
+      if (roster.context_epoch !== data.context_epoch) {
+        if (cached) view.staleEpoch = roster.context_epoch;
+        throw new Error('The residents or enclosure settings changed. Reload before choosing a resident.');
+      }
+      if (cached) view.staleEpoch = null;
+      view.residents = residents; view.items = data.items; view.timezone = data.installation_timezone; view.contextEpoch = data.context_epoch;
       const target = select.value; stash();
-      select.replaceChildren(new Option('Enclosure', ''), ...residents.map(row => new Option(residentNoteName(row), row.id)));
-      select.value = residents.some(row => row.id === target) ? target : '';
+      const removed = target && !residents.some(row => row.id === target);
+      const showingKept = view.draft?.removed || view.draft?.operation;
+      renderTargets();
+      select.value = removed && !showingKept ? '' : target;
       view.ready = true;
-      if (select.value !== target) { paint(); message('The selected resident is no longer in the roster. Its draft is kept.', true); }
+      if (select.value !== target) {
+        paint();
+        message(drafts.has(key(target)) ? 'The selected resident is no longer in the roster. Select the kept draft to copy or discard it.'
+          : 'The selected resident is no longer in the roster.', true);
+      }
+      else if (view.draft && drafts.has(key(target)) && (view.draft.stale || view.draft.operation || view.draft.contextEpoch !== view.contextEpoch)) keepStaleDraft(view.draft);
       else if (view.draft?.unavailable) {
         const item = view.items.find(item => item.note_id === view.draft.item.note_id && item.resident_id === target);
         view.draft.unavailable = !item;
@@ -130,26 +193,30 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
       finally { view.confirming = false; availability(); }
       if (!confirmed) return false;
     }
-    if (!current()) return false;
+    if (!current() || view.draft !== draft || draft.residentId !== select.value || draft.contextEpoch !== view.contextEpoch) return false;
     draft.note = input.value;
-    draft.operation = { path: `/api/resident-notes${item ? `/${item.note_id}/revisions` : ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: select.value })}`,
-      payload: { operation_id: generateLifecycleOperationId(), ...(!item ? { date: scope.date } : {}), note: draft.note } };
+    draft.operation = { path: `/api/resident-notes${item ? `/${item.note_id}/revisions` : ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: draft.residentId })}`,
+      payload: { operation_id: generateLifecycleOperationId(), context_epoch: draft.contextEpoch, ...(!item ? { date: scope.date } : {}), note: draft.note } };
     return true;
   }
   async function submit(close) {
     if (!select.value) return false;
     if (!current() || !view.ready || view.loading || view.busy || view.confirming || view.draft?.unavailable || state.caretakerNoteSaving) return true;
-    const draft = view.draft;
+    const draft = view.draft, generation = view.generation;
+    if (!draft || draft.stale || draft.residentId !== select.value || (!draft.operation && (!resident() || draft.contextEpoch !== view.contextEpoch))) return true;
     try {
       if (!draft.operation && !await buildOperation()) return true;
+      if (!current() || generation !== view.generation || view.draft !== draft || draft.residentId !== select.value || view.busy) return true;
       view.busy = true; input.dataset.noteDirty = 'true'; stash(); availability(); message('Saving note…');
       const saved = await request(draft.operation.path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft.operation.payload) });
       if (!current()) return true;
       if (!validNoteItem(saved) || saved.note_id !== (draft.item?.note_id || draft.operation.payload.operation_id) || saved.date !== scope.date) throw new Error('The save response could not be matched.');
-      const name = resident().name;
-      view.items = view.items.filter(item => item.note_id !== saved.note_id).concat({ ...saved, resident_id: select.value });
+      const name = draft.residentName;
+      const sameRoster = draft.contextEpoch === view.contextEpoch && !!resident() && !saved.unavailable;
+      if (sameRoster) view.items = view.items.filter(item => item.note_id !== saved.note_id).concat({ ...saved, resident_id: select.value });
       drafts.delete(key(select.value)); draft.operation = null; draft.item = saved; draft.original = input.value; draft.note = input.value;
       input.dataset.noteDirty = 'false'; view.busy = false; availability(); message();
+      if (!sameRoster) { renderTargets(); paint(); }
       (ctx.actions.showToast || deps.showToast)(`Note saved for ${name}.`, 'success');
       await close(); await ctx.actions.refreshTimeline?.();
     } catch (error) {
@@ -160,7 +227,11 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
   }
   function handleError(error) {
     const messages = { NOTE_OUTSIDE_RESIDENCY: 'This date is outside this resident’s recorded occupancy. Choose another resident, or close the log to choose another date.', NOTE_FUTURE_DATE: 'Note date cannot be in the future.', NOTE_INVALID_DATE: 'Enter a valid note date.' };
-    if (error.code === 'NOTE_UNCHANGED') {
+    if (error.code === 'NOTE_EPOCH_CONFLICT' || error.code === 'NOTE_RESIDENT_NOT_FOUND') {
+      view.draft.operation = null;
+      view.staleEpoch = view.draft.contextEpoch;
+      keepStaleDraft(view.draft);
+    } else if (error.code === 'NOTE_UNCHANGED') {
       view.draft.operation = null; view.draft.original = input.value; view.draft.note = input.value;
       input.dataset.noteDirty = 'false'; clearFieldValidity(input); message('No changes to save.');
     } else if (error.code === 'NOTE_REVISION_CONFLICT') {
@@ -171,11 +242,11 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
       const text = messages[error.code] || error.message;
       if (error.code !== 'NOTE_OPERATION_CONFLICT') applyFieldValidity(input, text);
       message(`${text} Note not saved. Your draft is kept.`, true);
-    } else message(`${error.message} Retry sends the exact same note, without duplicating it.`, true);
+    } else message(`${error.message} Retry sends the exact same note, without duplicating it.`, true, 'discard');
   }
   function invalidate() {
     view.invalid = true; view.generation++; view.controllers.forEach(controller => controller.abort());
-    drafts.clear(); view.items = []; view.residents = []; view.draft = null; view.timezone = null;
+    drafts.clear(); view.items = []; view.residents = []; view.draft = null; view.timezone = null; view.contextEpoch = null; view.staleEpoch = null;
     view.busy = false; view.confirming = false; view.ready = false; scope = null; displayedTarget = '';
     input.value = ''; input.defaultValue = ''; input.readOnly = false; input.disabled = false; clearFieldValidity(input); clearFieldValidity(select);
     delete input.dataset.preserveWhitespace;
@@ -187,7 +258,11 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     const target = select.value;
     select.value = displayedTarget; stash(); select.value = target; paint();
   });
-  status.addEventListener('click', event => { if (event.target.closest('[data-caretaker-resident-action="reload"]')) load(true); });
-  input.addEventListener('input', () => { if (!view.draft?.operation && !view.draft?.unavailable) { clearFieldValidity(input); message(); } });
+  status.addEventListener('click', event => {
+    const action = event.target.closest('[data-caretaker-resident-action]')?.dataset.caretakerResidentAction;
+    if (action === 'reload') load(true);
+    if (action === 'discard') discardStaleDraft();
+  });
+  input.addEventListener('input', () => { if (!view.draft?.operation && !view.draft?.unavailable && !view.draft?.stale) { clearFieldValidity(input); message(); } });
   return { view, setScope, load, stash, availability, submit, invalidate, get target() { return select.value; } };
 }

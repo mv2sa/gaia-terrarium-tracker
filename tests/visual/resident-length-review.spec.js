@@ -56,7 +56,7 @@ async function mount(page, state) {
     await page.locator('#length-value').fill('00012.500000'); await page.locator('#length-unit').selectOption('cm'); await page.locator('#length-measured').fill('2026-04-03');
     if (state !== 'entry') {
       await page.locator('#length-save').click(); await expect(page.locator('#length-save')).toHaveText(state === 'capacity' ? 'Not saved' : 'Retry same length');
-      await expect(page.locator('#weight-draft-status')).toHaveText(state === 'saving' ? 'Saving…' : 'Unsaved length changes');
+      await expect(page.locator('#weight-draft-status')).toHaveText(state === 'saving' ? 'Saving…' : state === 'retry' ? 'Save unconfirmed' : 'Unsaved length changes');
     }
   }
   if (state === 'privacy') await page.evaluate(() => window.lengthReview.invalidate());

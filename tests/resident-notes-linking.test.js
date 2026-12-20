@@ -339,6 +339,19 @@ describe('link and date view general_note (LB-06)', () => {
     expect(replayAfterEdit.item.note_id).toBe(id(211));
     expect(replayAfterEdit.item.note).toBe('Revised text after linking');
     expect(replayAfterEdit.item.revisions).toHaveLength(2);
+    const before = fs.readFileSync(dayFile);
+    s.authority.residents = s.authority.residents.filter(row => row.id !== 'res-active');
+    s.authority.periods = s.authority.periods.filter(row => row.resident_id !== 'res-active');
+    s.authority.primary_resident_id = 'res-other';
+    s.authority.context_epoch = contextEpoch(s.authority);
+    fs.writeFileSync(s.p.baselineJsonFile, JSON.stringify(s.authority));
+    const retired = await s.service.link(linkInput);
+    expect(retired.replayed).toBe(true);
+    expect(retired.item.note).toBe('Original caretaker text');
+    expect(retired.item.revisions).toHaveLength(1);
+    await expect(s.service.link({ ...linkInput, body: { ...linkInput.body, operation_id: id(213) } }))
+      .rejects.toMatchObject({ code: 'NOTE_EPOCH_CONFLICT' });
+    expect(fs.readFileSync(dayFile)).toEqual(before);
   });
 
   test('link validates epoch, occupancy, future date, and permits archived resident within occupancy', async () => {
@@ -348,14 +361,13 @@ describe('link and date view general_note (LB-06)', () => {
     fs.writeFileSync(dayFile, Buffer.concat([line, Buffer.from('\n')]));
     const lineHash = hash(line);
 
-    // Stale or absent epoch succeeds
-    const linkWithStale = await s.service.link({
+    // A linked root is also a new note for a particular resident.
+    await expect(s.service.link({
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
       body: { operation_id: id(220), context_epoch: 'stale', date: '2026-08-01', source_timestamp: '2026-08-01T10:00:00.000Z', source_line_sha256: lineHash }
-    });
-    expect(linkWithStale.replayed).toBe(false);
-    expect(linkWithStale.item.note_id).toBe(id(220));
+    })).rejects.toMatchObject({ status: 409, code: 'NOTE_EPOCH_CONFLICT' });
+    expect(fs.readFileSync(dayFile)).toEqual(Buffer.concat([line, Buffer.from('\n')]));
 
     // Future date -> 400 NOTE_FUTURE_DATE
     await expect(s.service.link({

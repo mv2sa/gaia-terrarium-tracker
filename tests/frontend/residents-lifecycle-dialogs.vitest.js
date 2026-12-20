@@ -7,6 +7,7 @@ import { init as initResidents } from '../../public/app/features/residents/index
 import {
   init as initSettingsState,
   confirmDiscardSettingsChanges as realConfirmDiscardSettingsChanges,
+  invalidateSettingsForms,
   isSettingsFormDirty,
   markSettingsFormClean as realMarkSettingsFormClean
 } from '../../public/app/features/settings/state.js';
@@ -72,6 +73,7 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
     showToast = vi.fn();
     confirmDiscardSettingsChanges = vi.fn().mockResolvedValue(true);
     appState.activeTerrarium = 'gaia';
+    appState.baselineFormTerrarium = 'gaia';
     appState.currentBaseline = null;
     initResidents({
       deps: {
@@ -101,6 +103,177 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  describe('Mirror Stone: lifecycle ownership and civil days', () => {
+    const el = id => document.getElementById(id);
+    const submit = () => el('resident-lifecycle-modal-submit').click();
+    const cases = [
+      ['create', openCreateResidentDialog],
+      ['archive', () => openArchiveDialog('same--id')],
+      ['reactivate', () => openReactivateDialog('former')],
+      ['succession', openSuccessionDialog]
+    ];
+    function display(terrarium) {
+      appState.activeTerrarium = appState.baselineFormTerrarium = terrarium;
+      appState.currentBaseline = {
+        context_epoch: EPOCH, primary_resident_id: 'same--id', installation_timezone: 'America/Los_Angeles',
+        residents: [{ id: 'same--id', name: terrarium, active: true }, { id: 'former', active: false }],
+        periods: [{ resident_id: 'former', arrival_date: '2020-01-01', departure_date: '2020-02-01' }]
+      };
+      renderResidentRoster(appState.currentBaseline);
+    }
+    function navigate(terrarium) {
+      appState.activeTerrarium = terrarium;
+      appState.evidenceEpoch++;
+      invalidateSettingsForms();
+      display(terrarium);
+    }
+    function fill(operation) {
+      const field = key => el(`lifecycle-${operation}-${key}`);
+      if (field('reason')) field('reason').value = 'other';
+      if (field('name')) field('name').value = 'New';
+      if (field('species')) field('species').value = 'Synthetic';
+    }
+    beforeEach(() => {
+      display('second');
+      setupResidentRosterControls();
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({ code: 'LIFECYCLE_EPOCH_CONFLICT' }) }));
+    });
+
+    it.each(cases)('rejects %s after Back and Forward even with identical IDs and revisions', async (operation, open) => {
+      for (const target of ['first', 'second']) {
+        await open();
+        fill(operation);
+        const staleSubmit = el('resident-lifecycle-modal-submit').onclick;
+        expect(el('resident-lifecycle-modal').hidden).toBe(false);
+        navigate(target);
+        staleSubmit();
+        submit();
+        expect(fetch).not.toHaveBeenCalled();
+        expect(el('resident-lifecycle-modal').hidden).toBe(true);
+        expect(appState.currentBaseline.residents[0].active).toBe(true);
+      }
+    });
+
+    it('does not transfer consent, submit callbacks or a changed revision to the current dialog', async () => {
+      let approve;
+      confirmDiscardSettingsChanges.mockReturnValueOnce(new Promise(resolve => { approve = resolve; }));
+      const pending = openArchiveDialog('same--id');
+      navigate('first');
+      approve(true);
+      await pending;
+      expect(el('resident-lifecycle-modal').hidden).toBe(true);
+      await openArchiveDialog('same--id');
+      const old = el('resident-lifecycle-modal-submit').onclick;
+      closeLifecycleModal();
+      await openArchiveDialog('same--id');
+      fill('archive');
+      old();
+      expect(fetch).not.toHaveBeenCalled();
+      appState.currentBaseline.context_epoch = 'd'.repeat(64);
+      submit();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('blocks a mismatched owner at open and a changed resident identity at submit without relying on navigation hooks', async () => {
+      appState.baselineFormTerrarium = 'first';
+      await openArchiveDialog('same--id');
+      expect(el('resident-lifecycle-modal').hidden).toBe(true);
+      appState.baselineFormTerrarium = 'second';
+      await openArchiveDialog('same--id');
+      fill('archive');
+      appState.currentBaseline.residents[0].id = 'same-id';
+      submit();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(el('resident-lifecycle-modal').hidden).toBe(true);
+    });
+
+    it.each([200, 503])('ignores a delayed committed %i reply after Back and Forward, including its cleanup', async status => {
+      let resolveBody;
+      const body = new Promise(resolve => { resolveBody = resolve; });
+      fetch.mockResolvedValueOnce({ ok: status === 200, json: () => body });
+      await openArchiveDialog('same--id');
+      fill('archive');
+      const firstRequest = el('resident-lifecycle-modal-submit').onclick();
+      expect(fetch).toHaveBeenCalledWith('/api/residents/same--id/archive?terrarium=second', expect.anything());
+      navigate('first');
+      navigate('second');
+      await openCreateResidentDialog();
+      fill('create');
+      const response = activeAuthority({ residents: [] });
+      resolveBody(status === 200 ? response : { committed: true, response });
+      await firstRequest;
+      expect(appState.currentBaseline.context_epoch).toBe(EPOCH);
+      expect(el('resident-lifecycle-modal').hidden).toBe(false);
+      expect(el('lifecycle-create-name').value).toBe('New');
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it.each(cases)('keeps the %s draft on a missing, impossible or future date; only explicit Now sends null', async (operation, open) => {
+      const saved = JSON.stringify(appState.currentBaseline.periods);
+      await open();
+      fill(operation);
+      const prefixes = operation === 'succession' ? ['succession-departure', 'succession-arrival'] : [operation];
+      for (const prefix of prefixes) {
+        const now = el(`lifecycle-${prefix}-now`);
+        const date = el(`lifecycle-${prefix}-date`);
+        now.click();
+        for (const invalid of ['', '2025-02-29', '9999-01-01']) {
+          date.value = invalid;
+          submit();
+          expect(fetch).not.toHaveBeenCalled();
+          expect(document.activeElement).toBe(date);
+          expect(date.getAttribute('aria-invalid')).toBe('true');
+          expect(el(date.getAttribute('aria-describedby')).textContent).toMatch(/date|day/i);
+          expect(el('resident-lifecycle-modal').hidden).toBe(false);
+        }
+        now.click();
+        expect(date.hasAttribute('aria-invalid')).toBe(false);
+      }
+      expect(JSON.stringify(appState.currentBaseline.periods)).toBe(saved);
+      submit();
+      expect(fetch).toHaveBeenCalledOnce();
+      const request = JSON.parse(fetch.mock.calls[0][1].body);
+      const departing = ['archive', 'succession'].includes(operation);
+      const creating = ['create', 'succession'].includes(operation);
+      expect(request.arrival_date).toBe(operation === 'archive' ? undefined : null);
+      expect(request.departure_date).toBe(departing ? null : undefined);
+      expect(request.reason).toBe(departing ? 'other' : undefined);
+      expect(request.resident?.name).toBe(creating ? 'New' : undefined);
+    });
+
+    it('requires a completed last day and allows arrival today in the installation zone; Cancel writes nothing', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2024-03-02T03:00:00Z'));
+      await openArchiveDialog('same--id');
+      fill('archive');
+      el('lifecycle-archive-now').click();
+      el('resident-lifecycle-modal-cancel').click();
+      expect(fetch).not.toHaveBeenCalled();
+      await openSuccessionDialog();
+      fill('succession');
+      el('lifecycle-succession-departure-now').click();
+      el('lifecycle-succession-arrival-now').click();
+      const leave = el('lifecycle-succession-departure-date');
+      const arrive = el('lifecycle-succession-arrival-date');
+      leave.value = '2024-03-01';
+      arrive.value = '2024-03-02';
+      submit();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(leave);
+      expect(arrive.getAttribute('aria-invalid')).toBe('true');
+      leave.value = arrive.value = '2024-02-29';
+      submit();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(arrive);
+      arrive.value = '2024-03-01';
+      arrive.dispatchEvent(new Event('input'));
+      expect(arrive.hasAttribute('aria-invalid')).toBe(false);
+      submit();
+      expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ departure_date: '2024-02-29', arrival_date: '2024-03-01' });
+    });
   });
 
   describe('renderResidentRoster() lifecycle-ready branch', () => {
@@ -263,6 +436,7 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
       expect(document.getElementById('resident-lifecycle-modal').hidden).toBe(false);
       expect(document.getElementById('resident-lifecycle-modal-title').textContent).toBe('Archive Gaia');
       expect(document.getElementById('lifecycle-archive-replacement')).not.toBeNull();
+      expect(document.getElementById('resident-lifecycle-modal-body').textContent).toContain('Choose who becomes primary');
 
       document.getElementById('resident-lifecycle-modal-submit').click();
       await Promise.resolve();
@@ -278,6 +452,7 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
     it('does not ask for a replacement primary when archiving a non-primary resident', async () => {
       await openArchiveDialog('mango');
       expect(document.getElementById('lifecycle-archive-replacement')).toBeNull();
+      expect(document.getElementById('resident-lifecycle-modal-body').textContent).not.toContain('Choose who becomes primary');
     });
 
     it('submits the exact archive request, applies the response, closes the modal, and restores focus', async () => {

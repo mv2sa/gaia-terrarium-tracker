@@ -71,7 +71,7 @@ trusted session workspace, its generation and lifecycle fences, and quota. All r
 | Field | Meaning |
 | --- | --- |
 | `terrarium_id`, `resident_id` | Exact scope |
-| `context_epoch` | Current baseline epoch (informational; writes no longer require it) |
+| `context_epoch` | Baseline revision for this recipient; pin it when opening a draft |
 | `installation_timezone` | Defines today and civil-day occupancy |
 | `items` | Notes for this resident, newest date first, then by root `entered_at` |
 | `unavailable` | `{note_id,date}` for this resident's chains that could not be resolved |
@@ -89,31 +89,37 @@ Its `unavailable` entries also carry `resident_id`. Supplying both `resident_id`
 `POST /api/resident-notes?terrarium=...&resident_id=...` creates a note:
 
 ```json
-{"operation_id":"<UUIDv4>","date":"2026-08-01","note":"Keeper text"}
+{"operation_id":"<UUIDv4>","context_epoch":"<epoch from GET>","date":"2026-08-01","note":"Keeper text"}
 ```
 
 `POST /api/resident-notes/:noteId/revisions?terrarium=...&resident_id=...` edits one:
 
 ```json
-{"operation_id":"<UUIDv4>","note":"Corrected text"}
+{"operation_id":"<UUIDv4>","context_epoch":"<epoch from GET>","note":"Corrected text"}
 ```
 
-Responses are 201 on append and 200 on exact replay, both with the full item. Rules, in order:
+Responses are 201 on append and 200 on exact replay. Rules, in order:
 
-1. Bodies accept exactly these fields. For 3.8.0 clients, an optional `context_epoch` string (and
-   `revises` UUIDv4 on edits) is accepted, type-checked and ignored. IDs are lowercase UUIDv4
-   strings; other types and unknown fields are rejected.
+1. Bodies accept these fields. The optional legacy `revises` UUIDv4 on edits is type-checked but
+   does not select the parent revision. IDs are lowercase UUIDv4 strings. Unknown fields and invalid
+   types are rejected. Older clients must refresh history and include `context_epoch` for new writes.
 2. Ordinary note chains accept 1–4000 characters, counted as Unicode code points. Linked chains
    accept 1–16000 characters for the root and every edit. Text must contain a non-whitespace
    character; NUL, non-layout control characters and lone surrogates are rejected. Unsupported text
    is refused, never normalized or truncated. Clients render with text APIs. A rollback to 3.7.0,
    which counted bytes, shows a longer non-ASCII note as unavailable until rolled forward; its
    line is never changed.
-3. Under the lock, scope, authorization, restore state and workspace authority are rechecked
-   live. There is no epoch precondition; persisted rows record the live epoch at write time.
+3. Under the lock, scope, authorization, restore state and workspace authority are rechecked live.
 4. Exact replay: an existing `revision_id` equal to `operation_id` with the same `request_hash`
-   returns 200 with the current item, even if the note has since been edited. A different hash is
-   409 `NOTE_OPERATION_CONFLICT`. `request_hash` covers the body as sent, legacy fields included.
+   returns 200. A different hash is 409 `NOTE_OPERATION_CONFLICT`. `request_hash` covers the body
+   as sent, legacy fields included. Exact replay precedes the recipient check. For an unchanged
+   recipient and matching revision it returns the current item. When the recipient was removed,
+   the revision is stale or the committed request had no epoch, the response acknowledges only
+   the committed revision with `unavailable: true`. It never includes later edits in that case.
+   A new append requires the history's `context_epoch` to match the full enclosure baseline under
+   the mutation lock and again at append. A missing or stale epoch returns non-retryable 409
+   `NOTE_EPOCH_CONFLICT`, even if another resident or an unrelated enclosure setting changed.
+   A missing recipient on an otherwise current roster returns 404 `NOTE_RESIDENT_NOT_FOUND`.
 5. `date` is a strict Gregorian `YYYY-MM-DD`, not after today in the installation timezone, and must
    intersect one of the resident's occupancy periods using the resident-weight rule. Active and
    archived residents both accept notes within their occupancy.
@@ -200,8 +206,11 @@ Validation covers the whole enclosure:
   incomplete history instead says **No matches in readable notes** when nothing matches and
   always discloses that results are incomplete. A skipped-only history is not an empty history.
 - **Draft recovery:** uncertain writes keep their exact payload and operation UUID, with copyable,
-  read-only inputs and **Retry same note**. Saves are last write wins, so there is no conflict
-  review. A missing or unavailable chain never becomes editable; if its history cannot be read at
+  read-only inputs and **Retry same note**. Concurrent text edits for the same recipient still
+  append to the latest version without a conflict review. If the baseline changes, keep the draft
+  copyable with Save disabled. Never attach its text to the refreshed roster automatically. Close
+  and refresh Settings or Timeline before reopening Notes. A missing or unavailable chain never
+  becomes editable; if its history cannot be read at
   save time the draft is kept with a **Reload** action and nothing is resubmitted. Closing or
   replacing a submitted draft warns that it may already be saved. Authority loss clears private
   text immediately, without asking to retain it. Notes use their own unload guard, not the generic
@@ -220,13 +229,15 @@ same validation and quarantine projection as `/api/resident-notes` (never a seco
 
 ```json
 {"id":"<stable>","type":"note","kind":"resident","date":"2026-08-01","sortTime":1785585600000,
- "note_id":"<UUIDv4>","resident":{"id":"resident","name":"Resident name","archived":false},
+ "note_id":"<UUIDv4>","resident":{"id":"resident","name":"Resident name","archived":false,"context_epoch":"<epoch>"},
  "note":"Effective text","edited":true,"unavailable":false,"source":null}
 ```
 
 - `sortTime` and the time metadata come from the root revision's `entered_at`. Existing caretaker
   items are unchanged and have no `kind`; consumers treat a missing `kind` as the general note.
-- `resident.name` comes from the enclosure's resident authority at read time; an ID that is not in
+- `resident.name` and `resident.context_epoch` come from the same authority read, independent of
+  the historical note's epoch. If a cached card lacks a revision or the first history read returns
+  a different one, refresh Timeline before opening the resident's history. An ID that is not in
   the authority has `name: null` and `archived: false`, shown as **Unknown resident**.
 - A quarantined chain yields `unavailable: true` with `note: null`; it is labeled, never hidden.
 - The stable ID is derived from scope, date and `note_id`, so edits keep the item's identity.
@@ -249,10 +260,14 @@ marked **(archived)**. There is no separate resident-note list, add or edit sect
   versions stay in that resident's Notes.** and appends a revision (last write wins);
   with no existing note, saving creates one for the log's date. A successful save shows **Note
   saved for <name>.**
-- Resident writes send only the operation UUID (shared secure helper), date and text. Uncertain
-  writes keep their exact request; the text stays read-only and **Retry same note** replays it.
+- Resident writes send the operation UUID, recipient epoch, text and (on create) date. Uncertain
+  writes keep their exact request even across baseline changes. **Retry same note** can confirm a
+  committed write without binding a draft to a replacement. Discard warns it may already be saved.
   `NOTE_UNCHANGED` shows **No changes to save.** Unreadable history keeps the draft with **Reload**;
   nothing is resubmitted automatically. Occupancy and date errors appear inline.
+- The day editor requires a verified roster revision matching the date history. It fetches a fresh
+  roster if the cached one lacks a revision or is known to be stale. A removed recipient's draft
+  stays selectable by its original name on the original date for copying or explicit discard.
 - Drafts and retry information are kept separately by enclosure, date and target. Switching **Note
   for** swaps to that target's draft or loaded text without prompting, and closing dirty drafts is
   silent. The unload guard covers dirty drafts, retry payloads and pending writes; pending writes
@@ -288,12 +303,12 @@ an ordinary root revision whose `note` is a verbatim copy of the cited general n
 `POST /api/resident-notes/links?terrarium=...&resident_id=...`
 
 ```json
-{"operation_id":"<UUIDv4>","date":"2026-08-01",
+{"operation_id":"<UUIDv4>","context_epoch":"<epoch from GET>","date":"2026-08-01",
  "source_timestamp":"2026-08-01T10:00:00.000Z","source_line_sha256":"<64 hex>"}
 ```
 
 - The body accepts exactly these fields. Rules 1, 3, 4 and 5 of the create endpoint apply in the same
-  order (shape, live rechecks and epoch, exact replay with operation `link`, date and occupancy).
+  order (shape, live rechecks, exact replay with operation `link`, recipient epoch, date and occupancy).
 - The server reads `<date>-observations.jsonl` under the same locks and finds the `caretaker_note`
   line whose `timestamp` equals `source_timestamp` and whose exact line bytes (excluding the
   terminating LF; a preceding CR is part of the line) hash to `source_line_sha256`. No match is
@@ -305,7 +320,7 @@ an ordinary root revision whose `note` is a verbatim copy of the cited general n
   line hash), the request is 409 `NOTE_ALREADY_LINKED`. Other residents may link the same source.
 - The appended root has `revises: null`, `revision_id === note_id === operation_id`, the copied
   `note`, and `source: {"type":"caretaker_note","date","timestamp","line_sha256"}` built by the
-  server. Responses are 201 on append and 200 on exact replay, with the full item.
+  server. Responses are 201 on append and 200 on exact replay, with the same replay limits as creation.
 
 The date view adds `general_note`: the day's current general note (the last valid
 `caretaker_note` line, as `GET /api/caretaker-note` selects it) as
@@ -318,7 +333,7 @@ The frontend has no linking controls: no link form in the day log and no **Link 
 action on Timeline cards. With the **Note for** dropdown, keepers write resident notes directly.
 Previously linked notes remain readable and editable under the linked-chain limit and keep their
 **Linked from the general note for <date>** provenance in the Notes dialog and on Timeline cards.
-The linking API above is unchanged.
+New links use the same recipient check as direct notes.
 
 ## Copy
 

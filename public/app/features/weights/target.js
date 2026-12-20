@@ -33,7 +33,12 @@ export function createWeightTarget({ doc, view, archived, current, request, url,
   function available() {
     if (!form || view.targetArchived) return;
     const disabled = !view.ready || view.busy || view.dateBusy;
-    el('weight-target-fields').disabled = disabled;
+    const kept = view.scopeChanged && view.targetDirty;
+    el('weight-target-fields').disabled = disabled && !kept;
+    if (kept) fields.forEach(field => {
+      if (field.tagName === 'SELECT') field.disabled = true;
+      else field.readOnly = true;
+    });
     el('weight-target-save').disabled = disabled || view.targetConflict || view.targetArchived;
     el('weight-target-clear').disabled = disabled || view.targetConflict || view.targetArchived;
     el('weight-target-clear').hidden = !view.target;
@@ -67,6 +72,11 @@ export function createWeightTarget({ doc, view, archived, current, request, url,
     } catch (error) {
       if (!current()) return;
       view.targetDirty = true;
+      if (view.scopeChanged) {
+        view.targetConflict = true;
+        status('weight-target-status', 'Copy your target values, then close, refresh Settings and reopen this resident’s history.', true);
+        return;
+      }
       if (error.status === 409) {
         view.targetConflict = true; view.targetArchived = error.code === 'WEIGHT_TARGET_ARCHIVED';
         if (view.targetArchived) archiveDraft();
@@ -83,7 +93,7 @@ export function createWeightTarget({ doc, view, archived, current, request, url,
         const active = doc.activeElement;
         if (!active || active === doc.body || !active.isConnected) {
           const reload = doc.querySelector('[data-weight-reload]');
-          const preferred = view.targetConflict || view.targetArchived ? reload : el('weight-target-save');
+          const preferred = view.scopeChanged ? el('weight-target-lower') : view.targetConflict || view.targetArchived ? reload : el('weight-target-save');
           const next = preferred && !preferred.hidden && !preferred.disabled ? preferred : el('weight-title');
           next?.focus({ preventScroll: true });
         }

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { expect, test, spawnWorkerServer, stopWorkerServer } = require('./smoke-server-fixture');
-const { createSmokePage, seedTrendsWorkspace } = require('./trends-loading-helpers');
+const { createSmokePage, seedDownloadWorkspace, seedTrendsWorkspace } = require('./trends-loading-helpers');
 const { readZipEntryBuffer, listZipEntries } = require('../../lib/archive-helper');
 
 const resident = {
@@ -13,6 +13,147 @@ const resident = {
 };
 const sheet = 'Synthetic care sheet';
 const backupSettings = '/?tab=tab-settings&settings=data-support&section=data-protection-section';
+
+function seedMatchingResidents(notesDir) {
+  seedDownloadWorkspace();
+  const baseline = id => path.join(notesDir, id, 'enclosure_baseline.json');
+  // Identical bytes deliberately give the two enclosures both the same resident ID and
+  // the same revision. Neither can stand in for the enclosure that opened the dialog.
+  const original = fs.readFileSync(baseline('smoke-enclosure'));
+  fs.writeFileSync(baseline('second'), original, { flag: 'wx' });
+  fs.copyFileSync(path.join(notesDir, 'smoke-enclosure/config.json'), path.join(notesDir, 'second/config.json'));
+  return { original, baseline, id: JSON.parse(original).primary_resident_id };
+}
+
+async function openResidentArchive(page, id) {
+  await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+  await page.locator(`#resident-roster [data-resident-id="${id}"] .resident-archive`).click();
+  await expect(page.locator('#resident-lifecycle-modal')).toBeVisible();
+  await page.locator('#lifecycle-archive-reason').selectOption('other');
+}
+
+test('canceling an active Settings reload keeps resident edits even when the baseline cannot be read', async ({ smokeServer }, info) => {
+  const { original, baseline } = seedMatchingResidents(smokeServer.notesDir);
+  const { page, cleanup } = await createSmokePage(test, info, { reducedMotion: 'reduce' });
+  try {
+    await page.goto('/?terrarium=smoke-enclosure&tab=tab-settings&settings=residents-care');
+    await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+    const name = page.locator('#resident-roster [data-resident-field="name"]').first();
+    await name.fill('Kept name');
+    let reads = 0;
+    await page.route('**/api/baseline?**', route => { reads++; return route.abort(); });
+    await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+    await expect(page.locator('#system-dialog-modal')).toContainText('Discard unsaved Settings changes?');
+    await page.locator('#system-dialog-cancel').click();
+    await expect(name).toHaveValue('Kept name');
+    expect(reads).toBe(0);
+    expect(fs.readFileSync(baseline('smoke-enclosure'))).toEqual(original);
+  } finally { await cleanup(); }
+});
+
+test('Archive cannot follow Back or Forward between matching residents', async ({ smokeServer }, info) => {
+  const { original, baseline, id } = seedMatchingResidents(smokeServer.notesDir);
+  const { page, cleanup } = await createSmokePage(test, info, { reducedMotion: 'reduce' });
+  const writes = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/residents/') && request.method() === 'POST') writes.push(url.searchParams.get('terrarium'));
+  });
+  try {
+    await page.goto('/?terrarium=smoke-enclosure&tab=tab-settings&settings=residents-care');
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await page.locator('#terrarium-picker-trigger').click();
+    await page.locator('#terrarium-picker-option-second').click();
+    await expect(page.locator('#terrarium-logo-name')).toHaveText('Second');
+    const dialog = page.locator('#resident-lifecycle-modal');
+    for (const [direction, destination] of [['goBack', 'smoke-enclosure'], ['goForward', 'second']]) {
+      await openResidentArchive(page, id);
+      const read = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === '/api/baseline' && url.searchParams.get('terrarium') === destination && response.request().method() === 'GET';
+      });
+      await page[direction]();
+      expect((await read).status()).toBe(200);
+      await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+      await expect(page.locator('#terrarium-switcher')).toHaveValue(destination);
+      // Exercise the old action as well as checking its visibility: a late event must not
+      // submit the new enclosure's matching resident and revision.
+      await page.locator('#resident-lifecycle-modal-submit').evaluate(button => button.click());
+      await expect(dialog).toBeHidden();
+      expect(writes).toEqual([]);
+      for (const zone of ['smoke-enclosure', 'second']) expect(fs.readFileSync(baseline(zone)).equals(original)).toBe(true);
+    }
+    await openResidentArchive(page, id);
+    const result = await submit(page, '#resident-lifecycle-modal-submit', `/api/residents/${id}/archive`);
+    expect(result.status()).toBe(200);
+    expect(writes).toEqual(['second']);
+    expect(fs.readFileSync(baseline('smoke-enclosure')).equals(original)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(baseline('second'))).residents[0].active).toBe(false);
+  } finally { await cleanup(); }
+});
+
+test('a delayed then failed roster read cannot expose archived actions from the previous enclosure', async ({ smokeServer }, info) => {
+  const { original, baseline, id } = seedMatchingResidents(smokeServer.notesDir);
+  const { page, cleanup } = await createSmokePage(test, info, { reducedMotion: 'reduce' });
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  try {
+    await page.goto('/?terrarium=smoke-enclosure&tab=tab-settings&settings=residents-care');
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await openResidentArchive(page, id);
+    const result = await submit(page, '#resident-lifecycle-modal-submit', `/api/residents/${id}/archive`);
+    expect(result.status()).toBe(200);
+    const archived = page.locator('#resident-roster-archived .resident-card');
+    await expect(archived.locator('.resident-reactivate')).toBeVisible();
+    const second = url => url.pathname === '/api/baseline' && url.searchParams.get('terrarium') === 'second';
+    await page.route(second, async route => {
+      await blocked;
+      await route.fulfill({ status: 503, json: { outcome: 'unavailable', data: null, code: 'RESIDENT_CONTEXT_UNAVAILABLE' } });
+    }, { times: 1 });
+    const reading = page.waitForRequest(request => second(new URL(request.url())));
+    await page.locator('#terrarium-picker-trigger').click();
+    await page.locator('#terrarium-picker-option-second').click();
+    await reading;
+    await expect(page.locator('#terrarium-logo-name')).toHaveText('Second');
+    expect.soft(await archived.count(), 'stale actions while the roster is loading').toBe(0);
+    release();
+    const retry = page.locator('#resident-roster').getByRole('button', { name: 'Retry' });
+    await expect(retry).toBeVisible();
+    await expect(page.locator('#btn-save-baseline')).toBeDisabled();
+    expect.soft(await archived.count(), 'stale actions after a failed read').toBe(0);
+    await retry.click();
+    await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+    await expect(page.locator(`#resident-roster [data-resident-id="${id}"] .resident-archive`)).toBeVisible();
+    await expect(archived).toHaveCount(0);
+    expect(fs.readFileSync(baseline('second')).equals(original)).toBe(true);
+  } finally { release(); await cleanup(); }
+});
+
+test('Archive with Leaving now off requires a historical date before writing', async ({ smokeServer }, info) => {
+  const { original, baseline, id } = seedMatchingResidents(smokeServer.notesDir);
+  const { page, cleanup } = await createSmokePage(test, info, { reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+  const writes = [];
+  const endpoint = `/api/residents/${id}/archive`;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === endpoint && request.method() === 'POST') writes.push(request.postDataJSON().departure_date);
+  });
+  try {
+    await page.goto('/?terrarium=smoke-enclosure&tab=tab-settings&settings=residents-care');
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await openResidentArchive(page, id);
+    await page.locator('#lifecycle-archive-now').uncheck();
+    const date = page.locator('#lifecycle-archive-date');
+    await expect(date).toHaveValue('');
+    await page.locator('#resident-lifecycle-modal-submit').click();
+    await expect(date).toBeFocused();
+    expect(writes).toEqual([]);
+    expect(fs.readFileSync(baseline('smoke-enclosure')).equals(original)).toBe(true);
+    await date.fill('2024-02-29');
+    expect((await submit(page, '#resident-lifecycle-modal-submit', endpoint)).status()).toBe(200);
+    expect(writes).toEqual(['2024-02-29']);
+    expect(JSON.parse(fs.readFileSync(baseline('smoke-enclosure'))).residents[0].departure_date).toBe('2024-02-29');
+  } finally { await cleanup(); }
+});
 
 async function submit(page, selector, endpoint) {
   const [response] = await Promise.all([
