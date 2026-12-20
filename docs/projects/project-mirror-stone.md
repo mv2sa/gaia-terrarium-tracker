@@ -455,6 +455,13 @@ The focused checks passed 522 backend tests and 88 browser tests. The frontend s
 reviewed retry images at 320, 390 and 1,280 px show the new **Discard draft** action alongside
 the existing retry and close controls. Comparison tolerances are unchanged.
 
+The [next review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/94#issuecomment-7878731848)
+identified a misleading result after a lost measurement reply. In the browser, the original POST
+committed, Archive changed the baseline and the identical retry returned 409. Both weight and length
+history contained exactly one matching record while the dialog said **Not saved**. The dialog now
+keeps **Save unconfirmed** through that refusal and directs the keeper to check refreshed history
+before re-entering the measurement. A first-attempt refusal remains distinguishable.
+
 ### W2 · Delivery checks · 2026-12-20
 
 Each change was built on the preceding one, starting at `c8202c2`. These focused checks used

@@ -165,6 +165,43 @@ it('confirmed replacement on an empty correction day also discards both drafts',
   expect(feature.view.dirty).toBe(false); expect(feature.view.preferenceDirty).toBe(false);
 });
 
+it.each(['local', 'remote'])('a lost weight receipt remains uncertain after a %s roster change', async origin => {
+  const fixture = setup(); let current = true;
+  feature = fixture.open({ rosterCurrent: () => current, rosterRevision: epoch });
+  await ready(); fill('0042.50');
+  fixture.handlers.post.mockRejectedValueOnce(new Error('Lost receipt')); submit();
+  await vi.waitFor(() => expect(el('weight-save').textContent).toBe('Retry same weight'));
+  expect(el('weight-draft-status').textContent).toBe('Save unconfirmed');
+  current = origin !== 'local';
+  fixture.handlers.post.mockResolvedValueOnce(response({ code: 'WEIGHT_EPOCH_CONFLICT' }, 409));
+  submit(); await vi.waitFor(() => expect(feature.view.scopeChanged).toBe(true));
+  expect(el('weight-save').textContent).toBe('Save unconfirmed');
+  expect(el('weight-save-status').textContent).toMatch(/may already be saved.*check.*history before/i);
+  expect(el('weight-draft-status').textContent).not.toMatch(/unsaved/i);
+  expect(el('weight-value').value).toBe('0042.50'); expect(el('weight-value').readOnly).toBe(true);
+  expect(el('weight-save').disabled).toBe(true); submit();
+  expect(fixture.handlers.post).toHaveBeenCalledTimes(origin === 'local' ? 1 : 2);
+  fixture.ctx.deps.showConfirmDialog.mockResolvedValueOnce(false);
+  await feature.close(); expect(fixture.ctx.deps.showConfirmDialog.mock.calls.at(-1)[0].message).toContain('may already be saved');
+});
+
+it('a rejected retry and a same-roster history reload cannot settle an earlier lost reply', async () => {
+  const { handlers } = open(); await ready(); fill('007.50');
+  handlers.post.mockRejectedValueOnce(new Error('Reply lost')); submit();
+  await vi.waitFor(() => expect(el('weight-draft-status').textContent).toBe('Save unconfirmed'));
+  handlers.post.mockResolvedValueOnce(response({ code: 'WEIGHT_LOCK_BUSY' }, 409)); submit();
+  await vi.waitFor(() => expect(feature.view.conflict).toBe(true));
+  expect(el('weight-save').textContent).toBe('Save unconfirmed');
+  click('[data-weight-reload]');
+  await vi.waitFor(() => expect(el('weight-save-status').textContent).toMatch(/check the refreshed history/i));
+  expect(el('weight-value').value).toBe('007.50'); expect(el('weight-value').readOnly).toBe(true);
+  expect(handlers.post.mock.calls[1][1].body).toBe(handlers.post.mock.calls[0][1].body);
+  expect(el('weight-save').disabled).toBe(true); expect(handlers.post).toHaveBeenCalledTimes(2);
+  click('[data-weight-new]'); await ready();
+  expect(el('weight-draft-status').hidden).toBe(true);
+  expect(el('weight-save').textContent).toBe('Save weight');
+});
+
 it('retains a byte-exact date-only payload and UUID on uncertain POST retry, then loads the saved result', async () => {
   const { handlers } = open(); await ready(); fill('00042.50');
   handlers.post.mockRejectedValueOnce(new Error('Network unavailable')); submit();

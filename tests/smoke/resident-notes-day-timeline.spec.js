@@ -59,7 +59,7 @@ test('a stale Timeline action cannot open or edit a replacement recipient’s no
 });
 
 for (const kind of ['weight', 'length']) {
-  test(`stale ${kind} exports refuse changed occupancy and the draft remains keyboard-copyable`, async () => {
+  async function openMeasurement() {
     await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
     await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
     await expect(page.locator('#weight-save')).toBeEnabled();
@@ -67,11 +67,51 @@ for (const kind of ['weight', 'length']) {
     const field = id => page.locator(`#${kind}-${id}`);
     await expect(field('save')).toBeEnabled();
     if (kind === 'length') await field('type').selectOption('total');
-    await field('value').fill('007.200'); await field('note').fill('Keep this draft');
+    return field;
+  }
+  async function archiveResident() {
     const result = await context.request.post(`/api/residents/fern/archive?terrarium=${terrarium}`, { data: {
       operation_id: randomUUID(), expected_context_epoch: contextEpoch, reason: 'rehomed', departure_date: '2026-01-04'
     } });
     expect(result.status()).toBe(200);
+  }
+  test(`a lost ${kind} receipt stays unconfirmed when the retry encounters a changed roster`, async () => {
+    const field = await openMeasurement();
+    const writes = [];
+    await page.route(`**/api/resident-${kind}s?**`, async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      writes.push(route.request().postData());
+      if (writes.length > 1) return route.continue();
+      const committed = await route.fetch();
+      expect(committed.status()).toBe(201);
+      await route.abort('failed');
+    });
+    await field('measured').fill(date);
+    await field('value').fill('007.200'); await field('note').fill('One entry');
+    await field('save').click(); await expect(field('save')).toHaveText(`Retry same ${kind}`);
+    await archiveResident();
+    const next = page.waitForResponse(r => r.url().includes(`/api/resident-${kind}s?`) && r.request().method() === 'POST');
+    await field('save').click();
+    const retry = await next;
+    expect(retry.status()).toBe(409);
+    expect((await retry.json()).code).toBe(`${kind.toUpperCase()}_EPOCH_CONFLICT`);
+    expect(writes).toHaveLength(2); expect(writes[1]).toBe(writes[0]);
+    const history = await context.request.get(`/api/resident-${kind}s?terrarium=${terrarium}&resident_id=fern${kind === 'length' ? '&series=total' : ''}`);
+    expect((await history.json()).records.map(row => row.record_id)).toEqual([JSON.parse(writes[0]).operation_id]);
+    await expect(field('save')).toBeDisabled();
+    await expect(field('save')).toHaveText('Save unconfirmed');
+    await expect(field('save-status')).toContainText(/may already be saved.*check.*history before/i);
+    await expect(page.locator('#resident-weight-modal')).not.toContainText(/not saved|unsaved (weight|length) changes/i);
+    await expect(field('value')).toHaveValue('007.200'); await expect(field('note')).toHaveValue('One entry');
+    await page.locator('.weight-dialog-footer [data-weight-close]').click();
+    await expect(page.locator('#system-dialog-modal')).toContainText('may already be saved');
+    await page.locator('#system-dialog-cancel').click(); await expect(field('save')).toBeDisabled();
+    expect(writes).toHaveLength(2);
+  });
+  test(`stale ${kind} exports refuse changed occupancy and the draft remains keyboard-copyable`, async () => {
+    const field = await openMeasurement();
+    await field('value').fill('007.200'); await field('note').fill('Keep this draft');
+    await archiveResident();
     for (const format of ['json', 'csv']) {
       const href = await field(`export-${format}`).getAttribute('href');
       expect(new URL(href, fixture.baseURL).searchParams.get('context_epoch')).toBe(contextEpoch);
@@ -84,6 +124,7 @@ for (const kind of ['weight', 'length']) {
     await field('save').click();
     await expect(field('save-status')).toContainText('refresh Settings');
     await expect(field('save')).toBeDisabled();
+    await expect(field('save')).toHaveText('Not saved');
     for (const format of ['json', 'csv']) await expect(field(`export-${format}`)).not.toHaveAttribute('href');
     for (const [id, value] of [['value', '007.200'], ['note', 'Keep this draft']]) {
       const input = field(id);

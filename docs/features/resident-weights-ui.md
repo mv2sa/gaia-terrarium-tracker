@@ -85,7 +85,10 @@ A failed reload after a successful POST explicitly says the weight was saved and
 keeper to **Retry loading**, not another submission. No routine Refresh action appears: history loads
 on open and after saves. Uncertain requests retain their full payload and
 UUID for exact retry, locked against accidental edits. **Discard submitted entry** warns that a
-weight may already be saved before removing its retry information. Deterministic validation errors,
+weight may already be saved before removing its retry information. The footer says **Save unconfirmed**
+after a lost reply. A subsequent refusal cannot establish whether the first request committed. If
+the roster has changed, disable further retries, keep the values copyable and direct the keeper to
+refresh Settings and check history before entering the measurement again. Deterministic validation errors,
 including invalid/future dates and out-of-occupancy dates, keep the entry editable.
 There is no routine New measurement action; **Cancel correction** is contextual. Loading a saved
 date for reading does not create a dirty draft; edits do. Changing dates preserves unsaved edits

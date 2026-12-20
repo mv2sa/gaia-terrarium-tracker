@@ -69,7 +69,9 @@ export function createMeasurementHistory({ definition, scope, view, current, req
       const retry = domAction('reload');
       if (retry === retry.ownerDocument.activeElement) { el('entry-title').tabIndex = -1; el('entry-title').focus({ preventScroll: true }); }
       retry.hidden = true;
-      if (view.conflict) status('save-status', 'History reloaded. Your submitted entry is preserved. Start a new entry or choose the current measurement to correct; nothing has been resubmitted.', true);
+      if (view.conflict) status('save-status', view.operation?.uncertain
+        ? `This ${definition.id} may already be saved. Check the refreshed history before entering it again.`
+        : 'History reloaded. Your submitted entry is preserved. Start a new entry or choose the current measurement to correct; nothing has been resubmitted.', true);
       redraw();
       for (const format of ['json', 'csv']) {
         el(`export-${format}`).href = `${url('/export')}&format=${format}&context_epoch=${encodeURIComponent(view.context)}`;

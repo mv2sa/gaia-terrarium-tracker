@@ -60,10 +60,12 @@ without posting. The installation timezone defines the civil day and future-date
 
 ## Recovery and presentation
 
-Deterministic errors, including out-of-occupancy dates, keep the entry editable. 409 preserves the full
-submitted entry and requires reload; no automatic resubmission occurs. Uncertain errors retain the entire
-UUID and payload for exact retry. Successful save followed by failed history reload explicitly says the
-length **was saved**, directing Retry loading rather than another submission. 413 capacity is not-saved,
+Deterministic errors, including out-of-occupancy dates, keep the entry editable. A history conflict
+keeps the submitted entry and requires reload; no automatic resubmission occurs. An uncertain save
+retains the UUID and exact payload. The footer says **Save unconfirmed**. A refused retry after a
+roster change keeps the values copyable with Save disabled. Check refreshed history before entering
+the length again. A successful save followed by failed history reload explicitly says the length
+**was saved** and offers Retry loading. A definitive 413 capacity refusal is not-saved,
 read-only and copyable, with history and complete JSON/CSV exports available; resending is not suggested.
 
 Display-only BigInt rational conversion rounds half up to 1 decimal for mm, 2 for cm and 3 for in,

@@ -32,7 +32,9 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     overlay.textContent = `${definition.name} history unavailable.`;
     const subject = view.dirty || view.operation ? 'save-status' : 'history-status';
     status('history-status', ''); status('date-status', '');
-    status(subject, 'The residents or enclosure settings changed. Copy any edits, then close, refresh Settings and reopen this resident’s history.', true);
+    status(subject, view.operation?.uncertain
+      ? `This ${definition.id} may already be saved. Copy your entry, then close, refresh Settings and check this resident’s history before entering it again.`
+      : 'The residents or enclosure settings changed. Copy any edits, then close, refresh Settings and reopen this resident’s history.', true);
     availability();
     return true;
   }
@@ -52,7 +54,8 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     if (view.invalid) return;
     const locked = !view.ready || view.busy || view.dateBusy;
     if (!view.ready) for (const format of ['json', 'csv']) el(`export-${format}`).removeAttribute('href');
-    const kept = view.scopeChanged && (view.dirty || !!view.operation);
+    const uncertain = view.operation?.uncertain;
+    const kept = (view.scopeChanged && (view.dirty || !!view.operation)) || (uncertain && view.conflict);
     fieldset.disabled = !kept && (locked || view.dateFailed || (view.dateMode && !view.correction) || (!!view.operation && !view.capacity));
     fieldset.querySelectorAll('input, textarea').forEach(input => { input.readOnly = view.capacity || kept; });
     fieldset.querySelectorAll('select').forEach(select => { select.disabled = view.capacity || kept; });
@@ -60,7 +63,8 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     el('measured').disabled = !kept && (!view.ready || view.busy || !!view.operation);
     el('measured').readOnly = view.dateBusy || kept;
     el('recorded-date').disabled = locked || !!view.operation;
-    el('save').textContent = view.capacity || kept ? 'Not saved' : view.operation ? `Retry same ${definition.id}` : view.correction ? 'Save correction' : `Save ${definition.id}`;
+    el('save').textContent = kept && uncertain ? 'Save unconfirmed' : view.capacity || kept ? 'Not saved'
+      : view.operation ? `Retry same ${definition.id}` : view.correction ? 'Save correction' : `Save ${definition.id}`;
     el('display-unit').disabled = locked;
     domAction('new').hidden = view.scopeChanged || (!view.dateMode && !view.operation);
     domAction('new').textContent = view.operation ? 'Discard submitted entry' : 'Cancel correction';
@@ -70,7 +74,8 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     if (!weight) el('series').disabled = locked || !!view.operation;
     target.available();
     shell.availability(view.busy || view.dateBusy);
-    shell.status(view.busy ? 'Saving…' : view.dirty || view.preferenceDirty || view.targetDirty ? `Unsaved ${definition.id} changes` : '');
+    shell.status(view.busy ? 'Saving…' : uncertain ? 'Save unconfirmed'
+      : view.dirty || view.preferenceDirty || view.targetDirty ? `Unsaved ${definition.id} changes` : '');
   }
   function redraw() {
     renderMeasurementValues(doc, view, definition);
@@ -149,6 +154,14 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     finally { if (current()) { view.busy = false; availability(); } }
   }
   function submissionError(error) {
+    // A refusal on retry cannot settle the outcome of the earlier POST.
+    // Keep that information on the operation, outside its replay payload.
+    if (view.operation?.uncertain && error.status >= 400 && error.status < 500) {
+      view.conflict = true;
+      domAction('reload').hidden = false;
+      status('save-status', `This ${definition.id} may already be saved. Reload and check history before entering it again.`, true);
+      return;
+    }
     const editable = error.status === 400 || error.status === 422 || error.code === `${definition.code}_OUTSIDE_RESIDENCY`;
     view.conflict = error.status === 409 && !editable;
     view.capacity = error.status === 413 && error.code === `${definition.code}_LEDGER_CAPACITY`;
@@ -159,10 +172,14 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
       return;
     }
     if (view.conflict) domAction('reload').hidden = false;
+    if (!view.conflict && !view.capacity) view.operation.uncertain = true;
     status('save-status', view.capacity ? `${definition.name} not saved: this history has reached its storage limit. Your entry is kept for copying. Existing history and exports remain available. Ask the installation owner to review capacity; do not delete evidence. Sending this same entry again will not resolve the limit.` : view.conflict ? 'This entry conflicts with current history or resident context. Reload history to review; your exact submitted entry is kept and will not be resubmitted automatically.' : `${error.message} Retry sends the exact same entry, without duplicating it.`, true);
   }
   async function discard() {
-    return !(view.dirty || view.preferenceDirty || view.targetDirty || view.operation) || await shell.confirm({ title: `Replace unsaved ${definition.id} changes?`, message: view.operation && !view.conflict && !view.capacity ? `This submitted ${definition.id} may already be saved. Discarding removes its exact retry information. Check history before entering it again. Saved measurements and baseline edits stay unchanged.` : `Only these ${definition.id}, unit${weight ? ' and target' : ''} changes will be discarded. Saved measurements and baseline edits stay unchanged.`, confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
+    return !(view.dirty || view.preferenceDirty || view.targetDirty || view.operation) || await shell.confirm({
+      title: view.operation?.uncertain ? `Discard submitted ${definition.id}?` : `Replace unsaved ${definition.id} changes?`,
+      message: view.operation?.uncertain ? `This submitted ${definition.id} may already be saved. Discarding removes its exact retry information. Check history before entering it again. Saved measurements and baseline edits stay unchanged.` : `Only these ${definition.id}, unit${weight ? ' and target' : ''} changes will be discarded. Saved measurements and baseline edits stay unchanged.`,
+      confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
   }
   async function preference() {
     if (!current() || !view.ready || view.busy || view.dateBusy) return;

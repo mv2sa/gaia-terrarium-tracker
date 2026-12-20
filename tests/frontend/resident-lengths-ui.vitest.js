@@ -125,6 +125,22 @@ it.each([['LENGTH_OUTSIDE_RESIDENCY', 409], ['LENGTH_LABEL_RESERVED', 400], ['LE
   await vi.waitFor(() => expect(el('length-save-status').textContent).toContain('Edit your entry'));
   expect(feature.view.operation).toBeNull(); expect(el('length-entry-fields').disabled).toBe(false); expect(el('length-value').value).toBe('000120.50'); expect(el('length-type').value).toBe('svl');
 });
+it.each([['LENGTH_EPOCH_CONFLICT', 409], ['LENGTH_RESIDENT_NOT_FOUND', 404]])('lost length receipt followed by %s never claims a failed save', async (code, status) => {
+  const { handlers, ctx } = await open(); fillLength('other', '00012.500000', '2026-01-03', 'Shell width');
+  handlers.post.mockRejectedValueOnce(new Error('Reply lost')); submitLength();
+  await vi.waitFor(() => expect(el('length-save').textContent).toBe('Retry same length'));
+  handlers.post.mockResolvedValueOnce(response({ code }, status)); submitLength();
+  await vi.waitFor(() => expect(feature.view.scopeChanged).toBe(true));
+  expect(el('length-save').textContent).toBe('Save unconfirmed');
+  expect(el('length-save-status').textContent).toMatch(/may already be saved.*check.*history before/i);
+  expect(el('weight-draft-status').textContent).not.toMatch(/unsaved/i);
+  expect(el('length-label').value).toBe('Shell width'); expect(el('length-value').readOnly).toBe(true);
+  expect(handlers.post.mock.calls[1][1].body).toBe(handlers.post.mock.calls[0][1].body);
+  expect(el('length-save').disabled).toBe(true); submitLength(); expect(handlers.post).toHaveBeenCalledTimes(2);
+  ctx.deps.showConfirmDialog.mockResolvedValueOnce(false); await feature.close();
+  expect(ctx.deps.showConfirmDialog.mock.calls.at(-1)[0].message).toContain('may already be saved');
+});
+
 it('uncertain retry retains UUID, classification and complete payload; discard warns may already be saved', async () => {
   const fixture = await open(); fillLength('other', '00012.500000', '2026-01-03', 'Shell width'); fixture.handlers.post.mockRejectedValueOnce(new Error('Offline')); submitLength();
   await vi.waitFor(() => expect(el('length-save').textContent).toBe('Retry same length')); const original = fixture.handlers.post.mock.calls[0][1].body;
