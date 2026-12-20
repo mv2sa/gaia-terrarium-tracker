@@ -9,6 +9,7 @@ const {
   configurePageTimeouts,
   navigateAndWaitForShellReady,
   runBoundedCaptureStep,
+  runIsolatedStep,
   waitForFunctionBounded
 } = require('./ui-review-wait');
 
@@ -191,7 +192,7 @@ async function openIsolatedLivePage({
   trackResource
 }) {
   const page = await liveContext.newPage();
-  if (typeof trackResource === 'function') trackResource(page);
+  trackResource(page);
   configurePageTimeouts(page, budgets);
   await page.setViewportSize(viewport);
   await installReviewGuards(page);
@@ -346,8 +347,8 @@ async function captureOverviewLiveStates({
     await expect(card.locator('[data-overview-snapshot-frame]')).toBeVisible();
     await expect(liveToggle).toHaveAttribute('aria-pressed', 'false');
     await capture('fallback');
-  } finally {
-    await closeSafely(page);
+  } catch (error) {
+    failures.push(error?.message || String(error));
   }
 
   return { captures: shots, failures };
@@ -447,8 +448,8 @@ async function captureOverviewMonitorMode({
     // IR-08: monitor mode owns starting, so a paused tile offers no per-tile play control.
     await expect(page.locator('[data-overview-live]').first()).toBeHidden();
     await capture('paused');
-  } finally {
-    await closeSafely(page);
+  } catch (error) {
+    failures.push(error?.message || String(error));
   }
 
   return { captures: shots, failures };
@@ -569,8 +570,8 @@ async function captureSettingsLiveCameraStates({
     await ensureSectionExpanded(page, '#dashboard-config-section', expect);
     await expect(page.locator('#live-monitor-mode-form')).toBeVisible();
     await capture('dashboard-config');
-  } finally {
-    await closeSafely(page);
+  } catch (error) {
+    failures.push(error?.message || String(error));
   }
 
   return { captures: shots, failures };
@@ -677,74 +678,55 @@ async function runSingleDataSupportBackupCapture({
       },
       failures
     };
-  } finally {
-    await closeSafely(page);
+  } catch (error) {
+    return { failures: [...failures, error?.message || String(error)] };
   }
 }
 
-// MS-27 review evidence: covers Data & Support in an isolated non-demo Owner session with Backup &
-// Restore both default-off (`blue_whale: false`) and enabled (`blue_whale: true`), always restoring
-// default-off afterward so flag state never leaks across viewports or targets.
-async function captureSettingsDataSupportBackupStates(params) {
+const uncertainFixtures = new WeakSet();
+function liveFixtureFailure(context) {
+  return uncertainFixtures.has(context) ? 'Backup setting unconfirmed. Skipping the shared non-demo fixture.' : null;
+}
+
+// Never race the sequence itself: a timed-out sequence could keep writing after
+// the next viewport starts. Each request and page has its own deadline. Only
+// this loop can start another write, and restoration has a separate budget.
+async function captureSettingsDataSupportBackupStates(params, capture = runSingleDataSupportBackupCapture) {
   const { liveContext, expect, budgets = DEFAULT_CAPTURE_BUDGETS } = params;
-  const subStepTimeoutMs = budgets.stepTimeouts?.['settings-data-support-backup-single']
-    || DEFAULT_CAPTURE_BUDGETS.stepTimeouts['settings-data-support-backup-single'];
   const captures = [];
   const failures = [];
-
-  const runBoundedBackupState = async (label, backupEnabled) => {
-    const activePages = new Set();
-    return runBoundedCaptureStep({
-      label,
-      timeoutMs: subStepTimeoutMs,
-      run: () => runSingleDataSupportBackupCapture({
-        ...params,
-        backupEnabled,
-        budgets,
-        trackResource: resource => activePages.add(resource)
-      }),
-      onTimeout: async () => {
-        await Promise.all([...activePages].map(page => closeSafely(page)));
-      }
-    });
-  };
-
-  try {
-    const initialResp = await liveContext.request.get('/api/experimental-features', {
-      timeout: budgets.apiRequestTimeoutMs
-    });
-    expect(initialResp.ok(), 'Isolated live Owner must read /api/experimental-features.').toBeTruthy();
-    const initial = await initialResp.json();
-    if (initial?.features?.blue_whale !== false) {
-      await setExperimentalFeature(liveContext.request, 'blue_whale', false, expect, {
-        timeoutMs: budgets.apiRequestTimeoutMs
-      });
-    }
-    const offResult = await runBoundedBackupState('backup-off', false);
-    if (offResult.capture) captures.push(offResult.capture);
-    failures.push(...offResult.failures.map(item => `[backup-off] ${item}`));
-  } catch (error) {
-    failures.push(`[backup-off] ${error && error.message ? error.message : String(error)}`);
-  }
-
-  try {
-    await setExperimentalFeature(liveContext.request, 'blue_whale', true, expect, {
-      timeoutMs: budgets.apiRequestTimeoutMs
-    });
-    const onResult = await runBoundedBackupState('backup-enabled', true);
-    if (onResult.capture) captures.push(onResult.capture);
-    failures.push(...onResult.failures.map(item => `[backup-enabled] ${item}`));
-  } catch (error) {
-    failures.push(`[backup-enabled] ${error && error.message ? error.message : String(error)}`);
-  } finally {
-    // A lost acknowledgement can still mean the isolated server changed its flag.
+  const unavailable = liveFixtureFailure(liveContext);
+  if (unavailable) return { captures, failures: [unavailable] };
+  const timeoutMs = budgets.apiRequestTimeoutMs;
+  const request = (label, run) => runBoundedCaptureStep({ label, run, timeoutMs, settleTimeoutMs: budgets.stepSettleTimeoutMs });
+  const setFlag = async (label, value) => {
     try {
-      await setExperimentalFeature(liveContext.request, 'blue_whale', false, expect, {
-        timeoutMs: budgets.apiRequestTimeoutMs
-      });
-    } catch (restoreError) {
-      failures.push(`[backup-restore-flag] ${restoreError && restoreError.message ? restoreError.message : String(restoreError)}`);
+      await request(label, () => setExperimentalFeature(liveContext.request, 'blue_whale', value, expect, { timeoutMs }));
+    } catch (error) {
+      // A lost acknowledgement does not rule out a delayed write, even if a
+      // subsequent restore succeeds. Never reuse this fixture in that case.
+      uncertainFixtures.add(liveContext);
+      failures.push(`[${label}] ${error?.message || String(error)}`);
+      return false;
     }
+    return true;
+  };
+  try {
+    const initial = await request('backup-read', async () => {
+      const response = await liveContext.request.get('/api/experimental-features', { timeout: timeoutMs });
+      expect(response.ok(), 'Isolated Owner must read experimental settings.').toBeTruthy();
+      return response.json();
+    });
+    for (const backupEnabled of [false, true]) {
+      const label = backupEnabled ? 'backup-enabled' : 'backup-off';
+      if ((backupEnabled || initial?.features?.blue_whale !== false) && !await setFlag(label, backupEnabled)) break;
+      await runIsolatedStep(label, trackResource => capture({ ...params, backupEnabled, trackResource }),
+        captures, failures, budgets, budgets.stepTimeouts['settings-data-support-backup-single']);
+    }
+  } catch (error) {
+    failures.push(`[backup-read] ${error?.message || String(error)}`);
+  } finally {
+    await setFlag('backup-restore-flag', false);
   }
 
   return { captures, failures };
@@ -758,5 +740,6 @@ module.exports = {
   captureSettingsDataSupportBackupStates,
   captureSettingsLiveCameraStates,
   createIsolatedLiveFixture,
+  liveFixtureFailure,
   ensureSectionExpanded
 };

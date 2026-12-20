@@ -262,6 +262,9 @@ function finalizeUiReviewRun({
   if (inspection.report && Array.isArray(inspection.report.results)) {
     const { passedCount, failedCount, totalCount } = inspection.validation;
     logger.log(`UI_REVIEW_SUMMARY passed=${passedCount} failed=${failedCount} total=${totalCount}`);
+    if (failedCount === 0 && inspection.report.outcome === 'failed') {
+      logger.error('The capture pairs passed, but the overall UI review failed. Check report.json for run-level failures.');
+    }
     if (failedCount > 0) {
       logger.error('Targeted UI review recorded failures (other requested target × viewport results were preserved):');
       for (const entry of inspection.report.results) {

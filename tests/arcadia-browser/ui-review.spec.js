@@ -14,16 +14,18 @@ const {
   captureSettingsDataSupportBackupStates,
   captureSettingsLiveCameraStates,
   createIsolatedLiveFixture,
+  liveFixtureFailure,
   ensureSectionExpanded
 } = require('./ui-review-live-captures');
 const {
   DEFAULT_CAPTURE_BUDGETS,
   closeSafely,
+  closeReviewContexts,
   computeAggregateTestTimeoutMs,
   configurePageTimeouts,
   installShellReadinessListeners,
   navigateAndWaitForShellReady,
-  runBoundedCaptureStep,
+  runIsolatedStep,
   waitForFunctionBounded,
   waitForShellReady,
   waitForStableFrames
@@ -276,7 +278,7 @@ async function capturePrimaryTarget({
   try {
     if (target.protected) {
       reviewPage = await demoContext.newPage();
-      if (typeof trackResource === 'function') trackResource(reviewPage);
+      trackResource(reviewPage);
       configurePageTimeouts(reviewPage, budgets);
       await reviewPage.setViewportSize(viewport);
     } else {
@@ -286,9 +288,9 @@ async function capturePrimaryTarget({
         timezoneId: 'America/Los_Angeles',
         viewport
       });
-      if (typeof trackResource === 'function') trackResource(loginContext);
+      trackResource(loginContext);
       reviewPage = await loginContext.newPage();
-      if (typeof trackResource === 'function') trackResource(reviewPage);
+      // The isolated login context owns this page and closes it with the context.
       configurePageTimeouts(reviewPage, budgets);
     }
 
@@ -322,37 +324,8 @@ async function capturePrimaryTarget({
       },
       failures
     };
-  } finally {
-    if (loginContext) await closeSafely(loginContext);
-    else if (reviewPage) await closeSafely(reviewPage);
-  }
-}
-
-async function runIsolatedStep(label, fn, captures, failures, budgets = DEFAULT_CAPTURE_BUDGETS) {
-  const trackedResources = new Set();
-  const trackResource = resource => {
-    if (resource) trackedResources.add(resource);
-  };
-  const timeoutMs = budgets.stepTimeouts?.[label] || DEFAULT_CAPTURE_BUDGETS.stepTimeouts.primary;
-
-  try {
-    const result = await runBoundedCaptureStep({
-      label,
-      timeoutMs,
-      run: () => fn(trackResource),
-      onTimeout: async () => {
-        await Promise.all([...trackedResources].map(resource => closeSafely(resource)));
-      }
-    });
-    if (result?.capture) captures.push(result.capture);
-    if (Array.isArray(result?.captures)) captures.push(...result.captures);
-    if (Array.isArray(result?.failures)) {
-      for (const failure of result.failures) {
-        failures.push(`[${label}] ${failure}`);
-      }
-    }
   } catch (error) {
-    failures.push(`[${label}] ${error && error.message ? error.message : String(error)}`);
+    return { failures: [...failures, error?.message || String(error)] };
   }
 }
 
@@ -375,8 +348,9 @@ async function executeSinglePair({ browser, demoContext, liveContext, liveSetupE
 
   // A secondary hardware fixture failure must not erase unrelated page results or prevent
   // the primary Demo capture for this pair.
-  if (liveSetupError && LIVE_CAPTURE_TARGETS.has(targetId)) {
-    failures.push(liveSetupError);
+  const fixtureFailure = liveSetupError || liveFixtureFailure(liveContext);
+  if (fixtureFailure && LIVE_CAPTURE_TARGETS.has(targetId)) {
+    failures.push(fixtureFailure);
     return { captures, failures };
   }
 
@@ -404,7 +378,9 @@ async function executeSinglePair({ browser, demoContext, liveContext, liveSetupE
     await runIsolatedStep('settings-live-camera', trackResource => captureSettingsLiveCameraStates({ ...sharedLiveArgs, trackResource }), captures, failures, budgets);
   }
   if (targetId === 'settings/data-support') {
-    await runIsolatedStep('settings-data-support-backup', trackResource => captureSettingsDataSupportBackupStates({ ...sharedLiveArgs, trackResource }), captures, failures, budgets);
+    const backup = await captureSettingsDataSupportBackupStates(sharedLiveArgs);
+    captures.push(...backup.captures);
+    failures.push(...backup.failures);
   }
 
   return { captures, failures };
@@ -489,9 +465,9 @@ test('targeted authenticated UI review captures only resolved surfaces', async (
   } catch (error) {
     planResult = buildSetupFailureResults(options, error && error.message ? error.message : String(error));
   } finally {
-    await Promise.all([closeSafely(liveContext), closeSafely(demoContext)]);
-
-    const finalPlan = planResult || buildSetupFailureResults(options, 'Targeted UI review exited without completing.');
+    planResult ||= buildSetupFailureResults(options, 'Targeted UI review exited without completing.');
+    await closeReviewContexts(planResult, [liveContext, demoContext], budgets.stepSettleTimeoutMs);
+    const finalPlan = planResult;
     const reportPath = writeReport({
       schema_version: 1,
       run_id: process.env.UI_REVIEW_RUN_ID || null,

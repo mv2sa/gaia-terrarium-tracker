@@ -467,6 +467,19 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   references and the comparison tolerances are unchanged. With snapshot updates disabled,
   `npm run test:arcadia:visual` passed both viewports and all six comparisons.
 
+### W2 · Browser capture review · 2026-12-20
+
+[PR #96](https://github.com/mv2sa/gaia-terrarium-tracker/pull/96) merged at `2a8b6a2` after all
+44 checks passed. The first capture run on that base paired different Node and SQLite builds.
+Timeline failed on both viewports, the command exited nonzero, and the other 20 pairs retained
+42 images. With matching dependencies, all 22 pairs passed and produced 44 distinct images.
+
+The [first review of #97](https://github.com/mv2sa/gaia-terrarium-tracker/pull/97#issuecomment-7882848850)
+found that cleanup alone could stall without failing the run and a delayed Backup change could
+outlive the step that started it. Tests now cover cleanup after successful capture, delayed flag
+requests, separate restoration time, full setup time, Windows paths and damaged PNG data. All
+feature changes in these tests use a disposable server or a simulated request.
+
 ### W2 · Report review · 2026-12-20
 
 The [first review of #96](https://github.com/mv2sa/gaia-terrarium-tracker/pull/96#issuecomment-7881413632)

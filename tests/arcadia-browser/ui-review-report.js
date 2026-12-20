@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { crc32, inflateSync } = require('node:zlib');
 const PNG_HEADER = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 const PNG_END = Buffer.from('0000000049454e44ae426082', 'hex');
 
@@ -37,23 +38,55 @@ function primaryScreenshotName(targetId, viewportName) {
   return `${String(targetId).replaceAll('/', '--')}-${viewportName}.png`;
 }
 
-function screenshotFilePath(evidenceRoot, screenshotRef) {
+function screenshotName(screenshotRef) {
   const raw = String(screenshotRef || '').replaceAll('\\', '/');
   const fileName = path.posix.basename(raw);
   if (raw !== fileName && raw !== `tests/.tmp/ui-review/evidence/${fileName}`) return null;
   if (!/^[a-z0-9-]+\.png$/.test(fileName)) return null;
-  return path.join(evidenceRoot, fileName);
+  return fileName;
+}
+
+// Chromium emits non-interlaced, 8-bit screenshots. Check the complete image
+// stream, including scanline boundaries, before publishing a success.
+function validScreenshotPng(bytes) {
+  if (!bytes.subarray(0, 16).equals(PNG_HEADER) || !bytes.subarray(-12).equals(PNG_END)) return false;
+  const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
+  const channels = [1, 0, 3, 0, 2, 0, 4][bytes[25]];
+  if (!width || !height || !channels || bytes[24] !== 8 || bytes[26] || bytes[27] || bytes[28]) return false;
+  const stride = 1 + width * channels, size = stride * height;
+  if (size > 128 * 1024 * 1024) return false;
+  const data = [];
+  let offset = 8, ended = false;
+  while (offset < bytes.length - 12) {
+    const end = offset + 8 + bytes.readUInt32BE(offset);
+    if (end + 4 > bytes.length - 12 || crc32(bytes.subarray(offset + 4, end)) !== bytes.readUInt32BE(end)) return false;
+    const type = bytes.toString('latin1', offset + 4, offset + 8);
+    if (type === 'IDAT') {
+      if (ended) return false;
+      data.push(bytes.subarray(offset + 8, end));
+    } else if (offset !== 8) {
+      if (!/^[a-z][A-Za-z]{3}$/.test(type)) return false;
+      if (data.length) ended = true;
+    }
+    offset = end + 4;
+  }
+  if (offset !== bytes.length - 12 || !data.length) return false;
+  const compressed = Buffer.concat(data);
+  const { buffer, engine } = inflateSync(compressed, { maxOutputLength: size, info: true });
+  if (buffer.length !== size || engine.bytesWritten !== compressed.length) return false;
+  for (let row = 0; row < size; row += stride) if (buffer[row] > 4) return false;
+  return true;
 }
 
 function hasFreshScreenshot(evidenceRoot, screenshotRef, { fsImpl = fs } = {}) {
   if (!evidenceRoot) return false;
-  const fullPath = screenshotFilePath(evidenceRoot, screenshotRef);
-  if (!fullPath) return false;
+  const name = screenshotName(screenshotRef);
+  if (!name) return false;
+  const fullPath = path.join(evidenceRoot, name);
   try {
     const stat = fsImpl.lstatSync(fullPath);
-    if (!stat.isFile() || stat.size < 57) return false;
-    const bytes = fsImpl.readFileSync(fullPath);
-    return bytes.subarray(0, PNG_HEADER.length).equals(PNG_HEADER) && bytes.subarray(-PNG_END.length).equals(PNG_END);
+    if (!stat.isFile() || stat.size < 57 || stat.size > 64 * 1024 * 1024) return false;
+    return validScreenshotPng(fsImpl.readFileSync(fullPath));
   } catch (_error) {
     return false;
   }
@@ -70,7 +103,7 @@ function verifyCapturesOnDisk(captures, evidenceRoot, { fsImpl = fs } = {}) {
     if (hasFreshScreenshot(evidenceRoot, capture.screenshot, { fsImpl })) {
       validCaptures.push(capture);
     } else {
-      missingErrors.push(`Fresh screenshot missing or empty on disk: ${path.posix.basename(String(capture.screenshot))}`);
+      missingErrors.push(`Fresh screenshot missing or empty, or invalid on disk: ${screenshotName(capture.screenshot) || 'invalid reference'}`);
     }
   }
   return { validCaptures, missingErrors };
@@ -115,7 +148,7 @@ async function executeTargetViewportPlan({
       const hasPrimary = validCaptures.some(capture =>
         capture.target === targetId &&
         capture.viewport === viewportName &&
-        path.posix.basename(String(capture.screenshot || '')) === expectedPrimary
+        screenshotName(capture.screenshot) === expectedPrimary
       );
       if (!hasPrimary && pairFailures.length === 0) {
         pairFailures.push(redact(`Missing fresh primary screenshot for ${targetId} (${viewportName}).`));
@@ -219,7 +252,7 @@ function validateUiReviewReport(report, {
           errors.push(`Passed entry for ${targetId} (${viewportName}) still records failures.`);
         }
         const primaryCapture = captures.find(capture =>
-          capture && path.posix.basename(String(capture.screenshot || '')) === expectedPrimary
+          capture && screenshotName(capture.screenshot) === expectedPrimary
         );
         if (!primaryCapture) {
           errors.push(`Passed entry for ${targetId} (${viewportName}) lacks its fresh primary screenshot (${expectedPrimary}).`);

@@ -16,7 +16,6 @@ const DEFAULT_CAPTURE_BUDGETS = Object.freeze({
     'overview-live': 30_000,
     'overview-monitor': 30_000,
     'settings-live-camera': 45_000,
-    'settings-data-support-backup': 45_000,
     'settings-data-support-backup-single': 20_000
   })
 });
@@ -30,13 +29,18 @@ function pairStepBudgetMs(targetId, budgets = DEFAULT_CAPTURE_BUDGETS) {
   } else if (targetId === 'settings/setup-hardware') {
     total += steps['settings-live-camera'] || DEFAULT_CAPTURE_BUDGETS.stepTimeouts['settings-live-camera'];
   } else if (targetId === 'settings/data-support') {
-    total += steps['settings-data-support-backup'] || DEFAULT_CAPTURE_BUDGETS.stepTimeouts['settings-data-support-backup'];
+    // Two pages, one flag read, optional reset, enable and final restoration.
+    total += 2 * steps['settings-data-support-backup-single'] + 4 * budgets.apiRequestTimeoutMs;
   }
-  return total;
+  // At most three page steps and four feature operations, including their
+  // independent timeout cleanup windows for Data & Support.
+  return total + 7 * budgets.stepSettleTimeoutMs;
 }
 
 function computeAggregateTestTimeoutMs(targetIds = [], viewports = [], budgets = DEFAULT_CAPTURE_BUDGETS) {
-  const fixtureOverheadMs = 30_000;
+  // Owner status/setup (2), Demo login/reset/status (3), and the live fixture
+  // including both registry checks and the final Demo cross-check (6).
+  const fixtureOverheadMs = 30_000 + 11 * budgets.apiRequestTimeoutMs;
   const perPairOverheadMs = 5_000;
   const viewportCount = Math.max(1, Array.isArray(viewports) ? viewports.length : 1);
   let totalMs = fixtureOverheadMs;
@@ -57,10 +61,18 @@ function configurePageTimeouts(page, budgets = DEFAULT_CAPTURE_BUDGETS) {
 }
 
 async function closeSafely(resource, timeoutMs = DEFAULT_CAPTURE_BUDGETS.stepSettleTimeoutMs) {
-  if (!resource || typeof resource.close !== 'function') return;
+  if (!resource || typeof resource.close !== 'function') return null;
   // A wedged browser can leave close pending even after the page deadline.
   // Observe eventual rejections but do not hold the partial report hostage.
-  await awaitSettledBounded(Promise.resolve().then(() => resource.close()), timeoutMs);
+  return awaitSettledBounded(Promise.resolve().then(() => resource.close()), timeoutMs);
+}
+
+async function closeReviewContexts(plan, contexts, timeoutMs) {
+  const outcomes = await Promise.all(contexts.map(resource => closeSafely(resource, timeoutMs)));
+  for (const issue of outcomes.filter(Boolean)) {
+    plan.outcome = 'failed';
+    plan.failures.push(`Browser context cleanup ${issue}.`);
+  }
 }
 
 async function installShellReadinessListeners(page, { readyEvent, failedEvent }) {
@@ -135,11 +147,10 @@ async function waitForShellReady(page, { timeoutMs = DEFAULT_CAPTURE_BUDGETS.she
 async function awaitSettledBounded(promise, timeoutMs) {
   let timer = null;
   try {
-    await Promise.race([
-      promise.then(() => {}, () => {}),
+    return await Promise.race([
+      promise.then(() => null, () => 'failed'),
       new Promise(resolve => {
-        timer = setTimeout(resolve, Math.max(0, timeoutMs));
-        if (typeof timer.unref === 'function') timer.unref();
+        timer = setTimeout(() => resolve('timed out'), Math.max(0, timeoutMs));
       })
     ]);
   } finally {
@@ -213,7 +224,6 @@ async function runBoundedCaptureStep({
       timedOut = true;
       reject(new Error(`Capture step "${label}" exceeded its ${timeoutMs}ms deadline.`));
     }, timeoutMs);
-    if (typeof timer.unref === 'function') timer.unref();
   });
 
   try {
@@ -229,6 +239,37 @@ async function runBoundedCaptureStep({
   }
 }
 
+// One owner closes each step's pages on every exit. Store completed captures
+// before cleanup, so a wedged close changes the verdict without losing them.
+async function runIsolatedStep(label, fn, captures, failures, budgets = DEFAULT_CAPTURE_BUDGETS, timeoutMs = budgets.stepTimeouts[label]) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error(`Missing deadline for ${label}.`);
+  const resources = new Set();
+  let closing;
+  const release = () => {
+    closing ??= Promise.all([...resources].map(resource => closeSafely(resource, budgets.stepSettleTimeoutMs)));
+    return closing;
+  };
+  const track = resource => {
+    if (closing) {
+      void closeSafely(resource, budgets.stepSettleTimeoutMs);
+      throw new Error('Capture step expired before resource creation.');
+    }
+    resources.add(resource);
+  };
+  try {
+    const result = await runBoundedCaptureStep({
+      label, timeoutMs, run: () => fn(track), onTimeout: release, settleTimeoutMs: budgets.stepSettleTimeoutMs
+    });
+    if (result?.capture) captures.push(result.capture);
+    if (result?.captures) captures.push(...result.captures);
+    for (const failure of result?.failures || []) failures.push(`[${label}] ${failure}`);
+  } catch (error) {
+    failures.push(`[${label}] ${error?.message || String(error)}`);
+  } finally {
+    for (const issue of (await release()).filter(Boolean)) failures.push(`[${label}] Browser cleanup ${issue}.`);
+  }
+}
+
 async function waitForStableFrames(page, { timeoutMs = DEFAULT_CAPTURE_BUDGETS.waitReadyTimeoutMs } = {}) {
   await page.mouse.move(0, 0);
   await runBoundedCaptureStep({
@@ -241,12 +282,14 @@ async function waitForStableFrames(page, { timeoutMs = DEFAULT_CAPTURE_BUDGETS.w
 module.exports = {
   DEFAULT_CAPTURE_BUDGETS,
   closeSafely,
+  closeReviewContexts,
   computeAggregateTestTimeoutMs,
   configurePageTimeouts,
   installShellReadinessListeners,
   navigateAndWaitForShellReady,
   pairStepBudgetMs,
   runBoundedCaptureStep,
+  runIsolatedStep,
   settleOutstandingWait,
   waitForFunctionBounded,
   waitForShellReady,

@@ -87,12 +87,17 @@ is off. Reports waits for the report form and fleet review to settle without gen
 An explicit shell failure ends that capture immediately. Navigation, readiness, chart rendering,
 live frames, screenshots and cleanup have independent deadlines. A stalled capture or browser
 close must leave enough time to check the remaining targets and publish a partial report with a
-failing exit status.
+failing exit status. Each page closes after recording its completed captures. A close rejection or
+timeout fails that step. A final browser context cleanup failure fails the run even if all pairs
+passed. The overall deadline includes all eleven possible setup requests and separate cleanup time.
 
 The primary protected captures use the authenticated Arcadia Demo session. A separate Owner session
 on the disposable server exercises non-Demo live camera, monitor and Data & Support variants. Both
 registries must agree with their session scope. Backup is captured off and enabled, then switched
-off again. Only the additional hardware scenarios simulate camera, sensor and monitor responses.
+off again. Each flag request, page capture and final restoration has its own deadline. The next
+viewport waits for the restoration attempt. If a flag write is unconfirmed, later captures that
+need that non-Demo fixture report a failure instead of reusing it. Demo and login captures continue.
+Only the additional hardware scenarios simulate camera, sensor and monitor responses.
 Authentication, Demo selection, registry, feature control, backup and Reports use the isolated app's
 real endpoints. External browser requests are blocked.
 
@@ -108,7 +113,9 @@ previous evidence was retained.
 `results` has one entry per requested target and viewport, with a status, captures and failures.
 One failed pair does not stop the others. A complete report with a failed pair preserves the
 successful images but exits nonzero. The CLI checks the run ID and verifies each successful pair's
-primary PNG and referenced images in the current run directory. Missing, duplicate, invalid or
+primary PNG and referenced images in the current run directory. Windows and POSIX paths use the
+same filename check. The harness checks the screenshot's chunk lengths and checksums, inflates
+the image data and verifies scanline lengths and filters. Missing, duplicate, invalid or
 wrong-run results fail without replacing the last valid evidence set.
 
 After successful evidence publication, the CLI removes that run's `tests/.tmp/ui-review-runs/<run-id>/`

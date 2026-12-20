@@ -17,7 +17,7 @@ const {
   configurePageTimeouts,
   installShellReadinessListeners,
   navigateAndWaitForShellReady,
-  runBoundedCaptureStep,
+  runIsolatedStep,
   settleOutstandingWait,
   waitForFunctionBounded,
   waitForShellReady,
@@ -147,61 +147,33 @@ async function runSyntheticCaptureStep({
   budgets,
   extraWait
 }) {
-  const trackedPages = new Set();
   const captures = [];
   const failures = [];
-
-  try {
-    const result = await runBoundedCaptureStep({
-      label: 'primary',
-      timeoutMs: budgets.stepTimeoutMs,
-      run: async () => {
-        const page = await context.newPage();
-        trackedPages.add(page);
-        try {
-          configurePageTimeouts(page, budgets);
-          await page.setViewportSize({ width: 1280, height: 800 });
-          await installShellReadinessListeners(page, {
-            readyEvent: READY_EVENT,
-            failedEvent: FAILED_EVENT
-          });
-          await navigateAndWaitForShellReady(page, url, {
-            navigationTimeoutMs: budgets.navigationTimeoutMs,
-            shellReadyTimeoutMs: budgets.shellReadyTimeoutMs,
-            rejectLoginRedirect: true
-          });
-          if (typeof extraWait === 'function') {
-            await extraWait(page);
-          }
-          await waitForStableFrames(page, { timeoutMs: budgets.waitReadyTimeoutMs });
-          const screenshotName = primaryScreenshotName(targetId, viewportName);
-          await page.screenshot({
-            path: path.join(evidenceRoot, screenshotName),
-            animations: 'disabled',
-            caret: 'hide',
-            timeout: budgets.screenshotTimeoutMs
-          });
-          return {
-            capture: {
-              target: targetId,
-              viewport: viewportName,
-              route: url,
-              screenshot: `tests/.tmp/ui-review/evidence/${screenshotName}`
-            }
-          };
-        } finally {
-          await closeSafely(page);
-        }
-      },
-      onTimeout: async () => {
-        for (const page of trackedPages) await closeSafely(page);
-      }
+  await runIsolatedStep('primary', async track => {
+    const page = await context.newPage();
+    track(page);
+    configurePageTimeouts(page, budgets);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await installShellReadinessListeners(page, { readyEvent: READY_EVENT, failedEvent: FAILED_EVENT });
+    await navigateAndWaitForShellReady(page, url, {
+      navigationTimeoutMs: budgets.navigationTimeoutMs,
+      shellReadyTimeoutMs: budgets.shellReadyTimeoutMs,
+      rejectLoginRedirect: true
     });
-    if (result?.capture) captures.push(result.capture);
-  } catch (error) {
-    failures.push(`[primary] ${error && error.message ? error.message : String(error)}`);
-  }
-
+    if (extraWait) await extraWait(page);
+    await waitForStableFrames(page, { timeoutMs: budgets.waitReadyTimeoutMs });
+    const screenshotName = primaryScreenshotName(targetId, viewportName);
+    await page.screenshot({
+      path: path.join(evidenceRoot, screenshotName),
+      animations: 'disabled',
+      caret: 'hide',
+      timeout: budgets.screenshotTimeoutMs
+    });
+    return { capture: {
+      target: targetId, viewport: viewportName, route: url,
+      screenshot: `tests/.tmp/ui-review/evidence/${screenshotName}`
+    } };
+  }, captures, failures, budgets, budgets.stepTimeoutMs);
   return { captures, failures };
 }
 

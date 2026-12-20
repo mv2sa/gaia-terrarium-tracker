@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { crc32 } = require('node:zlib');
 const {
   TARGET_DEFINITIONS,
   TARGET_IDS,
@@ -28,12 +29,14 @@ const {
 const {
   DEFAULT_CAPTURE_BUDGETS,
   closeSafely,
+  closeReviewContexts,
   computeAggregateTestTimeoutMs,
   configurePageTimeouts,
   installShellReadinessListeners,
   navigateAndWaitForShellReady,
   pairStepBudgetMs,
   runBoundedCaptureStep,
+  runIsolatedStep,
   settleOutstandingWait,
   waitForFunctionBounded,
   waitForShellReady
@@ -217,6 +220,32 @@ test('executeTargetViewportPlan preserves all other requested target × viewport
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
+});
+
+test('Windows references pass both checks, but corrupt image data cannot replace good evidence', async () => {
+  const root = makeScratchDir('ui-review-png');
+  try {
+    const runRoot = path.join(root, 'current'), evidenceRoot = path.join(runRoot, 'evidence');
+    const stableEvidenceRoot = path.join(root, 'stable');
+    const file = writeFakePng(evidenceRoot, 'reports-desktop.png');
+    const old = writeFakePng(stableEvidenceRoot, 'old.png');
+    const options = { targetIds: ['reports'], viewports: ['desktop'], evidenceRoot };
+    const shot = { target: 'reports', viewport: 'desktop', screenshot: 'tests\\.tmp\\ui-review\\evidence\\reports-desktop.png' };
+    const plan = await executeTargetViewportPlan({ ...options, runPair: async () => ({ captures: [shot] }) });
+    expect(plan.outcome).toBe('passed');
+    expect(validateUiReviewReport(plan, options).ok).toBe(true);
+    fs.writeFileSync(path.join(evidenceRoot, 'report.json'), JSON.stringify({ ...plan, run_id: 'current' }));
+    const broken = Buffer.from(TINY_PNG);
+    broken[41] ^= 1;
+    const updatedCrc = Buffer.from(broken);
+    updatedCrc.writeUInt32BE(crc32(updatedCrc.subarray(37, 52)), 52);
+    for (const bytes of [Buffer.concat([TINY_PNG.subarray(0, 43), TINY_PNG.subarray(44)]), broken, updatedCrc]) {
+      fs.writeFileSync(file, bytes);
+      expect(hasFreshScreenshot(evidenceRoot, shot.screenshot)).toBe(false);
+      expect(finalizeUiReviewRun({ ...options, runRoot, stableEvidenceRoot, childStatus: 0, logger: silentLogger() })).toBe(1);
+      expect(fs.readFileSync(old)).toEqual(TINY_PNG);
+    }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('a wrong viewport, a truncated PNG and an older report cannot stand in for fresh evidence', () => {
@@ -504,6 +533,12 @@ test('CLI run() enforces end-to-end target resolution, clean pass workspace remo
 });
 
 test('capture step and wait budgets stay strictly below the aggregate test timeout for all targets', () => {
+  const budgets = DEFAULT_CAPTURE_BUDGETS;
+  const pages = ['overview', 'reports', 'settings/data-support'];
+  const backup = 2 * budgets.stepTimeouts['settings-data-support-backup-single'] + 4 * budgets.apiRequestTimeoutMs;
+  expect(pairStepBudgetMs('settings/data-support')).toBeGreaterThanOrEqual(budgets.stepTimeouts.primary + backup);
+  expect(computeAggregateTestTimeoutMs(pages, ['desktop'])).toBeGreaterThanOrEqual(
+    11 * budgets.apiRequestTimeoutMs + 30000 + pages.reduce((sum, id) => sum + pairStepBudgetMs(id), 0));
   for (const targetId of TARGET_IDS) {
     const pairBudget = pairStepBudgetMs(targetId, DEFAULT_CAPTURE_BUDGETS);
     const singleAggregate = computeAggregateTestTimeoutMs([targetId], ['desktop'], DEFAULT_CAPTURE_BUDGETS);
@@ -619,6 +654,35 @@ test('navigateAndWaitForShellReady and settleOutstandingWait settle cleanly on n
   } finally {
     process.off('unhandledRejection', onUnhandled);
   }
+});
+
+test.each(['timeout', 'reject'])('cleanup alone fails the report and keeps successful captures: %s', async mode => {
+  const runRoot = makeScratchDir('ui-review-close'), evidenceRoot = path.join(runRoot, 'evidence');
+  try {
+    const close = mode === 'timeout' ? () => new Promise(() => {}) : () => { throw new Error('private detail'); };
+    const options = { targetIds: ['overview', 'reports'], viewports: ['desktop'], evidenceRoot };
+    const plan = await executeTargetViewportPlan({ ...options, runPair: async ({ targetId, viewportName }) => {
+      const captures = [], failures = [], screenshot = primaryScreenshotName(targetId, viewportName);
+      await runIsolatedStep('primary', async track => {
+        track({ close: targetId === 'overview' ? close : async () => {} });
+        writeFakePng(evidenceRoot, screenshot);
+        return { capture: { target: targetId, viewport: viewportName, screenshot } };
+      }, captures, failures, { ...DEFAULT_CAPTURE_BUDGETS, stepSettleTimeoutMs: 20 });
+      return { captures, failures };
+    } });
+    expect(plan.results.map(r => r.status)).toEqual(['failed', 'passed']);
+    expect(plan.captures).toHaveLength(2);
+    expect(plan.failures[0]).toMatch(/cleanup/);
+    const final = { ...plan, outcome: 'passed', failures: [], failureMessage: null, results: plan.results.slice(1) };
+    await closeReviewContexts(final, [{ close }, null], 20);
+    expect(final.outcome).toBe('failed'); expect(final.failures[0]).toMatch(/cleanup/);
+    expect(JSON.stringify(final)).not.toContain('private detail');
+    fs.writeFileSync(path.join(evidenceRoot, 'report.json'), JSON.stringify({ ...final, run_id: path.basename(runRoot) }));
+    const stableEvidenceRoot = path.join(runRoot, 'published'), logger = silentLogger();
+    expect(finalizeUiReviewRun({ ...options, targetIds: ['reports'], runRoot, stableEvidenceRoot, childStatus: 0, logger })).toBe(1);
+    expect(logger.errors).toContainEqual(expect.stringContaining('overall UI review failed'));
+    expect(fs.readFileSync(path.join(stableEvidenceRoot, 'reports-desktop.png'))).toEqual(TINY_PNG);
+  } finally { fs.rmSync(runRoot, { recursive: true, force: true }); }
 });
 
 test('capture and cleanup can both stall without losing later captures or the nonzero report', async () => {
