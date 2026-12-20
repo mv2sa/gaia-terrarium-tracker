@@ -15,7 +15,7 @@ async function fixture(page, selected = 'treebark') {
     requests.push({ path: url.pathname, method: route.request().method() });
     const json = value => route.fulfill({ contentType: 'application/json', body: JSON.stringify(value) });
     const enclosures = themes.map(theme => ({ id: `example-${theme}`, name: `Example ${theme}`, theme, icon: '🌿', has_camera: true, has_sensors: true }));
-    if (url.pathname === '/api/auth/status') return json({ enabled: false, role: 'owner' });
+    if (url.pathname === '/api/auth/status') return json({ enabled: false, configured: false, authenticated: false, user: null });
     if (url.pathname === '/api/terrariums') return json({ default_terrarium: `example-${selected}`, terrariums: enclosures });
     if (url.pathname === '/api/config') {
       if (route.request().method() === 'POST') overviewSensor = route.request().postDataJSON().overviewSensor || overviewSensor;

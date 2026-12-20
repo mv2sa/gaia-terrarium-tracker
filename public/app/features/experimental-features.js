@@ -382,10 +382,13 @@ export function syncExperimentalIdentity(ctx) {
 
 export function initializeExperimentalFeatures(ctx, { signal } = {}) {
   if (signal?.aborted || state(ctx)?.bound) return;
+  // The legacy display fallback after a failed boot read is not an account.
+  // Comparing it to a second read could retire the registry while it is loading.
+  const missingAccount = ctx.state.authStatusAvailable === false;
   const s = ctx.state[EXPERIMENTAL_STATE_KEY] = {
     bound: true, request: null, features: UNKNOWN, errors: {}, identity: experimentalIdentityKey(ctx), identityGeneration: 0,
     authorityVerified: false, suspended: false, workspaceGeneration: ctx.state.demoWorkspaceGeneration,
-    demoActive: Boolean(ctx.state.demoModeActive), recordCheckRequired: doc(ctx)?.visibilityState === 'hidden'
+    demoActive: Boolean(ctx.state.demoModeActive), recordCheckRequired: missingAccount || doc(ctx)?.visibilityState === 'hidden'
   };
   const options = signal ? { signal } : undefined;
   for (const [feature, row] of Object.entries(ROWS)) {
@@ -425,6 +428,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
     render(ctx);
   }, options);
   ctx.deps?.window?.addEventListener('pageshow', event => {
+    if (!event.persisted && missingAccount) return;
     if (!s.suspended) { refresh(); return; }
     if (!event.persisted) return;
     s.suspended = false;
@@ -438,6 +442,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
     Object.assign(s, { bound: false, request: null, features: UNKNOWN, authorityVerified: false });
     render(ctx);
   }, { once: true });
+  if (missingAccount) setReadError(s, AUTHORITY_ERROR);
   render(ctx);
-  return requestDecision(ctx);
+  if (!missingAccount) return requestDecision(ctx);
 }

@@ -72,6 +72,50 @@ describe('experimental production composition seams', () => {
     })).toBe(false);
   });
 
+  it.each(['transport', 'http', 'malformed', 'missing identity', 'local auth disabled'])('keeps the registry and holds writes after a failed boot account read (%s)', async failure => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const app = await loadApp('?tab=tab-reports', { generated: true });
+    const { appState } = await import('../../public/app/app-state.js');
+    const response = data => ({ ok: true, json: async () => data });
+    const registry = Promise.withResolvers();
+    const disabled = failure === 'local auth disabled';
+    let checks = 0;
+    const fetch = lastLoadedFetchMock.mockImplementation(async input => {
+      switch (pathOf(input)) {
+        case '/api/auth/status':
+          if (++checks > 1) return response(disabled ? { enabled: false, authenticated: false, user: null }
+            : { enabled: true, authenticated: true, user: { id: 'another-owner', role: 'owner' } });
+          if (failure === 'transport' || disabled) throw new Error('Status unavailable');
+          if (failure === 'missing identity') return response({ enabled: true, authenticated: true, user: { role: 'keeper' } });
+          return failure === 'http' ? { ok: false, status: 503 } : response({});
+        case '/api/terrariums': return registry.promise;
+        case '/api/experimental-features': return response({ features: { keeper_ai: false, blue_whale: false } });
+        default: return response({});
+      }
+    });
+    const owner = new AbortController();
+    const boot = app.initializeAppShell({ signal: owner.signal });
+    try {
+      await vi.waitFor(() => expect(fetch.mock.calls.some(([input]) => pathOf(input) === '/api/terrariums')).toBe(true));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+      registry.resolve(response({ scope: 'real', default_terrarium: 'garden', terrariums: [{ id: 'garden', name: 'Garden', role: 'animal' }] }));
+      await boot;
+      expect(appState.activeTerrarium).toBe('garden');
+      expect(appState.experimentalFeatures.recordCheckRequired).toBe(true);
+      expect(appState.experimentalFeatures.authorityVerified).toBe(false);
+      expect(appState.experimentalFeatures.scopeChanged).not.toBe(true);
+      expect(checks).toBe(1);
+      const settingsReads = () => fetch.mock.calls.filter(([input]) => pathOf(input) === '/api/experimental-features');
+      expect(settingsReads()).toHaveLength(0);
+      window.dispatchEvent(new Event('focus'));
+      await vi.waitFor(() => expect(appState.experimentalFeatures.request).toBeNull());
+      expect(checks).toBe(2);
+      expect(Boolean(appState.experimentalFeatures.scopeChanged)).toBe(!disabled);
+      expect(appState.experimentalFeatures.recordCheckRequired).toBe(!disabled);
+      expect(settingsReads()).toHaveLength(disabled ? 1 : 0);
+    } finally { owner.abort(); }
+  });
+
   it('keeps native report navigation alive and revalidates the decision after persisted pagehide/pageshow', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await loadApp('?terrarium=gaia', { generated: true });

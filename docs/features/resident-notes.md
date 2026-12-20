@@ -300,6 +300,9 @@ resident-note list, add or edit section, or link form.
   date lookup. Returning checks the account and workspace even during a pending Settings save.
   A reset can change the Demo workspace generation without changing its enclosure ID. A different
   generation, expired workspace or deleted workspace retires the old drafts and retries.
+- If the first account status is unavailable, the display role alone cannot authorize record writes.
+  Keep the enclosure list loading and hold writes until verification. This leaves restored Reports
+  free to confirm read-only mode from their own response.
 - If verification fails, a save attempt offers **Recheck account** or **Keep editing**. The check
   reads only account and workspace status. A match permits a separate deliberate save. Rechecking
   cannot resubmit a note, measurement, unit, weight target or Settings change.

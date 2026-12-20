@@ -54,6 +54,12 @@ function normalizedAuthState(auth = {}) {
   return { enabled: auth.enabled === true, authenticated, role, userId };
 }
 
+function hasAccountStatus(auth) {
+  return typeof auth?.enabled === 'boolean' && typeof auth.authenticated === 'boolean' &&
+    (!auth.authenticated || (auth.enabled && typeof auth.user?.role === 'string' && auth.user.role.trim() !== '' &&
+      typeof auth.user?.id === 'string' && auth.user.id.trim() !== ''));
+}
+
 // Side-effect-free authority probe: transport failures cannot become a local-disabled Owner
 // fallback, and unchanged metadata must not notify subscribers that own active work/grants.
 export async function readAuthState(fetchImpl, { signal } = {}) {
@@ -61,10 +67,7 @@ export async function readAuthState(fetchImpl, { signal } = {}) {
   const response = await fetchImpl('/api/auth/status', { cache: 'no-store', signal });
   if (!response?.ok) throw new Error('Account status unavailable');
   const auth = await response.json();
-  if (signal?.aborted || generation !== requestGeneration || typeof auth?.enabled !== 'boolean'
-    || typeof auth.authenticated !== 'boolean' || (auth.authenticated && (!auth.enabled
-      || typeof auth.user?.role !== 'string' || !auth.user.role.trim()
-      || typeof auth.user?.id !== 'string' || !auth.user.id.trim()))) {
+  if (signal?.aborted || generation !== requestGeneration || !hasAccountStatus(auth)) {
     throw new Error('Account status unverified');
   }
   return normalizedAuthState(auth);
@@ -73,17 +76,20 @@ export async function readAuthState(fetchImpl, { signal } = {}) {
 export async function fetchAuthRole() {
   const generation = ++requestGeneration;
   let next = normalizedAuthState();
+  let statusAvailable = false;
   let restoredMode = 'unknown';
   try {
     const resp = await fetch('/api/auth/status');
     if (resp.ok) restoredMode = resp.headers?.get?.('x-gaia-restored-mode') === 'read-only';
     const auth = resp.ok ? await resp.json() : {};
     next = normalizedAuthState(auth);
+    statusAvailable = hasAccountStatus(auth);
   } catch (_) { restoredMode = 'unknown'; }
   // A slower, older session read cannot replace a newer read (including a loss of access).
   if (generation === requestGeneration) {
     if (restoredMode === 'unknown' && appState.restoredReadOnly === true) restoredMode = true;
     appState.restoredReadOnly = restoredMode;
+    appState.authStatusAvailable = statusAvailable;
     publishAuthState(next);
   }
 }

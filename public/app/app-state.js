@@ -48,6 +48,7 @@ export function createInitialAppState({ now = () => new Date() } = {}) {
     dataProtectionBusy: false,
     retentionWriteBusy: false,
     auth: { role: null },
+    authStatusAvailable: null,
     pendingSettingsWrites: new Map(),
     modalLocks: new Set(),
     lockedBodyScrollY: 0,
