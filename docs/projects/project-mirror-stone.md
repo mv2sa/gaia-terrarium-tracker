@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W2: lifecycle, sensor, report and capture fixes integrated locally. The Owner approved the two Arcadia Residents references."
-next: "Verify each Wave 2 change on its merged predecessor before starting Wave 3."
+current: "Waves 1 and 2 merged. Wave 3 covers schedules, destructive actions, Timeline records and Trends."
+next: "Reproduce the 18 Wave 3 findings on the verified base, then integrate and review each change."
 updated: "2026-12-20"
 availability: "partial"
-availability_note: "Wave 1 is verified locally. The original audit and local verification are not deployment evidence."
+availability_note: "35 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -576,6 +576,70 @@ disposable fixtures. Each final PR still requires full validation against its ac
 - Sensors: 57 backend, 205 frontend, 24 synthetic Python and 10 smoke cases passed. These checks used simulated probes only.
 - Reports: 27 backend, 27 frontend and 31 smoke cases passed. The style guide passed 13 tests with 36 comparisons. Provider responses were simulated.
 - Captures: 72 backend cases and three browser tests passed, including a stalled first target and the preservation of later captures.
+
+### W2 · Merged and verified · 2026-12-20
+
+Each of the four PRs passed independent review, public feedback and all 44 full CI commands.
+Each merge has the tested tree and the preceding merge as its sole parent. The four changes
+cover 12 findings, bringing the total to 35 of 88. No hardware, live provider or deployment
+verification was performed.
+
+| Change | Findings | Merge | Full CI run |
+| --- | --- | --- | --- |
+| [Residents #94](https://github.com/mv2sa/gaia-terrarium-tracker/pull/94) | MS-36, 84 | `bac0827` | `51bc17f2-b645-49c9-8831-a3219baa45e8` |
+| [Sensors #95](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95) | MS-43–46, 49 | `e2aab0f` | `abe0fff1-2f1a-411b-9249-7374b5a042c6` |
+| [Reports #96](https://github.com/mv2sa/gaia-terrarium-tracker/pull/96) | MS-67–70 | `2a8b6a2` | `0e5cbb07-9ab2-4f54-980b-7578048ec486` |
+| [Browser captures #97](https://github.com/mv2sa/gaia-terrarium-tracker/pull/97) | MS-27 | `d8f06e7` | `8a4c9bae-cdf5-4731-b348-e589b8d7f931` |
+
+The final capture run `96b94bdc-3269-4a94-98cd-e6d15d1a62b7` passed all 22 page and viewport
+combinations with 44 distinct PNGs. It covered Backup off and enabled on both viewports. The final
+full gate passed 28,918 backend tests, 5,409 frontend tests, 1,160 sensor tests, 554 vision tests,
+495 smoke tests and 343 visual comparisons. It reported 36 skipped backend cases and one skipped
+smoke case.
+
+### W3 · Starting checks · 2026-12-20
+
+H, M, N and G started at `d8f06e7b1303caed59473ba141cf939bf950c0b4`. All 56 reserved paths exist,
+with no overlap between writers or with the 334 Blue Whale contract inputs and 34 pins. Check the
+actual changes again at handoff. Preserve the merged Settings revision checks and resident context
+checks across these edits. The hardware work uses simulations and retention work uses synthetic
+previews only.
+
+### W3 · H · Hardware schedules and status · 2026-12-20
+
+- **MS-47.** A half-minute mist at 23:59 displayed equal start and end times. The preview now
+  shows 30 seconds, and an unrelated save preserves the original duration and chart visibility.
+  Legacy import refuses partial plans, including 11 cycles, elapsed durations and zero intensity.
+  Import requires an explicit review. A hidden trigger edit previously appeared in the request
+  after Smart Plug Sync was turned off. The new browser test checks that no request is sent until
+  the rule is visible again. It also checks an unchanged rule alongside a card rename.
+  At 390px the mist table originally required 550px of horizontal scrolling. The editor now
+  reflows the schedule cells and shows their column labels. The test checks the full interval
+  and preview at 390px and at 320px with doubled text.
+- **MS-48.** A baseline switch left the previous enclosure's plug status request active. Keeping
+  the application context intact cancelled that request immediately. The Settings checks passed
+  166 frontend and 11 simulated browser tests before integration. A test holding the plug response
+  then reproduced obsolete **Synced** hours in the isolated feature branch. With the shared context,
+  the changed binding shows **Pending**, a failed check leaves status unverified, and an unaffected
+  sibling keeps its own status. A failed On request distinguishes the previous Off observation from
+  current power. No device was contacted.
+- **TB-38–39.** Applied the [probe help and safety wording](mirror-stone-copy.md#w3--environmental-setup).
+  The style guide now separates the bench-bulb switch from the timer-only heat example. Its existing
+  controls moved into a dedicated module to keep the guide below the file limit. The module stays
+  behind normal Local Auth and is included in the existing isolated visual-test configuration.
+
+The first focused checks passed 322 frontend tests, eight baseline tests and 54 related server and
+delivery checks. The Settings visual run passed 48 comparisons, and the style guide and evidence
+run passed 39. No screenshot references or comparison thresholds changed.
+
+Review reproduced six further cases. A collapsed dimming step blocked import for both main and
+UVB lights after the correction. Moving Start now updates the elapsed End, including across
+midnight, and cannot create a new all-day wall-clock interval in any of the five tables. A sibling
+rename keeps inactive timers, triggers and precedence with Smart Plug Sync on or off. The simulated
+plug checks cover matching IDs across enclosures, replaced rows during confirmation and two failed
+changes before a successful readback. A further ten submitted-patch cases cover elapsed rows
+stored without an explicit timing mode. Six simulated transitions check that a schedule save,
+Stop or cancellation suspends both automatic shutoff and resumption claims until fresh readback.
 
 ## Original audit
 

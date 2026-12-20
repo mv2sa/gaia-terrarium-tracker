@@ -500,36 +500,46 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Leave the other timing tables alone. Fan timing cells reflow before the inputs pinch. */
-.fan-schedule-subsection { container-type: inline-size; }
-.fan-schedule-cell-label { display: none; }
+/* Keep the full interval and preview together, including sub-minute pulses. */
+.schedule-editor { container-type: inline-size; }
+.schedule-cell-label { display: none; }
+.schedule-editor > .schedule-table:has(.input-end[step="any"]) th:nth-child(3) { inline-size: 12rem; }
 @container (max-width: 54rem) {
-  #table-ventilation { display: block; min-width: 0; }
-  #table-ventilation thead {
+  .schedule-editor > .schedule-table { display: block; min-width: 0; }
+  .schedule-editor > .schedule-table thead {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  #table-ventilation tbody { display: grid; gap: var(--space-2); }
-  #table-ventilation tbody tr {
+  .schedule-editor > .schedule-table tbody { display: grid; gap: var(--space-2); }
+  .schedule-editor > .schedule-table tbody tr {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     gap: var(--space-2);
     padding: var(--space-2);
     border: var(--space-hairline) solid var(--card-border);
     border-radius: var(--radius-sm);
   }
-  #table-ventilation td { padding: 0; border: 0; min-width: 0; }
-  #table-ventilation td:nth-child(1),
-  #table-ventilation td:nth-child(4),
-  #table-ventilation td:nth-child(6) { grid-column: 1 / -1; }
-  #table-ventilation td:last-child { align-self: end; }
-  .fan-schedule-cell-label {
+  .schedule-editor > .schedule-table td { padding: 0; border: 0; min-width: 0; }
+  .schedule-editor > .schedule-table td:last-child { align-self: end; }
+  .schedule-cell-label {
     display: block;
     margin-block-end: var(--space-1);
     color: var(--text-secondary);
     font-size: var(--text-xs);
   }
+}
+@container (max-width: 44rem) {
+  .schedule-editor > .schedule-table td:first-child,
+  .schedule-editor > .schedule-table td:has(.input-desc, .schedule-preview) { grid-column: 1 / -1; }
+}
+@container (44rem < width <= 54rem) {
+  .schedule-editor > .schedule-table tbody tr {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .schedule-editor > .schedule-table td:first-child,
+  .schedule-editor:not(.fan-schedule-subsection) > .schedule-table td:has(.schedule-preview) { grid-column: span 2; }
+  .schedule-editor > .schedule-table td:last-child { justify-self: end; }
 }

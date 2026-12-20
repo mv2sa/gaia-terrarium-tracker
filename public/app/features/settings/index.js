@@ -62,13 +62,13 @@ export function init(ctx) {
 
 export function bindSettingsControls(ctx, ports, { signal } = {}) {
   const { setupAccountManagementControls } = requirePorts('Settings', ports, ['setupAccountManagementControls']);
-  const effectiveCtx = ctx ? {
-    ...ctx,
-    deps: {
-      document: typeof document !== 'undefined' ? document : null,
-      ...(ctx.deps || {})
-    }
-  } : { state: appState, deps: { document: typeof document !== 'undefined' ? document : null }, actions: {} };
+  // Baseline saves must reach the Smart Plug controller registered on the
+  // original application context. Only supply a fallback for partial callers.
+  const doc = ctx?.deps?.document || globalThis.document || null;
+  const effectiveCtx = ctx?.deps?.document ? ctx : {
+    ...(ctx || { state: appState, actions: {} }),
+    deps: { document: doc, ...ctx?.deps }
+  };
   init(effectiveCtx);
 
   setupSettingsSubPages();
@@ -79,7 +79,6 @@ export function bindSettingsControls(ctx, ports, { signal } = {}) {
   registerUnloadGuard('settings-unsaved', () => anySettingsFormDirty(), settingsBlockDetails);
 
   const options = signal ? { signal } : undefined;
-  const doc = ctx?.deps?.document || (typeof document !== 'undefined' ? document : null);
 
   const brandingForm = doc?.getElementById('terrarium-branding-form');
   if (brandingForm) {

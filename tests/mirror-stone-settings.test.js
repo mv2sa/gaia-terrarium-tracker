@@ -1058,6 +1058,22 @@ test('a duplicate lighting identity cannot overwrite either source record', asyn
 describe.each(['main_lights', 'uvb_lights'])('legacy paired %s', key => {
   const group = rows => key === 'main_lights' ? rows : { timer: rows };
   const rows = data => data.schedules[key].timer || data.schedules[key];
+  test.each([false, true])('checks collapsed lighting before import on read and unrelated save (cards saved: %s)', async existing => {
+    const data = seed(false);
+    if (existing) data.hardware = [];
+    const expected = existing ? undefined : 'lighting-transitions';
+    const original = [{ action: 'ON', time: '7:00 am' }, { action: '40%', time: '8:00 am' }, { action: 'OFF', time: '7:00 pm' }];
+    data.schedules[key] = group(original);
+    fs.writeFileSync(paths.baselineJsonFile, JSON.stringify(data));
+    const { http } = setup(false);
+    const read = await http.get(url).expect(200);
+    expect(rows(read.body)).toMatchObject([{ start_time: '07:00', end_time: '19:00', max_intensity_pct: 100 }]);
+    const receipt = await http.post(url).set(revision, read.headers['x-baseline-revision']).send({ soil: { leaf_litter: 'Maple' } }).expect(200);
+    const fresh = await http.get(url).expect(200);
+    for (const reply of [read, receipt, fresh]) expect(reply.headers['x-baseline-hardware-import']).toBe(expected);
+    expect(rows(saved())).toEqual(original);
+    expect(saved().hardware).toEqual(data.hardware);
+  });
   test('reordering a complete raw transition set is a no-op, but dropping an unkeyed step is not', async () => {
     const data = seed(false);
     const original = [{ time: '7:00am', action: 'ON' }, { time: '7:00pm', action: 'OFF', extra: 'keep' }];

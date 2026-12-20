@@ -55,10 +55,9 @@ function scheduleEdits(table, rows) {
     if (Object.hasOwn(edits, 'end_time') || Object.hasOwn(edits, 'start_time')) {
       delete result.time;
       result.start_time = row.start_time;
-      // Changing a duration-based start alone keeps the original interval, not its
-      // minute-rounded preview. Editing the end deliberately switches to wall clock.
-      const duration = result.timing_mode === 'duration' || (!result.end_time && (result.duration || result.duration_minutes));
-      if (duration && !Object.hasOwn(edits, 'end_time')) delete result.end_time;
+      // The draft distinguishes a derived end from an explicit edit. The merged
+      // display fields alone cannot identify untagged elapsed intervals.
+      if (row.timing_mode === 'duration') delete result.end_time;
       else {
         delete result.duration;
         delete result.duration_minutes;
@@ -165,6 +164,7 @@ export function baselinePatch({ saved, before }, draft, initialHardware) {
 }
 
 export const revisionHeader = 'X-Baseline-Revision';
+export const hasCollapsedLighting = response => response?.headers?.get?.('X-Baseline-Hardware-Import') === 'lighting-transitions';
 export const unknownSave = 'Save status unknown. Check saved settings.';
 export const conflictingSave = 'Saved settings changed. Review the latest settings before saving your edits.';
 
@@ -247,7 +247,7 @@ export function savedSettings(response, body, { saved, enveloped = Boolean(saved
       if (!data.resident?.id || body.context.resident_id !== data.resident.id) return null;
     } else if (body.outcome !== 'not_applicable' || data.resident !== null || data.primary_resident_id !== null) return null;
   } else if (body.outcome !== undefined || Boolean(data.context_epoch) !== Boolean(saved.context_epoch)) return null;
-  return { data, revision, enveloped };
+  return { data, revision, enveloped, collapsedLighting: hasCollapsedLighting(response) };
 }
 
 export function targetErrorField(path) {

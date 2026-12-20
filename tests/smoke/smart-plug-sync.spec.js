@@ -119,6 +119,7 @@ async function mockHardware(page, initial = {}) {
       }
     } else {
       expect(method).toBe('GET');
+      if (mock.holdStatus) await mock.holdStatus;
       if (mock.failStatus) return route.fulfill({ status: 503, json: { code: 'SMART_PLUG_SYNC_UNAVAILABLE' } });
     }
     return route.fulfill({ json: { available: mock.available, timezone, plugs: mock.plugs, bindings: mock.bindings } });
@@ -175,6 +176,39 @@ const setup = page => page.locator('#smart-plug-sync-section');
 const fans = page => page.locator('#settings-fans-section');
 const fanStatus = page => page.locator('#smart-plug-fan-section [data-plug-status]');
 const experiment = page => page.getByRole('switch', { name: 'Smart Plug Sync', exact: true });
+
+test('Saved hours lose previous verification immediately and a failed check requires fresh status', async ({ page }) => {
+  const { mock, calls } = await mockHardware(page, { enabled: true, plugs: [plug], bindings: [binding] });
+  await page.goto(fansUrl);
+  await expect(fanStatus(page)).toContainText('Synced');
+  const before = calls.length;
+  await fans(page).getByLabel('End', { exact: true }).last().fill('20:00');
+  mock.failStatus = true;
+  const check = Promise.withResolvers();
+  mock.holdStatus = check.promise;
+  try {
+    await page.locator('#btn-save-baseline').click();
+    await expect(fans(page).locator('[data-plug-hours]')).toContainText('17:30–20:00');
+    await expect(fanStatus(page)).toContainText('Pending');
+    await expect(fanStatus(page)).not.toContainText('Synced');
+  } finally { check.resolve(); }
+  await expect(fanStatus(page)).toContainText('Status unverified');
+  expect(calls.slice(before).filter(call => call.method === 'GET' && call.path === API)).toHaveLength(1);
+  mock.failStatus = false;
+  await fans(page).locator('[data-plug-retry]').click();
+  await expect(fanStatus(page)).toContainText('Pending');
+});
+
+test('Returning to Settings after a tab change requires fresh plug status', async ({ page }) => {
+  const { mock } = await mockHardware(page, { enabled: true, plugs: [plug], bindings: [{ ...binding, status: 'pending' }] });
+  await page.goto(fansUrl);
+  await expect(fanStatus(page)).toContainText('Pending');
+  await page.locator('[data-tab="tab-overview"]').click();
+  await expect(page.locator('#tab-settings')).toBeHidden();
+  mock.bindings = [binding];
+  await page.locator('[data-tab="tab-settings"]').click();
+  await expect(fanStatus(page)).toContainText('Synced');
+});
 
 test('Owner registers, explicitly arms one saved timing, edits it, and requests a retained stop', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 });

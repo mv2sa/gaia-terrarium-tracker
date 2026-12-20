@@ -79,6 +79,15 @@ the initiating Owner session is still active and outside Demo Mode.
   editing, or deleting rows) and toggling the experimental visibility setting do not switch a plug.
   Editing a linked target's schedule requires Owner authority; unlinked schedules, environment
   monitoring, and unrelated enclosure settings remain unaffected.
+- A changed schedule shows **Pending** while Gaia checks the saved hours. A failed check leaves
+  status unverified. Card names come from the saved enclosure and card together. A matching card
+  ID in another enclosure cannot supply a local name or enable a local action. During a baseline
+  switch, schedule controls wait for the matching enclosure. Confirmations expire if their card
+  or schedule rows are replaced. Setup retains its separately scoped Stop action.
+- **Last known setting** shows the last reported permanent setting. A pending change or failed readback
+  shows the last verified state separately when available. Treat the current relay state as unknown
+  until a fresh check confirms it. A second failure on another plug leaves the first failure
+  visible. A failed status read affects all plugs. The test-bulb restriction still applies.
 - **Synced** means Gaia last read back all expected ON/OFF plug jobs (two per daily cycle, up to 20
   per plug) and the relay state. It is not a measurement of actual equipment or proof that the bulb
   is working. Overnight cycles span midnight. After a successful save, Gaia updates the jobs and

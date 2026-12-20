@@ -197,6 +197,10 @@ truncate with `text-overflow: ellipsis` rather than clipping mid-word; a focused
 scrolls to the caret, so the full value stays editable. `tests/visual/schedule-row-controls.spec.js`
 guards both behaviors at desktop, mobile, and 320px widths.
 
+On narrow panels, schedule rows show their column labels beside the controls. The start, end and
+chart preview remain in the same row group without horizontal scrolling. A short pulse keeps its
+seconds and its original chart visibility. Changing only its start preserves the elapsed duration.
+
 ### Single-line settings form controls
 
 The same truncation contract applies to ordinary single-line Settings controls — `.form-group`

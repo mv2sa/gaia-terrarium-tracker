@@ -38,8 +38,7 @@ beforeEach(async () => {
     requestContextIsCurrent: request => request.terrarium === appState.activeTerrarium && request.evidenceEpoch === appState.evidenceEpoch,
     apiPathForTerrarium: (path, id) => `${path}${path.includes('?') ? '&' : '?'}terrarium=${id}`
   }, actions: {} };
-  // bindSettingsControls wraps the original context before initializing System;
-  // Overview Reading retains the original. Both share only the application state.
+  // Independent feature contexts can still share the same application state.
   const settingsContext = { ...ctx, deps: { ...ctx.deps } };
   settings.init(settingsContext); system.init(settingsContext); system.setupSystemSettingsControls();
   reading = createOverviewReadingSettings(ctx);

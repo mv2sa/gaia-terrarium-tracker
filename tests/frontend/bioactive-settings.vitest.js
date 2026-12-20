@@ -264,6 +264,26 @@ describe('Settings save contract', () => {
     expect(JSON.parse(mock.mock.calls[0][1].body)).toEqual({ residents: [{ id: 'r', active: true, care_profile_id: '' }] });
   });
 
+  it.each([false, true])('a projected lighting transition cannot be imported, including late feature activation (%s)', async late => {
+    const data = { ...empty, schedules: { main_lights: [{ id: 'lamp', action: 'ON', label: 'Light', start_time: '07:00',
+      end_time: '19:00', timing_mode: 'wall_clock_end', max_intensity_pct: 100 }] } };
+    ctx.state = { activeTerrarium: 'synthetic-a', currentBaseline: data, auth: { enabled: false, role: 'owner' },
+      experimentalFeatures: { features: { hardware_cards: !late } } };
+    initHardwareCards(ctx);
+    const reply = { ...response(data), headers: { get: key => key === 'X-Baseline-Hardware-Import' ? 'lighting-transitions' : revision } };
+    const mock = vi.fn().mockResolvedValue(reply);
+    vi.stubGlobal('fetch', mock);
+    await baseline.loadBaseline();
+    ctx.state.experimentalFeatures.features.hardware_cards = true;
+    syncHardwareCardsSurface(ctx);
+    expect(field('hardware-cards-projection-notice').textContent).toMatch(/Cannot import.*lighting/i);
+    expect(field('btn-add-hardware-card').disabled).toBe(true);
+    expect(document.querySelectorAll('[data-hw-card]')).toHaveLength(0);
+    field('soil-litter').value = 'Maple';
+    await baseline.saveBaseline();
+    expect(JSON.parse(mock.mock.calls.at(-1)[1].body)).toEqual({ soil: { leaf_litter: 'Maple' } });
+  });
+
   it('does not turn a late hardware preview into a saved schedule during an inventory edit', async () => {
     const data = { ...empty, schedules: {
       main_lights: [{ id: 'main-1', label: 'Daylight', start_time: '08:00', end_time: '20:00',
@@ -441,6 +461,60 @@ describe('Settings save contract', () => {
     expect(JSON.parse(mock.mock.calls[0][1].body)).toEqual({ schedules });
     expect(ctx.deps.showToast).toHaveBeenCalledWith(expect.any(String), 'success');
   });
+
+  it.each(['main_lights', 'uvb_lights', 'fogger', 'mist_king', 'ventilation'])('rejects a start moved onto the existing %s end', async group => {
+    const rows = [{ id: 'one', start_time: '08:00', end_time: '08:01', desc: 'Brief', timing_mode: 'wall_clock_end' }];
+    const value = ['uvb_lights', 'ventilation'].includes(group) ? { timer: rows } : rows;
+    const mock = await load({ ...empty, schedules: { [group]: value } });
+    const table = field(`table-${group.replace('_', '-')}`);
+    table.querySelector('.input-start').value = '08:01';
+    await baseline.saveBaseline();
+    expect(mock).not.toHaveBeenCalled();
+    expect(table.querySelector('.input-end').getAttribute('aria-invalid')).toBe('true');
+    expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+  });
+
+  const elapsedCases = ['main_lights', 'uvb_lights', 'fogger', 'mist_king', 'ventilation'].flatMap(group => [
+    [group, { duration_minutes: 0.5 }, '23:59:30'], [group, { duration: '90 seconds' }, '00:00:30']
+  ]);
+  it.each(elapsedCases)('keeps an untagged %s interval %j in the submitted patch after moving Start', async (group, elapsed, end) => {
+    const row = { id: 'one', start_time: '08:00', label: 'Brief', desc: 'Pulse', chart_visible: false, ...elapsed };
+    const schedules = entry => ({ [group]: ['uvb_lights', 'ventilation'].includes(group) ? { timer: [entry] } : [entry] });
+    const mock = await load(envelope({ schedules: schedules(row) }, revision));
+    const table = field(`table-${group.replace('_', '-')}`);
+    const start = table.querySelector('.input-start');
+    start.value = '23:59';
+    start.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(table.querySelector('.input-end').value).toBe(end);
+    const expected = schedules({ ...row, start_time: start.value });
+    mock.mockResolvedValueOnce(response({ ok: true, ...envelope({ schedules: expected }, next) }, next));
+    await baseline.saveBaseline();
+    expect(JSON.parse(mock.mock.calls[0][1].body)).toEqual({ schedules: expected });
+    expect(table.querySelector('.input-end').value).toBe(end);
+    expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(false);
+  });
+
+  it.each([[30, '08:15', '08:45'], [0.5, '23:59', '23:59:30'], [1.5, '23:59', '00:00:30']])(
+    'retains the elapsed %s minute interval across a start change until an explicit end edit', async (minutes, start, derived) => {
+      const mist = { id: 'mist', label: 'Mist', desc: 'Spray', start_time: '08:00', timing_mode: 'duration', duration_minutes: minutes };
+      const mock = await load(envelope({ schedules: { mist_king: [mist] } }, revision));
+      const input = document.querySelector('#table-mist-king .input-start');
+      const end = document.querySelector('#table-mist-king .input-end');
+      input.value = start;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(end.value).toBe(derived);
+      mock.mockResolvedValueOnce(response({ code: 'BASELINE_EPOCH_CONFLICT' }, next));
+      await baseline.saveBaseline();
+      expect(JSON.parse(mock.mock.calls[0][1].body).schedules.mist_king).toEqual([{ ...mist, start_time: start }]);
+      end.value = '09:20';
+      end.dispatchEvent(new Event('input', { bubbles: true }));
+      input.value = '08:30';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(end.value).toBe('09:20');
+      const draft = baseline.collectBaselineDraftForSave();
+      expect(draft.schedules.mist_king[0]).toMatchObject({ start_time: '08:30', end_time: '09:20' });
+      expect(draft.schedules.mist_king[0]).not.toHaveProperty('duration_minutes');
+    });
 
   it('separates a moved short event from a changed wall-clock end, including new rows', async () => {
     const fan = { id: 'fan', label: 'Fan', start_time: '05:00', end_time: '05:00', timing_mode: 'duration', duration_minutes: 0.25, desc: 'Air', chart_visible: false };
