@@ -191,29 +191,23 @@ describe('resident-notes service', () => {
         .rejects.toThrow('NOTE_OPERATION_CONFLICT');
     });
 
-    test('create succeeds with stale context_epoch or without context_epoch and exact replay works', async () => {
+    test('only a byte-identical replay can omit the epoch, never a fresh create', async () => {
       const s = setup();
-      const inputWithoutEpoch = {
-        request: {},
-        query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-        body: { operation_id: id(10), date: '2026-08-01', note: 'Created without epoch' }
-      };
-      const resWithout = await s.service.create(inputWithoutEpoch);
-      expect(resWithout.replayed).toBe(false);
-      expect(resWithout.item.note_id).toBe(id(10));
+      const inputWithoutEpoch = s.createInput({ operation_id: id(10), note: 'Created without epoch' });
+      delete inputWithoutEpoch.body.context_epoch;
+      await expect(s.service.create(inputWithoutEpoch)).rejects.toMatchObject({ status: 409, code: 'NOTE_EPOCH_CONFLICT' });
+      const legacy = { type: 'resident_note', version: 1, note_id: id(10), revision_id: id(10), revises: null,
+        terrarium_id: s.p.terrariumId, resident_id: 'res-active', date: '2026-08-01', note: inputWithoutEpoch.body.note,
+        source: null, context_epoch: s.authority.context_epoch, entered_at: '2026-08-15T12:00:00.000Z', actor: { kind: 'keeper', label: 'Keeper' },
+        request_hash: computeRequestHash(crypto, { operation: 'create', body: inputWithoutEpoch.body, terrarium_id: s.p.terrariumId, resident_id: 'res-active' }) };
+      const file = path.join(s.obsDir, '2026-08-01-observations.jsonl');
+      fs.writeFileSync(file, JSON.stringify(legacy) + '\n');
       const replayWithout = await s.service.create(inputWithoutEpoch);
       expect(replayWithout.replayed).toBe(true);
 
-      const inputWithStaleEpoch = {
-        request: {},
-        query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
-        body: { operation_id: id(11), context_epoch: 'stale-epoch-value', date: '2026-08-01', note: 'Created with stale epoch' }
-      };
-      const resStale = await s.service.create(inputWithStaleEpoch);
-      expect(resStale.replayed).toBe(false);
-      expect(resStale.item.note_id).toBe(id(11));
-      const replayStale = await s.service.create(inputWithStaleEpoch);
-      expect(replayStale.replayed).toBe(true);
+      const inputWithStaleEpoch = s.createInput({ operation_id: id(11), context_epoch: 'stale-epoch-value' });
+      await expect(s.service.create(inputWithStaleEpoch)).rejects.toMatchObject({ status: 409, code: 'NOTE_EPOCH_CONFLICT' });
+      expect(fs.readFileSync(file, 'utf8')).toBe(JSON.stringify(legacy) + '\n');
     });
   });
 
@@ -356,13 +350,13 @@ describe('resident-notes service', () => {
           request: {},
           query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
           noteId: id(1),
-          body: { operation_id: id(2), note: 'Concurrent revision A' }
+          body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'Concurrent revision A' }
         }),
         s.service.revise({
           request: {},
           query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
           noteId: id(1),
-          body: { operation_id: id(3), note: 'Concurrent revision B' }
+          body: { operation_id: id(3), context_epoch: s.authority.context_epoch, note: 'Concurrent revision B' }
         })
       ]);
 
@@ -431,7 +425,7 @@ describe('resident-notes service', () => {
         request: {},
         query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         noteId: id(1),
-        body: { operation_id: id(2), note: 'Same concurrent' }
+        body: { operation_id: id(2), context_epoch: s.authority.context_epoch, note: 'Same concurrent' }
       })).rejects.toThrow('NOTE_UNCHANGED');
 
       // 2. Corrupting chain triggers parsed.error in parseRowsFromDateBuffer and quarantined in decide
@@ -439,7 +433,7 @@ describe('resident-notes service', () => {
         request: {},
         query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         noteId: id(1),
-        body: { operation_id: id(3), note: 'Different text' }
+        body: { operation_id: id(3), context_epoch: s.authority.context_epoch, note: 'Different text' }
       })).rejects.toThrow('NOTE_REVISION_CONFLICT');
     });
   });
@@ -858,13 +852,14 @@ describe('resident-notes service', () => {
       const s = setup();
       await s.service.create(s.createInput({ operation_id: id(1), note: 'Root note' }));
 
-      // Revise with stale epoch succeeds
       const staleRevise = {
         request: {},
         query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },
         noteId: id(1),
         body: { operation_id: id(2), context_epoch: 'stale-epoch', revises: id(1), note: 'New' }
       };
+      await expect(s.service.revise(staleRevise)).rejects.toMatchObject({ status: 409, code: 'NOTE_EPOCH_CONFLICT' });
+      staleRevise.body.context_epoch = s.authority.context_epoch;
       const resRevise = await s.service.revise(staleRevise);
       expect(resRevise.replayed).toBe(false);
       expect(resRevise.item.note).toBe('New');

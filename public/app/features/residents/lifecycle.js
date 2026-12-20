@@ -7,7 +7,9 @@
 // module is the single frontend seam that speaks that contract; dialogs/roster rendering call
 // these functions and never build the request body or read `error.code` themselves.
 import { appState } from '../../app-state.js';
-import { MAX_ACTIVE_RESIDENTS, generateLifecycleOperationId } from './model.js';
+import { MAX_ACTIVE_RESIDENTS, generateLifecycleOperationId, hasLifecycleAuthority } from './model.js';
+import { captureRosterScope } from './roster-scope.js';
+import { validDate } from '../weights/values.js';
 
 let activeCtx = null;
 
@@ -73,11 +75,17 @@ function lifecycleError(code, extra = {}) {
   return Object.assign(new Error(''), { code, ...lifecycleErrorCopy(code), ...extra });
 }
 
-async function postResidentLifecycle(path, body) {
-  const resp = await fetch(apiPathForTerrarium(path, appState.activeTerrarium), {
+async function postResidentLifecycle(path, body, scope = captureRosterScope(appState)) {
+  if (!scope.current() || !hasLifecycleAuthority(appState.currentBaseline)) {
+    throw lifecycleError('LIFECYCLE_AUTHORITY_UNAVAILABLE', { message: 'Resident data is not ready yet. Reload Settings and try again.' });
+  }
+  if ([body.arrival_date, body.departure_date].some(value => value != null && !validDate(value))) {
+    throw lifecycleError('LIFECYCLE_INVALID_DATE');
+  }
+  const resp = await fetch(apiPathForTerrarium(path, scope.terrarium), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
+    body: JSON.stringify({ operation_id: generateLifecycleOperationId(), expected_context_epoch: scope.revision, ...body })
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
@@ -90,62 +98,42 @@ async function postResidentLifecycle(path, body) {
   return data;
 }
 
-// Every lifecycle call needs the current authority's `expected_context_epoch`. Callers with no
-// known epoch (a baseline read through the legacy/no-authority path) cannot reach this -- roster
-// rendering only offers lifecycle actions when `hasLifecycleAuthority()` is true -- but this stays
-// a typed, explicit failure rather than sending a malformed request if it is ever called anyway.
-function requireContextEpoch() {
-  const epoch = appState.currentBaseline?.context_epoch;
-  if (typeof epoch !== 'string' || !epoch) {
-    throw lifecycleError('LIFECYCLE_AUTHORITY_UNAVAILABLE', { message: 'Resident data is not ready yet. Reload Settings and try again.' });
-  }
-  return epoch;
-}
-
-export async function createResident({ resident, arrivalDate = null, primary } = {}) {
+export async function createResident({ resident, arrivalDate = null, primary, scope } = {}) {
   const body = {
-    operation_id: generateLifecycleOperationId(),
-    expected_context_epoch: requireContextEpoch(),
     resident,
-    arrival_date: arrivalDate || null,
+    arrival_date: arrivalDate,
     ...(primary === true ? { primary: true } : {})
   };
-  return postResidentLifecycle('/api/residents', body);
+  return postResidentLifecycle('/api/residents', body, scope);
 }
 
-export async function archiveResident(residentId, { reason, departureDate = null, replacementPrimaryId = null } = {}) {
+export async function archiveResident(residentId, { reason, departureDate = null, replacementPrimaryId = null, scope } = {}) {
   const body = {
-    operation_id: generateLifecycleOperationId(),
-    expected_context_epoch: requireContextEpoch(),
     reason,
-    departure_date: departureDate || null,
+    departure_date: departureDate,
     ...(replacementPrimaryId ? { replacement_primary_id: replacementPrimaryId } : {})
   };
-  return postResidentLifecycle(`/api/residents/${encodeURIComponent(residentId)}/archive`, body);
+  return postResidentLifecycle(`/api/residents/${encodeURIComponent(residentId)}/archive`, body, scope);
 }
 
-export async function reactivateResident(residentId, { arrivalDate = null, primary, correctionConfirmation } = {}) {
+export async function reactivateResident(residentId, { arrivalDate = null, primary, correctionConfirmation, scope } = {}) {
   const body = {
-    operation_id: generateLifecycleOperationId(),
-    expected_context_epoch: requireContextEpoch(),
-    arrival_date: arrivalDate || null,
+    arrival_date: arrivalDate,
     ...(primary === true ? { primary: true } : {}),
     ...(correctionConfirmation === true ? { correction_confirmation: true } : {})
   };
-  return postResidentLifecycle(`/api/residents/${encodeURIComponent(residentId)}/reactivate`, body);
+  return postResidentLifecycle(`/api/residents/${encodeURIComponent(residentId)}/reactivate`, body, scope);
 }
 
-export async function succeedResident({ outgoingResidentId, resident, reason, departureDate = null, arrivalDate = null } = {}) {
+export async function succeedResident({ outgoingResidentId, resident, reason, departureDate = null, arrivalDate = null, scope } = {}) {
   const body = {
-    operation_id: generateLifecycleOperationId(),
-    expected_context_epoch: requireContextEpoch(),
     outgoing_resident_id: outgoingResidentId,
     resident,
     reason,
-    departure_date: departureDate || null,
-    arrival_date: arrivalDate || null
+    departure_date: departureDate,
+    arrival_date: arrivalDate
   };
-  return postResidentLifecycle('/api/residents/succession', body);
+  return postResidentLifecycle('/api/residents/succession', body, scope);
 }
 
 // Applies a successful lifecycle response to shared app state without touching any other

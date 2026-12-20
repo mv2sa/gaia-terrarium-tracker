@@ -1,3 +1,5 @@
+import { captureHistoryAction } from '../residents/roster-scope.js';
+
 let activeFeature;
 let generation = 0;
 let switching = false;
@@ -8,12 +10,13 @@ export function bindResidentNotes(ctx) {
     if (!button || switching) return;
     switching = true;
     try {
-      const token = ++generation, epoch = ctx.state.evidenceEpoch || 0, terrarium = ctx.state.activeTerrarium;
+      const token = ++generation;
+      const scope = captureHistoryAction(ctx.state, button, 'residentNotes');
+      const current = () => token === generation && scope.rosterCurrent();
+      if (!current()) return;
       const module = await import('./controller.js');
-      const current = () => token === generation && epoch === (ctx.state.evidenceEpoch || 0) && terrarium === ctx.state.activeTerrarium;
       if (!current() || (activeFeature && !await activeFeature.close()) || !current()) return;
-      activeFeature = module.openResidentNotes(ctx, { terrarium, resident: button.dataset.residentNotes,
-        name: button.dataset.residentName || 'Resident', archived: button.dataset.archived === 'true', trigger: button });
+      activeFeature = module.openResidentNotes(ctx, scope);
     } finally { switching = false; }
   });
 }

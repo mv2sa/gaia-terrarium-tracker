@@ -5,6 +5,8 @@ import * as scheduleTime from '../../domain/schedule-time.js';
 import { inventoryDraft, populateInventoryGroup, soilFields, crewFields, plantFields } from './inventory-editor.js';
 import { baselinePatch, loadedRevision, rememberScheduleRow, scheduleRowsForDraft, savedSettings, revisionHeader, unknownSave, conflictingSave } from './baseline-patch.js';
 import { classifyResidentContext, residentContextErrorCopy } from '../../domain/resident-context.js';
+import { bindSettingsRoster } from '../residents/roster-scope.js';
+import { invalidateLifecycleDialog } from '../residents/lifecycle-dialogs.js';
 import {
   applyFieldValidity
 } from '../../core/form-validation.js';
@@ -18,6 +20,7 @@ import {
   lockBaselineForm,
   markSettingsFormClean,
   reapplyBaselinePanelControlState,
+  registerSettingsInvalidationHook,
   refreshSettingsFormsForTerrarium,
   setBaselineFormSaveReady,
   settingsContextIsCurrent,
@@ -49,9 +52,12 @@ import {
 let activeCtx = null;
 let scheduleAddBound = false;
 const displayedTemperatures = new WeakMap();
+let baselineRead = 0;
 
 export function init(ctx) {
   activeCtx = ctx;
+  if (!appState.baselineFormTerrarium) bindSettingsRoster(appState, null);
+  registerSettingsInvalidationHook(clearResidentRosters);
   initBaskingProbes(ctx);
   if (!scheduleAddBound && typeof document !== 'undefined') {
     scheduleAddBound = true;
@@ -101,6 +107,24 @@ function renderCareProfiles(...args) { return call('renderCareProfiles', ...args
 function collectResidentsForBaseline(...args) { return call('collectResidentsForBaseline', ...args); }
 function collectCareProfilesForBaseline(...args) { return call('collectCareProfilesForBaseline', ...args); }
 
+function clearResidentRosters() {
+  bindSettingsRoster(appState, null);
+  for (const id of ['resident-roster', 'resident-roster-archived', 'resident-roster-status']) {
+    document.getElementById(id)?.replaceChildren();
+  }
+  for (const id of ['resident-roster-archived-section', 'btn-start-succession', 'resident-roster-topology-note']) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = true;
+  }
+  const add = document.getElementById('btn-add-resident');
+  if (add) {
+    add.disabled = true;
+    // A hidden description is still read by assistive technology. Only a successful
+    // legacy roster read can establish that the compatibility explanation applies.
+    add.removeAttribute('aria-describedby');
+  }
+}
+
 function markMarkdownOnly(terrariumId) {
   const form = document.getElementById('baseline-form');
   if (!form) return;
@@ -125,7 +149,11 @@ export async function loadBaseline({ requireRevision = false } = {}) {
   const ctx = captureSettingsContext(['terrarium']);
   const terrariumId = ctx.terrarium;
   if (hasPendingSettingsWrite(terrariumId)) return;
+  const read = ++baselineRead;
+  const current = () => read === baselineRead && settingsContextIsCurrent(ctx);
   if (settingsContextIsCurrent(ctx)) {
+    invalidateLifecycleDialog();
+    clearResidentRosters();
     invalidateBaskingProbesDiscovery();
     appState.currentBaseline = null;
     appState.baselineFormTerrarium = null;
@@ -143,7 +171,7 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     // `classifyResidentContext` returns null, so every branch below falls through to the
     // existing legacy behavior unchanged.
     const body = await resp.json().catch(() => null);
-    if (!settingsContextIsCurrent(ctx)) return;
+    if (!current()) return;
     if (hasPendingSettingsWrite(terrariumId)) return;
     if (body?.code === 'BASELINE_SCHEDULE_AMBIGUOUS') {
       const notice = document.createElement('div');
@@ -169,7 +197,7 @@ export async function loadBaseline({ requireRevision = false } = {}) {
       throw new Error('Baseline configuration is unavailable or malformed. Reload before editing.');
     }
     const revision = loadedRevision(resp, data);
-    if (requireRevision && !revision) throw new Error('The saved Settings version could not be verified.');
+    if ((requireRevision || data.context_epoch) && !revision) throw new Error('The saved Settings version could not be verified.');
     appState.currentBaseline = data;
     appState.baselineFormTerrarium = terrariumId;
     populateBaselineForm(data, revision, Boolean(classified));
@@ -178,7 +206,8 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     updateBaselineFormSaveAvailability();
     return Boolean(revision && loadedForms.get(document.getElementById('baseline-form'))?.revision === revision);
   } catch (err) {
-    if (!settingsContextIsCurrent(ctx)) return;
+    if (!current()) return;
+    clearResidentRosters();
     appState.currentBaseline = null;
     appState.baselineFormTerrarium = null;
     updateBaselineFormSaveAvailability();
@@ -408,6 +437,7 @@ export function populateBaselineForm(data, revision = loadedRevision(null, data)
     loadedForms.set(form, { revision, enveloped, terrarium: appState.baselineFormTerrarium,
       saved: data, before: collectBaselineDraftForSave(data, { snapshot: true }) });
   } else if (form) loadedForms.delete(form);
+  bindSettingsRoster(appState, revision);
   syncSmartPlugSync(activeCtx);
 }
 
@@ -422,6 +452,7 @@ export function acceptCommittedRoster(previousRevision, data) {
   loaded.saved = { ...loaded.saved, residents: data.residents, primary_resident_id: data.primary_resident_id,
     resident: data.resident, context_epoch: revision };
   loaded.revision = revision;
+  bindSettingsRoster(appState, revision);
   loaded.before = { ...loaded.before, residents: roster.residents, resident: roster.resident,
     primary_resident_id: roster.primary_resident_id };
 }

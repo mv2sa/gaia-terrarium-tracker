@@ -1,7 +1,9 @@
 import { validDate, installationDate } from '../values.js';
 import { validLengthProjection } from '../lengths/values.js';
+import { assertHistoryRoster } from '../../residents/roster-scope.js';
 
-export async function measurementRequest({ ctx, view, current, invalidate, definition }, path, options = {}) {
+export async function measurementRequest({ ctx, view, current, scope, invalidate, definition }, path, options = {}) {
+  assertHistoryRoster(scope);
   const controller = new AbortController(); view.controllers.add(controller);
   let timer, abort;
   try {
@@ -13,6 +15,7 @@ export async function measurementRequest({ ctx, view, current, invalidate, defin
         const data = await response.json();
         if (!current()) throw new Error('Request context changed.');
         if (!response.ok) throw Object.assign(new Error(data.error || `${definition.name} history is unavailable.`), { status: response.status, code: data.code });
+        if (!options.method || options.method === 'GET') assertHistoryRoster(scope, data);
         return data;
       })(),
       new Promise((_, reject) => { abort = () => reject(new Error('Request context changed.')); controller.signal.addEventListener('abort', abort, { once: true }); }),

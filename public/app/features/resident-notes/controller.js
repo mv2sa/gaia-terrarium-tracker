@@ -2,6 +2,7 @@ import { bindLiveValidityClearing, clearFieldValidity, applyFieldValidity, valid
 import { formatDisplayDateTime } from '../../core/clock-preference.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { generateLifecycleOperationId } from '../residents/model.js';
+import { assertHistoryRoster } from '../residents/roster-scope.js';
 import { formatWeightDate } from '../weights/values.js';
 import { installationDate, noteCharacters, noteLimit, noteTextError, noteDateError, validNoteHistory, validNoteItem } from './values.js';
 import { notesDialogMarkup, renderNotesList, renderNotesError, renderNotesFilterResults } from './view.js';
@@ -20,8 +21,8 @@ export function openResidentNotes(ctx, scope) {
   const filters = el('notes-filters'), search = el('notes-search'), filterDate = el('notes-filter-date');
   const focusAnchor = () => modal.querySelector('.weight-dialog-footer [data-notes-close]');
   const view = { epoch: ctx.state.evidenceEpoch || 0, generation: 0, invalid: false, disposed: false, ready: false, loading: false,
-    busy: false, dirty: false, items: [], unavailable: [], skipped: false, timezone: null,
-    draft: null, operation: null, controllers: new Set(), choosing: false, closing: false };
+    busy: false, dirty: false, items: [], unavailable: [], skipped: false, timezone: null, contextEpoch: null,
+    draft: null, operation: null, controllers: new Set(), choosing: false, closing: false, scopeChanged: false };
   let renderedList = null;
   const current = () => !view.invalid && modal.isConnected && view.epoch === (ctx.state.evidenceEpoch || 0) && scope.terrarium === ctx.state.activeTerrarium;
   const url = suffix => `/api/resident-notes${suffix || ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: scope.resident })}`;
@@ -102,7 +103,7 @@ export function openResidentNotes(ctx, scope) {
   }
   function start(item = null) {
     view.operation = null; view.dirty = false;
-    view.draft = { mode: item ? 'edit' : 'create', noteId: item?.note_id || null, unavailable: false,
+    view.draft = { mode: item ? 'edit' : 'create', noteId: item?.note_id || null, contextEpoch: view.contextEpoch, unavailable: false,
       original: item?.note || '', date: item?.date || installationDate(new Date(), view.timezone), note: item?.note || '', limit: noteLimit(item) };
     date.value = view.draft.date; input.value = view.draft.note;
     // Compare the textarea's native presentation, not stored CR/LF bytes, so
@@ -120,10 +121,12 @@ export function openResidentNotes(ctx, scope) {
     date.value = ''; input.value = ''; [date, input].forEach(clearFieldValidity);
     el('notes-editor-title').textContent = 'Add note';
     el('notes-compose-slot').append(el('notes-save-status')); status('notes-save-status', ''); availability();
+    if (view.scopeChanged) changedHistoryStatus();
   }
   function focusEditorTrigger(noteId) {
     const target = (noteId ? modal.querySelector(`[data-notes-edit="${noteId}"]`) : null) || el('notes-add');
-    if (target.closest('.notes-record[hidden]')) search.focus();
+    if (view.scopeChanged) focusAnchor().focus();
+    else if (target.closest('.notes-record[hidden]')) search.focus();
     else if (!target.disabled) target.focus();
     else modal.querySelector('[data-notes-reload]')?.focus();
   }
@@ -141,6 +144,33 @@ export function openResidentNotes(ctx, scope) {
     el('notes-filter-status').textContent = '';
     el('notes-skipped').hidden = true;
   }
+  function changedHistoryStatus() {
+    status('notes-load-status', scope.timelineRevision
+      ? 'The resident list changed. Refresh Timeline before opening these notes.'
+      : 'Resident history changed. Close and reopen this resident’s notes.', true);
+  }
+  function blockChangedResident() {
+    view.ready = false;
+    view.scopeChanged = true;
+    if (scope.timelineRevision && scope.trigger?.isConnected) {
+      const refresh = doc.querySelector('[data-timeline-refresh]');
+      if (refresh) { refresh.hidden = false; refresh.textContent = 'Refresh Timeline'; }
+    }
+    view.operation = null;
+    view.items = [];
+    clearListForLoad();
+    filters.hidden = true;
+    modal.querySelector('[data-notes-reload]').hidden = true;
+    if (view.draft) {
+      view.draft.unavailable = true;
+      status('notes-load-status', '');
+      el('notes-editor-title').textContent = 'Kept draft';
+      status('notes-save-status', scope.timelineRevision
+        ? 'The resident list changed. Copy your text, then close and refresh Timeline before reopening these notes.'
+        : 'The resident list changed. Copy your text, then close and reopen this resident’s notes before saving.', true);
+    } else changedHistoryStatus();
+    availability();
+  }
   function showLoadFailure(error, listState) {
     // Keep criteria for Retry without leaving failed results or hidden controls focused.
     if (filters.contains(doc.activeElement)) el('notes-history-title').focus();
@@ -149,7 +179,7 @@ export function openResidentNotes(ctx, scope) {
     modal.querySelector('[data-notes-reload]').hidden = false;
   }
   async function load(recoverFocus = false) {
-    if (!current() || view.busy || view.loading) return false;
+    if (!current() || view.busy || view.loading || view.scopeChanged) return false;
     const recovering = !!view.draft?.unavailable;
     const generation = ++view.generation;
     view.loading = true; view.ready = false; availability();
@@ -162,10 +192,15 @@ export function openResidentNotes(ctx, scope) {
     clearListForLoad();
     status('notes-load-status', 'Loading notes…');
     try {
+      assertHistoryRoster(scope);
       const data = await request(url());
       if (!current() || generation !== view.generation) return false;
       if (!validNoteHistory(data, scope)) throw new Error('The response did not match this resident. Retry loading.');
+      const expectedEpoch = view.contextEpoch || scope.timelineRevision;
+      if (expectedEpoch && expectedEpoch !== data.context_epoch) { blockChangedResident(); return false; }
+      assertHistoryRoster(scope, data);
       installationDate(new Date(), data.installation_timezone);
+      view.contextEpoch = data.context_epoch;
       Object.assign(view, { items: data.items, unavailable: data.unavailable, skipped: data.skipped_lines > 0, timezone: data.installation_timezone, ready: true });
       date.max = installationDate(new Date(), view.timezone);
       el('notes-timezone').textContent = `Calendar dates · ${view.timezone}`;
@@ -178,7 +213,8 @@ export function openResidentNotes(ctx, scope) {
       return true;
     } catch (error) {
       if (!current() || generation !== view.generation) return false;
-      showLoadFailure(error, listState);
+      if (error.code === 'NOTE_EPOCH_CONFLICT') blockChangedResident();
+      else showLoadFailure(error, listState);
       return false;
     } finally {
       if (current()) {
@@ -199,13 +235,14 @@ export function openResidentNotes(ctx, scope) {
     event.preventDefault();
     if (!current() || !view.ready || view.loading || view.busy || view.draft?.unavailable) return;
     try {
+      assertHistoryRoster(scope);
       if (!view.operation) {
         if (view.draft?.mode === 'edit' && input.value === view.draft.original) { status('notes-save-status', 'No changes to save.'); return; }
         if (!view.draft || !validateFieldGroup([date, input], fieldError, { normalize: false }).ok) return;
         view.draft.date = date.value; view.draft.note = input.value;
         const suffix = view.draft.mode === 'edit' ? `/${view.draft.noteId}/revisions` : '';
         view.operation = { path: url(suffix), payload: {
-          operation_id: generateLifecycleOperationId(),
+          operation_id: generateLifecycleOperationId(), context_epoch: view.draft.contextEpoch,
           ...(view.draft.mode === 'create' ? { date: date.value } : {}), note: input.value } };
       }
     } catch (error) { status('notes-save-status', error.message, true); return; }
@@ -227,7 +264,9 @@ export function openResidentNotes(ctx, scope) {
     } catch (error) {
       if (!current()) return;
       const editable = [400, 404, 422].includes(error.status) || ['NOTE_OUTSIDE_RESIDENCY', 'NOTE_OPERATION_CONFLICT'].includes(error.code);
-      if (error.code === 'NOTE_UNCHANGED') {
+      if (error.code === 'NOTE_EPOCH_CONFLICT') {
+        blockChangedResident();
+      } else if (error.code === 'NOTE_UNCHANGED') {
         view.operation = null; view.draft.original = input.value; view.dirty = false;
         clearFieldValidity(input); status('notes-save-status', 'No changes to save.');
       } else if (error.code === 'NOTE_REVISION_CONFLICT') {
@@ -279,16 +318,19 @@ export function openResidentNotes(ctx, scope) {
     modal.querySelectorAll('input, textarea').forEach(field => { field.value = ''; field.defaultValue = ''; field.removeAttribute('value'); });
     form.replaceChildren(); modal.replaceChildren();
     renderedList = null;
-    Object.assign(view, { items: [], unavailable: [], skipped: false, draft: null, operation: null, timezone: null, dirty: false, busy: false, loading: false, ready: false });
+    Object.assign(view, { items: [], unavailable: [], skipped: false, draft: null, operation: null, timezone: null, contextEpoch: null, dirty: false, busy: false, loading: false, ready: false });
     scope = {};
   }
   function dispose() {
     if (view.disposed) return;
+    const refresh = view.scopeChanged && scope.timelineRevision && doc.querySelector('[data-timeline-refresh]:not([hidden])');
     const trigger = scope.trigger;
     view.disposed = true; view.invalid = true; view.generation++; view.controllers.forEach(controller => controller.abort());
     scrub(); listeners.abort(); ctx.state.reloadBlockers.delete(blocker);
     ctx.deps.closeModal(modal); ctx.deps.unlockBodyScroll('resident-notes'); modal.remove();
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true }); else doc.querySelector('.tab-btn.active')?.focus({ preventScroll: true });
+    if (refresh) refresh.focus();
+    else if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    else doc.querySelector('.tab-btn.active')?.focus({ preventScroll: true });
   }
   function invalidate() {
     if (view.disposed || view.invalid) return;

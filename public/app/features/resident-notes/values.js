@@ -35,9 +35,10 @@ export function validNoteItem(item) {
 }
 
 export function validNoteHistory(data, scope) {
+  if (typeof data?.context_epoch !== 'string' || !/^[a-f0-9]{64}$/.test(data.context_epoch)) return false;
   const matches = scope.date ? data.date === scope.date && data.items?.every(item => item.date === scope.date && typeof item.resident_id === 'string')
     && data.unavailable?.every(item => item.date === scope.date && typeof item.resident_id === 'string') : data.resident_id === scope.resident;
-   return data.terrarium_id === scope.terrarium && matches && (!scope.date || validGeneralNote(data.general_note))
+  return data.terrarium_id === scope.terrarium && matches && (!scope.date || validGeneralNote(data.general_note))
     && typeof data.installation_timezone === 'string' && Array.isArray(data.items) && data.items.every(validNoteItem)
     && Array.isArray(data.unavailable) && data.unavailable.every(item => uuid(item.note_id))
     && Number.isSafeInteger(data.skipped_lines) && data.skipped_lines >= 0;

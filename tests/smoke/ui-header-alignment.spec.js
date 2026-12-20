@@ -710,8 +710,10 @@ test('header-owned picker remains trigger-anchored and keyboard reachable at mob
 });
 
 test('tab navigation shows the date picker only on Timeline, Trends and Settings', async ({ page }) => {
-  const errors = await openHeader(page);
+  // Measure a mobile page from first layout. The date is already hidden on Overview,
+  // so its visibility cannot tell us when a desktop-to-mobile resize has settled.
   await page.setViewportSize({ width: 390, height: 844 });
+  const errors = await openHeader(page);
   const datePicker = page.locator('.date-picker-container');
   await expect(datePicker).toBeHidden();
   expectAlignment(await headerMetrics(page), { width: 390, height: 844 }, 'Overview tab with hidden date picker');

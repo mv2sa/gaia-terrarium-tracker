@@ -25,7 +25,7 @@ function createResidentNotesRouter({ service, createRouter = express.Router }) {
         return res.status(status).json({
           code: error.status ? error.code : 'NOTE_UNAVAILABLE',
           error: error.status ? error.message : 'Resident notes are unavailable.',
-          retryable: status === 503 || status === 409
+          retryable: status === 503 || (status === 409 && error.code !== 'NOTE_EPOCH_CONFLICT')
         });
       }
     };

@@ -99,6 +99,43 @@ function buildHarness() {
 }
 
 describe('resident-notes integration', () => {
+  test('two clients with matching enclosure and resident IDs cannot transfer a draft to a replacement authority', async () => {
+    const h = buildHarness();
+    const first = request(h.app), second = request(h.app);
+    const date = '2026-08-01', query = '?terrarium=habitat-1&resident_id=res-a';
+    const notes = `/api/resident-notes${query}`, revisions = `/api/resident-notes/${id(1)}/revisions${query}`;
+    const savedEpoch = (await first.get(notes)).body.context_epoch;
+    const create = { operation_id: id(1), context_epoch: savedEpoch, date, note: 'Original' };
+    const edit = { operation_id: id(2), context_epoch: savedEpoch, note: 'Committed revision' };
+    expect((await first.post(notes).send(create)).status).toBe(201);
+    expect((await first.post(revisions).send(edit)).status).toBe(201);
+
+    // Same registered path, resident ID and eligible day, different authority. Keep the
+    // chain so a stale edit would otherwise pass even the target checks.
+    h.authority.residents[0].name = 'Replacement';
+    h.authority.context_epoch = contextEpoch(h.authority);
+    fs.writeFileSync(h.p.baselineJsonFile, JSON.stringify(h.authority));
+    const live = (await second.get(notes)).body.context_epoch;
+    expect(live).not.toBe(savedEpoch);
+    const file = path.join(h.obsDir, `${date}-observations.jsonl`);
+    const before = fs.readFileSync(file);
+    for (const [url, body] of [[notes, create], [revisions, edit]]) {
+      const stale = { ...body, operation_id: crypto.randomUUID(), note: 'Private draft' };
+      const rejected = await first.post(url).send(stale);
+      expect(rejected.status).toBe(409);
+      expect(rejected.body).toMatchObject({ code: 'NOTE_EPOCH_CONFLICT', retryable: false });
+      expect(rejected.text).not.toContain('Private draft');
+      delete stale.context_epoch;
+      expect((await first.post(url).send(stale)).status).toBe(409);
+      expect((await first.post(url).send(body)).status).toBe(200);
+      expect((await second.post(url).send({ ...body, context_epoch: live })).body.code).toBe('NOTE_OPERATION_CONFLICT');
+    }
+    expect(fs.readFileSync(file)).toEqual(before);
+    const fresh = await second.post(notes).send({ ...create, operation_id: id(3), context_epoch: live, note: 'New draft' });
+    expect(fresh.status).toBe(201);
+    expect((await second.get(notes)).text).not.toContain('Private draft');
+  }, 15000);
+
   describe('Byte preservation across appends', () => {
     test('preserves pre-existing lines byte-for-byte and repairs unterminated last line', async () => {
       const h = buildHarness();

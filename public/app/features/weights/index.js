@@ -1,3 +1,5 @@
+import { captureHistoryAction } from '../residents/roster-scope.js';
+
 let activeFeature;
 let generation = 0;
 let switching = false;
@@ -8,15 +10,13 @@ export function bindResidentWeights(ctx) {
     if (!button || switching) return;
     switching = true;
     try {
-    const token = ++generation;
-    const epoch = ctx.state.evidenceEpoch || 0;
-    const terrarium = ctx.state.activeTerrarium;
-    const module = await import('./controller.js');
-    if (token !== generation || epoch !== (ctx.state.evidenceEpoch || 0) || terrarium !== ctx.state.activeTerrarium) return;
-    if (activeFeature && !await activeFeature.close()) return;
-    if (token !== generation || epoch !== (ctx.state.evidenceEpoch || 0) || terrarium !== ctx.state.activeTerrarium) return;
-    activeFeature = module.openWeightHistory(ctx, { terrarium, resident: button.dataset.residentWeights,
-      name: button.dataset.residentName || 'Resident', archived: button.dataset.archived === 'true', trigger: button });
+      const token = ++generation;
+      const scope = captureHistoryAction(ctx.state, button, 'residentWeights');
+      const current = () => token === generation && scope.rosterCurrent();
+      if (!current()) return;
+      const module = await import('./controller.js');
+      if (!current() || (activeFeature && !await activeFeature.close()) || !current()) return;
+      activeFeature = module.openWeightHistory(ctx, scope);
     } finally { switching = false; }
   });
 }

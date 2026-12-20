@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W1: keeper records, photos, backup creation, storage and restore recovery integrated."
-next: "Verify W2 lifecycle identity, sensor assignments, report scope and targeted captures on the final W1 base."
-updated: "2026-12-19"
+current: "W2: Resident lifecycle and history actions check their original enclosure and roster revision."
+next: "Verify sensor assignment recovery, history and per-probe freshness."
+updated: "2026-12-20"
 availability: "partial"
-availability_note: "W1 covers record preservation and backup and restore safety. The audit describes the original snapshot."
+availability_note: "Wave 1 is verified locally. The original audit and local verification are not deployment evidence."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -343,6 +343,20 @@ against its actual base. Size later waves separately.
 | 2 | Backup creation and storage (B) | Includes managed and plain exports, ZIP byte verification, storage, destinations and shared Data Protection copy. |
 | 3 | Restore and recovery (R) | Includes review identity, publication, recovery, and the two-installation proof across all five batches. |
 
+### W1 · Local gate and branch handoff · 2026-12-18
+
+The three patches applied in order to `44890e3` produced the same 197-file change and exact Git tree
+as `1f49e79` (`068518179c8f6654573fa07487723fe5977c770b`). The records branch (`9ae337a`) and
+the combined tree each passed all 44 commands of a fresh local gate. The combined run passed 28,324
+Jest cases, 464 smoke cases and all four visual suites. This covers the local integration base;
+published heads require verification against their actual merge bases.
+
+An earlier full run on that same tree passed both restore cases but failed a separate tab-navigation
+check. At 390px the test sampled the picker with its previous 548px desktop measurement. The trace
+showed the new 224px measurement only after the assertion. Five focused repeats passed unchanged.
+The W2 harness follow-up starts that navigation case at the intended mobile viewport while retaining
+the dedicated live-resize checks and the 1px alignment tolerance.
+
 ### W1 · Recovery checks after integration · 2026-12-19
 
 The first two cuts merged as [#87](https://github.com/mv2sa/gaia-terrarium-tracker/pull/87) and
@@ -376,6 +390,53 @@ on their respective reviewed heads. The restore cut starts at `330adf9`.
   it compared generated Markdown with the archived text used by Apply. Both paths now derive the
   same text. The v1 and selective restart cases preserve both file identities and refuse edits
   to either sibling, including a JSON edit during lock acquisition.
+
+### W1 · Final restore validation · 2026-12-19
+
+The [restore PR](https://github.com/mv2sa/gaia-terrarium-tracker/pull/93) passed all 44 commands
+on `c8202c2` against `330adf9`. The corrected interruption tests distinguish writing a temporary
+file from publishing the destination. They verify that stale Timeline references are revoked and
+that Resume detects an external edit which Abort preserves. The hosted reviewer confirmed both
+cases. The post-push check matched the same full result.
+
+### W2 · 2026-12-18 · In progress
+
+The four batches start at `1f49e79` with 47 disjoint reserved paths. L owns resident lifecycle
+identity and dates, S owns sensor assignments and freshness, Q owns report and assistance scope,
+and T owns review captures. The integration check for MS-36 uses the same resident ID and revision
+in two different enclosures so an ID or revision match alone cannot satisfy the test.
+
+- **L · MS-36, 84.** Both original Archive mistakes returned 200: Back submitted to the wrong
+  enclosure, and a blank historical date submitted as Now. A delayed then failed switch also left
+  archived actions from the previous roster visible. All three browser regressions passed after
+  the correction. The history-navigation test checks zero stale requests and unchanged file bytes,
+  then a successful fresh action in the intended enclosure. The date test checks focus, zero writes
+  on blank and exact persisted `2024-02-29` after correction. See `tests/smoke/enclosure-records-roundtrip.spec.js`.
+- **History handoff:** Timeline can open a note without loading Settings. Roster actions check the
+  opening revision against the returned history and block writes after a same-enclosure refresh,
+  keeping the draft. Seven additional cases failed before integration and passed afterward. The two
+  focused lifecycle suites passed 95 cases. The 23-case header suite passed at its original tolerances.
+
+### W2 · Independent review corrections
+
+- **Resident notes.** An independent client could replace the roster while leaving the enclosure
+  and resident IDs unchanged. A stale draft originally appended with 201. A new create, revision
+  or link now requires the history's baseline revision. Stale submissions return 409 without
+  appending. The Settings, Timeline and day editors retain copyable text. Exact committed retries
+  still return 200. The [Notes contract](../features/resident-notes.md) distinguishes recipient
+  identity from the last-write-wins rule for concurrent text edits in Logbook LB-09.
+- **TB-31 · Arcadia Residents, 2026-12-19.** The shorter five-resident limit moved the first
+  mobile card up 41 px. Archive still prompts for a replacement when required. The Owner reviewed
+  and approved the 390 × 844 and 1440 × 1000 Residents captures only. The other six Arcadia
+  references and the comparison tolerances are unchanged. With snapshot updates disabled,
+  `npm run test:arcadia:visual` passed both viewports and all six comparisons.
+
+### W2 · Delivery checks · 2026-12-20
+
+Each change was built on the preceding one, starting at `c8202c2`. These focused checks used
+disposable fixtures. Each final PR still requires full validation against its actual base.
+
+- Residents: 116 backend, 367 frontend and 56 smoke cases passed. Both Arcadia viewports passed all six comparisons with the approved references.
 
 ## Original audit
 

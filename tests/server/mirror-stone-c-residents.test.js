@@ -42,7 +42,8 @@ test('two rosters in opposite orders keep each note in its exact enclosure and r
     expect(read.body.data.residents).toEqual(authority.residents);
     for (const [index, resident] of read.body.data.residents.entries()) {
       const posted = await request(app).post(`/api/resident-notes?terrarium=${terrarium}&resident_id=${resident.id}`)
-        .send({ operation_id: `123e4567-e89b-42d3-a456-42661417400${index}`, date: '2026-01-03', note: `${terrarium}: ${resident.name}` });
+        .send({ operation_id: `123e4567-e89b-42d3-a456-42661417400${index}`, context_epoch: read.body.data.context_epoch,
+          date: '2026-01-03', note: `${terrarium}: ${resident.name}` });
       expect(posted.status).toBe(201);
     }
   }

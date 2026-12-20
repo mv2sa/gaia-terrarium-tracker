@@ -4,6 +4,7 @@ import { renderMeasurementChart, renderMeasurementValues } from './view.js';
 import { createMeasurementDateSelection } from './date-selection.js';
 import { formatDisplayDateTime } from '../../../core/clock-preference.js';
 import { generateLifecycleOperationId } from '../../residents/model.js';
+import { assertHistoryRoster } from '../../residents/roster-scope.js';
 import { panelDocument } from './definitions.js';
 import { classification, seriesKey, labelError } from '../lengths/values.js';
 import { createLengthSelection } from '../lengths/selection.js';
@@ -23,7 +24,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   const url = suffix => `${definition.endpoint}${suffix || ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: scope.resident })}`;
   const formatTime = (at, zone, dateOnly = false) => (ctx.deps.formatWeightTime || formatDisplayDateTime)(at, zone, dateOnly);
   const status = (name, message, failed = false) => { const node = el(name); if (!node) return; node.textContent = message; node.hidden = !message; node.setAttribute('role', failed ? 'alert' : 'status'); };
-  const request = (path, options) => measurementRequest({ ctx, view, current, invalidate: shell.invalidate, definition }, path, options);
+  const request = (path, options) => measurementRequest({ ctx, view, current, scope, invalidate: shell.invalidate, definition }, path, options);
   const fieldset = el('entry-fields');
   const dates = createMeasurementDateSelection({ doc, definition, view, current, request, url, status, availability, discard, resetForm, formatTime });
   const target = definition.target?.({ doc, view, archived: scope.archived, current, request, url,
@@ -101,11 +102,13 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     event.preventDefault();
     if (!current() || !view.ready || view.busy || view.dateBusy || view.dateFailed || view.conflict || view.capacity || (view.dateMode && !view.correction)) return;
     try {
+      assertHistoryRoster(scope);
       if (!view.operation) {
         const date = validate(); if (!date) return;
         if (weight && view.correction && !dates.matches(date)) { await dates.choose(date); return; }
         if (!view.correction && !await dates.choose(date, { submission: true, series: weight ? null : seriesKey(classification(panel)) })) return;
         if (!current()) return;
+        assertHistoryRoster(scope);
         view.operation = { path: url(view.correction ? `/${encodeURIComponent(view.correction)}/corrections` : ''),
           payload: { operation_id: generateLifecycleOperationId(), context_epoch: view.context, source_value: el('value').value,
             source_unit: el('unit').value, measured_date: date, note: el('note').value, ...(!weight ? classification(panel) : {}) } };
