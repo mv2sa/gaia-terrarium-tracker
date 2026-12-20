@@ -428,6 +428,64 @@ test('demo reset scrubs an unsaved date and weight draft', async () => {
   await expect(modal).not.toContainText(title); await expect(modal).not.toContainText('Private demo draft');
 });
 
+test('returning to the same Demo enclosure after a separate workspace reset retires an unconfirmed weight', async () => {
+  const data = { anchorDate: '2026-08-01' };
+  const initial = await (await context.request.post('/api/demo/provision', { data })).json();
+  await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${initial.terrariumId}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('[data-resident-weights]').first().click();
+  const save = page.locator('#weight-save');
+  await expect(save).toBeEnabled();
+  let writes = 0;
+  await page.route('**/api/resident-weights?**', route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    writes++;
+    return route.abort('failed');
+  });
+  await page.locator('#weight-value').fill('37.123456');
+  await page.locator('#weight-note').fill('Synthetic draft before reset');
+  await save.click();
+  await expect(save).toHaveText('Retry same weight');
+  const replacement = await (await context.request.post('/api/demo/reset', { data })).json();
+  expect(replacement.terrariumId).toBe(initial.terrariumId);
+  expect(replacement.generation).toBeTruthy();
+  expect(replacement.generation).not.toBe(initial.generation);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('#resident-weight-modal')).toContainText('Previous resident details have been cleared');
+  await expect(page.locator('#weight-note')).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+  expect(writes).toBe(1);
+});
+
+test('a unit change can recheck the account in place without resubmitting a setting or measurement', async () => {
+  await openHistory();
+  await page.locator('#weight-value').fill('43.12');
+  const requests = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (['/api/auth/status', '/api/demo/status', '/api/experimental-features'].includes(path) || path.startsWith('/api/resident-weights')) {
+      requests.push(`${request.method()} ${path}`);
+    }
+  });
+  await page.route(url => url.pathname === '/api/auth/status', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const failed = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/status' && response.status() === 503);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await failed;
+  await page.locator('#weight-display-unit').selectOption('oz');
+  const check = page.getByRole('button', { name: 'Recheck account', exact: true });
+  await expect(check).toBeVisible();
+  await expect(page.locator('#weight-preference-status')).not.toContainText('Reload history');
+  await check.press('Enter');
+  await expect(page.getByText('Account verified. Save when you’re ready.', { exact: true })).toBeVisible();
+  expect(requests).toEqual(['GET /api/auth/status', 'GET /api/auth/status', 'GET /api/demo/status']);
+  await expect(page.locator('#weight-display-unit')).toHaveValue('oz');
+  await page.getByRole('button', { name: 'Retry unit' }).press('Enter');
+  await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+  await expect(page.locator('#weight-entry-title')).toBeFocused();
+  await expect(page.locator('#weight-value')).toHaveValue('43.12');
+  expect(requests.slice(3)).toEqual(['PUT /api/resident-weights/preference']);
+});
+
 test('native insecure HTTP randomness saves consecutive exact date records without randomUUID', async ({ browser }, info) => {
   const hostname = 'gaia-insecure.test', origin = new URL(fixture.baseURL); origin.hostname = hostname;
   const cookies = await context.cookies(fixture.baseURL); expect(cookies.every(cookie => !cookie.secure)).toBe(true); await context.close();
@@ -493,4 +551,68 @@ test('v1 care restore uses one hash-bound upload and invalidates preview when an
   await expect(page.locator('#restore-preview-output')).toContainText('Preview the selected archive');
   expect(applies).toHaveLength(1);
   expect(uploads).toHaveLength(1);
+});
+
+test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible cleanup, and preference 409 reload preserving drafts', async () => {
+  await openHistory();
+  await expect(page.locator('#weight-context')).toHaveText('Use dates when this resident lived here.');
+  await expect(page.locator('#weight-target-help')).toHaveText('Reference only. Recorded weights stay unchanged.');
+
+  await measure('42.50', 'g', '2026-01-03');
+  await expect(page.locator('#weight-accessible-values li')).toHaveCount(1);
+
+  // Fill weight + target drafts, hit 409 on preference PUT -> Reload becomes visible.
+  await page.locator('#weight-value').fill('46.75');
+  await page.locator('#weight-note').fill('Keep weight draft');
+  await page.locator('#weight-target-lower').fill('40');
+  await page.locator('#weight-target-upper').fill('50');
+  await page.route('**/api/resident-weights/preference?**', route => route.fulfill({
+    status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'WEIGHT_LOCK_BUSY', error: 'Lock busy.' })
+  }), { times: 1 });
+  await page.locator('#weight-display-unit').selectOption('oz');
+  await expect(page.locator('[data-weight-reload]')).toBeVisible();
+
+  // A failed fresh reload clears obsolete accessible values (never exposing stale 42.5 g).
+  await page.route('**/api/resident-weights?**', route => route.fulfill({
+    status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'History offline' })
+  }), { times: 1 });
+  await page.locator('[data-weight-reload]').click();
+  await expect(page.locator('#weight-history-status')).toContainText('History offline');
+  await expect(page.locator('#weight-accessible-values li')).toHaveCount(0);
+
+  // Next reload succeeds, preserving weight draft, target draft and chosen unit without auto-resubmitting.
+  await page.locator('[data-weight-reload]').click();
+  await expect(page.locator('#weight-save')).toBeEnabled();
+  await expect(page.locator('#weight-value')).toHaveValue('46.75');
+  await expect(page.locator('#weight-note')).toHaveValue('Keep weight draft');
+  await expect(page.locator('#weight-target-lower')).toHaveValue('40');
+  await expect(page.locator('#weight-target-upper')).toHaveValue('50');
+  await expect(page.locator('#weight-display-unit')).toHaveValue('oz');
+
+  const retryUnit = page.locator('[data-weight-preference-retry]');
+  await expect(retryUnit).toBeVisible();
+  expect((await retryUnit.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await retryUnit.click();
+  await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+  await expect(page.locator('#weight-accessible-values')).toContainText('1.5 oz');
+  await expect(page.locator('#weight-value')).toHaveValue('46.75');
+
+  // Unreadable skipped-only weight history is distinct from empty history.
+  const currentHistory = await (await context.request.get(weightUrl())).json();
+  await page.route('**/api/resident-weights?**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ...currentHistory, items: [], records: [], total: 0, bounds: null, next_offset: null, skipped_lines: 2 })
+  }), { times: 1 });
+  await page.locator('[data-weight-reload]').evaluate(btn => { btn.hidden = false; });
+  await page.locator('[data-weight-reload]').click();
+  await expect(page.locator('#weight-chart-state')).toHaveAttribute('data-chart-state', 'error');
+  await expect(page.locator('#weight-chart-state')).not.toContainText('No weights recorded yet.');
+  await expect(page.locator('#weight-history-status')).toContainText('2 history lines could not be read.');
+  await expect(page.locator('#weight-accessible-values')).toContainText('2 history lines could not be read.');
+
+  // Verify 320px + 200% text fits without horizontal overflow.
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  expect(await page.locator('.weight-dialog-card').evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true);
 });

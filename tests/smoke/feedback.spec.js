@@ -378,6 +378,7 @@ test('idle silently keeps a dirty historical note and dialog until explicit succ
   expect(mutations()).toEqual([]);
   await page.locator('#btn-save-note').click();
   await expect(page.locator('#system-dialog-confirm')).toBeVisible();
+  await expect(page.locator('#system-dialog-confirm')).toHaveText('Overwrite note');
   expect(mutations()).toEqual([]);
   const saved = page.waitForRequest(request => new URL(request.url()).pathname === '/api/caretaker-note' && request.method() === 'POST');
   await page.locator('#system-dialog-confirm').click();

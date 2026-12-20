@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { preserveCaptureOrigin, captureOriginEvidence } = require('./style-guide-capture');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const timelineHtml = fs.readFileSync(path.join(__dirname, '../../public/html/07-tab-observations-uploads.html'), 'utf8');
 
 // Retain each unchanged clip's baseline phase, including the 867ab98e 390px origin.
 for (const [name, width, height, phase] of [['desktop', 1280, 900, 6 / 64], ['390', 390, 844, 42 / 64], ['320', 320, 760, 51 / 64]]) {
@@ -18,10 +19,10 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 6 / 64], ['39
     await captureOriginEvidence(section, `day-notes-examples-${name}`, info, capture.geometry);
     await capture.restore();
     for (const state of ['general', 'resident', 'error', 'unavailable-history', 'retry']) {
-      await page.evaluate(async state => {
+      await page.evaluate(async ({ state, timelineHtml }) => {
         window.dayNotesReview?.invalidate(); document.getElementById('caretaker-modal')?.remove();
-        const modal = document.createElement('div'); modal.id = 'caretaker-modal'; modal.className = 'caretaker-modal'; modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-labelledby', 'caretaker-modal-title');
-        modal.innerHTML = '<div class="glass-card caretaker-modal-card"><div class="caretaker-modal-header"><h3 id="caretaker-modal-title" class="caretaker-modal-title" tabindex="-1"><span class="icon ph ph-notepad" aria-hidden="true"></span> Daily Caretaker Log</h3><button id="btn-caretaker-cancel" class="btn-close" type="button" aria-label="Close caretaker log"><span class="icon ph ph-x" aria-hidden="true"></span></button></div><div class="form-group"><label for="caretaker-note-target" class="form-label">Note for</label><select id="caretaker-note-target" class="custom-select"><option value="">Enclosure</option></select></div><label for="txt-caretaker-note" class="form-label">Caretaker note for the selected date</label><textarea id="txt-caretaker-note" class="caretaker-note-input" rows="4">General keeper note for the date.</textarea><div id="caretaker-resident-status" class="caretaker-note-status" aria-live="polite" hidden></div><div class="caretaker-modal-actions"><button id="btn-save-note" class="btn primary" type="button">Save Note</button><button class="btn secondary" type="button">Close</button></div></div>';
+        const modal = new DOMParser().parseFromString(timelineHtml, 'text/html').getElementById('caretaker-modal');
+        modal.hidden = false;
         document.body.append(modal); document.body.classList.add('theme-wetlands');
         const { createCaretakerResidentTarget } = await import(new URL('/app/features/observations/caretaker-resident-target.js', location.origin).href);
         const root = '11111111-1111-4111-8111-111111111111';
@@ -41,8 +42,9 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 6 / 64], ['39
         await window.dayNotesReview.load();
         if (['resident', 'unavailable-history', 'retry'].includes(state)) { const select = document.getElementById('caretaker-note-target'); select.value = 'fern'; select.dispatchEvent(new Event('change')); }
         if (['unavailable-history', 'retry'].includes(state)) { const input = document.getElementById('txt-caretaker-note'); input.value = 'My draft: moved the cork perch.\nRecorded its new position.'; input.dispatchEvent(new Event('input')); await window.dayNotesReview.submit(() => {}); }
-      }, state);
+      }, { state, timelineHtml });
       await page.mouse.move(0, 0); const modal = page.locator('#caretaker-modal');
+      await expect(modal.locator('#caretaker-modal-context')).toHaveText('example · 2026-01-03');
       expect(await modal.evaluate(node => [node, node.querySelector('.caretaker-modal-card')].every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
       expect((await modal.locator('#caretaker-note-target').boundingBox()).height).toBeGreaterThanOrEqual(44);
       expect((await modal.locator('#txt-caretaker-note').boundingBox()).height).toBeGreaterThanOrEqual(44);

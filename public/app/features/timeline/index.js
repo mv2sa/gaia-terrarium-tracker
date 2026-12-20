@@ -1,18 +1,21 @@
 import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
-import { appendUnique, beginPage, pageState, retryDelay, pageDeadline } from '../evidence/paging.js';
+import { appendUnique, beginPage, invalidateEvidenceViews, pageState, retryDelay, pageDeadline } from '../evidence/paging.js';
+import { recordAccessChanged } from '../evidence/record-actor.js';
 import { bindEvidenceMedia, mediaMarkup, timelineCaption } from '../evidence/media.js';
 import { evidenceDate } from '../evidence/caption.js';
 import { evidenceLoading, evidenceStatus } from '../evidence/view-state.js';
 import { loadCaretakerNote } from '../observations/caretaker-note.js';
-import { residentNoteName } from '../resident-notes/values.js';
+import { hasResidentMetadata, residentLabel, residentNoteName } from '../resident-notes/values.js';
+import { isValidCivilDate } from '../../domain/civil-date.js';
 
 function residentNoteMarkup(item, caption) {
   const name = residentNoteName(item.resident);
+  const baseName = residentLabel(item.resident);
   const revision = item.resident?.context_epoch;
   let action = '';
-  if (item.resident?.name && item.resident.id) {
+  if (hasResidentMetadata(item.resident)) {
     action = typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision)
-      ? `<button type="button" class="btn secondary" data-resident-notes="${escapeAttr(item.resident.id)}" data-roster-revision="${revision}" data-resident-name="${escapeAttr(item.resident.name)}" data-archived="${!!item.resident.archived}">View all notes for ${escapeHtml(name)}</button>`
+      ? `<button type="button" class="btn secondary" data-resident-notes="${escapeAttr(item.resident.id)}" data-roster-revision="${revision}" data-resident-name="${escapeAttr(baseName)}" data-archived="${!!item.resident.archived}">View all notes for ${escapeHtml(name)}</button>`
       : '<button type="button" class="btn secondary" data-refresh-note-scope>Refresh Timeline to open this resident’s notes</button>';
   }
   const text = item.unavailable ? "This note's history could not be read." : typeof item.note === 'string' ? item.note : '';
@@ -56,10 +59,19 @@ export function bindTimeline(ctx) {
   });
 }
 
-export async function loadTimeline(ctx, { append = false, attempt = 0, refresh = false, editor = true, startedAt = Date.now() } = {}) {
+export async function loadTimeline(ctx, { append = false, attempt = 0, refresh = false, editor = true, expectedScope = null, startedAt = Date.now() } = {}) {
   const doc = ctx.deps.document;
   const root = doc.getElementById('timeline-list');
   if (!root) return;
+  if (recordAccessChanged(ctx)) {
+    evidenceStatus(doc, 'timeline', 'Account or Demo Mode changed. Reload this page to view Timeline.', true);
+    return;
+  }
+  if (expectedScope && (
+    expectedScope.terrarium !== ctx.state.activeTerrarium ||
+    expectedScope.date !== ctx.state.selectedDate ||
+    (expectedScope.epoch !== undefined && expectedScope.epoch !== (ctx.state.evidenceEpoch || 0))
+  )) return;
   const existing = pageState(ctx, 'timelineView');
   if (append && (existing.busy || !existing.cursor)) return;
   const page = beginPage(ctx, 'timelineView', append);
@@ -74,13 +86,22 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
     root.replaceChildren();
     more.hidden = true;
   }
-  if (editor && !append && !attempt) loadCaretakerNote(ctx);
+  const dateValid = isValidCivilDate(ctx.state.selectedDate);
+  const editorBusy = Boolean(ctx.state.caretakerNoteSaving || ctx.state.caretakerResidentEditor?.view?.busy);
+  if (editor && dateValid && !editorBusy && !append && !attempt) loadCaretakerNote(ctx);
   const name = ctx.deps.getTerrariumName();
-  doc.getElementById('timeline-context').textContent = `${name} · ${ctx.state.selectedDate}`;
-  if (!types.length || !ctx.state.activeTerrarium) {
+  doc.getElementById('timeline-context').textContent = dateValid ? `${name} · ${ctx.state.selectedDate}` : name;
+  if (!types.length || !ctx.state.activeTerrarium || !dateValid) {
     view.busy = false;
-    status.textContent = !types.length ? 'Choose at least one source: Camera, Uploads or Notes.' : 'Choose an enclosure to view its timeline.';
-    root.innerHTML = ctx.deps.renderEmptyState({ title: !types.length ? 'Choose a source' : 'Choose an enclosure', message: status.textContent });
+    status.textContent = !types.length
+      ? 'Choose at least one source: Camera, Uploads or Notes.'
+      : !ctx.state.activeTerrarium
+        ? 'Choose an enclosure to view its timeline.'
+        : 'Choose a valid date (YYYY-MM-DD) to view its timeline.';
+    root.innerHTML = ctx.deps.renderEmptyState({
+      title: !types.length ? 'Choose a source' : !ctx.state.activeTerrarium ? 'Choose an enclosure' : 'Invalid date',
+      message: status.textContent
+    });
     return;
   }
   status.textContent = append ? 'Loading more timeline entries…' : 'Loading timeline…';
@@ -100,6 +121,13 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
     if (deadline.expired()) return;
     const response = await deadline.wait(ctx.deps.fetch(`/api/timeline?${query}`, { signal }));
     if (deadline.expired() || !current()) return;
+    if (response.status === 401 || response.status === 403) {
+      if (ctx.actions?.invalidateEvidenceViews) ctx.actions.invalidateEvidenceViews({ accessLost: true });
+      else invalidateEvidenceViews(ctx, { accessLost: true });
+      more.hidden = true;
+      evidenceStatus(doc, 'timeline', 'Timeline access is no longer available. Reload this page to check access.', true);
+      return;
+    }
     const data = await deadline.wait(response.json());
     if (deadline.expired()) return;
     if (!current()) return;
@@ -107,7 +135,7 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
       const delay = retryDelay(response);
       if (attempt >= 15 || Date.now() - startedAt + delay > 30000) throw new Error('Timeline could not finish loading. Please retry.');
       preparing = true;
-      view.timer = setTimeout(() => { if (!deadline.expired() && current()) loadTimeline(ctx, { append, attempt: attempt + 1, startedAt }); }, delay);
+      view.timer = setTimeout(() => { if (!deadline.expired() && current()) loadTimeline(ctx, { append, attempt: attempt + 1, startedAt, expectedScope, editor }); }, delay);
       return;
     }
     if (response.status === 409) {
@@ -127,7 +155,7 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
     const incomplete = failedSources.length > 0;
     if (!view.items.length) root.innerHTML = incomplete
       ? ctx.deps.renderErrorState({ title: 'Some sources could not be read', message: 'Retry to check for missing records.' })
-      : ctx.deps.renderEmptyState({ icon: '📷', title: 'No entries for these sources', message: 'Choose another date or source, upload a photo, or write a caretaker note.' });
+      : ctx.deps.renderEmptyState({ icon: '📷', title: 'No entries for these sources', message: 'Try another date or source.' });
     view.cursor = data.next_cursor || null;
     more.hidden = !view.cursor && doc.activeElement !== more;
     more.textContent = view.cursor ? 'Load more entries' : 'All entries loaded';

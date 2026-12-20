@@ -1,4 +1,5 @@
 import { registerUnloadGuard } from '../../../core/unload-guard.js';
+import { captureRecordActor } from '../../evidence/record-actor.js';
 import { weightDefinition, lengthDefinition } from './definitions.js';
 import { createMeasurementEntry } from './entry-controller.js';
 import { measurementDialogMarkup, measurementPanelMarkup } from './view.js';
@@ -13,7 +14,8 @@ export function openMeasurements(ctx, scope) {
   const el = id => modal.querySelector(`#${id}`);
   const epoch = ctx.state.evidenceEpoch || 0;
   let active, selected = 'weight', generation = 0, switching = false, confirming = false, disposed = false, invalid = false;
-  const current = () => !invalid && !disposed && modal.isConnected && epoch === (ctx.state.evidenceEpoch || 0) && scope.terrarium === ctx.state.activeTerrarium;
+  const sameActor = captureRecordActor(ctx);
+  const current = () => !invalid && !disposed && sameActor() && modal.isConnected && epoch === (ctx.state.evidenceEpoch || 0) && scope.terrarium === ctx.state.activeTerrarium;
   const tabs = () => [...modal.querySelectorAll('[role="tab"]')];
   const blocker = () => !disposed && !modal.hidden;
   (ctx.state.reloadBlockers ||= new Set()).add(blocker);

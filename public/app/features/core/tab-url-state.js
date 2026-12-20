@@ -5,6 +5,8 @@
 // explicitly — so they are imported directly by public/app.js (see
 // behavior in the browser.
 
+import { isValidCivilDate } from '../../domain/civil-date.js';
+
 const VALID_TABS = ['tab-overview', 'tab-timeline', 'tab-trends', 'tab-reports', 'tab-settings'];
 const VALID_SETTINGS_SUBPAGES = [
   'setup-hardware',
@@ -20,7 +22,6 @@ const SETTINGS_SUBPAGE_ALIASES = {
   'environment-automation': 'environmental-setup',
   'ecosystem-inventory': 'bioactive-inventory'
 };
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 function isValidTab(tabId, validTabs = VALID_TABS) {
   return validTabs.includes(tabId);
@@ -44,10 +45,10 @@ function resolveActiveTerrariumId(terrariumParam, terrariumsRegistry, defaultTer
   return terrariumParam;
 }
 
-// Mirrors loadStateFromUrl's selectedDate resolution: only a well-formed
-// YYYY-MM-DD ?date= is honored, otherwise today's local date is used.
-function resolveSelectedDate(dateParam, today) {
-  return (dateParam && DATE_PATTERN.test(dateParam)) ? dateParam : today;
+// Mirrors loadStateFromUrl's selectedDate resolution: only a valid Gregorian
+// YYYY-MM-DD ?date= is honored, otherwise the supplied fallback is returned.
+function resolveSelectedDate(dateParam, fallback) {
+  return isValidCivilDate(dateParam) ? dateParam : fallback;
 }
 
 // True when the current URL's tab/date/terrarium already match the target

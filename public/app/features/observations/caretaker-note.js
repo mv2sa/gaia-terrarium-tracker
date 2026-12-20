@@ -1,4 +1,6 @@
 import { escapeHtml } from '../../domain/html-escape.js';
+import { isValidCivilDate } from '../../domain/civil-date.js';
+import { captureRecordActor, recordAccessChanged } from '../evidence/record-actor.js';
 import { createCaretakerResidentTarget } from './caretaker-resident-target.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 
@@ -11,9 +13,12 @@ export function caretakerFocusTargets(card) {
 
 export function invalidateCaretakerNote(ctx) {
   ctx.state.caretakerNoteGeneration = (ctx.state.caretakerNoteGeneration || 0) + 1;
+  ctx.state.caretakerNoteReady = false;
+  ctx.state.caretakerNoteWrite?.abort();
   ctx.state.caretakerDrafts?.clear(); ctx.state.currentCaretakerNote = null;
   ctx.state.caretakerResidentEditor?.invalidate();
-  ctx.state.caretakerNoteReady = false; ctx.state.hasExistingNote = false;
+  ctx.state.caretakerResidentDrafts?.clear();
+  ctx.state.hasExistingNote = false;
   const input = ctx.deps.document?.getElementById('txt-caretaker-note');
   if (input) { input.value = ''; input.defaultValue = ''; delete input.dataset.noteDirty; delete input.dataset.noteScope; }
 }
@@ -26,6 +31,7 @@ export function caretakerAuthorityLost(ctx) {
 }
 
 const STATUS_MESSAGES = {
+  invalid: 'Choose a valid date before opening the log.',
   loading: 'Loading caretaker note…',
   error: 'The caretaker note could not be loaded. Your draft is kept; retry before saving.',
   denied: 'Access is no longer available. Unsaved caretaker text was cleared.'
@@ -61,6 +67,13 @@ export function bindCaretakerNote(ctx) {
 
 export async function loadCaretakerNote(ctx, request = ctx.deps.captureRequestContext(['terrarium', 'date'])) {
   if (!request.terrarium) return;
+  if (recordAccessChanged(ctx)) { caretakerAuthorityLost(ctx); return; }
+  const sameActor = captureRecordActor(ctx);
+  if (!isValidCivilDate(request.date)) {
+    ctx.state.caretakerNoteReady = false;
+    status(ctx, 'invalid');
+    return;
+  }
   const input = ctx.deps.document.getElementById('txt-caretaker-note');
   const editor = ctx.state.caretakerResidentEditor;
   editor?.setScope(request);
@@ -77,11 +90,12 @@ export async function loadCaretakerNote(ctx, request = ctx.deps.captureRequestCo
   }
   const initialValue = input?.value;
   const generation = ctx.state.caretakerNoteGeneration = (ctx.state.caretakerNoteGeneration || 0) + 1;
-  const current = () => ctx.deps.requestContextIsCurrent(request) && generation === ctx.state.caretakerNoteGeneration;
+  const current = () => sameActor() && ctx.deps.requestContextIsCurrent(request) && generation === ctx.state.caretakerNoteGeneration;
   ctx.state.caretakerNoteReady = false;
   status(ctx, 'loading');
   try {
     const response = await fetch(ctx.deps.apiPathForTerrarium(`/api/caretaker-note?date=${encodeURIComponent(request.date)}`, request.terrarium));
+    if (!current()) return;
     if (response.status === 401 || response.status === 403) { caretakerAuthorityLost(ctx); return; }
     if (!response.ok) throw new Error('Note unavailable');
     const note = await response.json();

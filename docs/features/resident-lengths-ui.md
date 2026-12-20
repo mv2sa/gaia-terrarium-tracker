@@ -60,6 +60,23 @@ without posting. The installation timezone defines the civil day and future-date
 
 ## Recovery and presentation
 
+**Retry date** repeats the failed lookup for its original date, series and correction record even
+when the History selector shows a different series. Cancelling a later date selection or clearing
+it does not replace the failed lookup. Reloading history retains the lookup, including one started
+by a new entry. **Retry date** checks for an existing measurement without submitting the entry.
+The recorded-date selector never selects a different series just because the date matches.
+
+A new history request clears the previous graph, accessible values, recorded dates and amendments
+together. A correction draft survives failed reloads. A successful reload verifies the original
+selection against the new revision before restoring its amendments. If the effective record changed,
+the keeper must select the current record before correcting it. A failed request for another page leaves
+earlier pages visible. Unreadable records are disclosed even if no measurements could be plotted.
+
+For both Weight and Length, a unit preference conflict exposes **Reload**. It preserves the entry,
+the chosen unit and any weight target draft. **Retry unit** sends the preference only on request.
+If an account check blocks the change, the unit stays selected for retry after verification.
+Keyboard focus moves to the entry heading before replacing the retry button.
+
 Deterministic errors, including out-of-occupancy dates, keep the entry editable. A history conflict
 keeps the submitted entry and requires reload; no automatic resubmission occurs. An uncertain save
 retains the UUID and exact payload. The footer says **Save unconfirmed**. A refused retry after a

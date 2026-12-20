@@ -84,7 +84,9 @@ it('retains navigation and gallery instructions without redundant headings or an
   expect(doc.querySelector('.sidebar-logo')).toBeNull();
   expect(doc.body.textContent).not.toContain('Control Panel');
   expect(doc.body.textContent).not.toContain('Photos are not analyzed.');
-  expect(doc.body.textContent).toContain('Camera frames, keeper photos and caretaker notes.');
+  expect(doc.querySelector('#tab-timeline-heading').textContent).toBe('Timeline');
+  expect(doc.querySelector('#tab-timeline [aria-label="Timeline tools"]')).not.toBeNull();
+  expect(doc.body.textContent).not.toContain('Camera frames, keeper photos and caretaker notes.');
   expect(doc.querySelector('#tab-timeline #timeline-upload-dropzone')).not.toBeNull();
   expect(doc.querySelector('#tab-uploads')).toBeNull();
 });

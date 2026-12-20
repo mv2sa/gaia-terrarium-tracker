@@ -1,6 +1,7 @@
 /* v8 ignore start -- app-shell event wiring; covered by integration and vitest tests. */
 import { requirePorts } from '../../core/ports.js';
 import * as tabUrlState from './tab-url-state.js';
+import { readHeaderDate, retainHeaderDate } from './header-date.js';
 import { invalidateEvidenceViews } from '../evidence/paging.js';
 import { showLightboxFailure } from '../../core/lightbox-recovery.js';
 import { clearLightboxMedia, focusImageLightbox, restoreLightboxFocus } from '../../core/ui-primitives.js';
@@ -41,6 +42,10 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
     dateInput.addEventListener('change', async (e) => {
       const nextDate = e.target.value;
       const appState = ctx?.state;
+      if (!tabUrlState.resolveSelectedDate(nextDate, null)) {
+        e.target.value = retainHeaderDate(ctx);
+        return;
+      }
       const openLog = document.getElementById('caretaker-modal');
       if (nextDate !== appState?.selectedDate && openLog && !openLog.hidden) {
         if (await boundPorts.closeCaretakerModal(true, ctx) === false) {
@@ -139,13 +144,12 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
       return;
     }
 
+    const nextDate = readHeaderDate(ctx);
     if (boundPorts.getActiveTabId() === 'tab-settings') {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get('tab');
       const nextTab = tabUrlState.resolveTargetTab(tabParam) || boundPorts.getActiveTabId();
       const nextTerrarium = tabUrlState.resolveActiveTerrariumId(params.get('terrarium'), appState?.terrariumsRegistry, appState?.defaultTerrarium);
-      const today = new Date().toLocaleDateString('en-CA');
-      const nextDate = tabUrlState.resolveSelectedDate(params.get('date'), today);
       const nextSettingsSection = boundPorts.isValidSettingsSectionId(params.get('section')) ? params.get('section') : null;
       const nextSettingsSubPage = nextTab === 'tab-settings'
         ? boundPorts.resolveSettingsSubPageId(params.get('settings'), nextSettingsSection)
@@ -172,8 +176,6 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
     const openLog = document.getElementById('caretaker-modal');
     if (openLog && !openLog.hidden) {
       const params = new URLSearchParams(window.location.search);
-      const today = new Date().toLocaleDateString('en-CA');
-      const nextDate = tabUrlState.resolveSelectedDate(params.get('date'), today);
       const nextTerrarium = tabUrlState.resolveActiveTerrariumId(params.get('terrarium'), appState?.terrariumsRegistry, appState?.defaultTerrarium);
       const nextTab = tabUrlState.resolveTargetTab(params.get('tab')) || boundPorts.getActiveTabId();
       const leavingDay = nextDate !== appState?.selectedDate || nextTerrarium !== appState?.activeTerrarium || nextTab !== boundPorts.getActiveTabId();

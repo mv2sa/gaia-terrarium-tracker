@@ -31,7 +31,8 @@ test('default installation-local today, scope identity and public source DTO', a
 });
 
 test.each([
-  [{ start: '0000-02-29' }, '0000-02-29', '0000-02-29'],
+  [{ start: '0001-01-01' }, '0001-01-01', '0001-01-01'],
+  [{ start: '0004-02-29' }, '0004-02-29', '0004-02-29'],
   [{ end: '2400-02-29' }, '2400-02-29', '2400-02-29'],
   [{ start: '1900-01-01', end: '1900-01-31' }, '1900-01-01', '1900-01-31'],
   [{ start: '2026-03-01', end: '2026-03-31' }, '2026-03-01', '2026-03-31'],
@@ -44,6 +45,7 @@ test.each([
 });
 
 test.each([null, [], 'invalid', { unknown: 'x' }, { terrarium: 'other' },
+  { start: '0000-02-29' }, { end: '0000-01-01' },
   { start: '1900-02-29' }, { start: '2026-02-30' }, { start: '2026-2-01' }, { start: '' }, { start: [] },
   { start: '2026-03-01', end: '2026-04-01' }, { start: '2026-03-02', end: '2026-03-01' },
   { types: [] }, { types: 'alien' }, { types: 'camera,camera' }, { types: 'camera, upload' }, { types: ',' },

@@ -241,6 +241,31 @@ describe('features/core/tab-url-controller', () => {
     expect(new URLSearchParams(window.location.search).get('types')).toBe('upload');
   });
 
+  it.each(['', 'not-a-date', '2025-02-29', '2026-02-30'])('rejects an invalid explicit day %s without losing the selected date or scope', date => {
+    const ctx = setupTabs();
+    ctx.state.selectedDate = '2024-02-29';
+    ctx.actions.showToast = vi.fn();
+    history.replaceState({}, '', `/?tab=tab-timeline&terrarium=explicit&types=note&date=${date}`);
+    const push = vi.spyOn(history, 'pushState');
+    loadStateFromUrl();
+    expect(ctx.state.selectedDate).toBe('2024-02-29');
+    expect(document.getElementById('date-select').value).toBe('2024-02-29');
+    expect(ctx.state.activeTerrarium).toBe('explicit');
+    expect(ctx.state.timelineTypes).toEqual(['note']);
+    expect(new URLSearchParams(location.search).get('date')).toBe('2024-02-29');
+    expect(ctx.actions.showToast).toHaveBeenCalledWith(expect.stringContaining('2024-02-29'), 'error');
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('never publishes a programmatic impossible date in history or the Overview link', () => {
+    const ctx = setupTabs();
+    ctx.state.selectedDate = '2024-02-29';
+    syncStateToUrl('2025-02-29', 'tab-timeline', 'custom');
+    expect(new URLSearchParams(location.search).get('date')).toBe('2024-02-29');
+    expect(new URL(document.getElementById('gaia-overview-link').href).searchParams.get('date')).toBe('2024-02-29');
+    expect(ctx.state.selectedDate).toBe('2024-02-29');
+  });
+
   it('opens Overview at root even with one enclosure', () => {
     const ctx = setupTabs();
     ctx.state.defaultTerrarium = 'gaia';

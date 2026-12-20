@@ -313,3 +313,98 @@ test('Reports direct entry and Overview shortcut preserve per-scope length and w
   await expect(page.locator('#reports-result')).toBeVisible();
   expect(reportRequests).toHaveLength(1);
 });
+
+test('MS-65 & TB-51: Length retry pins SVL over Total, failed switch clears accessible values, skipped-only is unreadable, and preference 409 reload preserves draft', async () => {
+  await seed('svl', null, '120.50', '2026-01-03');
+  await seed('total', null, '240.50', '2026-01-03');
+  await seed('other', 'Shell width', '24.50', '2026-01-03');
+
+  await openLength();
+  await expect(page.locator('#length-context')).toHaveText('Use dates when this resident lived here.');
+
+  // 1. Pinned SVL date lookup retry while History dropdown is on Total Length.
+  const dateLookups = [];
+  let failFirstDate = true;
+  await page.route('**/api/resident-lengths?**', async route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (route.request().method() === 'GET' && query.has('measured_date')) {
+      dateLookups.push({ date: query.get('measured_date'), series: query.get('series') });
+      if (failFirstDate) {
+        failFirstDate = false;
+        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Date lookup unavailable' }) });
+      }
+    }
+    return route.continue();
+  });
+  await page.locator('#length-type').selectOption('svl');
+  await page.locator('#length-value').fill('125.00');
+  await page.locator('#length-measured').fill('2026-01-03');
+  await page.locator('#length-save').click();
+  await expect(page.locator('[data-length-date-retry]')).toBeVisible();
+  await page.locator('[data-length-date-retry]').click();
+  await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  await page.locator('#system-dialog-confirm').click();
+  expect(dateLookups).toEqual([
+    { date: '2026-01-03', series: 'svl' },
+    { date: '2026-01-03', series: 'svl' }
+  ]);
+  await expect(page.locator('#length-type')).toHaveValue('svl');
+  await expect(page.locator('#length-value')).toHaveValue('120.50');
+  await page.unroute('**/api/resident-lengths?**');
+  await page.locator('[data-length-new]').click();
+  await expect(page.locator('#length-value')).toHaveValue('');
+
+  // 2. Switching series to a failing load clears obsolete accessible values.
+  await selectSeries('svl');
+  await expect(page.locator('#length-accessible-values li')).toHaveCount(1);
+  await expect(page.locator('#length-accessible-values')).toContainText('120.5 mm');
+  await page.route('**/api/resident-lengths?**', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Series unavailable' }) }), { times: 1 });
+  await page.locator('#length-series').selectOption('other:Shell width');
+  await expect(page.locator('#length-history-status')).toContainText('Series unavailable');
+  await expect(page.locator('#length-accessible-values li')).toHaveCount(0);
+  await expect(page.locator('#length-recorded-date option')).toHaveCount(1);
+
+  // 3. Unreadable skipped-only history does not look empty.
+  const meta = await (await context.request.get(url())).json();
+  await page.route('**/api/resident-lengths?**', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      ...meta, series_key: 'other:Shell width', items: [], records: [], total: 0, bounds: null, next_offset: null, skipped_lines: 2
+    })
+  }), { times: 1 });
+  await page.locator('[data-length-reload]').click();
+  await expect(page.locator('#length-chart-state')).toHaveAttribute('data-chart-state', 'error');
+  await expect(page.locator('#length-history-status')).toContainText('2 history lines could not be read.');
+  await expect(page.locator('#length-accessible-values')).toContainText('2 history lines could not be read.');
+
+  // 4. Preference 409 offers Reload, preserves draft and unit choice, and Retry unit succeeds cleanly.
+  await page.locator('[data-length-reload]').evaluate(btn => { btn.hidden = false; });
+  await page.locator('[data-length-reload]').click();
+  await expect(page.locator('#length-accessible-values')).toContainText('24.5 mm');
+  await page.locator('#length-type').selectOption('svl');
+  await page.locator('#length-value').fill('131.50');
+  await page.locator('#length-note').fill('Keep length draft');
+  await page.route('**/api/resident-lengths/preference?**', route => route.fulfill({
+    status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'LENGTH_LOCK_BUSY', error: 'Lock busy.' })
+  }), { times: 1 });
+  await page.locator('#length-display-unit').selectOption('in');
+  await expect(page.locator('[data-length-reload]')).toBeVisible();
+  await page.locator('[data-length-reload]').click();
+  await expect(page.locator('#length-save')).toBeEnabled();
+  await expect(page.locator('#length-type')).toHaveValue('svl');
+  await expect(page.locator('#length-value')).toHaveValue('131.50');
+  await expect(page.locator('#length-note')).toHaveValue('Keep length draft');
+  await expect(page.locator('#length-display-unit')).toHaveValue('in');
+  const retryUnit = page.locator('[data-length-preference-retry]');
+  await expect(retryUnit).toBeVisible();
+  expect((await retryUnit.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await retryUnit.click();
+  await expect(page.locator('#length-preference-status')).toHaveText('Saved.');
+  await expect(page.locator('#length-value')).toHaveValue('131.50');
+
+  // Verify 320px + 200% text reflow.
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  expect(await page.locator('.weight-dialog-card').evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true);
+});

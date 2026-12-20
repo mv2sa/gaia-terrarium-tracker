@@ -29,7 +29,7 @@ export async function measurementRequest({ ctx, view, current, scope, invalidate
   } finally { clearTimeout(timer); controller.signal.removeEventListener('abort', abort); view.controllers.delete(controller); }
 }
 
-export function createMeasurementHistory({ definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths }) {
+export function createMeasurementHistory({ definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths, clearStaleHistoryDisplay, dates, syncPreferenceReload }) {
   function validate(data, append) {
     if (data.resident_id !== scope.resident || data.terrarium_id !== scope.terrarium || !Array.isArray(data.items) || !Array.isArray(data.records) || data.items.some(item => !validDate(item.measured_date)) || !definition.units.includes(data.preferred_unit) || (definition.validTarget && !definition.validTarget(data.target)) || !data.installation_timezone || !data.context_epoch) throw new Error('The response did not match this resident. Retry loading.');
     if (lengths && !validLengthProjection(data, view.seriesKey || null)) throw new Error('The response did not match the selected measurement type. Retry loading.');
@@ -39,6 +39,8 @@ export function createMeasurementHistory({ definition, scope, view, current, req
   async function load(append = false) {
     if (!current() || view.scopeChanged || view.busy || view.dateBusy || (append && view.next === null)) return;
     const generation = ++view.generation;
+    const replacing = !append;
+    if (!append) clearStaleHistoryDisplay?.();
     view.ready = false; availability();
     const overlay = el('chart-state'); overlay.hidden = false; overlay.dataset.chartState = 'loading';
     overlay.innerHTML = `<div class="chart-plot-state-body"><span class="chart-state-spinner" aria-hidden="true"></span><span>Loading ${definition.id} history…</span></div>`;
@@ -60,15 +62,20 @@ export function createMeasurementHistory({ definition, scope, view, current, req
         append = true;
       } while (view.next !== null);
       if (view.savedRecord && !view.records.some(record => record.record_id === view.savedRecord)) throw new Error('The saved measurement is not in this history response. Retry loading; do not enter it again.');
+      if (replacing && view.correction) {
+        await dates.refreshCorrection(generation);
+        if (!current() || generation !== view.generation) return;
+      }
       view.savedRecord = null; view.ready = true; target.sync(); lengths?.sync();
       if (!view.preferenceDirty) el('display-unit').value = view.unit;
       el('timezone').textContent = `Calendar dates · ${view.timezone}`;
       el('measured').max = installationDate(new Date(), view.timezone);
-      if (!view.dirty && !view.operation && !view.dateMode) resetForm();
-      if (!view.dateMode) view.dateFailed = false;
+      if (!view.dirty && !view.operation && !view.dateMode && !view.dateFailed) resetForm();
+      if (view.dateFailed && !domAction('date-retry').hidden) status('date-status', 'History reloaded. Retry date to check the original selection.');
       const retry = domAction('reload');
       if (retry === retry.ownerDocument.activeElement) { el('entry-title').tabIndex = -1; el('entry-title').focus({ preventScroll: true }); }
       retry.hidden = true;
+      syncPreferenceReload?.();
       if (view.conflict) status('save-status', view.operation?.uncertain
         ? `This ${definition.id} may already be saved. Check the refreshed history before entering it again.`
         : 'History reloaded. Your submitted entry is preserved. Start a new entry or choose the current measurement to correct; nothing has been resubmitted.', true);

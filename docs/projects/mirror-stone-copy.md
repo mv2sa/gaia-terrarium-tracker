@@ -55,6 +55,14 @@ measured controls stayed within the viewport horizontally at 320px and 390px, wi
 | TB-38–39 | Applied to the probe fieldset. The help names manual selection, lighting hours and exclusions from ambient averages. The separate SHT31 notice keeps the air-versus-surface limitation. `settings-basking-probes.vitest.js` checks the selection and safety notice. |
 | MS-47–48 | Keep the import warning, explicit review choice, pending relay status, last verified value and bench-only restriction. A missing confirmation must never read as a verified power state. |
 
+### W3 · Timeline and measurements
+
+| IDs | Decision and proof |
+| --- | --- |
+| TB-08–09 | Removed the repeated source list from the Timeline heading. Empty filters suggest another date or source. Timestamps and missing-time labels stay on entries. |
+| TB-51–52 | Both measurement tabs explain eligible dates in one sentence. Weight targets remain reference values. The day log, Weight and Length smoke tests cover the displayed copy at narrow widths and enlarged text. |
+| MS-63, MS-88 | Keep the enclosure and date inside the log. Reopening an unconfirmed note shows the same text, retry instructions and a confirmed discard option. |
+
 ## Where shortening helps
 
 | Task at 390 × 844 | Words before control: current → trial | Control position: current → trial | Decision |

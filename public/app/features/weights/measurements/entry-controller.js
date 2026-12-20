@@ -2,6 +2,7 @@ import { clearFieldValidity, applyFieldValidity } from '../../../core/form-valid
 import { validWeight, validDate, installationDate } from '../values.js';
 import { renderMeasurementChart, renderMeasurementValues } from './view.js';
 import { createMeasurementDateSelection } from './date-selection.js';
+import { recordWriteReady } from '../../evidence/record-actor.js';
 import { formatDisplayDateTime } from '../../../core/clock-preference.js';
 import { generateLifecycleOperationId } from '../../residents/model.js';
 import { assertHistoryRoster } from '../../residents/roster-scope.js';
@@ -15,7 +16,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   const el = name => doc.getElementById(`${definition.id}-${name}`);
   const domAction = name => panel.querySelector(`[data-${definition.id}-${name}]`);
   const weight = definition.id === 'weight';
-  const view = { items: [], records: [], unit: definition.defaultUnit, timezone: null, context: null, revision: null, next: null, total: 0,
+  const view = { items: [], records: [], unit: definition.defaultUnit, timezone: null, context: null, revision: null, next: null, total: 0, skipped: 0,
     generation: 0, epoch: ctx.state.evidenceEpoch || 0, dirty: false, busy: false, ready: false, invalid: false, scopeChanged: false,
     operation: null, correction: null, conflict: false, capacity: false, chart: null, controllers: new Set(), preferenceDirty: false,
     scopeTerrarium: scope.terrarium, scopeResident: scope.resident, dateMode: false, dateBusy: false, dateFailed: false,
@@ -24,9 +25,44 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   const url = suffix => `${definition.endpoint}${suffix || ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: scope.resident })}`;
   const formatTime = (at, zone, dateOnly = false) => (ctx.deps.formatWeightTime || formatDisplayDateTime)(at, zone, dateOnly);
   const status = (name, message, failed = false) => { const node = el(name); if (!node) return; node.textContent = message; node.hidden = !message; node.setAttribute('role', failed ? 'alert' : 'status'); };
+  function clearStaleHistoryDisplay() {
+    view.items = []; view.records = []; view.next = null; view.total = 0; view.skipped = 0;
+    view.chart?.destroy(); view.chart = null;
+    el('accessible-values')?.replaceChildren();
+    dates.hideAmendments();
+    const recorded = el('recorded-date');
+    if (recorded) { recorded.replaceChildren(new Option('Choose a recorded date', '')); recorded.value = ''; }
+    const summary = el('target-summary');
+    if (summary) { summary.textContent = ''; summary.hidden = true; }
+  }
+  function showPreferenceRetry(messageText, failed = false) {
+    const node = el('preference-status');
+    if (!node) return;
+    node.replaceChildren();
+    node.hidden = false;
+    node.setAttribute('role', failed ? 'alert' : 'status');
+    node.append(`${messageText} `);
+    const retry = doc.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn secondary';
+    retry.textContent = 'Retry unit';
+    retry.dataset[`${definition.id}PreferenceRetry`] = '';
+    retry.disabled = !view.ready || view.busy || view.dateBusy;
+    node.append(retry);
+  }
+  function syncPreferenceReload() {
+    if (!view.preferenceDirty) return;
+    if (el('display-unit').value === view.unit) {
+      view.preferenceDirty = false;
+      status('preference-status', 'History reloaded. Display unit already matches.');
+    } else {
+      showPreferenceRetry('History reloaded. Your unit choice is kept.');
+    }
+  }
   function blockChangedScope(error) {
     if (!current() || !['RESIDENT_ROSTER_CHANGED', `${definition.code}_EPOCH_CONFLICT`, `${definition.code}_RESIDENT_NOT_FOUND`].includes(error.code)) return false;
-    view.scopeChanged = true; view.ready = false;
+    view.scopeChanged = true; view.ready = false; dates.clearRetry();
+    clearStaleHistoryDisplay();
     domAction('reload').hidden = true; domAction('date-retry').hidden = true;
     const overlay = el('chart-state'); overlay.hidden = false; overlay.dataset.chartState = 'error';
     overlay.textContent = `${definition.name} history unavailable.`;
@@ -39,6 +75,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     return true;
   }
   async function request(path, options) {
+    if (options?.method === 'PUT' && !recordWriteReady(ctx)) throw new Error('Verify your account before saving.');
     const generation = view.generation;
     try { return await measurementRequest({ ctx, view, current, scope, invalidate: shell.invalidate, definition }, path, options); }
     catch (error) { if (generation === view.generation) blockChangedScope(error); throw error; }
@@ -48,7 +85,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   const target = definition.target?.({ doc, view, archived: scope.archived, current, request, url,
     status: (id, ...args) => status(id.replace(/^weight-/, ''), ...args), availability, redraw }) || { available() {}, sync() {}, reset() {}, clear() {} };
   const lengths = weight ? null : createLengthSelection({ panel, view, current, load, discard, resetForm, availability });
-  const history = createMeasurementHistory({ ctx, doc, panel, definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths });
+  const history = createMeasurementHistory({ ctx, doc, panel, definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths, clearStaleHistoryDisplay, dates, syncPreferenceReload });
 
   function availability() {
     if (view.invalid) return;
@@ -59,13 +96,16 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     fieldset.disabled = !kept && (locked || view.dateFailed || (view.dateMode && !view.correction) || (!!view.operation && !view.capacity));
     fieldset.querySelectorAll('input, textarea').forEach(input => { input.readOnly = view.capacity || kept; });
     fieldset.querySelectorAll('select').forEach(select => { select.disabled = view.capacity || kept; });
-    el('save').disabled = locked || view.dateFailed || (view.dateMode && !view.correction) || view.conflict || view.capacity;
+    el('save').disabled = locked || view.dateFailed || view.correctionChanged || (view.dateMode && !view.correction) || view.conflict || view.capacity;
+    domAction('date-retry').disabled = locked;
     el('measured').disabled = !kept && (!view.ready || view.busy || !!view.operation);
     el('measured').readOnly = view.dateBusy || kept;
     el('recorded-date').disabled = locked || !!view.operation;
     el('save').textContent = kept && uncertain ? 'Save unconfirmed' : view.capacity || kept ? 'Not saved'
       : view.operation ? `Retry same ${definition.id}` : view.correction ? 'Save correction' : `Save ${definition.id}`;
     el('display-unit').disabled = locked;
+    const prefRetry = domAction('preference-retry');
+    if (prefRetry) prefRetry.disabled = locked;
     domAction('new').hidden = view.scopeChanged || (!view.dateMode && !view.operation);
     domAction('new').textContent = view.operation ? 'Discard submitted entry' : 'Cancel correction';
     domAction('new').disabled = view.busy || view.dateBusy;
@@ -81,9 +121,31 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     renderMeasurementValues(doc, view, definition);
     dates.syncRecorded();
     renderMeasurementChart({ ...ctx, deps: { ...ctx.deps, document: doc } }, view, definition);
+    const skippedText = view.skipped ? `${view.skipped} history ${view.skipped === 1 ? 'line' : 'lines'} could not be read.` : '';
+    if (!view.items.length && view.skipped) {
+      const overlay = el('chart-state');
+      if (!view.chart) {
+        overlay.hidden = false;
+        overlay.dataset.chartState = 'error';
+        overlay.textContent = `${skippedText} No readable ${definition.plural} shown.`;
+      }
+      const accessible = el('accessible-values');
+      const list = accessible?.querySelector('ul') || doc.createElement('ul');
+      for (const node of [...list.querySelectorAll('li')]) {
+        if (node.textContent === 'No weights recorded yet.') node.textContent = 'No readable weights shown.';
+      }
+      const notice = doc.createElement('li');
+      notice.textContent = skippedText;
+      list.append(notice);
+      if (accessible && !accessible.contains(list)) accessible.replaceChildren(list);
+    }
     const partial = view.next !== null;
-    const shown = partial ? `${view.items.length} of ${view.total} dates shown · Partial history. Load more dates or use Edit ${definition.id} to look up any date.` : view.target && !view.items.length ? 'No weights recorded yet.' : '';
-    status('history-status', `${shown}${!weight && view.skipped ? `${shown ? ' ' : ''}${view.skipped} history lines could not be read.` : ''}`);
+    const shown = partial
+      ? `${view.items.length} of ${view.total} dates shown · Partial history. Load more dates or use Edit ${definition.id} to look up any date.`
+      : view.target && !view.items.length
+        ? (view.skipped ? 'No readable weights shown.' : 'No weights recorded yet.')
+        : '';
+    status('history-status', `${shown}${skippedText ? `${shown ? ' ' : ''}${skippedText}` : ''}`, view.skipped > 0);
     const more = domAction('more'); more.hidden = !partial && doc.activeElement !== more;
     more.textContent = partial ? 'Load more dates' : 'All dates loaded';
     availability();
@@ -91,7 +153,11 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   function load(append = false) { return history.load(append); }
   function resetForm(discardPreference = false) {
     dates.clear();
-    if (discardPreference) { target.reset(); view.preferenceDirty = false; el('display-unit').value = view.unit; status('preference-status', ''); }
+    if (discardPreference) {
+      target.reset(); view.preferenceDirty = false;
+      el('display-unit').value = view.unit; status('preference-status', '');
+      if (!view.conflict && !view.targetConflict && !view.dateFailed && view.ready) domAction('reload').hidden = true;
+    }
     view.operation = null; view.correction = null; view.conflict = false; view.capacity = false; view.dirty = false;
     el('entry-form').reset(); lengths?.resetEntry();
     el('unit').value = view.unit;
@@ -123,14 +189,16 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   }
   async function submit(event) {
     event.preventDefault();
-    if (!current() || !view.ready || view.busy || view.dateBusy || view.dateFailed || view.conflict || view.capacity || (view.dateMode && !view.correction)) return;
+    if (!current() || !view.ready || view.busy || view.dateBusy || view.dateFailed || view.correctionChanged || view.conflict || view.capacity || (view.dateMode && !view.correction)) return;
+    if (!recordWriteReady(ctx)) return;
     try {
       assertHistoryRoster(scope);
       if (!view.operation) {
         const date = validate(); if (!date) return;
         if (weight && view.correction && !dates.matches(date)) { await dates.choose(date); return; }
-        if (!view.correction && !await dates.choose(date, { submission: true, series: weight ? null : seriesKey(classification(panel)) })) return;
-        if (!current()) return;
+        const requestedSeries = weight ? null : seriesKey(classification(panel));
+        if (!view.correction && !await dates.choose(date, { submission: true, series: requestedSeries })) return;
+        if (!current() || !recordWriteReady(ctx)) return;
         assertHistoryRoster(scope);
         view.operation = { path: url(view.correction ? `/${encodeURIComponent(view.correction)}/corrections` : ''),
           payload: { operation_id: generateLifecycleOperationId(), context_epoch: view.context, source_value: el('value').value,
@@ -185,16 +253,35 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     if (!current() || !view.ready || view.busy || view.dateBusy) return;
     const unit = el('display-unit').value;
     if (unit === view.unit && !view.preferenceDirty) return;
+    if (doc.activeElement === domAction('preference-retry')) {
+      el('entry-title').tabIndex = -1;
+      el('entry-title').focus({ preventScroll: true });
+    }
+    if (!recordWriteReady(ctx)) {
+      view.preferenceDirty = true;
+      showPreferenceRetry('Unit choice kept. Retry after verifying your account.', true);
+      availability();
+      return;
+    }
     view.busy = true; availability();
     try {
       const data = await request(url('/preference'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unit, context_epoch: view.context }) });
       if (!current()) return;
       if (!definition.units.includes(data.preferred_unit) || data.context_epoch !== view.context) throw new Error('The unit response did not match this context. Reload history.');
-      view.unit = data.preferred_unit; view.preferenceDirty = false; redraw();
+      view.unit = data.preferred_unit; view.preferenceDirty = false;
+      if (!view.conflict && !view.targetConflict && !view.dateFailed) domAction('reload').hidden = true;
+      redraw();
       if (!view.dirty && !view.correction) el('unit').value = view.unit;
       status('preference-status', 'Saved.');
-    } catch (error) { if (current()) { view.preferenceDirty = true; if (!view.scopeChanged) status('preference-status', `${error.message} Reload history if the resident context changed.`, true); } }
-    finally { if (current()) { view.busy = false; availability(); } }
+    } catch (error) {
+      if (current()) {
+        view.preferenceDirty = true;
+        if (!view.scopeChanged) {
+          domAction('reload').hidden = false;
+          status('preference-status', `${error.message} Reload history if the resident context changed.`, true);
+        }
+      }
+    } finally { if (current()) { view.busy = false; availability(); } }
   }
   function dispose() {
     if (view.invalid) return;
@@ -226,15 +313,13 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   el('measured').addEventListener('change', () => {
     if (!current()) return;
     clearFieldValidity(el('measured'));
-    if (weight) dates.choose(el('measured').value);
-    else if (view.dateMode && !view.correction) dates.choose(el('measured').value);
+    if (weight || (view.dateMode && !view.correction)) dates.choose(el('measured').value);
     else { view.dirty = true; availability(); }
   });
   el('recorded-date').addEventListener('change', () => {
     if (!current()) return;
     const date = el('recorded-date').value;
-    if (!weight) dates.chooseRecorded(date);
-    else if (date) { el('measured').value = date; dates.choose(date); }
+    dates.chooseRecorded(date);
   });
   el('display-unit').addEventListener('change', preference);
   el('entry-form').addEventListener('submit', submit);
@@ -243,10 +328,11 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     if (event.target.closest(`[data-${definition.id}-more]`)) load(true);
     if (event.target.closest(`[data-${definition.id}-reload]`)) load();
     if (event.target.closest(`[data-${definition.id}-correct]`)) dates.open();
-    if (event.target.closest(`[data-${definition.id}-date-retry]`)) dates.choose(el('measured').value);
+    if (event.target.closest(`[data-${definition.id}-date-retry]`)) dates.retry();
+    if (event.target.closest(`[data-${definition.id}-preference-retry]`)) preference();
     if (event.target.closest(`[data-${definition.id}-new]`) && !view.busy && !view.dateBusy && await discard() && current()) { resetForm(true); el('value').focus(); }
   });
-  el('context').textContent = `${scope.archived ? 'Archived resident · ' : ''}${weight ? 'Record measurements for this resident only. Historical dates must fall within their recorded occupancy.' : 'Historical dates must fall within recorded occupancy.'}`;
+  el('context').textContent = `${scope.archived ? 'Archived resident · ' : ''}Use dates when this resident lived here.`;
   load();
   return { view, dispose, discard, load };
 }

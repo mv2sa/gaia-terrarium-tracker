@@ -92,6 +92,38 @@ async function fixture(page, { demo = false, blueWhale = false } = {}) {
   return { requests, errors, expire: () => { expire = true; }, setSetupChecks: data => { setupChecks = data; } };
 }
 
+test('invalid Timeline dates keep the last valid day through clearing and Back', async ({ page }) => {
+  const { requests, errors } = await fixture(page);
+  const timeline = `/?tab=tab-timeline&terrarium=${enclosure.id}&types=note&date=`;
+  await page.goto(`${timeline}2026-02-30`);
+  const date = page.locator('#date-select');
+  await expect(page.locator('#toast-container')).toContainText('Invalid date');
+  const initial = await date.inputValue();
+  expect(initial).toMatch(/^\d{4}-\d\d-\d\d$/);
+  expect(new URL(page.url()).searchParams.get('date')).toBe(initial);
+  await date.fill('2024-02-29');
+  await expect(page.locator('#timeline-context')).toContainText('2024-02-29');
+  const validUrl = page.url();
+  await date.fill('');
+  await expect(date).toHaveValue('2024-02-29');
+  expect(page.url()).toBe(validUrl);
+  await page.evaluate(target => {
+    const current = location.href;
+    history.pushState({}, '', target);
+    history.pushState({}, '', current);
+  }, `${timeline}2025-02-29#records`);
+  await page.goBack();
+  await expect(page).toHaveURL(/date=2024-02-29#records$/);
+  await expect(date).toHaveValue('2024-02-29');
+  await expect(page.locator('[data-timeline-type="note"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-timeline-type="camera"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#timeline-list')).toContainText('Latest saved note');
+  const days = requests.filter(url => url.pathname === '/api/timeline').map(url => url.searchParams.get('start'));
+  expect(days).toContain('2024-02-29');
+  expect(days.every(day => day === initial || day === '2024-02-29')).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 844, height: 390 }]) {
   test(`EX03 fleet to scoped timeline at ${viewport.width}×${viewport.height}`, async ({ page }, info) => {
     await page.setViewportSize(viewport);

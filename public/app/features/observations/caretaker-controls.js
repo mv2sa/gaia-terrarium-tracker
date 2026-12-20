@@ -1,4 +1,6 @@
 import { requirePorts } from '../../core/ports.js';
+import { isValidCivilDate } from '../../domain/civil-date.js';
+import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 import { closeCaretakerModal } from '../core/caretaker-modal.js';
 import {
   loadCaretakerNote,
@@ -34,6 +36,7 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
   const btnCaretakerCancel = document.getElementById('btn-caretaker-cancel');
   const btnCaretakerCancelSecondary = document.getElementById('btn-caretaker-cancel-secondary');
   const btnSaveNote = document.getElementById('btn-save-note');
+  let editorActor = captureRecordActor(ctx);
 
   const syncCaretakerForm = () => {
     const noteInput = document.getElementById('txt-caretaker-note');
@@ -52,6 +55,7 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
     if (!caretakerModal) return;
     if (isOpen) {
       const state = ctx?.state;
+      editorActor = captureRecordActor(ctx);
       caretakerModal.hidden = false;
       if (state?.caretakerNoteReady === false) loadCaretakerNote(ctx);
       syncCaretakerForm();
@@ -107,22 +111,31 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
     btnSaveNote.addEventListener('click', async () => {
       const state = ctx?.state;
       const noteInput = document.getElementById('txt-caretaker-note');
-      const noteVal = noteInput ? noteInput.value.trim() : '';
+      if (!noteInput) {
+        showToast('The note editor is unavailable. Reload before saving.', 'error');
+        return;
+      }
+      const noteVal = noteInput.value.trim();
       const noteTerrarium = state?.activeTerrarium;
       const noteDate = state?.selectedDate;
       const noteEpoch = state?.evidenceEpoch || 0;
       const noteGeneration = state?.caretakerNoteGeneration;
+      const sameActor = editorActor;
       const noteScopeCurrent = () => {
         const current = ctx?.state;
         return (
-          noteGeneration === current?.caretakerNoteGeneration &&
+          sameActor() && noteGeneration === current?.caretakerNoteGeneration &&
           noteEpoch === (current?.evidenceEpoch || 0) &&
           noteTerrarium === current?.activeTerrarium &&
           noteDate === current?.selectedDate
         );
       };
 
-      if (await state?.caretakerResidentEditor?.submit(() => closeCaretakerModal(true, ctx))) return;
+      if (!isValidCivilDate(noteDate)) {
+        showToast('Choose a valid date before saving the note.', 'error');
+        return;
+      }
+      if (!sameActor() || !recordWriteReady(ctx) || await state?.caretakerResidentEditor?.submit(() => closeCaretakerModal(true, ctx))) return;
       if (!noteScopeCurrent()) return;
       if (state?.caretakerNoteReady === false || state?.caretakerNoteSaving) return;
 
@@ -136,18 +149,34 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
         });
         if (!confirmSave) return;
       }
-      if (!noteScopeCurrent()) return;
+      if (signal?.aborted || !noteScopeCurrent() || !recordWriteReady(ctx) || state?.caretakerNoteSaving || state?.caretakerResidentEditor?.target || !noteInput.isConnected || noteInput.value.trim() !== noteVal) return;
 
+      const write = new AbortController();
+      const originalText = btnSaveNote.innerHTML;
+      const abort = () => write.abort();
+      const release = () => {
+        signal?.removeEventListener('abort', abort);
+        if (state.caretakerNoteWrite !== write) return;
+        state.caretakerNoteWrite = null;
+        state.caretakerNoteSaving = false;
+        btnSaveNote.innerHTML = originalText;
+        btnSaveNote.disabled = state.caretakerNoteReady === false;
+        state.caretakerResidentEditor?.availability?.();
+      };
+      state.caretakerNoteWrite = write;
+      state.caretakerNoteSaving = true;
+      write.signal.addEventListener('abort', release, { once: true });
+      signal?.addEventListener('abort', abort, { once: true });
       btnSaveNote.disabled = true;
-      if (state) state.caretakerNoteSaving = true;
       state?.caretakerResidentEditor?.availability?.();
       if (document.activeElement === btnSaveNote) btnCaretakerCancel?.focus({ preventScroll: true });
-      const originalText = btnSaveNote.innerHTML;
       btnSaveNote.innerHTML = 'Saving…';
+      let closeSavedEditor = false;
 
       try {
         const resp = await fetch(apiPathForTerrarium('/api/caretaker-note', noteTerrarium), {
           method: 'POST',
+          signal: write.signal,
           headers: {
             'Content-Type': 'application/json'
           },
@@ -158,28 +187,34 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
         });
 
         if (resp.status === 401 || resp.status === 403) {
-          caretakerAuthorityLost(ctx);
+          if (state.caretakerNoteWrite === write && noteScopeCurrent()) caretakerAuthorityLost(ctx);
           return;
         }
         if (!resp.ok) throw new Error('Failed to save note');
         // A successful status acknowledges the append; drain its body without delaying UI.
         void resp.arrayBuffer().catch(() => {});
-        if (signal?.aborted || !noteScopeCurrent()) return;
-        showToast('Caretaker note saved.', 'success');
-        if (noteInput) noteInput.dataset.noteDirty = 'false';
-        if (ctx?.state) ctx.state.caretakerNoteSaving = false;
-        ctx?.state?.caretakerDrafts?.delete(`${noteTerrarium}:${noteDate}:enclosure`);
-        setCaretakerModalOpen(false);
-        await refreshTimeline();
+        if (state.caretakerNoteWrite !== write || !noteScopeCurrent()) return;
+        state.currentCaretakerNote = { note: noteVal };
+        state.hasExistingNote = Boolean(noteVal);
+        const key = `${noteTerrarium}:${noteDate}:enclosure`;
+        if (noteInput.isConnected && !state.caretakerResidentEditor?.target) {
+          closeSavedEditor = noteInput.value.trim() === noteVal;
+          noteInput.dataset.noteDirty = String(!closeSavedEditor);
+          if (closeSavedEditor) state.caretakerDrafts?.delete(key);
+          else (state.caretakerDrafts ||= new Map()).set(key, noteInput.value);
+        }
+        showToast(closeSavedEditor ? 'Caretaker note saved.' : 'Earlier note saved. New edits are still unsaved.', 'success');
       } catch (err) {
-        showToast('Error saving note: ' + err.message, 'error');
+        if (state.caretakerNoteWrite === write && sameActor()) showToast('Error saving note: ' + err.message, 'error');
+        return;
       } finally {
-        const current = ctx?.state;
-        if (current) current.caretakerNoteSaving = false;
-        current?.caretakerResidentEditor?.availability?.();
-        btnSaveNote.disabled = current?.caretakerNoteReady === false;
-        btnSaveNote.innerHTML = originalText;
+        release();
       }
+      // Finish the write and release this editor before refreshing the list. Its
+      // completion must never acknowledge a later save or report a second failure.
+      if (closeSavedEditor) setCaretakerModalOpen(false);
+      const expectedScope = { terrarium: noteTerrarium, date: noteDate, epoch: noteEpoch };
+      try { await refreshTimeline({ expectedScope, editor: false }); } catch (_) { /* Timeline reports refresh errors. */ }
     }, listenerOpts);
   }
 }
