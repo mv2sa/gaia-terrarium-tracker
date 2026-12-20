@@ -3,6 +3,8 @@
 const { createSensorsService } = require('../lib/services/sensors');
 const { adaptLatestToV2 } = require('../lib/sensor-series-adapters');
 const { sensorChannel } = require('../lib/overview-channels');
+const { latestRows, readingCapture } = require('../lib/diagnostic-telemetry-presentation');
+const { roomSnapshot } = require('../lib/report-room-snapshot');
 
 describe('P1 Issue #747: Live probe readings - Jest suite', () => {
   describe('lib/services/sensors.js fetchLatest TTL cache', () => {
@@ -324,6 +326,52 @@ describe('P1 Issue #747: Live probe readings - Jest suite', () => {
     });
 
     const now = Date.parse('2026-09-22T12:00:00.000Z');
+
+    test.each([null, '', 'not a timestamp', '2026-09-22T12:05:01Z', '2026-09-22T11:29:59.999Z'])('cycling requires recent evidence (%s)', timestamp => {
+      const channel = sensorChannel(basePayload(timestamp, 'cycling'), now);
+      expect(channel.live_basis).toBe('offline');
+      expect(channel.probes[0].live_basis).toBe('offline');
+    });
+
+    test.each(['live', 'cycling'])('keeps each probe’s own clock and last reading in %s mode', mode => {
+      const payload = basePayload(new Date(now).toISOString(), mode);
+      const ages = [120000, 120001, 1800000, 1800001, 7200000];
+      payload.probe_series = ages.map(age => ({ series_id: `p${age}` }));
+      payload.readings = Object.fromEntries(ages.map(age => [`p${age}`, { timestamp: new Date(now - age).toISOString(), temp_c: 23.5 }]));
+      payload.probe_series.push({ series_id: 'unknown' }, { series_id: 'missing' });
+      payload.readings.unknown = { temp_c: 20 };
+      const { probes } = sensorChannel(payload, now);
+      const recent = mode === 'cycling' ? 'cycling' : 'logged';
+      expect(probes.map(p => p.live_basis)).toEqual([mode, recent, recent, 'offline', 'offline', 'offline', 'offline']);
+      expect(probes[4]).toMatchObject({ observed_at: '2026-09-22T10:00:00.000Z', freshness: 'stale', temperature_c: 23.5 });
+      expect(probes[5].observed_at).toBeNull();
+    });
+
+    test('a legacy feed dates ordinary readings, not an explicit gap or a missing probe', () => {
+      const timestamp = new Date(now).toISOString();
+      const stale = new Date(now - 7200000).toISOString();
+      const payload = basePayload(timestamp);
+      payload.probe_series.push({ series_id: 'old' }, { series_id: 'gap' }, { series_id: 'absent' });
+      payload.readings.old = { timestamp: stale, temp_c: 21 };
+      payload.readings.gap = { timestamp: null, temp_c: 26 };
+      const { probes } = sensorChannel(payload, now);
+      expect(probes).toMatchObject([
+        { live_basis: 'logged', observed_at: timestamp, freshness: 'fresh' },
+        { live_basis: 'offline', observed_at: stale, freshness: 'stale' },
+        { live_basis: 'offline', observed_at: null, freshness: 'unknown' },
+        { live_basis: 'offline', observed_at: null, freshness: 'unknown' }
+      ]);
+    });
+
+    test.each([['live', null], [undefined, 25]])('reports and Overview use the same mixed-feed evidence with mode %s', (mode, mean) => {
+      const instant = new Date(now).toISOString();
+      const payload = basePayload(instant, mode);
+      payload.probe_series.push({ series_id: 'older' }, { series_id: 'absent' });
+      payload.readings.older = { temp_c: 33, timestamp: new Date(now - 7200000).toISOString() };
+      const captures = latestRows(payload).map(({ reading }) => readingCapture(payload, reading, instant));
+      expect(captures).toEqual(sensorChannel(payload, now).probes.map(({ freshness, observed_at }) => ({ freshness, observed_at })));
+      expect(roomSnapshot(payload, basePayload(instant), now).enclMean).toBe(mean);
+    });
 
     test('emits cycling when mode === "cycling"', () => {
       // fresh timestamp

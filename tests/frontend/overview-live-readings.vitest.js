@@ -250,6 +250,24 @@ describe('P1 Issue #747: Live probe readings frontend suite', () => {
   });
 
   describe('aria-live="polite" announcements on change only without stealing focus', () => {
+    it('announces a probe aging out of live status even when a sibling keeps the channel live', async () => {
+      const current = enclosure('mixed-ages');
+      current.sensors.live_basis = 'live';
+      const first = { ...current.sensors.probes[0], series_id: 'a', live_basis: 'live', freshness: 'fresh' };
+      current.sensors.probes = [first, { ...first, label: 'Other probe', series_id: 'b' }];
+      ctx.deps.fetch.mockResolvedValueOnce(response(page([current])));
+      await loadOverview(ctx);
+      const status = document.getElementById('overview-status');
+      const heading = document.getElementById('tab-overview-heading');
+      heading.focus();
+      const aged = structuredClone(current);
+      aged.sensors.probes[0].live_basis = 'logged';
+      ctx.deps.fetch.mockResolvedValueOnce(response(page([aged])));
+      await loadOverview(ctx, { background: true });
+      expect(status.textContent).toBe('Sensor readings updated.');
+      expect(document.activeElement).toBe(heading);
+    });
+
     it('does not announce when sensor readings/status are identical, announces when changed, without stealing focus', async () => {
       const statusEl = document.getElementById('overview-status');
       expect(statusEl.getAttribute('aria-live')).toBe('polite');

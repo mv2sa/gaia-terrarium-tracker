@@ -133,6 +133,78 @@ async function openSensorAssignmentSection(page) {
 
 test.describe('Sensor Assignment Runtime Evidence', () => {
   for (const viewport of VIEWPORTS) {
+    test(`Map save locks only the review and restores Back and focus on failure (${viewport.name})`, async ({}, testInfo) => {
+      const browser = await chromium.launch();
+      seedSmokeWorkspace();
+      const context = await browser.newContext({ baseURL: testInfo?.project?.use?.baseURL || process.env.SMOKE_BASE_URL, viewport });
+      await stubExternalAssets(context);
+      const page = await context.newPage();
+      const failures = [];
+      page.on('pageerror', error => failures.push(error.message));
+      let release;
+      const waiting = new Promise(resolve => { release = resolve; });
+      const saves = [];
+      const probes = [{ channel: 0, terrarium: smokeTerrarium.id, label: 'Canopy' }];
+      await context.route(/\/api\/sensors\/map(?:\?.*)?$/, async route => {
+        if (route.request().method() === 'PUT') {
+          saves.push(route.request().postDataJSON());
+          if (saves.length === 1) {
+            await waiting;
+            await route.fulfill({ status: 503, json: { error: 'Request unavailable' } });
+            return;
+          }
+          probes[0].channel = saves[1].probes[0].channel;
+          await route.fulfill({ status: 201, json: { result: 'transition' } });
+          return;
+        }
+        await route.fulfill({ status: 200, headers: { 'X-Sensor-Logical-Series': 'unavailable' },
+          json: [{ node_id: 'north', node_version: NODE_VERSION, probes, unresolved_operation: null }] });
+      });
+      await context.route(/\/api\/sensors\/history\/exists/, route => route.fulfill({ json: { probes: [] } }));
+      await context.route(/\/api\/sensors\/scan/, route => route.fulfill({ json: { channels: [{ channel: 4, detected: true }] } }));
+      const unaffected = async () => {
+        await expect(page.locator('#date-select')).toBeEnabled();
+        await expect(page.locator('#file-input')).toBeEnabled();
+      };
+      try {
+        await page.goto('/', { waitUntil: 'networkidle' });
+        await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+        await openSensorAssignmentSection(page);
+        const section = page.locator('#sensor-assignment-section');
+        const button = action => section.locator(`[data-assignment-action="${action}"]`);
+        const channel = section.locator('[data-assignment-field="channel"]');
+        await channel.selectOption('4');
+        await button('rescan').click();
+        await expect(page.locator('#system-dialog-message')).toContainText('Your edits are kept.');
+        await page.locator('#system-dialog-confirm').click();
+        await expect(channel).toHaveValue('4');
+        await button('review-save').click();
+        const confirm = button('confirm-save');
+        await confirm.click();
+        await expect(confirm).toHaveText('Saving…');
+        await expect(button('review-back')).toBeDisabled();
+        await unaffected();
+        release();
+        await expect(confirm).toBeEnabled();
+        await expect(confirm).toBeFocused();
+        await expect(button('review-back')).toBeEnabled();
+        await unaffected();
+        await button('review-back').click();
+        await expect(channel).toHaveValue('4');
+        await button('review-save').click();
+        await confirm.click();
+        await expect(channel).toHaveValue('4');
+        await unaffected();
+        expect(saves).toHaveLength(2);
+        expect(saves[1].probes).toEqual([{ channel: 4, terrarium: smokeTerrarium.id, label: 'Canopy' }]);
+        expect(failures).toEqual([]);
+      } finally {
+        release();
+        await context.close();
+        await browser.close();
+      }
+    });
+
     test(`V8 map with exact headers proves persistent visible Channel/Terrarium/Label labels and invalid-label first focus (${viewport.name})`, async ({}, testInfo) => {
       const chromiumPath = chromium.executablePath();
       if (!fs.existsSync(chromiumPath)) {
@@ -522,6 +594,7 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
         await expect(reassignBtn).toBeVisible();
         await expect(changeConnBtn).toBeVisible();
         await expect(moveBtn).toBeVisible();
+        await expect(moveBtn).toBeDisabled();
         await expect(removeBtn).toBeVisible();
 
         // Regression: open Rename and click Back -> ensure state preservation and no mutations

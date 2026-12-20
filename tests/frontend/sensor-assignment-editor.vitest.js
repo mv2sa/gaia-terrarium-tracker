@@ -123,6 +123,7 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
     init({
       deps: {
         showToast, showConfirmDialog, escapeHtml,
+        sensorAssignmentApi: { fetchRegistry: () => jsonResponse({ terrariums: appState.terrariumsRegistry }) },
         getActiveTerrarium: () => ({ has_sensors: true }),
         getTerrariumName: () => 'Primary Enclosure'
       },
@@ -229,7 +230,7 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
 
     expect(utilities.classList.contains('sensor-assignment-row-actions')).toBe(true);
     expect(Array.from(utilities.querySelectorAll('button')).map(button => button.textContent.trim())).toEqual([
-      '+ Assign sensor', '↻ Rescan'
+      '+ Assign sensor', '↻ Refresh detection'
     ]);
     expect(review.classList.contains('primary')).toBe(true);
     expect(document.querySelectorAll('[data-assignment-action="review-save"]')).toHaveLength(1);
@@ -456,8 +457,9 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
     document.querySelector('[data-assignment-action="rescan"]').dispatchEvent(new window.Event('click', { bubbles: true }));
     await flush();
     const rescanMessage = showConfirmDialog.mock.calls.at(-1)[0].message;
-    expect(rescanMessage).toMatch(/kept exactly as they are/i);
+    expect(rescanMessage).toContain('Your edits are kept.');
     expect(rescanMessage).not.toMatch(/discard/i);
+    expect(editableRows(body)[0].querySelector('[data-assignment-field="label"]').value).toBe('Dirty Edit');
 
     nodeSelect = document.getElementById('sensor-canary-node');
     nodeSelect.value = 'node-2';
@@ -465,37 +467,31 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
     await flush();
     const switchMessage = showConfirmDialog.mock.calls.at(-1)[0].message;
     expect(switchMessage).toMatch(/discard/i);
+    expect(switchMessage).not.toMatch(/edits are kept/i);
+    expect(editableRows(body)[0].querySelector('[data-assignment-field="label"]').value).toBe('Cool Side');
   });
 
   // ─── Cross-node move ────────────────────────────────────────────────────────────────────────
   describe('cross-node move assistant', () => {
     const enabledMap = body => jsonResponse(body, { headers: { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' } });
     it('requires the source scope absent AND nothing unresolved fleet-wide before opening the destination step', async () => {
-      let mapCallCount = 0;
+      const requests = [];
+      let sourceCleared = false;
+      let pending = null;
       const fetchMock = vi.fn((url, options) => {
         const path = String(url);
-        if (path.includes('/api/sensors/map') && options?.method === 'PUT') return jsonResponse({ result: 'transition', operation_id: JSON.parse(options.body).operation_id });
-        if (path.includes('/api/sensors/map')) {
-          mapCallCount += 1;
-          if (mapCallCount === 1) return enabledMap([nodeMap(), { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }]);
-          if (mapCallCount === 2) {
-            // Removal request accepted; source scope still present (not yet cleared).
-            return enabledMap([nodeMap(), { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }]);
-          }
-          if (mapCallCount === 3) {
-            // Source scope now cleared, but a DIFFERENT node has an unrelated unresolved op — the
-            // destination step must NOT open yet even though the source itself is clear.
-            return enabledMap([
-              { node_id: 'node-1', node_version: HASH64, probes: [{ channel: 1, terrarium: 'ambient', label: 'heater' }], unresolved_operation: null },
-              { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: { operation_id: 'op-elsewhere', intent: 'save', phase: 'requested', blocked_code: null, desired_probes: [] } }
-            ]);
-          }
-          // Finally: source cleared AND nothing unresolved anywhere.
-          return enabledMap([
-            { node_id: 'node-1', node_version: HASH64, probes: [{ channel: 1, terrarium: 'ambient', label: 'heater' }], unresolved_operation: null },
-            { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }
-          ]);
+        if (path.includes('/api/sensors/map') && options?.method === 'PUT') {
+          const removal = JSON.parse(options.body);
+          requests.push(removal);
+          return jsonResponse({ result: 'transition', operation_id: removal.operation_id });
         }
+        if (path.includes('/api/sensors/map')) {
+          requests.push('GET map');
+          const source = sourceCleared ? nodeMap({ probes: [activeProbesWithHeater()[1]], node_version: 'c'.repeat(64) }) : nodeMap();
+          return enabledMap([source, { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: pending }]);
+        }
+        if (path.includes('/api/sensors/logical-series')) return logicalSeriesResponse();
+        if (options?.method === 'POST') requests.push(path);
         if (path.includes('/api/sensors/scan')) return jsonResponse({ channels: [] });
         return jsonResponse({});
       });
@@ -504,12 +500,13 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
       await loadSensorAssignment();
       await selectNode('node-1');
       await vi.waitFor(() => expect(document.querySelector('[data-assignment-action="move-cross-node"]')).not.toBeNull());
-      document.querySelector('[data-assignment-action="manage-toggle"]')?.click();
+      document.querySelector('[data-assignment-action="manage-toggle"]').click();
       document.querySelector('[data-assignment-action="move-cross-node"]').dispatchEvent(new window.Event('click', { bubbles: true }));
       // The first move lazily imports its controller. Wait for its initial clearance check,
       // not a fixed number of timer turns that can leak pending work into the next fixture.
       await vi.waitFor(() => {
-        expect(mapCallCount).toBe(2);
+        expect(requests).toEqual(['GET map', 'GET map', expect.objectContaining({ node_id: 'node-1', base_version: HASH64,
+          history_policy: 'preserve', intent: 'save', confirm_remove_all: false, probes: [{ channel: 1, terrarium: 'ambient', label: 'heater' }] }), 'GET map']);
         expect(document.getElementById('sensor-assignment-body').textContent).toMatch(/waiting for/i);
       });
 
@@ -517,16 +514,21 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
       expect(body.textContent).toMatch(/waiting for/i);
       expect(document.querySelector('[data-assignment-action="crossnode-add-destination"]')).toBeFalsy();
 
+      sourceCleared = true;
+      pending = { operation_id: 'op-elsewhere', intent: 'save', phase: 'requested', blocked_code: null, desired_probes: [] };
       document.querySelector('[data-assignment-action="crossnode-check-now"]').dispatchEvent(new window.Event('click', { bubbles: true }));
-      await vi.waitFor(() => expect(mapCallCount).toBe(3));
+      await vi.waitFor(() => expect(requests.slice(4)).toEqual(['GET map']));
       body = document.getElementById('sensor-assignment-body');
       expect(body.textContent).toMatch(/waiting for/i); // still waiting: node-2 has an unrelated unresolved op even though the source itself is now clear
       expect(document.querySelector('[data-assignment-action="crossnode-add-destination"]')).toBeFalsy();
 
+      pending = null;
       document.querySelector('[data-assignment-action="crossnode-check-now"]').dispatchEvent(new window.Event('click', { bubbles: true }));
       await vi.waitFor(() => expect(document.querySelector('[data-assignment-action="crossnode-add-destination"]')).not.toBeNull());
       body = document.getElementById('sensor-assignment-body');
       expect(document.querySelector('[data-assignment-action="crossnode-add-destination"]')).toBeTruthy();
+      expect(document.querySelector('[data-assignment-role="crossnode-dest-node"]').value).toBe('node-2');
+      expect(requests.slice(4)).toEqual(['GET map', 'GET map']);
     });
 
     it('preserves the destination selection across a race-condition 409 from the Move endpoint', async () => {
@@ -565,6 +567,7 @@ describe('Settings sensor assignment: V8 assignment-parity editor orchestration 
       // Rebind the V9 destination Move endpoint to fail with a reservation race.
       fetchMock.mockImplementation((url, options) => {
         const path = String(url);
+        if (path.includes('/api/sensors/logical-series')) return logicalSeriesResponse();
         if (path.includes('/api/sensors/move/destination') && options?.method === 'POST') {
           return jsonResponse({ code: 'SENSOR_ASSIGNMENT_SCOPE_CONFLICT', error: 'conflict' }, { ok: false, status: 409 });
         }

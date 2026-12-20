@@ -3,10 +3,13 @@ import * as sensorAssignment from '../../../domain/sensor-assignment.js';
 import { LOGICAL_NEW_SERIES_HELP_ID, logicalTermHelpHtml } from '../../../domain/sensor-logical-series.js';
 import { normalizeFieldWhitespace, validateFieldGroup } from '../../../core/form-validation.js';
 import { confirmDiscardSettingsChanges, isSettingsFormDirty, markSettingsFormClean } from '../state.js';
+import { bindEditor, lockReviewControls } from './editor-binding.js';
 import {
   sensorsState,
   renderHooks,
   escapeHtml,
+  showConfirmDialog,
+  showToast,
   currentAssignmentViewModel,
   captureAssignmentFocus,
   restoreAssignmentFocus,
@@ -70,21 +73,31 @@ export async function openLogicalAction(row, kind) {
   const rowKey = row?.dataset?.sensorRowKey;
   const authority = rowKey ? sensorsState.summary.authority(rowKey) : null;
   if (!row || (kind !== 'assign' && !(authority?.seriesId || row.dataset.seriesId))) return;
-  if (kind !== 'assign' && isSettingsFormDirty('sensorAssignment')) {
+  const source = currentAssignmentViewModel();
+  if (!source.available || source.pending) return;
+  const dirty = isSettingsFormDirty('sensorAssignment');
+  if (kind === 'assign' && dirty) {
+    const current = bindEditor();
+    const proceed = await showConfirmDialog({
+      title: 'Assign a sensor with unsaved changes?',
+      message: 'Back keeps your connection edits and removals. Requesting the new assignment discards them. Review connection changes first to save them.',
+      confirmLabel: 'Continue to Assign', cancelLabel: 'Keep editing'
+    });
+    if (!proceed || !current()) return;
+  } else if (dirty) {
+    const current = bindEditor();
     const discard = await confirmDiscardSettingsChanges({
       reason: kind === 'rename' ? 'rename this sensor series' : 'reassign this sensor',
       dirtyKeys: ['sensorAssignment'],
       resetOnConfirm: false
     });
-    if (!discard) return;
+    if (!discard || !current()) return;
     const viewModel = currentAssignmentViewModel();
     sensorsState.assignmentDraftRows = sensorAssignment.buildEditorRowsFromActive(viewModel.editableProbes);
     renderHooks.renderEditorFromDraft();
     markSettingsFormClean('sensorAssignment');
   }
-  if (!sensorsState.assignmentDraftRows?.length) {
-    sensorsState.assignmentDraftRows = readDraftRowsFromDom();
-  }
+  sensorsState.assignmentDraftRows = readDraftRowsFromDom();
   const ds = row.dataset;
   const name = authority?.name || ds.seriesName || ds.originalLabel;
   const purpose = authority?.purpose || ds.seriesPurpose || ds.originalLabel;
@@ -105,6 +118,9 @@ export async function openLogicalAction(row, kind) {
         nextPurpose: kind === 'reassign' ? '' : purpose,
         error: null
       };
+  Object.assign(sensorsState.assignmentLogicalAction, {
+    nodeId: source.nodeId, nodeVersion: source.nodeVersion, preserveConnections: kind === 'assign' && dirty
+  });
   sensorsState.summary.closeMenu();
   renderLogicalAction();
 }
@@ -134,4 +150,26 @@ export function reviewLogicalAction(kind) {
     error: null
   };
   renderLogicalAction();
+}
+
+// Submission ownership belongs to this review instance, never to the
+// serializable draft copied into the next review after a failure.
+const submitting = new WeakSet();
+
+export async function submitLogicalAction(kind, confirm) {
+  const action = sensorsState.assignmentLogicalAction;
+  const vm = currentAssignmentViewModel();
+  if (!action || action.kind !== kind || action.step !== 'review' || submitting.has(action)) return;
+  if (!vm.available || vm.pending || vm.nodeId !== action.nodeId || vm.nodeVersion !== action.nodeVersion || sensorsState.assignmentLogicalSeriesAvailable < 0) {
+    showToast('The sensor map changed. Reload it before making another request.', 'error');
+    return;
+  }
+  const restore = lockReviewControls();
+  submitting.add(action);
+  try {
+    await confirm();
+  } finally {
+    submitting.delete(action);
+    restore();
+  }
 }

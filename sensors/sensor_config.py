@@ -56,12 +56,24 @@ def normalize_sensor_map(raw):
 
     result = [by_channel[c] for c in sorted(by_channel)]
 
-    # Ensure (terrarium, label) is unique so label-keyed history can't drop a probe.
-    seen = set()
+    # Replay the historical single-suffix pass first. A later raw label may
+    # already have its own suffixed history because an earlier probe took it.
+    reserved = set()
+    collisions = []
     for probe in result:
         key = (probe["terrarium"], probe["label"])
-        if key in seen:
-            probe["label"] = f"{probe['label']} (ch{probe['channel']})"
-        seen.add((probe["terrarium"], probe["label"]))
+        if key in reserved:
+            probe["label"] += f" (ch{probe['channel']})"
+            key = (probe["terrarium"], probe["label"])
+            if key in reserved:
+                collisions.append(probe)
+        reserved.add(key)
+
+    # Allocate only for the probes that still collide. Never take an identity
+    # already assigned by the old reader, including one later in the map.
+    for probe in collisions:
+        while (probe["terrarium"], probe["label"]) in reserved:
+            probe["label"] += f" (ch{probe['channel']})"
+        reserved.add((probe["terrarium"], probe["label"]))
 
     return result

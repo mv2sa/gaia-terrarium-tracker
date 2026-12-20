@@ -101,6 +101,7 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
     init({
       deps: {
         showToast, showConfirmDialog, escapeHtml,
+        sensorAssignmentApi: { fetchRegistry: () => jsonResponse({ terrariums: appState.terrariumsRegistry }) },
         getActiveTerrarium: () => ({ has_sensors: true }),
         getTerrariumName: () => 'Primary Enclosure'
       },
@@ -232,22 +233,31 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
       expect(showToast).toHaveBeenCalledWith('REMOVE_FAILED', 'error');
     });
 
-    it('stops with a truthful conflict (never "unassigned everywhere") when the moved scope reappears on a different node', async () => {
-      let mapCallCount = 0;
+    async function moveIntoConflict() {
+      const requests = [];
+      let removed = false;
+      const destination = { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null };
       const fetchMock = vi.fn((url, options) => {
         const path = String(url);
         if (path.includes('/api/sensors/map') && options?.method === 'PUT') {
-          return jsonResponse({ result: 'transition', operation_id: JSON.parse(options.body).operation_id });
+          const removal = JSON.parse(options.body);
+          requests.push(removal);
+          removed = true;
+          destination.probes = [{ channel: 0, terrarium: 'primary', label: 'Warm Side' }];
+          destination.node_version = 'd'.repeat(64);
+          return jsonResponse({ result: 'transition', operation_id: removal.operation_id });
         }
         if (path.includes('/api/sensors/map')) {
-          mapCallCount += 1;
-          if (mapCallCount <= 1) return jsonResponse([nodeMap(), { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }]);
-          // Source cleared, but the scope has reappeared on node-2 (a genuine conflict).
-          return jsonResponse([
-            { node_id: 'node-1', node_version: HASH64, probes: [{ channel: 1, terrarium: 'ambient', label: 'heater' }], unresolved_operation: null },
-            { node_id: 'node-2', node_version: HASH64_B, probes: [{ channel: 0, terrarium: 'primary', label: 'Warm Side' }], unresolved_operation: null }
-          ]);
+          requests.push('GET map');
+          const source = removed ? nodeMap({ probes: [activeProbesWithHeater()[1]], node_version: 'c'.repeat(64) }) : nodeMap();
+          return jsonResponse([source, { ...destination }], {
+            headers: { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' }
+          });
         }
+        if (path.includes('/api/sensors/logical-series')) return jsonResponse({ contract_version: 'sensor-logical-series-browser-v1', series: [
+          { series_id: 'series-warm', terrarium_id: 'primary', recorded_label: 'Warm Side', name: 'Warm Side', purpose: 'Warm side', name_version: 1, status: 'active' }
+        ] });
+        if (options?.method === 'POST') requests.push(path);
         if (path.includes('/api/sensors/scan')) return jsonResponse({ channels: [] });
         return jsonResponse({});
       });
@@ -255,9 +265,16 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
 
       await loadSensorAssignment();
       await selectNode('node-1');
-      document.querySelector('[data-assignment-action="move-cross-node"]').dispatchEvent(new window.Event('click', { bubbles: true }));
-      await flush();
+      document.querySelector('[data-assignment-action="manage-toggle"]').click();
+      document.querySelector('[data-assignment-action="move-cross-node"]').click();
+      await vi.waitFor(() => expect(document.body.textContent).toMatch(/already assigned on node/i));
+      expect(requests).toEqual(['GET map', 'GET map', expect.objectContaining({ node_id: 'node-1', base_version: HASH64,
+        intent: 'save', confirm_remove_all: false, history_policy: 'preserve', probes: [{ channel: 1, terrarium: 'ambient', label: 'heater' }] }), 'GET map']);
+      return { destination, requests };
+    }
 
+    it('stops with a truthful conflict (never "unassigned everywhere") when the moved scope reappears on a different node', async () => {
+      await moveIntoConflict();
       const body = document.getElementById('sensor-assignment-body');
       expect(body.textContent).toMatch(/already assigned on node/i);
       expect(body.textContent).toContain('node-2');
@@ -267,46 +284,7 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
     });
 
     it('the conflict\u2019s own "Check again" is never a dead end: it re-arms and re-polls, staying truthful while the conflict persists and opening the destination step once it genuinely resolves', async () => {
-      let mapCallCount = 0;
-      const fetchMock = vi.fn((url, options) => {
-        const path = String(url);
-        if (path.includes('/api/sensors/map') && options?.method === 'PUT') {
-          return jsonResponse({ result: 'transition', operation_id: JSON.parse(options.body).operation_id });
-        }
-        if (path.includes('/api/sensors/map')) {
-          mapCallCount += 1;
-          if (mapCallCount === 1) return jsonResponse([nodeMap(), { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }]);
-          if (mapCallCount === 2) {
-            // Automatic check right after the removal: source cleared, but already conflicting.
-            return jsonResponse([
-              { node_id: 'node-1', node_version: HASH64, probes: [{ channel: 1, terrarium: 'ambient', label: 'heater' }], unresolved_operation: null },
-              { node_id: 'node-2', node_version: HASH64_B, probes: [{ channel: 0, terrarium: 'primary', label: 'Warm Side' }], unresolved_operation: null }
-            ]);
-          }
-          if (mapCallCount === 3) {
-            // First "Check again": the conflict is REPEATED — must render truthfully again, not
-            // clear or fabricate progress.
-            return jsonResponse([
-              { node_id: 'node-1', node_version: HASH64, probes: [{ channel: 1, terrarium: 'ambient', label: 'heater' }], unresolved_operation: null },
-              { node_id: 'node-2', node_version: HASH64_B, probes: [{ channel: 0, terrarium: 'primary', label: 'Warm Side' }], unresolved_operation: null }
-            ]);
-          }
-          // Second "Check again": the conflict has genuinely resolved (scope gone everywhere,
-          // nothing unresolved) — the destination step opens.
-          return jsonResponse([
-            { node_id: 'node-1', node_version: HASH64, probes: [{ channel: 1, terrarium: 'ambient', label: 'heater' }], unresolved_operation: null },
-            { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }
-          ]);
-        }
-        if (path.includes('/api/sensors/scan')) return jsonResponse({ channels: [] });
-        return jsonResponse({});
-      });
-      vi.stubGlobal('fetch', fetchMock);
-
-      await loadSensorAssignment();
-      await selectNode('node-1');
-      document.querySelector('[data-assignment-action="move-cross-node"]').dispatchEvent(new window.Event('click', { bubbles: true }));
-      await flush();
+      const { destination, requests } = await moveIntoConflict();
 
       let body = document.getElementById('sensor-assignment-body');
       expect(body.textContent).toMatch(/already assigned on node/i);
@@ -321,11 +299,14 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
       expect(document.querySelector('[data-assignment-role="crossnode-dest-node"]')).toBeFalsy();
 
       // Second "Check again": now genuinely resolved — the destination step opens.
+      destination.probes = [];
+      destination.node_version = 'e'.repeat(64);
       document.querySelector('[data-assignment-action="crossnode-check-now"]').dispatchEvent(new window.Event('click', { bubbles: true }));
       await flush();
       body = document.getElementById('sensor-assignment-body');
       expect(body.textContent).not.toMatch(/already assigned on node/i);
-      expect(document.querySelector('[data-assignment-role="crossnode-dest-node"]')).toBeTruthy();
+      expect(document.querySelector('[data-assignment-role="crossnode-dest-node"]').value).toBe('node-2');
+      expect(requests.slice(4)).toEqual(['GET map', 'GET map']);
     });
 
     it('automatically polls (bounded) for source clearance without any manual click, and pauses with a retryable note once exhausted', async () => {
@@ -380,7 +361,8 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
     });
 
     it('routes a stale-version 409 on the source removal through the SAME authoritative reload/conflict handling as Start Fresh, preserving the pre-discard draft and never re-enabling against the stale map/version', async () => {
-      let mapCallCount = 0;
+      const requests = [];
+      let rejected = false;
       const probesWithTwoEditable = [
         { channel: 0, terrarium: 'primary', label: 'Warm Side' },
         { channel: 2, terrarium: 'primary', label: 'Cool Side' },
@@ -390,13 +372,15 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
         const path = String(url);
         if (path.includes('/api/sensors/map') && options?.method === 'PUT') {
           // The removal request itself is rejected as stale — nothing was actually removed.
+          rejected = true;
+          requests.push(JSON.parse(options.body));
           return jsonResponse({ code: 'SENSOR_ASSIGNMENT_STALE_VERSION', error: 'stale' }, { ok: false, status: 409 });
         }
         if (path.includes('/api/sensors/map')) {
-          mapCallCount += 1;
+          requests.push('GET map');
           // The reloaded authoritative map still has both probes — only the version advanced.
           return jsonResponse([
-            nodeMap({ probes: probesWithTwoEditable, node_version: mapCallCount === 1 ? HASH64 : HASH64_B }),
+            nodeMap({ probes: probesWithTwoEditable, node_version: rejected ? HASH64_B : HASH64 }),
             { node_id: 'node-2', node_version: HASH64_B, probes: [], unresolved_operation: null }
           ]);
         }
@@ -422,6 +406,8 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
       // stale-version 409 — never a fully re-enabled editor rendered straight from the now-known-
       // stale cached map (which a generic `renderFull()` fallback would have produced).
       const staleBody = document.getElementById('sensor-assignment-body');
+      expect(requests).toEqual(['GET map', 'GET map', expect.objectContaining({ node_id: 'node-1', base_version: HASH64,
+        probes: [probesWithTwoEditable[0], probesWithTwoEditable[2]], history_policy: 'preserve' })]);
       expect(staleBody.textContent).toMatch(/edits here are preserved/i);
       expect(staleBody.textContent).toMatch(/must be reloaded and reviewed/i);
       expect(document.querySelector('[data-assignment-action="move-cross-node"]')).toBeFalsy();

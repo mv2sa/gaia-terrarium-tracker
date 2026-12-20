@@ -31,13 +31,19 @@ function terrariumOptionsHtml(terrariumsRegistry = [], assigned = '', escapeHtml
 }
 const field=(a,b)=>`<label>${a}${b}</label>`;
 
+export function sensorRemoveButtonHtml(channel) {
+  const index = typeof channel === 'string' && /^\d+$/.test(channel) ? Number(channel) : channel;
+  if (!CHANNEL_OPTIONS.includes(index)) return '';
+  return `<button type="button" class="btn danger small sensor-probe-remove" onclick="removeSensorProbe(${index})">Remove probe</button>`;
+}
+
 function sensorProbeRowHtml(channel, terrariumsRegistry = [], escapeHtml = String) {
   const assigned = channel.terrarium || '';
   const isMissing = !channel.detected; // assigned but no live probe on this channel
   const options = terrariumOptionsHtml(terrariumsRegistry, assigned, escapeHtml);
   const faultControls = isMissing
     ? `<span class="sensor-probe-status missing"><span class="icon ph ph-warning" aria-hidden="true"></span> Missing / failed</span>
-         <button type="button" class="btn danger small sensor-probe-remove" onclick="removeSensorProbe(${channel.channel})">Remove probe</button>`
+         ${sensorRemoveButtonHtml(channel.channel)}`
     : '';
   return `
       <div class="sensor-probe-row${isMissing ? ' missing' : ''}" data-channel="${channel.channel}" data-original-label="${escapeHtml(channel.label || '')}">
@@ -171,7 +177,7 @@ function buildCanaryViewModel({ maps, scanChannels = [], selectedNodeId = '' } =
   const nodeOptions = nodeSelection.multipleIdle ? nodeSelection.validMaps.map(m => ({ nodeId: m.node_id })) : [];
   const validMaps = nodeSelection.validMaps;
   const map = nodeSelection.selectedMap;
-  if (!map || !Array.isArray(map.probes)) return { available: false, needsNodeSelection: nodeSelection.needsSelection, nodeOptions, validMaps };
+  if (!map) return { available: false, needsNodeSelection: nodeSelection.needsSelection, nodeOptions, validMaps };
   const nodeSafeScanChannels = canaryNodeSafeScanChannels(scanChannels, {
     nodeId: map.node_id,
     singleNode: nodeSelection.validMaps.length === 1
@@ -191,6 +197,7 @@ function buildCanaryViewModel({ maps, scanChannels = [], selectedNodeId = '' } =
     nodeOptions,
     validMaps,
     probeRows,
+    detectionByChannel,
     heaterProbes,
     editableProbes,
     detectedChannels,
@@ -345,7 +352,7 @@ function assignmentEditorRowsSectionHtml(viewModel, editorRows, { terrariumsRegi
   const detectionByRow = new Map(viewModel.probeRows.map(row => [`${row.terrarium}\u0000${row.label}`, row.detected]));
   const heaterHtml = viewModel.heaterProbes.map(p => `<div class="sensor-probe-row sensor-assignment-heater-row" data-channel="${p.channel}"><span class="sensor-probe-channel">Channel ${p.channel}</span><span class="sensor-canary-scope">${terrariumDisplayName(p.terrarium, terrariumsRegistry, escapeHtml)} — ${escapeHtml(p.label)}</span><span class="setup-check-badge info">System-managed — read only</span></div>`).join('');
   const rowsHtml = editorRows.map(row => assignmentEditorRowHtml(row, {
-    detected: detectionByRow.get(`${row.terrarium}\u0000${row.label}`) ?? null,
+    detected: viewModel.detectionByChannel?.[row.channel] ?? detectionByRow.get(`${row.terrarium}\u0000${row.label}`) ?? null,
     terrariumsRegistry, escapeHtml
   }, logical)).join('');
   const suggestions = computeUnassignedSuggestions({
@@ -366,7 +373,7 @@ function assignmentEditorRowsSectionHtml(viewModel, editorRows, { terrariumsRegi
     ${suggestionsHtml}
     <div class="sensor-assignment-row-actions">
       <button type="button" class="btn secondary small" data-assignment-action="assign-probe">+ ${logical ? 'Assign sensor' : 'Add probe'}</button>
-      <button type="button" class="btn secondary small" data-assignment-action="rescan">\u21bb ${logical < 0 ? 'Refresh detection' : 'Rescan'}</button>
+      <button type="button" class="btn secondary small" data-assignment-action="rescan">\u21bb Refresh detection</button>
     </div>
     <button type="button" class="btn primary" data-assignment-action="review-save">Review ${logical ? 'connection' : 'assignment'} changes</button>`;
 }
@@ -394,6 +401,32 @@ function canaryAssignmentBodyHtml(viewModel, opts = {}, logical = true) {
 const isSourceScopeCleared = (sourceMap, scope) =>
   !!sourceMap && !sourceMap.unresolved_operation && !(sourceMap.probes || []).some(p => p.terrarium === scope.terrarium && p.label === scope.label);
 
+// Validate the complete proposed map, not just the new probe. System-managed
+// rows reserve their channels but are never edited or reassigned here.
+function validMoveMap(map, terrariumsRegistry, addition) {
+  if (!map.probes.every(p => p && CHANNEL_OPTIONS.includes(p.channel) && typeof p.label === 'string' && typeof p.terrarium === 'string')) return false;
+  const { heaterProbes, editableProbes } = splitHeaterProbes(map.probes);
+  const rows = addition ? [...editableProbes, addition] : editableProbes;
+  return validateDraftRows(rows, { heaterProbes, terrariumsRegistry }).valid;
+}
+
+export function moveChannel(map, scope, registry, channel = CHANNEL_OPTIONS.find(c => !map.probes.some(p => p?.channel === c))) {
+  const addition = { terrarium: scope.terrarium, label: scope.label, channel };
+  return validMoveMap(map, registry, addition) ? channel : null;
+}
+
+function moveDestinations(maps, sourceNodeId, scope, registry) {
+  const valid = selectValidCanaryNodeMaps(maps);
+  if (!valid.length || valid.length !== maps.length || findCanaryUnresolvedNodeMap(valid)) return [];
+  if (!scope || typeof scope.label !== 'string' || isHeaterProbe(scope) || !isKnownTerrarium(scope.terrarium, registry)) return [];
+  const ids = new Set(valid.map(map => map.node_id));
+  if (ids.size !== valid.length || !ids.has(sourceNodeId)) return [];
+  if (!validMoveMap(valid.find(map => map.node_id === sourceNodeId), registry)) return [];
+  const others = valid.filter(map => map.node_id !== sourceNodeId);
+  if (others.some(map => !isSourceScopeCleared(map, scope))) return [];
+  return others.filter(map => moveChannel(map, scope, registry) !== null);
+}
+
 function evaluateCrossNodeReadiness({ maps, sourceNodeId, scope }) {
   const validMaps = selectValidCanaryNodeMaps(maps);
   const sourceMap = validMaps.find(m => m.node_id === sourceNodeId) || null;
@@ -418,11 +451,13 @@ function crossNodeAssistantHtml(state, { terrariumsRegistry = [], escapeHtml = S
     </div>`;
   }
   if (state.step === 'waiting') {
+    const receipt = state.unconfirmed ? 'Could not confirm source removal. Monitoring may be interrupted.' : 'Source removal saved.';
     const pollingNote = state.pollExhausted
       ? '<p class="section-desc" role="status">Automatic checking paused after several attempts \u2014 press Check now to keep checking.</p>'
       : `<p class="section-desc" role="status">Checking automatically\u2026 (attempt ${state.pollAttempt || 1} of ${state.maxPollAttempts || 1})</p>`;
     return `<div class="sensor-canary-panel" role="status" aria-live="polite">
-      <p class="section-desc">Source removal saved. Waiting for <code>${escapeHtml(state.sourceNodeId)}</code> to confirm ${scopeLabel} is no longer assigned there before the destination step opens \u2014 this can briefly leave it genuinely unassigned everywhere.</p>
+      <p class="section-desc">${receipt} Waiting for confirmation that ${scopeLabel} is unassigned on <code>${escapeHtml(state.sourceNodeId)}</code> and a destination is available. Monitoring stops after removal until the destination connects.</p>
+      ${state.noDestination ? '<p role="alert">No eligible destination. Monitoring is interrupted. Check assignments and free channels, then check again.</p>' : ''}
       ${pollingNote}
       <button type="button" class="btn secondary small" data-assignment-action="crossnode-check-now">Check now</button>
       ${close}
@@ -440,14 +475,17 @@ function crossNodeAssistantHtml(state, { terrariumsRegistry = [], escapeHtml = S
   }
   if (state.step === 'destination') {
     const nodeOptions = state.destinationOptions.map(nodeId => `<option value="${escapeHtml(nodeId)}"${nodeId === state.destNodeId ? ' selected' : ''}>${escapeHtml(nodeId)}</option>`).join('');
+    const scopeOptions = state.seriesId
+      ? `<option selected value="${escapeHtml(state.scope.terrarium)}">${terrariumDisplayName(state.scope.terrarium, terrariumsRegistry, escapeHtml)}</option>`
+      : editorTerrariumOptionsHtml(terrariumsRegistry, state.destTerrarium, escapeHtml);
     return `<div class="sensor-canary-panel">
-      <p class="section-desc">${scopeLabel} is now unassigned everywhere. Choose where to add it.</p>
+      <p class="section-desc">${scopeLabel}: monitoring may be interrupted. Closing does not undo removal. Choose where to reconnect this series.</p>
       <label class="form-label block" for="sensor-assignment-crossnode-dest-node">Destination node</label>
       <select id="sensor-assignment-crossnode-dest-node" class="custom-select form-control narrow" data-assignment-role="crossnode-dest-node">
         <option value="" disabled${state.destNodeId ? '' : ' selected'}>Choose a node\u2026</option>${nodeOptions}
       </select>
       <label class="form-label block" for="sensor-assignment-crossnode-dest-terrarium">Terrarium</label>
-      <select id="sensor-assignment-crossnode-dest-terrarium" class="custom-select form-control narrow" data-assignment-role="crossnode-dest-terrarium"${state.seriesId ? ' disabled' : ''}>${editorTerrariumOptionsHtml(terrariumsRegistry, state.destTerrarium, escapeHtml)}</select>
+      <select id="sensor-assignment-crossnode-dest-terrarium" class="custom-select form-control narrow" data-assignment-role="crossnode-dest-terrarium"${state.seriesId ? ' disabled' : ''}>${scopeOptions}</select>
       <label class="form-label block" for="sensor-assignment-crossnode-dest-label">${state.seriesId ? 'Series name' : 'Label'}</label>
       <input id="sensor-assignment-crossnode-dest-label" type="text" class="sensor-probe-label" maxlength="64" data-assignment-role="crossnode-dest-label" value="${escapeHtml(state.destLabel || '')}"${state.seriesId ? ' readonly' : ''}>
       <label class="form-label block" for="sensor-assignment-crossnode-dest-channel">Channel</label>
@@ -455,6 +493,7 @@ function crossNodeAssistantHtml(state, { terrariumsRegistry = [], escapeHtml = S
       ${state.error ? `<p class="section-desc" role="alert">${escapeHtml(state.error)}</p>` : ''}
       <div class="sensor-assignment-row-actions">
         ${close}
+        ${state.error ? '<button type="button" class="btn secondary small" data-assignment-action="crossnode-check-now">Check again</button>' : ''}
         <button type="button" class="btn primary" data-assignment-action="crossnode-add-destination">Review destination add</button>
       </div>
     </div>`;
@@ -463,7 +502,7 @@ function crossNodeAssistantHtml(state, { terrariumsRegistry = [], escapeHtml = S
     const classification = 'Same logical series, history, purpose, and calibration continue';
     const destScopeLabel = `${terrariumDisplayName(state.destTerrarium, terrariumsRegistry, escapeHtml)} \u2014 ${escapeHtml(state.destLabel)}`;
     return `<div class="sensor-canary-panel" role="region" aria-label="Review destination add">
-      <p class="section-desc">Review the destination add. Nothing is sent until you confirm below.</p>
+      <p class="section-desc">Monitoring is interrupted. Review the connection to <code>${escapeHtml(state.destNodeId)}</code>. Nothing is sent until you confirm below.</p>
       <div class="sensor-canary-row">
         <span class="sensor-canary-channel">Channel ${state.destChannel}</span>
         <span class="sensor-canary-scope">${destScopeLabel}</span>
@@ -519,6 +558,7 @@ export {
   assignmentEditorRowsSectionHtml,
   isSourceScopeCleared,
   evaluateCrossNodeReadiness,
+  moveDestinations,
   crossNodeSourceRemovalIsRemoveAll,
   crossNodeAssistantHtml
 };

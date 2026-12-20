@@ -101,6 +101,7 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
     init({
       deps: {
         showToast, showConfirmDialog, escapeHtml,
+        sensorAssignmentApi: { fetchRegistry: () => jsonResponse({ terrariums: appState.terrariumsRegistry }) },
         getActiveTerrarium: () => ({ has_sensors: true }),
         getTerrariumName: () => 'Primary Enclosure'
       },
@@ -200,18 +201,39 @@ describe('Settings sensor assignment: Oracle ora-20 follow-up (BW-07 Phase E)', 
     });
 
     it('always reports dirty while a cross-node move is in progress', async () => {
-      const fetchMock = vi.fn(url => {
+      const requests = [];
+      const fetchMock = vi.fn((url, options = {}) => {
         const path = String(url);
-        if (path.includes('/api/sensors/map')) return jsonResponse([nodeMap()]);
+        if (path.endsWith('/map') && options.method === 'PUT') {
+          requests.push(JSON.parse(options.body));
+          return jsonResponse({ result: 'transition' });
+        }
+        if (path.endsWith('/map')) {
+          const cleared = requests.some(entry => entry.intent === 'save');
+          requests.push('GET map');
+          const source = cleared ? nodeMap({ probes: [activeProbesWithHeater()[1]], node_version: 'c'.repeat(64) }) : nodeMap();
+          return jsonResponse([source, nodeMap({ node_id: 'node-2', node_version: HASH64_B, probes: [] })], {
+            headers: { 'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled' }
+          });
+        }
+        if (path.endsWith('/logical-series')) return jsonResponse({ contract_version: 'sensor-logical-series-browser-v1', series: [
+          { series_id: 'series-warm', terrarium_id: 'primary', recorded_label: 'Warm Side', name: 'Warm Side', purpose: 'Warm side', name_version: 1, status: 'active' }
+        ] });
         if (path.includes('/api/sensors/scan')) return jsonResponse({ channels: [] });
         return jsonResponse({});
       });
       vi.stubGlobal('fetch', fetchMock);
 
       await loadSensorAssignment();
+      await selectNode('node-1');
       expect(isSettingsFormDirty('sensorAssignment')).toBe(false);
-      document.querySelector('[data-assignment-action="move-cross-node"]').dispatchEvent(new window.Event('click', { bubbles: true }));
-      await vi.waitFor(() => expect(isSettingsFormDirty('sensorAssignment')).toBe(true));
+      document.querySelector('[data-assignment-action="manage-toggle"]').click();
+      document.querySelector('[data-assignment-action="move-cross-node"]').click();
+      await vi.waitFor(() => expect(document.querySelector('[data-assignment-role="crossnode-dest-node"]')?.value).toBe('node-2'));
+      expect(requests).toEqual(['GET map', 'GET map', expect.objectContaining({ node_id: 'node-1', base_version: HASH64,
+        intent: 'save', history_policy: 'preserve', confirm_remove_all: false, probes: [{ channel: 1, terrarium: 'ambient', label: 'heater' }] }), 'GET map']);
+      expect(isSettingsFormDirty('sensorAssignment')).toBe(true);
+      expect(document.body.textContent).toMatch(/monitoring may be interrupted/i);
     });
   });
 

@@ -100,7 +100,11 @@ function createSensorAssignmentBrowserRouter({
     return run(() => service.list(), res);
   });
 
-  router.put('/api/sensors/map', (req, res) => run(() => service.request(req.body, req.auth?.user?.id), res));
+  router.put('/api/sensors/map', (req, res) => run(() => {
+    const moveSource = req.get('X-Sensor-Move-Source');
+    return moveSource === undefined ? service.request(req.body, req.auth?.user?.id)
+      : service.request(req.body, req.auth?.user?.id, moveSource);
+  }, res));
 
   router.post('/api/sensors/map/cancel', (req, res) => {
     if (!req.body || Object.keys(req.body).length !== 1 || typeof req.body.operation_id !== 'string') {

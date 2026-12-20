@@ -1311,7 +1311,7 @@
                 </form>
                 <form id="overview-reading-form" class="config-form branding-config-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="overview">
                   <h4>Overview sensors</h4>
-                  <p class="section-desc">Shared enclosure setting. Choose the named probe or the comparable probes shown as a mean on Overview. Sensor assignments and history stay unchanged.</p>
+                  <p class="section-desc">Everyone sees this probe or average on Overview. Assignments and history stay unchanged.</p>
                   <fieldset class="reading-display-fields" disabled>
                     <legend class="visually-hidden">Overview reading selection</legend>
                     <div class="form-field-sm"><label for="overview-reading-mode" class="form-label">Reading display</label><select id="overview-reading-mode" class="custom-select form-full-width" data-reading-mode><option value="named">Named probe</option><option value="mean">Mean of chosen probes</option></select></div>
@@ -1472,13 +1472,12 @@
             <!-- Sensor Assignment -->
             <div class="settings-section glass-card" id="sensor-assignment-section" data-draft-policy="semantic" data-draft-owner="sensors" data-draft-surface="sensors">
               <h3><span class="icon ph ph-circuitry" aria-hidden="true"></span> Sensor Assignment</h3>
-              <p class="section-desc section-desc-spaced">Scan assigned series at a glance, then use Manage for identity, connection, or removal. Assign sensor and Refresh detection stay at card level.</p>
               <div id="sensor-assignment-body">
                 <p class="section-desc">Loading sensor probes…</p>
               </div>
               <div id="sensor-assignment-actions" class="sensor-assignment-actions" hidden>
                 <button type="button" id="btn-save-sensor-map" class="btn secondary">Save Sensor Assignment</button>
-                <button type="button" id="btn-rescan-sensors" class="btn secondary"><span class="icon ph ph-arrow-clockwise" aria-hidden="true"></span> Rescan Bus</button>
+                <button type="button" id="btn-rescan-sensors" class="btn secondary"><span class="icon ph ph-arrow-clockwise" aria-hidden="true"></span> Refresh detection</button>
               </div>
             </div>
             <!-- Timelapse Configuration -->

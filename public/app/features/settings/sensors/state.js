@@ -386,6 +386,15 @@ function extractPurposeActionDraft() {
   return null;
 }
 
+function connectionSnapshot(rows) {
+  return rows.filter(row => !row.removed).map(({ channel, terrarium, label }) => ({ channel, terrarium, label }))
+    .sort((a, b) => a.channel - b.channel);
+}
+
+export function markAuthoritativeConnectionsClean(probes) {
+  appState.settingsDirtyTrackers?.sensorAssignment?.markClean(connectionSnapshot(probes));
+}
+
 function sensorAssignmentDirtySnapshot() {
   if (sensorsState.assignmentLoading) {
     return getCleanSettingsSnapshot('sensorAssignment') ?? (sensorsState.assignmentV8Active ? [] : undefined);
@@ -393,12 +402,8 @@ function sensorAssignmentDirtySnapshot() {
   if (!sensorsState.assignmentV8Active) return undefined;
   if (sensorsState.assignmentView === 'crossnode') return { __sensorAssignmentCrossNodeInProgress: true };
 
-  const rows = sensorsState.assignmentView === 'editor-draft'
-    ? sensorsState.assignmentDraftRows.filter(row => !row.removed)
-    : sensorsState.assignmentView === 'editor'
-      ? readDraftRowsFromDom()
-      : (sensorsState.assignmentDraftRows?.length ? sensorsState.assignmentDraftRows : readDraftRowsFromDom());
-  const canonicalRows = rows.map(r => ({ channel: r.channel, terrarium: r.terrarium, label: r.label })).sort((a, b) => a.channel - b.channel);
+  const rows = sensorsState.assignmentView === 'editor' ? readDraftRowsFromDom() : sensorsState.assignmentDraftRows;
+  const canonicalRows = connectionSnapshot(rows);
 
   let actionDraft = null;
   if (sensorsState.assignmentView === 'logical-action') {
@@ -414,9 +419,10 @@ function sensorAssignmentDirtySnapshot() {
 }
 
 export function assignmentApi() {
-  const request = (url, body, method = 'POST') =>
-    fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const request = (url, body, method = 'POST', headers = {}) =>
+    fetch(url, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
   return {
+    fetchRegistry: () => fetch('/api/terrariums', { cache: 'no-store' }),
     fetchMap: () => fetch('/api/sensors/map'),
     fetchScan: () => fetch('/api/sensors/scan'),
     fetchLogicalSeries: (format = 'v1') => fetch(`/api/sensors/logical-series${format === 'v2' ? '?format=v2' : ''}`),
@@ -425,7 +431,7 @@ export function assignmentApi() {
     reassignSeries: body => request('/api/sensors/reassign', body),
     assignSeries: body => request('/api/sensors/assign', body),
     moveDestination: body => request('/api/sensors/move/destination', body),
-    saveMap: body => request('/api/sensors/map', body, 'PUT'),
+    saveMap: (body, moveSource) => request('/api/sensors/map', body, 'PUT', moveSource ? { 'X-Sensor-Move-Source': moveSource } : {}),
     cancelOperation: operationId => request('/api/sensors/map/cancel', { operation_id: operationId }),
     ...(dep('sensorAssignmentApi') || {})
   };

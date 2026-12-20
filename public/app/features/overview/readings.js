@@ -6,7 +6,9 @@ export function temperature(ctx, value) {
   return Number.isFinite(value) ? `${Math.round(Number(ctx.deps.convertTempC(value)))}${ctx.deps.temperatureUnitLabel()}` : 'Not recorded';
 }
 function probeMarkup(ctx, probe, timezone, liveBasis) {
-  const basis = probe.live_basis || liveBasis;
+  const reported = probe.live_basis || liveBasis;
+  const recent = probe.freshness === 'fresh' && Number.isFinite(Date.parse(probe.observed_at));
+  const basis = reported && !recent ? 'offline' : reported;
   const statusMeta = basis
     ? probeStatusText(probe.observed_at, basis, timezone)
     : `${factualTime(probe.observed_at, probe.timestamp_basis, timezone)} · ${sourceLabel(probe.freshness)}`;

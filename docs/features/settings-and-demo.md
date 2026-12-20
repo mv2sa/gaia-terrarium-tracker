@@ -214,6 +214,10 @@ textarea in the same form is forced to `nowrap`.
 
 ## Sensor assignment editor
 
+Legacy Pi maps keep each identity the previous reader already assigned uniquely. When its first
+suffix still collides, reserve the historical labels for the whole enclosure before extending the
+colliding suffix. A read alone must not move calibration or history between probes.
+
 The sensor-assignment editor (Setup & Hardware → Sensor Assignment, `public/app/domain/sensor-assignment.js` + `public/app/features/settings/sensors.js`) treats a keeper-facing logical series separately from its physical connection. GET `/api/sensors/map` (an array of node maps) remains the sole node identity/CAS/complete-active-map source. GET `/api/sensors/logical-series` annotates non-heater map scopes with current `series_id`, name, purpose, and name version; it never replaces map identity. GET `/api/sensors/scan` remains annotation-only and may only add a Live/Not-detected badge — it can never supply or change a row's terrarium/recorded label. A legacy/V7 `{ probes }` deployment falls through unchanged to the existing scan-driven flow.
 
 **Actions and hierarchy.** Existing non-heater V9 logical-series rows always show the current display name, immutable `Purpose: …`, and connection context as separate levels; the purpose remains visible with assignment controls either off or on. Distinct secondary actions follow: **Rename** keeps the same series/history/calibration/purpose/connection and never exposes purpose as an editable field; **Reassign** creates a new series, requires a new name and purpose, uses default calibration, and retains the old history; **Change connection** changes channel only; same-terrarium **Move** retains series/history/purpose/calibration through the existing two-step cross-node workflow; **Remove** clears the active assignment without deleting history. Added or detected-unassigned probes enter the focused **Assign** edit → review flow and are never sent by the generic map save; **Review connection changes** covers only channel changes and removals for existing series. Routine **Start fresh** triggers and handlers do not appear. An already-unresolved historical `start_fresh` operation is still rendered truthfully and may be cancelled only while its returned phase/block state says it is cancellable. V8 and older compatibility rows keep their established fields and presentation unchanged.
@@ -225,6 +229,14 @@ Every visible Sensor Assignment `input`, `select`, and `textarea` keeps a persis
 V9 rollout separates projection validation from mutation activation. When the map response reports logical-series projection available but assignment controls disabled, the card shows the current names and connection context with an explicit **Assignment controls are off** status. It exposes no active-looking Rename, Reassign, Assign, Change connection, Move, Remove, or save/review controls; detection may still be refreshed for validation. Mutation controls appear only after the server reports them enabled. V8 keeps its established editable compatibility path.
 
 **Cross-node move** is two explicit, separately reviewed steps, never one atomic action: the source removal is requested and polled until confirmed cleared (and nothing else is unresolved fleet-wide) before the destination step even renders, and the destination add uses the destination's own latest map/version with its own confirmation — it is never auto-submitted. A stale 409 during source removal or destination add disables the stale controls and enters the same authoritative reload/conflict flow as a routine save, preserving the bound pre-request draft rather than clearing or silently rebasing it.
+
+Before removal and destination confirmation, validate the original series and complete proposed
+map against a fresh registry. A move's removal PUT carries `X-Sensor-Move-Source` so the server can
+check the removed row's enclosure too. An ordinary removal can still clear an orphan. Reconnection
+keeps the exact scope, including a registered reference zone with a custom ID.
+If the removal reply is lost, retain the operation ID and reconcile the fleet;
+never restore the old assignment from cache. A delayed scan cannot lift a failed refresh hold.
+After a version conflict, compare the retained edits (even an empty map) to the newly read map.
 
 A fleet-wide unresolved-operation summary (distinct bordered panel, warning-toned) surfaces any node carrying the server's one-per-install unresolved operation, with its own scoped Cancel independent of the main pending panel's Cancel. A stale-CAS (409) reload keeps the reviewed draft rows intact against the refreshed base map/version rather than silently rebasing to a clean copy; rescanning while dirty uses grounded "your edits are kept, only detection refreshes" copy rather than the generic discard-changes prompt used by every other Settings dirty-tracked action (node switch, cross-node move, navigation).
 

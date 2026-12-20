@@ -149,6 +149,7 @@ describe('logical sensor assignment flows', () => {
     let moveBody;
     vi.stubGlobal('fetch', vi.fn((url, options = {}) => {
       const path = String(url);
+      if (path === '/api/terrariums') return response({ terrariums: appState.terrariumsRegistry });
       if (path === '/api/sensors/map' && options.method === 'PUT') { sourceRemoved = true; return response({ result: 'transition' }); }
       if (path === '/api/sensors/move/destination') { moveBody = JSON.parse(options.body); return response({ result: 'transition' }); }
       if (path === '/api/sensors/map') return response([

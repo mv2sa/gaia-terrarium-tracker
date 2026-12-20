@@ -1,6 +1,7 @@
 import { appState } from '../../app-state.js';
 import * as sensorAssignment from '../../domain/sensor-assignment.js';
 import { bindLiveValidityClearing } from '../../core/form-validation.js';
+import { bindEditor, lockReviewControls, publishProjection, readProjection } from './sensors/editor-binding.js';
 import {
   confirmDiscardSettingsChanges,
   isSettingsFormDirty,
@@ -54,7 +55,8 @@ import {
   activeProbeForLogicalAction,
   renderLogicalAction,
   openLogicalAction,
-  reviewLogicalAction
+  reviewLogicalAction,
+  submitLogicalAction
 } from './sensors/logical-action.js';
 
 import {
@@ -69,7 +71,7 @@ setRenderHooks({
   loadSensorAssignment,
   renderEditorFromDraft,
   renderAssignmentStaleCasBanner,
-  renderAssignmentFull,
+  renderAssignmentFull: () => sensorsState.assignmentView === 'purpose-action' ? renderSummary() : renderAssignmentFull(),
   settleAssignmentProjectionAfterMutation,
   renderSummary
 });
@@ -254,6 +256,8 @@ async function enrichAssignmentLogicalSeries(mapPayload, epoch) {
 function loadAssignmentEditor(maps) {
   sensorsState.assignmentV8Active = true;
   sensorsState.assignmentMaps = maps;
+  sensorsState.assignmentLogicalProjection = null;
+  sensorsState.assignmentProjectionState = sensorsState.assignmentCapabilities?.requestedFormat === 'v2' ? 'loading' : 'idle';
   sensorsState.assignmentSelectedNodeId = '';
   sensorsState.assignmentScanChannels = [];
   sensorsState.assignmentProjectionUnavailable = false;
@@ -272,56 +276,53 @@ function loadAssignmentEditor(maps) {
   fetchAssignmentScanAnnotation(epoch);
 }
 
-async function fetchAssignmentScanAnnotation(epoch) {
+async function fetchAssignmentScanAnnotation(epoch, manual = false) {
   const context = captureSensorContext();
+  let channels;
   try {
     const resp = await assignmentApi().fetchScan();
-    if (epoch !== sensorsState.assignmentLoadEpoch || !sensorContextIsCurrent(context)) return;
-    if (resp.ok) {
-      const data = await resp.json();
-      if (epoch !== sensorsState.assignmentLoadEpoch || !sensorContextIsCurrent(context)) return;
-      sensorsState.assignmentScanChannels = Array.isArray(data?.channels) ? data.channels : [];
-      refreshAssignmentDetectionAnnotations();
-    }
+    if (resp.ok) channels = (await resp.json())?.channels;
   } catch (_) {
+    // Missing evidence must not leave a previous Live badge on the editor.
   }
+  if (epoch !== sensorsState.assignmentLoadEpoch || !sensorContextIsCurrent(context)) return;
+  if (!Array.isArray(channels)) {
+    if (manual) showToast('Could not refresh detection. Check the sensor hub and try again.', 'error');
+    channels = [];
+  }
+  if (!sensorsState.assignmentV8Active) {
+    sensorsState.legacy.refreshDetection(channels);
+    return;
+  }
+  sensorsState.assignmentScanChannels = channels;
+  refreshAssignmentDetectionAnnotations();
 }
 
-async function refetchAssignmentProjection(context = captureSensorContext(), publication = captureSensorContext()) {
+async function refreshDetection() {
+  const current = bindEditor();
+  if (shouldConfirmSensorRescan(isSettingsFormDirty('sensorAssignment'))) {
+    const proceed = await showConfirmDialog({
+      title: 'Refresh sensor detection?',
+      message: 'Your edits are kept. Only probe detection is refreshed.',
+      icon: '🛰️', confirmLabel: 'Refresh detection', cancelLabel: 'Cancel'
+    });
+    if (!proceed || !current()) return;
+  } else if (!sensorsState.assignmentV8Active) {
+    await loadSensorAssignment();
+    return;
+  }
+  await fetchAssignmentScanAnnotation(++sensorsState.assignmentLoadEpoch, true);
+}
+
+async function refetchAssignmentProjection(current) {
   try {
-    if (sensorsState.assignmentCapabilities?.logicalSeriesAvailable && !sensorsState.sensorV10) await v10();
-    if (!sensorContextIsCurrent(context)) return false;
     const resp = await assignmentApi().fetchMap();
     if (!resp.ok) return false;
     const data = await resp.json();
-    if (!sensorContextIsCurrent(context)) return false;
-    if (!sensorAssignment.isV8SensorMapResponse(data)) return false;
-    let maps = data;
-    let projection = null;
-    if (sensorsState.assignmentLogicalSeriesAvailable) try {
-      const format = sensorsState.assignmentCapabilities?.requestedFormat || 'v1';
-      const resp = await assignmentApi().fetchLogicalSeries(format);
-      if (!sensorContextIsCurrent(context) || !resp.ok) return false;
-      {
-        const payload = await resp.json();
-        if (!sensorContextIsCurrent(context)) return false;
-        const parsed = sensorsState.sensorV10.parseLogicalSeriesProjection(payload, { format, mapCapabilities: sensorsState.assignmentCapabilities, responseHeaders: resp.headers });
-        if (!parsed.valid) return false;
-        projection = parsed;
-        maps = sensorAssignment.attachLogicalSeriesToMaps(data, {
-          contract_version: format === 'v2' ? 'sensor-logical-series-browser-v2' : 'sensor-logical-series-browser-v1',
-          series: parsed.series
-        });
-      }
-    } catch (_) {
-      return false;
-    }
-    if (!sensorContextIsCurrent(publication, { draft: true })) return false;
-    sensorsState.assignmentMaps = maps;
-    if (projection) {
-      sensorsState.assignmentLogicalProjection = projection;
-      sensorsState.assignmentProjectionState = 'ready';
-    }
+    if (!current() || !sensorAssignment.isV8SensorMapResponse(data)) return false;
+    const projection = await readProjection(data);
+    if (!current()) return false;
+    publishProjection(projection);
     sensorsState.assignmentProjectionUnavailable = false;
     sensorsState.assignmentDraftRows = [];
     sensorsState.assignmentRemoveAllConfirmed = false;
@@ -336,11 +337,12 @@ async function refetchAssignmentProjection(context = captureSensorContext(), pub
 
 async function settleAssignmentProjectionAfterMutation(context = captureSensorContext()) {
   if (!sensorContextIsCurrent(context)) return;
-  const publication = captureSensorContext();
-  const confirmed = await refetchAssignmentProjection(context, publication);
-  if (!sensorContextIsCurrent(context)) return;
-  if (!confirmed && !sensorContextIsCurrent(publication, { draft: true })) return;
-  if (!confirmed) {
+  // Retire all pre-mutation detection and logical metadata requests, including
+  // failures: only the authoritative reload can unlock the editor from here.
+  ++sensorsState.assignmentLoadEpoch;
+  const current = bindEditor();
+  const confirmed = await refetchAssignmentProjection(current);
+  if (!confirmed && current()) {
     sensorsState.assignmentProjectionUnavailable = true;
     renderAssignmentFull();
   }
@@ -360,7 +362,6 @@ async function retryAssignmentProjection() {
 
 async function confirmAssignment() {
   const state = sensorsState.assignmentLogicalAction;
-  if (!state || state.kind !== 'assign' || state.step !== 'review') return;
   const context = captureSensorContext();
   const viewModel = currentAssignmentViewModel();
   let operationId;
@@ -387,7 +388,6 @@ async function confirmAssignment() {
 
 async function confirmRename() {
   const state = sensorsState.assignmentLogicalAction;
-  if (!state || state.kind !== 'rename' || state.step !== 'review') return;
   const context = captureSensorContext();
   const latestProbe = activeProbeForLogicalAction(state);
   if (!latestProbe || latestProbe.series_id !== state.seriesId || latestProbe.name_version !== state.nameVersion) {
@@ -425,7 +425,6 @@ async function confirmRename() {
 
 async function confirmReassign() {
   const state = sensorsState.assignmentLogicalAction;
-  if (!state || state.kind !== 'reassign' || state.step !== 'review') return;
   const context = captureSensorContext();
   const viewModel = currentAssignmentViewModel();
   const latestProbe = activeProbeForLogicalAction(state);
@@ -487,12 +486,13 @@ async function confirmSave() {
   const review = buildCurrentReviewModel();
   if (review.blocked) return;
   const context = captureSensorContext();
+  const viewModel = currentAssignmentViewModel();
+  if (!viewModel.available || viewModel.pending) return;
   attempt.busy = true;
   const opId = 'confirm-save';
+  let restore;
   beginSensorOperation(opId);
   try {
-    document.querySelectorAll('#sensor-assignment-body button,input').forEach(el => { el.disabled = true; });
-    const viewModel = currentAssignmentViewModel();
     const probes = sensorAssignment.computeCompleteMapProbes({ heaterProbes: viewModel.heaterProbes, draftRows: sensorsState.assignmentDraftRows });
     if (!sensorsState.assignmentLogicalSeriesAvailable) {
       const snapshot = sensorAssignment.buildSensorScanSnapshot([...viewModel.heaterProbes, ...viewModel.editableProbes]);
@@ -500,6 +500,7 @@ async function confirmSave() {
       if (!currentReviewAttempt(attempt, 'review') || !sensorContextIsCurrent(context, { draft: true })) return;
       if (!decision.proceed) { attempt.busy = false; renderAssignmentReview(); return; }
     }
+    restore = lockReviewControls();
     let operationId;
     try {
       operationId = sensorAssignment.generateCanaryOperationId();
@@ -528,11 +529,12 @@ async function confirmSave() {
       if (!sensorContextIsCurrent(context, { draft: true })) return;
       showToast(err.message, 'error');
       attempt.busy = false;
-      if (btn) { btn.disabled = false; btn.textContent = 'Confirm & request save'; }
+      if (btn) btn.textContent = 'Confirm & request save';
       return;
     }
     await settleAssignmentProjectionAfterMutation(context);
   } finally {
+    restore?.();
     endSensorOperation(opId);
   }
 }
@@ -594,13 +596,7 @@ export function setupSensorAssignment() {
       render: next => { sensorsState.focus?.setIntent(next || null); renderSummary(); }
     });
   });
-  document.getElementById('btn-rescan-sensors')?.addEventListener('click', async () => {
-    if (shouldConfirmSensorRescan(isSettingsFormDirty('sensorAssignment'))) {
-      const discard = await confirmDiscardSettingsChanges({ reason: 'rescan the sensor bus', dirtyKeys: ['sensorAssignment'] });
-      if (!discard) return;
-    }
-    loadSensorAssignment();
-  });
+  document.getElementById('btn-rescan-sensors')?.addEventListener('click', refreshDetection);
 
   const body = document.getElementById('sensor-assignment-body');
   if (body) body.dataset.sensorEventsBound = 'true';
@@ -617,18 +613,20 @@ export function setupSensorAssignment() {
   body?.addEventListener('change', async event => {
     const nodeSelect = event.target.closest('[data-canary-role="node-select"]');
     if (nodeSelect) {
-      const context = captureSensorContext();
+      const current = bindEditor();
       const previousNodeId = sensorsState.assignmentSelectedNodeId;
       const nextNodeId = sensorsState.summary.nodeId(nodeSelect.value) || nodeSelect.value;
       if (isSettingsFormDirty('sensorAssignment')) {
-        const discard = await confirmDiscardSettingsChanges({ reason: 'switch sensor nodes', dirtyKeys: ['sensorAssignment'] });
-        if (!sensorContextIsCurrent(context)) return;
+        const discard = await confirmDiscardSettingsChanges({ reason: 'switch sensor nodes', dirtyKeys: ['sensorAssignment'], resetOnConfirm: false });
+        if (!current()) return;
         if (!discard) {
           nodeSelect.value = Array.from(nodeSelect.options).find(option =>
             (sensorsState.summary.nodeId(option.value) || option.value) === previousNodeId)?.value || '';
           return;
         }
       }
+      invalidateReview();
+      sensorsState.summary.reset(sensorsState.assignmentLoadEpoch);
       sensorsState.assignmentSelectedNodeId = nextNodeId;
       sensorsState.assignmentDraftRows = [];
       renderAssignmentFull();
@@ -645,13 +643,8 @@ export function setupSensorAssignment() {
       const rowKey = summaryChannel.closest('[data-sensor-row-key]')?.dataset.sensorRowKey;
       const authority = sensorsState.summary.authority(rowKey);
       if (!authority) return;
-      const current = sensorsState.assignmentDraftRows.length
-        ? sensorsState.assignmentDraftRows.filter(row => !row.removed)
-        : readDraftRowsFromDom();
-      sensorsState.assignmentDraftRows = current.map(row => row.seriesId === authority.seriesId
-        ? { ...row, channel: Number(summaryChannel.value) }
-        : row);
-      sensorsState.assignmentView = 'editor-draft';
+      sensorsState.assignmentDraftRows = readDraftRowsFromDom();
+      renderEditorFromDraft();
     }
   });
   body?.addEventListener('click', async event => {
@@ -663,7 +656,7 @@ export function setupSensorAssignment() {
       openRow.querySelector('[data-assignment-action="manage-toggle"]')?.setAttribute('aria-expanded', 'false');
     }
     const control = event.target.closest('[data-assignment-action],[data-canary-action]');
-    if (!control) return;
+    if (!control || control.disabled) return;
     const action = control.dataset.assignmentAction || control.dataset.canaryAction;
     const authorityRowEl = control.closest('[data-sensor-row-key]');
     const authorityRowKey = authorityRowEl?.dataset.sensorRowKey;
@@ -691,12 +684,11 @@ export function setupSensorAssignment() {
     }
     if (action === 'edit-purpose') {
       const clickEpoch = sensorsState.assignmentLoadEpoch;
-      if (isSettingsFormDirty('sensorAssignment') && !await confirmDiscardSettingsChanges({ reason: 'edit this sensor Purpose', dirtyKeys: ['sensorAssignment'], resetOnConfirm: false })) return;
-      if (clickEpoch !== sensorsState.assignmentLoadEpoch) return;
       sensorsState.assignmentDraftRows = readDraftRowsFromDom();
+      const current = bindEditor();
       sensorsState.summary?.closeMenu();
       const ctrl = await purposeController(clickEpoch), currentAuthorityRow = authorityRowKey ? sensorsState.summary?.authority(authorityRowKey) : null;
-      if (!ctrl || clickEpoch !== sensorsState.assignmentLoadEpoch || !currentAuthorityRow || !authorityRow || currentAuthorityRow.seriesId !== authorityRow.seriesId) return;
+      if (!ctrl || !current() || !currentAuthorityRow || !authorityRow || currentAuthorityRow.seriesId !== authorityRow.seriesId) return;
       ctrl.open(currentAuthorityRow);
       return;
     }
@@ -705,14 +697,20 @@ export function setupSensorAssignment() {
     if (action === 'purpose-cancel') { (await purposeController())?.cancel(); return; }
     if (action === 'purpose-confirm') { await (await purposeController())?.confirm(); return; }
     if (action === 'purpose-review-stale') { (await purposeController())?.reviewStale(); return; }
-    if (action === 'purpose-retry-refetch') { await (await purposeController())?.refetch(); return; }
+    if (action === 'purpose-retry-refetch') {
+      control.disabled = true;
+      try { await sensorsState.purpose?.refetch(); } finally { control.disabled = false; }
+      return;
+    }
     if (action === 'review-save') { await openAssignmentReview(); return; }
     if (action === 'retry-review') { await retryAssignmentReview(); return; }
     if (action === 'review-back') { closeAssignmentReview(); return; }
     if (action === 'confirm-save') { await confirmSave(); return; }
     if (action === 'assign-probe' || action === 'assign-suggestion') {
+      const view = currentAssignmentViewModel();
+      if (!view.available || view.pending) return;
       const channel = action === 'assign-probe'
-        ? lowestFreeChannel(currentAssignmentViewModel().heaterProbes, readDraftRowsFromDom())
+        ? lowestFreeChannel(view.heaterProbes, sensorsState.assignmentLogicalSeriesAvailable ? view.editableProbes : readDraftRowsFromDom())
         : Number(control.dataset.suggestChannel);
       if (!sensorsState.assignmentLogicalSeriesAvailable) { addGenericProbe(channel); return; }
       await openLogicalAction({ dataset: { channel: String(channel) } }, 'assign');
@@ -733,22 +731,7 @@ export function setupSensorAssignment() {
       (next?.querySelector('button, select, input') || document.querySelector('#sensor-assignment-body [data-assignment-action="assign-probe"]'))?.focus({ preventScroll: true });
       return;
     }
-    if (action === 'rescan') {
-      if (shouldConfirmSensorRescan(isSettingsFormDirty('sensorAssignment'))) {
-        const proceed = await showConfirmDialog({
-          title: 'Refresh sensor detection?',
-          message: 'This only rechecks which channels currently have a live probe and refreshes the Live/Not-detected badges below. Your edits here \u2014 every row, added probe, and typed label \u2014 are kept exactly as they are.',
-          icon: '🛰️',
-          confirmLabel: 'Refresh detection',
-          cancelLabel: 'Cancel'
-        });
-        if (!proceed) return;
-      }
-      const epoch = ++sensorsState.assignmentLoadEpoch;
-      sensorsState.assignmentScanChannels = [];
-      await fetchAssignmentScanAnnotation(epoch);
-      return;
-    }
+    if (action === 'rescan') { await refreshDetection(); return; }
     if (action === 'rename' || action === 'reassign') {
       await openLogicalAction(control.closest('.sensor-assignment-editor-row'), action);
       return;
@@ -756,7 +739,7 @@ export function setupSensorAssignment() {
     if (action === 'logical-back') {
       if (sensorsState.assignmentLogicalAction.step === 'review') { sensorsState.assignmentLogicalAction.step = 'edit'; renderLogicalAction(); return; }
       const originRowKey = sensorsState.assignmentLogicalAction.originRowKey;
-      const hadConnectionEdits = Boolean(sensorsState.assignmentDraftRows && sensorsState.assignmentDraftRows.length > 0);
+      const hadConnectionEdits = sensorsState.assignmentLogicalAction.preserveConnections || sensorsState.assignmentDraftRows.length > 0;
       sensorsState.assignmentLogicalAction = null;
       sensorsState.assignmentView = hadConnectionEdits ? 'editor-draft' : 'editor';
       if (originRowKey) sensorsState.focus.setIntent({ kind: 'manage', rowKey: originRowKey });
@@ -770,9 +753,9 @@ export function setupSensorAssignment() {
       return;
     }
     if (action.endsWith('-review')) { reviewLogicalAction(action.slice(0, -7)); return; }
-    if (action === 'rename-confirm') { await confirmRename(); return; }
-    if (action === 'reassign-confirm') { await confirmReassign(); return; }
-    if (action === 'assign-confirm') { await confirmAssignment(); return; }
+    if (action === 'rename-confirm') { await submitLogicalAction('rename', confirmRename); return; }
+    if (action === 'reassign-confirm') { await submitLogicalAction('reassign', confirmReassign); return; }
+    if (action === 'assign-confirm') { await submitLogicalAction('assign', confirmAssignment); return; }
     if (action === 'change-connection') {
       if (authorityRow) {
         sensorsState.summary.editConnection(authorityRowKey);
@@ -787,14 +770,14 @@ export function setupSensorAssignment() {
       return;
     }
     if (action === 'move-cross-node') {
-      const context = captureSensorContext();
+      const current = bindEditor();
       const viewModel = currentAssignmentViewModel();
       const source = authorityRow
-        ? { terrarium: authorityRow.terrarium, label: authorityRow.recordedLabel, channel: authorityRow.channel, name: authorityRow.name }
-        : { terrarium: control.dataset.scopeTerrarium, label: control.dataset.scopeLabel, channel: Number(control.dataset.scopeChannel) };
+        ? { terrarium: authorityRow.terrarium, label: authorityRow.recordedLabel, channel: authorityRow.channel, name: authorityRow.name, seriesId: authorityRow.seriesId }
+        : { terrarium: control.dataset.scopeTerrarium, label: control.dataset.scopeLabel, channel: Number(control.dataset.scopeChannel), seriesId: control.closest('.sensor-assignment-editor-row')?.dataset.seriesId };
       sensorsState.summary.closeMenu();
       const controller = await crossNodeController();
-      if (controller && sensorContextIsCurrent(context)) await controller.startMove(source, viewModel.nodeId);
+      if (controller && current()) await controller.startMove(source, viewModel.nodeId);
       return;
     }
     if (action === 'cancel') { await cancelOperation(control.dataset.fleetOperationId || currentAssignmentViewModel().pending?.operationId); return; }

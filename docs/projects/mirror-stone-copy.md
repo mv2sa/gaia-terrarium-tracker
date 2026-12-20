@@ -36,6 +36,8 @@ to 6,583px (843 to 710 words). It still needs the direct Restore entry assigned 
 | --- | --- |
 | TB-29 | Applied. Add Terrarium explains that reusing a removed enclosure’s name restores kept data. `tests/server/terrariums-create-restore.test.js` checks reattachment with the original name. |
 | TB-31 | Applied. The roster gives the five-resident limit. Archive identifies the outgoing primary and requires a replacement when another active resident remains. The lifecycle dialog tests verify the decision and its cancellation. |
+| TB-26–28 | Applied. The Overview choice describes who sees it without implying reassignment. Empty states identify missing probes or nodes without directing the keeper to unavailable controls. |
+| MS-45 | Kept confirmation for **Refresh detection**. The short retained-edits message is backed by the channel, removal, conflict and retry cases in `sensor-assignment-v10-runtime.vitest.js`. |
 
 ## Where shortening helps
 

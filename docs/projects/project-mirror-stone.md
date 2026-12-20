@@ -2,8 +2,8 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "W2: Resident lifecycle and history actions check their original enclosure and roster revision."
-next: "Verify sensor assignment recovery, history and per-probe freshness."
+current: "W2: Resident actions and sensor assignment recovery are integrated."
+next: "Verify report scope, weekly consent and recovery from failed evidence reads."
 updated: "2026-12-20"
 availability: "partial"
 availability_note: "Wave 1 is verified locally. The original audit and local verification are not deployment evidence."
@@ -416,6 +416,13 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   opening revision against the returned history and block writes after a same-enclosure refresh,
   keeping the draft. Seven additional cases failed before integration and passed afterward. The two
   focused lifecycle suites passed 95 cases. The 23-case header suite passed at its original tolerances.
+- **S · MS-43–46, 49.** The legacy label collision now yields four distinct probe identities through
+  two save/load/capture cycles, with eight calibrated readings. A move needs an available destination
+  before removal. Rechecks guard each step and retries do not repeat removal. Review locks stay in
+  the editor. A delayed map read cannot undo a removal or replace another node's draft. The synthetic
+  sensor Python run passed 1,148 tests (92.96%); 35 sensor and Overview browser cases passed. No
+  physical equipment was exercised. Each probe carries its own reading status; the browser fixture
+  displays a fresh Canopy reading alongside a two-hour-old Floor reading without lending it live status.
 
 ### W2 · Independent review corrections
 
@@ -425,6 +432,14 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   appending. The Settings, Timeline and day editors retain copyable text. Exact committed retries
   still return 200. The [Notes contract](../features/resident-notes.md) distinguishes recipient
   identity from the last-write-wins rule for concurrent text edits in Logbook LB-09.
+- **Sensor identity.** Replaying a raw legacy map with `X`, `X`, `X (ch1)` changed which probe
+  received the saved offsets. The reader now preserves the original allocation, extending only
+  unresolved collisions. The upgrade fixture checks calibrated history before and after without
+  rewriting the map. All 1,149 synthetic sensor tests passed (92.97%).
+- **Sensor recovery.** A move requires a valid source and complete destination. An interrupted
+  removal keeps its operation and series identity until the fleet confirms the result. The editor
+  keeps an empty draft, compares edits to the refreshed map and prevents old scans from restoring
+  stale controls. Assign, Rename and Reassign can all retry after refusal.
 - **TB-31 · Arcadia Residents, 2026-12-19.** The shorter five-resident limit moved the first
   mobile card up 41 px. Archive still prompts for a replacement when required. The Owner reviewed
   and approved the 390 × 844 and 1440 × 1000 Residents captures only. The other six Arcadia
@@ -468,6 +483,7 @@ Each change was built on the preceding one, starting at `c8202c2`. These focused
 disposable fixtures. Each final PR still requires full validation against its actual base.
 
 - Residents: 116 backend, 367 frontend and 56 smoke cases passed. Both Arcadia viewports passed all six comparisons with the approved references.
+- Sensors: 57 backend, 205 frontend, 24 synthetic Python and 10 smoke cases passed. These checks used simulated probes only.
 
 ## Original audit
 
