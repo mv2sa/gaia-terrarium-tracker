@@ -64,6 +64,7 @@ it('an unchanged read after timeout cannot settle an in-flight grant; an explici
   el('notes').click(); await vi.advanceTimersByTimeAsync(0);
   panel.reset(); await panel.loadScope(scope);
   expect(el('controls').hidden).toBe(true); expect(el('error').textContent).toContain('unknown');
+  expect(el('error').textContent).toMatch(/opt-outs.*other tabs/i);
   expect(api.updateWeeklyScope).toHaveBeenCalledOnce();
   api.updateWeeklyScope.mockResolvedValueOnce(response(false, { settled_consent_revision: 3, enrichment_triggered: false,
     policy: { ...response(false).policy, consent_revision: 4 } }));
@@ -194,10 +195,64 @@ it('rebinds without notes and requires a separate Owner confirmation against the
   expect(el('notes').checked).toBe(true);
 });
 
+it.each(['notes', 'enabled'])('explains how to reapply a %s opt-out refused after another tab closed the revision', async field => {
+  api.weeklyScope.mockResolvedValueOnce(response(true));
+  await panel.loadScope(scope);
+  api.updateWeeklyScope.mockRejectedValueOnce({ status: 409, code: 'CONSENT_STALE' });
+  el(field).click(); await vi.advanceTimersByTimeAsync(0);
+  expect(el('error').textContent).toMatch(/opt-out.*not saved.*refresh.*again/i);
+  expect(el('resolve').hidden).toBe(true); expect(el('controls').hidden).toBe(true);
+});
+
+it.each(['failed_manual_retry', 'save_uncertain'])('a %s job cannot be retried without current archive eligibility', async status => {
+  const job = { status, revision_id: 'weekly-reference-2026-07-11-1783746000000' };
+  api.weeklyScope.mockResolvedValueOnce(response(false, { job }))
+    .mockResolvedValueOnce(response(false, { job, can_retry: false }))
+    .mockResolvedValueOnce(response(false, { job, can_retry: true }))
+    .mockResolvedValueOnce(response(false, { job, can_retry: false }));
+  await panel.loadScope(scope); expect(el('retry').hidden).toBe(true);
+  await panel.loadScope(scope); expect(el('retry').hidden).toBe(true);
+  el('retry').click(); expect(confirm).not.toHaveBeenCalled();
+  await panel.loadScope(scope); expect(el('retry').hidden).toBe(false);
+  el('retry').click(); await vi.advanceTimersByTimeAsync(0);
+  expect(el('retry').hidden).toBe(true); expect(api.retryWeeklyEnrichment).not.toHaveBeenCalled();
+  expect(el('controls').hidden).toBe(false); expect(el('status').textContent).toContain('Nothing was sent');
+});
+
+it('requires a new selection if a different retry becomes available while confirming', async () => {
+  const job = { status: 'failed_manual_retry', revision_id: 'weekly-reference-2026-07-11-1783746000000' };
+  api.weeklyScope.mockResolvedValueOnce(response(false, { job, can_retry: true }))
+    .mockResolvedValueOnce(response(false, { job: { ...job, revision_id: 'weekly-reference-2026-07-11-1783746000001' }, can_retry: true }));
+  await panel.loadScope(scope); el('retry').click(); await vi.advanceTimersByTimeAsync(0);
+  expect(el('retry').hidden).toBe(true); expect(api.retryWeeklyEnrichment).not.toHaveBeenCalled();
+});
+
+it('does not report a refused send when only the read after retry fails', async () => {
+  const job = { status: 'save_uncertain', revision_id: 'weekly-reference-2026-07-11-1783746000000' };
+  const state = response(false, { job, can_retry: true });
+  api.weeklyScope.mockResolvedValueOnce(state).mockResolvedValueOnce(state)
+    .mockRejectedValueOnce({ code: 'REPORT_WEEKLY_ABSENT', status: 404 });
+  api.retryWeeklyEnrichment.mockResolvedValueOnce({ status: 'completed' });
+  await panel.loadScope(scope); el('retry').click(); await vi.advanceTimersByTimeAsync(0);
+  expect(el('error').textContent).toContain('Retry outcome unconfirmed');
+  expect(el('error').textContent).not.toContain('Nothing was sent');
+  expect(api.retryWeeklyEnrichment).toHaveBeenCalledOnce();
+});
+
+it('shows an explicit absent-report refusal when removal races the last check', async () => {
+  const job = { status: 'failed_manual_retry', revision_id: 'weekly-reference-2026-07-11-1783746000000' };
+  api.weeklyScope.mockResolvedValue(response(false, { job, can_retry: true }));
+  api.retryWeeklyEnrichment.mockRejectedValueOnce({ code: 'REPORT_WEEKLY_ABSENT', status: 404 });
+  await panel.loadScope(scope); el('retry').click(); await vi.advanceTimersByTimeAsync(0);
+  expect(el('retry').hidden).toBe(true); expect(el('controls').hidden).toBe(false);
+  expect(el('status').textContent).toMatch(/no longer available.*nothing was sent/i);
+  expect(api.retryWeeklyEnrichment).toHaveBeenCalledOnce();
+});
+
 it('checks the recipient again on manual retry even when no running job is being polled', async () => {
   const job = { status: 'failed_manual_retry', revision_id: 'weekly-reference-2026-07-11-1783746000000' };
-  api.weeklyScope.mockResolvedValueOnce(response(false, { job }))
-    .mockResolvedValueOnce(response(false, { active_provider: 'openai', job }));
+  api.weeklyScope.mockResolvedValueOnce(response(false, { job, can_retry: true }))
+    .mockResolvedValueOnce(response(false, { active_provider: 'openai', job, can_retry: true }));
   await panel.loadScope(scope);
   el('retry').click();
   await vi.advanceTimersByTimeAsync(10000);
@@ -207,9 +262,9 @@ it('checks the recipient again on manual retry even when no running job is being
 
 it('does not authorize a retry with an obsolete dialog after a provider change', async () => {
   const job = { status: 'failed_manual_retry', revision_id: 'weekly-reference-2026-07-11-1783746000000' };
-  api.weeklyScope.mockResolvedValueOnce(response(false, { running: true, job }))
-    .mockResolvedValueOnce(response(false, { running: false, job }))
-    .mockResolvedValueOnce(response(false, { active_provider: 'openai', job }));
+  api.weeklyScope.mockResolvedValueOnce(response(false, { running: true, job, can_retry: true }))
+    .mockResolvedValueOnce(response(false, { running: false, job, can_retry: true }))
+    .mockResolvedValueOnce(response(false, { active_provider: 'openai', job, can_retry: true }));
   await panel.loadScope(scope);
   expect(el('retry').hidden).toBe(true);
   await vi.advanceTimersByTimeAsync(3000);

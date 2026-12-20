@@ -275,6 +275,7 @@ describe('Keeper AI weekly enrichment panel', () => {
     role = 'keeper';
     scopeState = {
       scope: { id: 'orchard', kind: 'enclosure' }, provider_config_epoch: 4,
+      can_retry: true,
       active_provider: 'openai',
       provider_ready: true,
       policy: { enabled: true, include_notes: false, needs_reconfirm: false, consented_provider: 'openai', consent_revision: 0 },

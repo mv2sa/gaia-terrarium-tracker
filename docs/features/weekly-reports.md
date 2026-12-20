@@ -117,11 +117,12 @@ remain readable read-only.
   in memory only. Reading the original revision again cannot rule out a delayed write.
 - **Resolving a pending change:** Browser updates include the expected consent revision and scope
   kind even when switching off. Older opt-out requests without these fields remain supported.
-  **Stop any pending change and check settings** sends an Owner-only `PUT /api/keeper-ai/weekly/scope`
+  **Stop pending changes and check settings** sends an Owner-only `PUT /api/keeper-ai/weekly/scope`
   containing only `settle_consent_revision` and `expected_scope_kind`. Under the consent lock the
-  server advances the revision only if it still matches, preserving every choice. A delayed update
-  against that revision is then stale. An already saved choice stays saved. This check never starts
-  synthesis and cannot undo an earlier send.
+  server advances the revision only if it still matches, preserving every saved choice. This stops
+  **all pending changes against that revision**, including opt-outs from other tabs. A rejected
+  opt-out must be resubmitted after refreshing. The warning accompanies the action. This check
+  never starts synthesis and cannot undo an earlier send.
 - **Provider-bound standing consent:** Enabling a scope requires explicit Owner confirmation naming
   the active provider (and Azure connection when applicable), shared daily call cap, notes policy,
   and immediate eligibility for the latest due week. Changing providers pauses scheduled sends and
@@ -144,9 +145,11 @@ remain readable read-only.
   provider errors (including HTTP 429), validation rejections, storage errors, and interrupted
   in-flight dispatches transition to `failed_manual_retry` and never auto-retry; either an Owner or
   a Keeper may trigger an explicit confirmed retry under the Owner's unchanged standing consent.
-  Offer it only for `failed_manual_retry` or `save_uncertain` on the actual saved job. Show its
-  scheduled Saturday, even while reading another week. A failed deterministic run can raise a badge
-  but cannot authorize retrying an earlier completed synthesis.
+  Offer it only for `failed_manual_retry` or `save_uncertain` when the scope response explicitly
+  allows retry (`can_retry: true`). The exact revision must still appear in retained history, both
+  on initial display and after confirmation. Hide Retry when the report is missing or expired, or
+  history cannot be read. Show the job's scheduled Saturday, even while reading another week. A failed deterministic
+  run can raise a badge but cannot authorize retrying an earlier completed synthesis.
 - **Retention, ENOSPC isolation, and quiet badges:** Weekly AI sidecars expire 12 weeks after their
   parent weekly revision's generation time and remain readable if the provider key is deleted, AI
   is disabled, or `keeper_ai` is turned off. Successful runs complete silently; failures, waiting

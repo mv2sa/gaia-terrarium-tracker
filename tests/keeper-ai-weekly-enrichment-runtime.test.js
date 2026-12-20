@@ -386,6 +386,44 @@ describe('KA-03 weekly AI enrichment runtime', () => {
     } finally { h.cleanup(); }
   });
 
+  test.each(['failed_manual_retry', 'save_uncertain'])('retry for %s requires the exact retained weekly report', async status => {
+    const h = buildHarness();
+    try {
+      await h.configureAndEnableGoogle();
+      const failed = jest.fn(async () => { throw Object.assign(new Error('Unavailable'), { code: 'GOOGLE_API_ERROR' }); });
+      h.setGenerateImpl(failed);
+      h.service.updateWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id, h.optInBody(h.canopy)) });
+      await h.service.sweepWeeklyEnrichment();
+      const store = createWeeklyEnrichmentStore({ notesDir: h.dir, fs, path, crypto, nowMs: h.getNow });
+      const job = store.readJob({ scope: h.canopy });
+      store.writeJob({ scope: h.canopy, job: { ...job, status } });
+      const request = body => {
+        const req = makeAuthReq(h.keeper, h.canopy.id, body);
+        // Reopen the page with a current synthetic session after the retention interval.
+        req.auth.session.expiresAt = new Date(h.getNow() + 60000).toISOString();
+        return req;
+      };
+      const read = () => h.service.getWeeklyScope({ req: request() });
+      expect(read()).toMatchObject({ can_retry: true, job: { status, revision_id: h.canopyRevId } });
+      const calls = failed.mock.calls.length;
+      const artifact = path.join(h.dir, h.canopy.id, '.keeper-reports', `${h.canopyRevId}.json`);
+      fs.chmodSync(artifact, 0o644);
+      expect(read()).toMatchObject({ can_retry: false, policy: { enabled: true } });
+      fs.chmodSync(artifact, 0o600);
+      const other = artifact.replace(h.canopyRevId, `weekly-enclosure-${SATURDAY}-${h.getNow() - 1}`);
+      fs.renameSync(artifact, other);
+      expect(read()).toMatchObject({ can_retry: false, job: { status } });
+      fs.renameSync(other, artifact);
+      expect(read().can_retry).toBe(true);
+      h.advanceNow(12 * 7 * 86400000);
+      expect(read()).toMatchObject({ can_retry: false, job: { status } });
+      expect(fs.existsSync(artifact)).toBe(true);
+      await expect(h.service.retryWeeklyEnrichment({ req: request({ revision_id: h.canopyRevId,
+        consent: true, expected_consent_revision: 1 }) })).rejects.toMatchObject({ code: 'REPORT_WEEKLY_ABSENT' });
+      expect(failed).toHaveBeenCalledTimes(calls);
+    } finally { h.cleanup(); }
+  });
+
   test('provider failure and interrupted in-flight jobs never auto-retry and allow Owner or Keeper manual retry', async () => {
     const h = buildHarness();
     try {

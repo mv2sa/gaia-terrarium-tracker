@@ -468,6 +468,14 @@ Two 01:30 readings at the autumn clock change display different offsets. Diagnos
 the next check from the displayed results and retain two registered IDs even when their redacted
 labels match. The report workflow also tests a numeric deployment name using a simulated provider.
 
+The [owner decision on #96](https://github.com/mv2sa/gaia-terrarium-tracker/pull/96#issuecomment-7882232801)
+keeps the existing revision lock. Stopping pending changes can also reject an opt-out in another
+tab on the same scope and revision. The panel warns before the action and explains how to reapply
+a rejected opt-out. The [second review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/96#issuecomment-7881991129)
+also found a job could outlive its report. Tests cover both retryable job states, a different
+revision of the same week, unreadable files, expiry, removal during confirmation and refusal after
+the last check. A missing parent report cannot trigger a provider request.
+
 ### W2 · Sensor review · 2026-12-20
 
 The [owner decision on #95](https://github.com/mv2sa/gaia-terrarium-tracker/pull/95#issuecomment-7879491215)

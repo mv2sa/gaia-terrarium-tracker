@@ -104,7 +104,7 @@ function normalizeWeeklyScope(raw, scopeId, registry) {
   const errorCode = [job.error_code, data.error_code, data.failure_code, data.last_error_code]
     .find(code => typeof code === 'string' && code) || '';
   const rejection = sanitizeServerRejection(job.rejection || data.rejection);
-  const canRetry = Boolean(!data.running && ['failed_manual_retry', 'save_uncertain'].includes(job.status) && enabled && !needsReconfirm &&
+  const canRetry = Boolean(data.can_retry === true && !data.running && ['failed_manual_retry', 'save_uncertain'].includes(job.status) && enabled && !needsReconfirm &&
     activeProvider && activeProvider === confirmedProvider && providerReady && retryRevisionId);
   return Object.freeze({
     enabled, includeNotes, bindingChanged, activeProvider, activeConnection, confirmedProvider,
@@ -218,10 +218,9 @@ function renderStatusGuidance(scopeState, isOwner) {
   if (scopeState.waitingAllowance) {
     return 'The shared daily provider request cap was reached. Keeper AI weekly synthesis is waiting for the next usage day.';
   }
-  if (scopeState.saveUncertain) {
-    return keeperError({ code: 'ARTIFACT_SAVE_UNCERTAIN' });
-  }
+  if (scopeState.saveUncertain) return 'Save unconfirmed. Refresh weekly history to check for a saved synthesis.';
   if (scopeState.failed) {
+    if (!scopeState.canRetry) return 'Retry unavailable. Refresh weekly history to check the saved report.';
     if (scopeState.errorCode || scopeState.rejection) {
       return keeperError({ code: scopeState.errorCode, rejection: scopeState.rejection });
     }
@@ -293,14 +292,14 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     state.pollStarted = 0;
   }
 
-  function unknownConsent(message) {
+  function unknownConsent(message, fallback = 'Refresh history before trying again.') {
     stopPoll();
     state.scopeState = null;
     state.busy = false;
     state.actionStatus = '';
     const guidance = pending.has(consentKey())
-      ? 'Refresh history to check. Stopping a pending change cannot undo a saved choice or a send already underway.'
-      : 'Refresh history before trying again.';
+      ? 'Refresh history to check. Stopping changes blocks all pending edits to this version, including opt-outs in other tabs. Saved choices and sends in progress stay in effect.'
+      : fallback;
     state.errorText = `${message ? `${message} ` : ''}Weekly settings are unknown. ${guidance}`;
     renderPanel();
   }
@@ -461,21 +460,25 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     retryBtn.disabled = state.busy;
   }
 
-  function reset() {
+  function resetScopeRequests() {
     stopPoll();
     state.scopeGen++;
     state.scopeController?.abort();
     state.actionController?.abort();
     state.scopeController = null;
     state.actionController = null;
-    state.scopeId = null;
-    state.scopeName = '';
-    state.workspace = '';
     state.scopeState = null;
-    state.lastConfirmed = null;
     state.busy = false;
     state.actionStatus = '';
     state.errorText = '';
+  }
+
+  function reset() {
+    resetScopeRequests();
+    state.scopeId = null;
+    state.scopeName = '';
+    state.workspace = '';
+    state.lastConfirmed = null;
     clearEnrichment();
     renderPanel();
   }
@@ -484,19 +487,10 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     const sameScope = scopeId === state.scopeId && workspace === state.workspace;
     if (state.busy && sameScope) return;
     if (!sameScope) state.lastConfirmed = null;
-    stopPoll();
-    state.scopeGen++;
-    state.scopeController?.abort();
-    state.actionController?.abort();
-    state.scopeController = null;
-    state.actionController = null;
+    resetScopeRequests();
     state.scopeId = scopeId || null;
     state.scopeName = scopeName || scopeId || '';
     state.workspace = workspace;
-    state.scopeState = null;
-    state.busy = false;
-    state.actionStatus = '';
-    state.errorText = '';
     renderPanel();
     if (!scopeId || ports.isDemo() || ports.canUseProvider() !== true || !experimentalFeatureEnabled(ctx, 'keeper_ai')) return;
     const gen = state.scopeGen, identity = ports.getIdentityKey();
@@ -590,8 +584,10 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     } catch (error) {
       if (!activeFence(gen, scopeId, workspace, identity)) return;
       if (!settling && [400, 403, 409].includes(error?.status) && error.code !== 'RESPONSE_INVALID') pending.delete(key);
-      const reason = error?.code && !['RESPONSE_INVALID', 'TIMEOUT'].includes(error.code) ? keeperError(error) : '';
-      unknownConsent(reason);
+      const optOut = body.enabled === false || (body.include_notes === false && body.enabled !== true);
+      if (optOut && error?.code === 'CONSENT_STALE' && error.status === 409) {
+        unknownConsent('Your opt-out was not saved.', 'Notes may still be shared. Refresh history and turn it off again.');
+      } else unknownConsent(error?.code && !['RESPONSE_INVALID', 'TIMEOUT'].includes(error.code) ? keeperError(error) : '');
     } finally {
       if (state.actionController === controller) state.actionController = null;
     }
@@ -666,6 +662,13 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     }, { statusMessage: '' });
   }
 
+  function retryUnavailable(scope) {
+    confirmScope(Object.freeze({ ...scope, canRetry: false }));
+    state.actionStatus = 'This retry is no longer available. Nothing was sent. Refresh weekly history.';
+    state.busy = false;
+    renderPanel();
+  }
+
   async function handleRetry() {
     const s = state.scopeState;
     if (!s || state.busy || !s.canRetry || !s.retryRevisionId || !experimentalFeatureEnabled(ctx, 'keeper_ai')) return;
@@ -683,15 +686,16 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     renderPanel();
     const controller = new AbortController();
     state.actionController = controller;
-    let dispatched = false;
+    let stage = 'checking';
     try {
       const current = await ports.api.weeklyScope({ scopeId, signal: controller.signal });
       if (!activeFence(gen, scopeId, workspace, identity) || !experimentalFeatureEnabled(ctx, 'keeper_ai')) return;
       const verified = normalize(current);
-      if (!sameConsent(s, verified) || !verified.canRetry || verified.retryRevisionId !== s.retryRevisionId) {
+      if (!sameConsent(s, verified)) {
         unknownConsent('Settings or the selected retry changed. Nothing was sent.');
         return;
       }
+      if (!verified.canRetry || verified.retryRevisionId !== s.retryRevisionId) return retryUnavailable(verified);
       state.actionStatus = 'Retrying Keeper AI weekly synthesis…';
       renderPanel();
       const body = {
@@ -699,9 +703,10 @@ export function createWeeklyPanelController(ctx, rawPorts) {
         revision_id: s.retryRevisionId,
         expected_consent_revision: s.consentRevision
       };
-      dispatched = true;
+      stage = 'posting';
       const result = await ports.api.retryWeeklyEnrichment({ scopeId, body, signal: controller.signal });
       if (!activeFence(gen, scopeId, workspace, identity)) return;
+      stage = 'refreshing';
       if (result && typeof result === 'object' && (Object.hasOwn(result, 'policy') || Object.hasOwn(result, 'enabled'))) {
         confirmScope(normalize(result));
       } else {
@@ -716,7 +721,8 @@ export function createWeeklyPanelController(ctx, rawPorts) {
       if (state.revisionId) void loadWeekEnrichment({ scopeId, revisionId: state.revisionId, workspace });
     } catch (error) {
       if (!activeFence(gen, scopeId, workspace, identity)) return;
-      unknownConsent(dispatched ? `Retry outcome unconfirmed. ${keeperError(error)}` : 'Could not check settings. Nothing was sent.');
+      if (stage === 'posting' && error?.code === 'REPORT_WEEKLY_ABSENT' && error.status === 404) return retryUnavailable(s);
+      unknownConsent(stage === 'checking' ? 'Could not check settings. Nothing was sent.' : `Retry outcome unconfirmed. ${keeperError(error)}`);
     } finally {
       if (state.actionController === controller) state.actionController = null;
     }
@@ -781,14 +787,7 @@ export function createWeeklyPanelController(ctx, rawPorts) {
     reset,
     syncAdmission: () => {
       if (!experimentalFeatureEnabled(ctx, 'keeper_ai')) {
-        stopPoll();
-        state.scopeGen++;
-        state.scopeController?.abort();
-        state.actionController?.abort();
-        state.scopeController = null;
-        state.actionController = null;
-        state.scopeState = null;
-        state.busy = false;
+        resetScopeRequests();
         renderPanel();
       } else if (state.scopeId && !state.scopeState && !state.scopeController) {
         void loadScope({ scopeId: state.scopeId, scopeName: state.scopeName, workspace: state.workspace });

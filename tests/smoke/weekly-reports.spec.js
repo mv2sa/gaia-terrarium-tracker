@@ -257,6 +257,7 @@ for (const width of [1280, 320]) {
     let weeklyEnabled = false;
     let weeklyNotes = false;
     let weeklyRetried = false;
+    let retryReportAvailable = true;
     let ambiguousSave = false;
     const unresolved = [];
     const savedReviewsList = [];
@@ -358,6 +359,7 @@ for (const width of [1280, 320]) {
         }
         return json({
           ...settlement,
+          can_retry: weeklyEnabled && !weeklyRetried && retryReportAvailable,
           scope: { id: sc, kind: sc === reference.id ? 'reference' : 'enclosure', name: sc === reference.id ? reference.name : enclosure.name },
           experimental_enabled: experimentOn,
           active_provider: 'google',
@@ -438,7 +440,17 @@ for (const width of [1280, 320]) {
       expected_provider: 'google', expected_connection: null, expected_consent_revision: 2,
       expected_scope_kind: 'enclosure', expected_provider_config_epoch: 2
     });
-    // Manual retry from browser sends exact { consent: true, revision_id, expected_consent_revision } payload.
+    // The job survives its parent report. Recheck the report after the dialog.
+    await page.locator('#reports-weekly-ai-retry').click();
+    await expect(page.locator('#system-dialog-message')).toContainText(saturday);
+    retryReportAvailable = false;
+    await page.locator('#system-dialog-confirm').click();
+    await expect(page.locator('#reports-weekly-ai-status')).toContainText('Nothing was sent');
+    await expect(page.locator('#reports-weekly-ai-retry')).toBeHidden();
+    expect(retryBodies).toHaveLength(0);
+    retryReportAvailable = true;
+    await page.locator('#reports-weekly-refresh').click();
+    // A new confirmation for an available report can dispatch exactly once.
     await expect(page.locator('#reports-weekly-ai-retry')).toBeVisible();
     await page.locator('#reports-weekly-ai-retry').click();
     await expect(page.locator('#system-dialog-modal')).toBeVisible();
@@ -460,16 +472,26 @@ for (const width of [1280, 320]) {
     await checked;
     await expect(page.locator('#reports-weekly-status')).toHaveText('Weekly report ready.');
     await expect(page.locator('#reports-weekly-ai-error')).toContainText('Weekly settings are unknown');
+    await expect(page.locator('#reports-weekly-ai-error')).toContainText(/opt-outs.*other tabs/i);
     await expect(page.locator('#reports-weekly-ai-controls')).toBeHidden();
     expect(unresolved).toEqual([{ include_notes: false, expected_scope_kind: 'enclosure', expected_consent_revision: 3 }]);
     expect(policyUpdates).toHaveLength(2);
     const resolve = page.locator('#reports-weekly-ai-resolve');
     await expect(resolve).toBeVisible();
+    await expect(resolve).toHaveAccessibleDescription(/opt-outs.*other tabs/i);
     await resolve.scrollIntoViewIfNeeded();
     await expect(resolve).toBeInViewport();
     await resolve.click({ trial: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.locator('#reports-weekly-ai-panel').screenshot({ path: test.info().outputPath(`consent-unknown-${width}.png`), animations: 'disabled' });
+    const panel = page.locator('#reports-weekly-ai-panel');
+    // At doubled text the panel spans multiple screens. Extend height only for
+    // the illustration so the sticky header cannot cover the warning in it.
+    if (width === 320) {
+      await page.setViewportSize({ width, height: 2000 });
+      await panel.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    }
+    await panel.screenshot({ path: test.info().outputPath(`consent-unknown-${width}.png`), animations: 'disabled' });
+    if (width === 320) await page.setViewportSize({ width, height: 900 });
     await resolve.click();
     await expect(page.locator('#reports-weekly-ai-controls')).toBeVisible();
     await expect(page.locator('#reports-weekly-ai-notes')).toBeChecked();
