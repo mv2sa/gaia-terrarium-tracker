@@ -145,7 +145,7 @@ export function validateActiveScopeProgress(data, scopeId) {
   throw new Error('REPORT_RESPONSE_INVALID');
 }
 
-const FAILURE_CODES = new Set(['REPORT_GENERATION_FAILED', 'REPORT_GENERATION_BUSY', 'REPORT_RESTORE_BLOCKED',
+const FAILURE_CODES = new Set(['REPORT_GENERATION_FAILED', 'REPORT_GENERATION_BUSY', 'REPORT_GENERATION_IN_PROGRESS', 'REPORT_RESTORE_BLOCKED',
   'REPORT_VALIDATION_FAILED', 'REPORT_SAVE_FAILED', 'REPORT_SAVE_TOO_LARGE', 'RESIDENT_CONTEXT_UNAVAILABLE', 'RESIDENT_CONTEXT_AMBIGUOUS',
   'DATA_REPORT_RANGE_INVALID', 'REPORT_SCOPE_REQUIRED', 'REPORT_SCOPE_UNAVAILABLE']);
 
@@ -169,7 +169,8 @@ export function saveSectionPreferences(storage, scopeId, sections) {
 
 export function reportFilename(report) {
   const name = report.scope.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'report';
-  return `${name}-data-report-${report.period.startDate}-to-${report.period.endDate}.md`;
+  const type = report.weekly ? 'weekly' : 'data';
+  return `${name}-${type}-report-${report.period.startDate}-to-${report.period.endDate}.md`;
 }
 
 const FIELD_LABELS = Object.freeze({ temp_c: 'Air temperature', temperature_c: 'Air temperature', humidity_pct: 'Relative humidity',

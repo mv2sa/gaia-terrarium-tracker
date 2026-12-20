@@ -109,9 +109,10 @@ describe('hosted Reports providers over HTTP', () => {
 
   test.each([
     ['azure_foundry', 'deployment1', 'Azure AI Foundry'],
+    ['azure_foundry', '1234567890', 'Azure AI Foundry'],
     ['opencode_zen', 'gpt-5.4-mini', 'OpenCode Zen'],
     ['openrouter', 'openai/gpt-5.4-mini', 'OpenRouter']
-  ])('%s setup, synthetic test, review and followup remain Reports-only', async (provider, model, label) => {
+  ])('%s %s setup, synthetic test, review and followup remain Reports-only', async (provider, model, label) => {
     const setup = { provider, key: 'synthetic-key-123', consent: true,
       ...(provider === 'azure_foundry' ? { resource: 'test-resource', deployment: model } : {}) };
     expect((await request(app).put('/api/keeper-ai/key').send(setup)).status).toBe(200);
@@ -128,11 +129,16 @@ describe('hosted Reports providers over HTTP', () => {
       .send({ saved_at: savedAt, question: 'Review recorded configured targets.' });
     expect(prepared.status).toBe(200);
     expect(prepared.body.limits.request_bytes).toBe(65536);
+    const status = (await request(app).get('/api/keeper-ai/status')).body;
+    expect(status.model).toBe(model);
+    expect(prepared.body.manifest.model.id).toBe(status.review_model_id ?? status.model);
+    expect(JSON.stringify(prepared.body.manifest)).not.toContain('1234567890');
     now += 30000;
     const url = `/api/keeper-ai/reviews/${prepared.body.review_id}/turn?terrarium=primary`;
     const first = await request(app).post(url).send({ question: 'Review recorded configured targets.', consent: true });
     expect(first.status).toBe(200);
     expect(first.body.provenance.provider).toBe(label);
+    expect(first.body.provenance.model).toBe(prepared.body.manifest.model.id);
     now += 30000;
     expect((await request(app).post(url).send({ question: 'What else is recorded?', consent: true })).status).toBe(200);
     const calls = fetchMock.mock.calls.length;

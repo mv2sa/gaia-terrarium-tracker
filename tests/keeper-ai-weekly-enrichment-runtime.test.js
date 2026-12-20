@@ -9,6 +9,7 @@ const { createReportLatestStore } = require('../lib/report-latest-store');
 const { createRuntimeLifecycle } = require('../lib/runtime-lifecycle');
 const { nextDayRolloverDelayMs, badgeForState } = require('../lib/keeper-ai/weekly-enrichment');
 const { createWeeklyEnrichmentStore, WEEKLY_JOB_CONTRACT } = require('../lib/keeper-ai/weekly-enrichment-store');
+const { createWeeklyConsentStore } = require('../lib/keeper-ai/weekly-consent-store');
 const { RETENTION_MS } = require('../lib/keeper-ai/artifact-io');
 const { SECTION_META } = require('../lib/report-model');
 
@@ -240,6 +241,28 @@ function buildHarness(overrides = {}) {
 }
 
 describe('KA-03 weekly AI enrichment runtime', () => {
+  test('an explicit settlement fences a late grant without scheduling synthesis or altering a newer choice', async () => {
+    const h = buildHarness();
+    try {
+      await h.configureAndEnableGoogle();
+      const change = body => h.service.updateWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id, body) });
+      const grant = h.optInBody(h.canopy, { include_notes: true, confirm_notes: true });
+      const settle = { settle_consent_revision: 0, expected_scope_kind: h.canopy.kind };
+      expect(() => h.service.updateWeeklyScope({ req: makeAuthReq(h.keeper, h.canopy.id, settle) })).toThrow('FORBIDDEN');
+      expect(() => change({ ...settle, settle_consent_revision: 1 })).toThrow('CONSENT_STALE');
+      expect(() => change({ ...settle, enabled: true })).toThrow('INVALID_BODY');
+      expect(() => change({ ...settle, expected_scope_kind: 'reference' })).toThrow('CONSENT_STALE');
+      expect(() => change({ ...settle, settle_consent_revision: -1 })).toThrow('CONSENT_INVALID');
+      expect(change(settle)).toMatchObject({ policy: { enabled: false, include_notes: false, consent_revision: 1 },
+        settled_consent_revision: 0, enrichment_triggered: false });
+      expect(() => change(grant)).toThrow('CONSENT_STALE');
+      expect(() => change({ enabled: false, expected_consent_revision: 0 })).toThrow('CONSENT_STALE');
+      expect(change(settle).policy.consent_revision).toBe(1);
+      expect(change({ enabled: false }).policy.consent_revision).toBe(2);
+      expect(change(settle).policy.consent_revision).toBe(2);
+    } finally { h.cleanup(); }
+  });
+
   test('scope and summary expose only live weekly synthesis state', async () => {
     const h = buildHarness();
     try {
@@ -363,6 +386,44 @@ describe('KA-03 weekly AI enrichment runtime', () => {
     } finally { h.cleanup(); }
   });
 
+  test.each(['failed_manual_retry', 'save_uncertain'])('retry for %s requires the exact retained weekly report', async status => {
+    const h = buildHarness();
+    try {
+      await h.configureAndEnableGoogle();
+      const failed = jest.fn(async () => { throw Object.assign(new Error('Unavailable'), { code: 'GOOGLE_API_ERROR' }); });
+      h.setGenerateImpl(failed);
+      h.service.updateWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id, h.optInBody(h.canopy)) });
+      await h.service.sweepWeeklyEnrichment();
+      const store = createWeeklyEnrichmentStore({ notesDir: h.dir, fs, path, crypto, nowMs: h.getNow });
+      const job = store.readJob({ scope: h.canopy });
+      store.writeJob({ scope: h.canopy, job: { ...job, status } });
+      const request = body => {
+        const req = makeAuthReq(h.keeper, h.canopy.id, body);
+        // Reopen the page with a current synthetic session after the retention interval.
+        req.auth.session.expiresAt = new Date(h.getNow() + 60000).toISOString();
+        return req;
+      };
+      const read = () => h.service.getWeeklyScope({ req: request() });
+      expect(read()).toMatchObject({ can_retry: true, job: { status, revision_id: h.canopyRevId } });
+      const calls = failed.mock.calls.length;
+      const artifact = path.join(h.dir, h.canopy.id, '.keeper-reports', `${h.canopyRevId}.json`);
+      fs.chmodSync(artifact, 0o644);
+      expect(read()).toMatchObject({ can_retry: false, policy: { enabled: true } });
+      fs.chmodSync(artifact, 0o600);
+      const other = artifact.replace(h.canopyRevId, `weekly-enclosure-${SATURDAY}-${h.getNow() - 1}`);
+      fs.renameSync(artifact, other);
+      expect(read()).toMatchObject({ can_retry: false, job: { status } });
+      fs.renameSync(other, artifact);
+      expect(read().can_retry).toBe(true);
+      h.advanceNow(12 * 7 * 86400000);
+      expect(read()).toMatchObject({ can_retry: false, job: { status } });
+      expect(fs.existsSync(artifact)).toBe(true);
+      await expect(h.service.retryWeeklyEnrichment({ req: request({ revision_id: h.canopyRevId,
+        consent: true, expected_consent_revision: 1 }) })).rejects.toMatchObject({ code: 'REPORT_WEEKLY_ABSENT' });
+      expect(failed).toHaveBeenCalledTimes(calls);
+    } finally { h.cleanup(); }
+  });
+
   test('provider failure and interrupted in-flight jobs never auto-retry and allow Owner or Keeper manual retry', async () => {
     const h = buildHarness();
     try {
@@ -443,6 +504,45 @@ describe('KA-03 weekly AI enrichment runtime', () => {
       // Revoking scope consent cleans up cleanly when a terrarium is deleted.
       h.service.revokeScopeConsent(h.ambient.id, { kind: 'reference' });
       expect(h.service.getWeeklyScope({ req: makeAuthReq(h.keeper, h.ambient.id) }).policy.enabled).toBe(false);
+    } finally { h.cleanup(); }
+  });
+
+  test.each(['missing', 'mismatched'])('reconfirming a %s scope binding excludes prior notes from the immediate saved-week sweep', async problem => {
+    const h = buildHarness();
+    try {
+      await h.configureAndEnableGoogle();
+      await h.service.sweepWeeklyEnrichment();
+      const scope = h.canopy;
+      const prior = createWeeklyConsentStore({ notesDir: h.dir, fs, path, crypto, clock: h.getNow });
+      prior.updateScopePolicy({ scope, activeProvider: 'google', actorId: h.owner.id,
+        ...h.optInBody(scope, { include_notes: true, confirm_notes: true }) });
+      const note = 'Synthetic restricted weekly entry';
+      const obsDir = path.join(h.dir, scope.id, 'observations');
+      fs.mkdirSync(obsDir, { mode: 0o700 });
+      fs.writeFileSync(path.join(obsDir, '2026-12-04-observations.jsonl'),
+        JSON.stringify({ type: 'caretaker_note', timestamp: '2026-12-04T20:00:00.000Z', note }) + '\n', { mode: 0o600 });
+      const binding = path.join(h.dir, scope.id, '.keeper-reports', '.consent-binding.json');
+      if (problem === 'missing') fs.unlinkSync(binding);
+      else fs.writeFileSync(binding, JSON.stringify({ version: 1, scope_id: scope.id, scope_kind: scope.kind, token: 'replacement' }));
+      await h.service.sweepWeeklyEnrichment();
+      expect(h.service.getWeeklyScope({ req: makeAuthReq(h.owner, scope.id) }).policy).toMatchObject({
+        binding_valid: false, needs_reconfirm: true, include_notes: true, effective_include_notes: false
+      });
+      expect(h.diagnosticService.getWeeklyReportProjection).not.toHaveBeenCalled();
+      const count = jest.spyOn(h.googleClient, 'countTokens');
+      const generate = jest.spyOn(h.googleClient, 'generateContent');
+      // A caller that only confirms synthesis must be safe without an explicit notes opt-out.
+      const receipt = h.service.updateWeeklyScope({ req: makeAuthReq(h.owner, scope.id, h.optInBody(scope)) });
+      await h.service.sweepWeeklyEnrichment();
+      expect(receipt.enrichment_triggered).toBe(true);
+      for (const dispatch of [count, generate]) {
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        const prompt = dispatch.mock.calls[0][0].contents[0].parts[0].text;
+        expect(prompt).toContain('Canopy');
+        expect(prompt).not.toContain(note);
+      }
+      expect(receipt.policy).toMatchObject({ binding_valid: true, effective_enabled: true, include_notes: false, effective_include_notes: false });
+      expect(h.service.readWeeklyEnrichment({ req: makeAuthReq(h.keeper, scope.id), revisionId: h.canopyRevId }).notes_included).toBe(false);
     } finally { h.cleanup(); }
   });
 
@@ -824,7 +924,6 @@ describe('KA-03 weekly AI enrichment runtime', () => {
 
   test('covers sidecar publish faults (ARTIFACT_SAVE_UNCERTAIN, ARTIFACT_DISK_FULL, ARTIFACT_EXISTS), authority loss mid-run, and wakeup execution', async () => {
     const { createWeeklyEnrichmentRuntime } = require('../lib/keeper-ai/weekly-enrichment');
-    const { createWeeklyConsentStore } = require('../lib/keeper-ai/weekly-consent-store');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ka03-unit-rt-'));
     try {
       const now = Date.parse('2026-12-05T13:00:00.000Z');

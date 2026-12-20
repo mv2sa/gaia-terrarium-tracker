@@ -107,7 +107,7 @@
     </section>
     <section class="style-guide-section glass-card reports-workspace" aria-labelledby="sg-reports-title">
       <h2 id="sg-reports-title">Deterministic Reports</h2>
-      <p class="evidence-meta">Synthetic examples. Reports use retained records; download Markdown for the complete report.</p><p class="reports-safety evidence-meta">Monitoring support, not veterinary advice.</p>
+      <p class="evidence-meta">Synthetic examples. Download the full report as Markdown.</p><p class="reports-safety evidence-meta">Monitoring support, not veterinary advice.</p>
       <details class="reports-sections-disclosure" id="sg-weekly-history">
         <summary><span class="reports-sections-summary"><span>Weekly reports</span><span class="reports-weekly-summary-badges"><span class="weekly-ai-badge weekly-running-badge"><span class="chart-state-spinner" aria-hidden="true"></span><span>Running weekly report</span></span></span></span></summary>
         <div class="reports-form reports-weekly-body">
@@ -137,7 +137,7 @@
       </details>
       <div class="glass-card reports-form" aria-busy="false" data-draft-policy="ignore">
         <div class="reports-range-controls">
-          <div class="form-group"><label for="sg-report-range">Timeframe</label><select id="sg-report-range" class="custom-select" aria-describedby="sg-report-timeframe-help" data-dirty-ignore="true"><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="custom" selected>Custom date range</option></select><small id="sg-report-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small></div>
+          <div class="form-group"><label for="sg-report-range">Timeframe</label><select id="sg-report-range" class="custom-select" aria-describedby="sg-report-timeframe-help" data-dirty-ignore="true"><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="custom" selected>Custom date range</option></select><small id="sg-report-timeframe-help" class="evidence-meta">Uses installation time. Today’s data stops when you generate the report.</small></div>
           <div id="reports-custom-range" class="reports-control-grid">
             <div class="form-group"><label for="sg-report-start-date">Start date</label><input type="date" id="sg-report-start-date" class="custom-date-input" value="2026-07-01" aria-describedby="sg-report-custom-help" data-dirty-ignore="true"></div>
             <div class="form-group"><label for="sg-report-end-date">End date</label><input type="date" id="sg-report-end-date" class="custom-date-input" value="2026-07-10" aria-describedby="sg-report-custom-help" data-dirty-ignore="true"></div>
@@ -1119,8 +1119,8 @@ Keep uncertain or conflicting evidence visible.</div>
       </div>
     </section>
     <section class="style-guide-section glass-card" aria-labelledby="sg-troubleshooter-title" data-style-guide-troubleshooter>
-      <h2 id="sg-troubleshooter-title">System troubleshooter (KA-05)</h2>
-      <p class="section-desc">Deterministic normalized facts and curated Gaia runbooks work without AI. Optional Keeper AI step guidance stays hidden until enabled and requires a matched curated runbook.</p>
+      <h2 id="sg-troubleshooter-title">System checks</h2>
+      <p class="section-desc">Checks use system summaries, not raw logs, paths, hostnames or credentials. Keeper AI guidance is optional.</p>
       <div class="troubleshooter-body">
         <div class="troubleshooter-subsystem-strip" role="list" aria-label="Synthetic subsystem summary">
           <div class="troubleshooter-subsystem-chip" role="listitem" data-tone="danger"><span class="troubleshooter-subsystem-name">Sensors &amp; Pi</span><span class="troubleshooter-pill troubleshooter-pill-danger">Fault detected (1)</span></div>

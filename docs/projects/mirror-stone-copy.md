@@ -38,6 +38,15 @@ to 6,583px (843 to 710 words). It still needs the direct Restore entry assigned 
 | TB-31 | Applied. The roster gives the five-resident limit. Archive identifies the outgoing primary and requires a replacement when another active resident remains. The lifecycle dialog tests verify the decision and its cancellation. |
 | TB-26–28 | Applied. The Overview choice describes who sees it without implying reassignment. Empty states identify missing probes or nodes without directing the keeper to unavailable controls. |
 | MS-45 | Kept confirmation for **Refresh detection**. The short retained-edits message is backed by the channel, removal, conflict and retry cases in `sensor-assignment-v10-runtime.vitest.js`. |
+| TB-12–15 | Applied. Reports names the active enclosure, distinguishes manual replacement from weekly history, names the full Markdown download and explains installation time. No-snapshot copy leaves the action to the button. |
+| TB-16–18 | Applied. **System checks** names the relevant scope. The summary explains the data boundary without repeating instructions; load, failure and retry remain visible. |
+
+At 390 × 844 with normal text, the same synthetic workspace showed 48 words before the first
+resident field (previously 65) and 16 before Add Terrarium (previously 35). The diagnostic selector
+moved from 1,403px to 1,379px. Generate moved only from 1,616px to 1,613px: the new scope and
+replacement disclosure earns its space, but direct generation still belongs to W6. All seven
+measured controls stayed within the viewport horizontally at 320px and 390px, with both 100% and
+200% text. The Archive error focused the date field and sent no mutation at all four settings.
 
 ## Where shortening helps
 

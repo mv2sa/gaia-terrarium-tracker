@@ -471,12 +471,32 @@ function createTroubleshooterPorts() {
       return true;
     },
     navigateToTarget: async (target, terrariumId) => {
-      if (terrariumId && terrariumId !== appState.activeTerrarium) {
-        const switched = await switchActiveTerrarium(terrariumId, { syncUrl: false });
-        if (!switched) return false;
+      const scope = appState.terrariumsRegistry.find(item => item.id === terrariumId);
+      if (terrariumId && !scope) {
+        showToast('This diagnostic scope is no longer available. Run the check again.', 'error');
+        return false;
       }
-      if (target === 'overview') { switchTab('tab-overview'); return true; }
-      if (target === 'reports') { switchTab('tab-reports'); return true; }
+      if (scope?.role === 'reference') {
+        // A room is a weekly-history scope, never the enclosure selected in the header.
+        if (target === 'reports') return appState.reportsView.weeklyHistory?.openReference(terrariumId) === true;
+        if (target === 'settings_sensors') {
+          showToast('Sensor Assignment opens for the selected enclosure. It cannot target this reference zone.', 'info');
+          return false;
+        }
+        if (!['settings_backup', 'settings_diagnostics', 'buzz_inbox'].includes(target)) {
+          showToast('This action needs an enclosure. You can view the reference zone in Weekly reports.', 'info');
+          return false;
+        }
+      } else if (terrariumId && terrariumId !== appState.activeTerrarium) {
+        const switched = await switchActiveTerrarium(terrariumId, { syncUrl: false });
+        if (!switched || appState.activeTerrarium !== terrariumId) return false;
+      }
+      if (target === 'overview' || target === 'reports') {
+        const tab = target === 'overview' ? 'tab-overview' : 'tab-reports';
+        switchTab(tab, { scopeId: appState.activeTerrarium });
+        syncStateToUrl(appState.selectedDate, tab, appState.activeTerrarium, { reportScope: null });
+        return true;
+      }
       if (target === 'buzz_inbox') {
         const btn = document.querySelector('#buzz-reports button[data-buzz-action="open"]');
         if (btn && !btn.disabled) btn.click();
@@ -486,7 +506,7 @@ function createTroubleshooterPorts() {
         settings_setup: { page: 'setup-hardware', sectionId: null },
         settings_sensors: { page: 'setup-hardware', sectionId: 'sensor-assignment-section' },
         settings_camera: { page: 'setup-hardware', sectionId: null },
-        settings_timelapse: { page: 'timelapse', sectionId: 'timelapse-settings-section' },
+        settings_timelapse: { page: 'timelapse-capture', sectionId: 'timelapse-settings-section' },
         settings_backup: { page: 'data-support', sectionId: 'data-protection-section' },
         settings_diagnostics: { page: 'data-support', sectionId: 'support-diagnostics-section' }
       };

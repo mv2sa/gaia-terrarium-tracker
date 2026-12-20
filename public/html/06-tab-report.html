@@ -35,7 +35,7 @@
         </div>
         <div class="tab-pane reports-workspace" id="tab-reports">
           <header class="evidence-view-heading">
-            <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Browse weekly reports or generate a report for this enclosure.</p></div>
+            <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p id="reports-active-scope"></p></div>
           </header>
           <section id="buzz-reports" class="glass-card buzz-entry" aria-label="Monitoring entry in Reports" hidden>
             <div><strong id="buzz-reports-title">Monitoring incidents</strong> <span class="experimental-badge">Experimental</span><p class="evidence-meta">Across all enclosures</p></div>
@@ -135,7 +135,7 @@
           <details id="reports-weekly-history" class="reports-sections-disclosure" data-draft-policy="ignore">
             <summary><span class="reports-sections-summary"><span>Weekly reports</span><span class="reports-weekly-summary-badges"><span id="reports-weekly-running-badge" class="weekly-ai-badge weekly-running-badge" role="status" aria-live="polite" hidden><span class="chart-state-spinner" aria-hidden="true"></span><span id="reports-weekly-running-badge-text"></span></span><span id="reports-weekly-badge" class="weekly-ai-badge" hidden></span></span></span></summary>
             <div class="reports-form reports-weekly-body">
-              <p class="evidence-meta">Saved Saturdays at 05:00 installation time. Browse the last 12 weeks for the selected enclosure.</p>
+              <p id="reports-weekly-scope" class="evidence-meta"></p>
               <div id="reports-weekly-scope-toggle" class="reports-ref-toggle" hidden>
                 <div class="reports-ref-segment" role="group" aria-label="Weekly report scope">
                   <button type="button" id="reports-weekly-scope-enclosure" class="reports-ref-btn" data-scope-mode="enclosure" aria-pressed="true"></button>
@@ -146,6 +146,7 @@
               <div class="form-group"><label for="reports-weekly-revision">Report week</label><select id="reports-weekly-revision" class="custom-select" data-dirty-ignore="true" disabled></select></div>
               <div id="reports-weekly-running" class="reports-weekly-running" role="status" aria-live="polite" aria-atomic="true" hidden><span class="chart-state-spinner" aria-hidden="true"></span><span id="reports-weekly-running-text"></span></div>
               <p id="reports-weekly-status" class="evidence-meta" role="status"></p>
+              <p id="reports-weekly-missing" class="evidence-meta" role="status" hidden></p>
               <p id="reports-weekly-failure" class="reports-error" role="status" hidden></p>
               <div id="reports-weekly-failure-troubleshoot" class="troubleshooter-launch-row" hidden>
                 <button type="button" id="btn-reports-weekly-troubleshoot" class="btn tertiary small" data-troubleshooter-launch="reports" data-trigger-code="REPORT_WEEKLY_FAILED">Troubleshoot weekly report failure</button>
@@ -173,6 +174,7 @@
                 <p id="reports-weekly-ai-error" class="reports-error" role="alert" hidden></p>
                 <div class="keeper-actions reports-weekly-ai-actions">
                   <button type="button" id="reports-weekly-ai-reconfirm" class="btn secondary" hidden>Reconfirm Keeper AI weekly synthesis</button>
+                  <button type="button" id="reports-weekly-ai-resolve" class="btn secondary" aria-describedby="reports-weekly-ai-error" hidden>Stop pending changes and check settings</button>
                   <button type="button" id="reports-weekly-ai-retry" class="btn secondary" hidden>Retry Keeper AI weekly synthesis</button>
                 </div>
               </section>
@@ -205,8 +207,8 @@
             <section id="diagnostic-troubleshooter" class="reports-form troubleshooter-body" aria-labelledby="troubleshooter-heading" data-draft-policy="ignore">
               <header class="troubleshooter-header">
                 <div class="troubleshooter-title-block">
-                  <h3 id="troubleshooter-heading" tabindex="-1">Grounded diagnostic troubleshooter</h3>
-                  <p class="evidence-meta">Normalized subsystem facts and curated Gaia runbooks. Never exposes raw logs, paths, hostnames, or credentials.</p>
+                  <h3 id="troubleshooter-heading" tabindex="-1">System checks</h3>
+                  <p class="evidence-meta">Checks use system summaries, not raw logs, paths, hostnames or credentials.</p>
                 </div>
               </header>
               <div class="troubleshooter-controls">
@@ -222,8 +224,9 @@
                   </select>
                 </div>
                 <label class="form-check troubleshooter-scope-check"><input type="checkbox" id="troubleshooter-all-enclosures" data-dirty-ignore="true"><span>Check all enclosures</span></label>
-                <button type="button" id="btn-troubleshooter-inspect" class="btn secondary small">Run diagnostic check</button>
+                <button type="button" id="btn-troubleshooter-inspect" class="btn secondary small" aria-describedby="troubleshooter-scope">Run diagnostic check</button>
               </div>
+              <p id="troubleshooter-scope" class="evidence-meta"></p>
               <p id="troubleshooter-status" class="evidence-meta" role="status" aria-live="polite" aria-atomic="true" hidden></p>
               <div id="troubleshooter-error" class="troubleshooter-error" role="alert" aria-atomic="true" hidden></div>
               <div id="troubleshooter-output" class="troubleshooter-output"></div>
@@ -243,7 +246,7 @@
           </details>
           <form id="reports-form" class="glass-card reports-form" aria-busy="false" novalidate data-draft-policy="ignore">
             <h3>Choose your report</h3>
-            <p class="evidence-meta">Reports use retained records. The complete report is available as a Markdown download.</p>
+            <p class="evidence-meta"><span id="reports-manual-scope"></span> Reports use retained records. Download the full report as Markdown.</p>
             <div class="reports-range-controls">
               <div class="form-group">
                 <label for="reports-timeframe">Timeframe</label>
@@ -256,7 +259,7 @@
                   <option value="365">1 year</option>
                   <option value="custom">Custom date range</option>
                 </select>
-                <small id="reports-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small>
+                <small id="reports-timeframe-help" class="evidence-meta">Uses installation time. Today’s data stops when you generate the report.</small>
               </div>
               <div id="reports-custom-range" class="reports-control-grid" hidden>
                 <div class="form-group"><label for="reports-start-date">Start date</label><input type="date" id="reports-start-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>

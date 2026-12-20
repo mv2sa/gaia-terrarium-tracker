@@ -108,7 +108,7 @@ export function finishAttempt(ctx, attempt, snapshot) {
   }
   doc.getElementById('reports-snapshot-status').hidden = true;
   const status = doc.getElementById('reports-status');
-  status.textContent = snapshot.status === 'saved' ? 'Report ready and saved. Download Markdown for the complete report.'
+  status.textContent = snapshot.status === 'saved' ? 'Report ready and saved.'
     : 'Demo report ready. Synthetic reports are not saved.';
   status.hidden = false;
   updateReportControls(ctx);

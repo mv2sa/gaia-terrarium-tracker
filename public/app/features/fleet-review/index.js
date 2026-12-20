@@ -153,7 +153,7 @@ function modelReducedMotion(doc) {
   }
 }
 
-async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = false } = {}) {
+async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = false, conflict = false } = {}) {
   if (model.disposed) return null;
   const fetchImpl = getFetch(model);
   if (typeof fetchImpl !== 'function') return null;
@@ -186,10 +186,11 @@ async function fetchSnapshot(model, { clearFeedback = false, keepFeedback = fals
     if (!response?.ok) throw new Error('Fleet review queue is currently unavailable. Retry to check again.');
     const payload = await response.json();
     if (!isCurrent(model, snapEpoch, snapIdentity) || serial !== model.serial) return null;
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    if (!Array.isArray(payload?.items)) {
       throw new Error('Fleet review queue response could not be read. Retry to check again.');
     }
     model.snapshot = payload;
+    if (conflict) model.feedback = 'Evidence changed since load. Queue refreshed.';
     model.snapshotWorkspace = snapIdentity;
     model.error = '';
     model.lastFetchedAt = Date.now();
@@ -241,7 +242,7 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
   model.feedbackTone = '';
   renderFleetReviewQueue(model);
 
-  let shouldRefresh = false;
+  let shouldRefresh = false, conflict = false;
   try {
     const response = await fetchImpl('/api/fleet-review/review', {
       method: 'POST',
@@ -254,7 +255,8 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
     });
     if (!isCurrent(model, snapEpoch, snapIdentity)) return;
     if (response.status === 409) {
-      model.feedback = 'Evidence changed since load. Queue refreshed.';
+      conflict = true;
+      model.feedback = 'Evidence changed since load. Review not saved.';
       model.feedbackTone = 'warning';
       shouldRefresh = true;
     } else if (!response.ok) {
@@ -302,7 +304,7 @@ async function reviewKa04Item(model, issueKey, evidenceFingerprint) {
 
   if (!isCurrent(model, snapEpoch, snapIdentity)) return;
   if (shouldRefresh) {
-    await fetchSnapshot(model, { keepFeedback: true });
+    await fetchSnapshot(model, { keepFeedback: true, conflict });
   }
   if (!isCurrent(model, snapEpoch, snapIdentity)) return;
   if (hadFocusInQueue && !doc?.getElementById?.('fleet-review-active')?.contains(doc.activeElement)) {
@@ -333,7 +335,7 @@ async function reviewBuzzItem(model, episodeId, revision) {
   model.feedbackTone = '';
   renderFleetReviewQueue(model);
 
-  let shouldRefresh = false;
+  let shouldRefresh = false, conflict = false;
   try {
     const response = await fetchImpl('/api/buzz/review', {
       method: 'POST',
@@ -343,7 +345,8 @@ async function reviewBuzzItem(model, episodeId, revision) {
     });
     if (!isCurrent(model, snapEpoch, snapIdentity)) return;
     if (response.status === 409) {
-      model.feedback = 'Evidence changed since load. Queue refreshed.';
+      conflict = true;
+      model.feedback = 'Evidence changed since load. Review not saved.';
       model.feedbackTone = 'warning';
       shouldRefresh = true;
     } else if (!response.ok) {
@@ -381,7 +384,7 @@ async function reviewBuzzItem(model, episodeId, revision) {
 
   if (!isCurrent(model, snapEpoch, snapIdentity)) return;
   if (shouldRefresh) {
-    await fetchSnapshot(model, { keepFeedback: true });
+    await fetchSnapshot(model, { keepFeedback: true, conflict });
   }
   if (!isCurrent(model, snapEpoch, snapIdentity)) return;
   if (hadFocusInQueue && !doc?.getElementById?.('fleet-review-active')?.contains(doc.activeElement)) {

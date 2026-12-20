@@ -20,6 +20,15 @@ JSON examples below are illustrative, not live report data or evidence of model/
 
 ## Owner-feedback correction contract
 
+Returning from preparation to **Change question** keeps the question and notes selection for the
+same report. These are draft inputs, not permission to send. A changed question, inclusion choice,
+report or provider requires a new review of the prepared material and explicit send consent.
+
+If redaction would change a configured model identifier, status supplies a separate
+`review_model_id`. Preparation, recipient checks and turn provenance use this stable reference.
+The configured identifier still selects the actual deployment. Two deployments whose labels
+would both be redacted must never match solely because they share a display placeholder.
+
 ### Setup recovery and action-local conversation feedback
 
 - Opening Settings restores saved model candidates through an Owner-only, zero-provider cached

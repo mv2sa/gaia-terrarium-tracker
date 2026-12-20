@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { enterReports, invalidateReports } from '../../public/app/features/reports/index.js';
+import { reportInstant } from '../../public/app/features/reports/render.js';
 import { markLatestResponseActivity } from '../../public/app/core/report-requests.js';
 import { absent, deferred, element, report, setupReportsTestContext, snapshot, teardownReportsTestContext } from './helpers/reports-test-context.js';
 
@@ -64,6 +65,13 @@ test('reference history has four dated comparisons, accessible unavailable state
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:report');
 });
 
+test('report times distinguish the repeated local hour during the autumn clock change', () => {
+  const times = ['2026-11-01T05:30:00Z', '2026-11-01T06:30:00Z'].map(t => reportInstant(t, 'America/New_York'));
+  expect(times[0]).toContain('01:30:00 America/New_York');
+  expect(times[1]).toContain('01:30:00 America/New_York');
+  expect(times[0]).not.toBe(times[1]);
+});
+
 test('selecting an older revision opens its exact bytes, including weeks with no configured probes', async () => {
   const earlierAt = '2026-07-11T05:00:00.000Z';
   const laterAt = '2026-07-11T06:00:00.000Z';
@@ -83,6 +91,7 @@ test('selecting an older revision opens its exact bytes, including weeks with no
   });
   await open(request);
   await vi.waitFor(() => expect(node('result').textContent).toContain('1 sample · Coverage unknown'));
+  expect(node('revision').options[0].textContent).toContain(laterAt);
   expect(node('revision').options[1].textContent).toContain(earlierAt);
   node('revision').value = revision;
   node('revision').dispatchEvent(new Event('change'));
@@ -187,6 +196,26 @@ test('scope controls follow reference registry and the header enclosure', async 
   expect(node('history').open).toBe(true);
   expect(node('scope-enclosure').getAttribute('aria-pressed')).toBe('true');
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.objectContaining({ scopeId: 'demo-real', registeredWorkspace: true })));
+});
+
+test('a reference diagnostic link selects the exact room without changing the header or rereading the same week', async () => {
+  const request = vi.fn(async ({ scopeId }) => ({ scope: { id: scopeId, kind: 'reference' }, revisions: [] }));
+  binding = setupReportsTestContext({ requestWeeklyReport: request });
+  const { ctx } = binding;
+  ctx.state.terrariumsRegistry.push({ id: 'room-2', name: 'Second room', role: 'reference' });
+  const { weeklyHistory } = ctx.state.reportsView;
+  expect(weeklyHistory.openReference('missing')).toBe(false);
+  expect(node('history').open).toBe(false);
+  expect(weeklyHistory.openReference('room-2')).toBe(true);
+  await vi.waitFor(() => expect(node('status').textContent).toContain('No weekly reports'));
+  expect(node('ref-select').value).toBe('room-2');
+  expect(ctx.state.activeTerrarium).toBe('orchard');
+  expect(document.activeElement).toBe(node('history').querySelector('summary'));
+  expect(weeklyHistory.openReference('room-2')).toBe(true);
+  expect(request.mock.calls.map(([params]) => params.scopeId)).toEqual(['room-2']);
+  expect(weeklyHistory.openReference('room')).toBe(true);
+  expect(request.mock.calls.map(([params]) => params.scopeId)).toEqual(['room-2', 'room']);
+  expect(node('scope').textContent).not.toContain('Second room');
 });
 
 test('weekly running state is shown collapsed and refreshed after polling finishes', async () => {

@@ -49,7 +49,8 @@ Saved measurements and probe identities belong to the registered enclosure or ro
 The Markdown export labels the exclusive history cutoff and the generation instant, including
 for scopes with disabled sensors. Generation is dated when the worker gains capacity.
 When probes have different capture times, each reading carries its own timestamp and stale
-readings are labeled. A room comparison uses the newest fresh capture with usable measurements
+readings are labeled. Use the [same clock rules as Overview](overview-timeline.md#live-probe-readings-and-freshness-contract)
+for each reading in Markdown, structured evidence and comparisons. A room comparison uses the newest fresh capture with usable measurements
 from each scope. Cycling, heater-active, faulty and physically invalid measurements are excluded.
 The report shows a difference only when the captures are within two minutes of each other.
 Reference-tagged probes are labeled in the latest readings. They can contribute to the room
@@ -84,6 +85,13 @@ For real IDs beginning with `demo-`, the fleet selector adds `workspace=register
 synthetic history. The weekly archive and Keeper AI weekly status endpoints expose sanitized,
 read-only `running`, `running_week` and `stage` state. Scheduled and catch-up runs show a live
 indicator and refresh automatically. Browsing and downloads read the saved artifact.
+Within one scope, a refresh keeps the selected revision when it still exists. A newer week does not
+silently replace an older week being read. Identify a missing or failed week and distinguish its
+period from the generation time. Weekly exports identify the week and scope separately from manual
+reports. Do not promise a rerun unless one is scheduled.
+Selecting **Choose another week** clears the download and asks for a selection. Local report
+times, same-week revision times and gap boundaries include the UTC offset so the repeated hour
+at the end of daylight saving time is distinguishable.
 
 ## Keeper AI weekly synthesis (KA-03)
 
@@ -98,7 +106,23 @@ remain readable read-only.
   reference zones) start disabled. Standing consent is stored privately under
   `NOTES_DIR/auth/keeper-ai-weekly-consent.json` (excluded from backups and refused by restore) and
   bound per scope with a local `.consent-binding.json` token so deleting and recreating a scope
-  with the same identifier cannot inherit consent.
+  with the same identifier cannot inherit consent. Replacing a missing or mismatched binding clears
+  the notes grant in the same consent update. The immediate sweep excludes notes until the Owner
+  confirms them separately against the new revision.
+- **Consent display:** Older status reads cannot settle a newer preference change. If a save reply
+  is lost, show that the saved choice is unknown until a fresh read for the same scope and provider
+  confirms it. Verify the registered scope ID and kind, provider configuration revision and, for
+  Azure, the exact resource and deployment. Never display an unverified Off or repeat the write
+  automatically. The open page keeps the uncertain revision and recipient across scope switches
+  in memory only. Reading the original revision again cannot rule out a delayed write.
+- **Resolving a pending change:** Browser updates include the expected consent revision and scope
+  kind even when switching off. Older opt-out requests without these fields remain supported.
+  **Stop pending changes and check settings** sends an Owner-only `PUT /api/keeper-ai/weekly/scope`
+  containing only `settle_consent_revision` and `expected_scope_kind`. Under the consent lock the
+  server advances the revision only if it still matches, preserving every saved choice. This stops
+  **all pending changes against that revision**, including opt-outs from other tabs. A rejected
+  opt-out must be resubmitted after refreshing. The warning accompanies the action. This check
+  never starts synthesis and cannot undo an earlier send.
 - **Provider-bound standing consent:** Enabling a scope requires explicit Owner confirmation naming
   the active provider (and Azure connection when applicable), shared daily call cap, notes policy,
   and immediate eligibility for the latest due week. Changing providers pauses scheduled sends and
@@ -121,6 +145,11 @@ remain readable read-only.
   provider errors (including HTTP 429), validation rejections, storage errors, and interrupted
   in-flight dispatches transition to `failed_manual_retry` and never auto-retry; either an Owner or
   a Keeper may trigger an explicit confirmed retry under the Owner's unchanged standing consent.
+  Offer it only for `failed_manual_retry` or `save_uncertain` when the scope response explicitly
+  allows retry (`can_retry: true`). The exact revision must still appear in retained history, both
+  on initial display and after confirmation. Hide Retry when the report is missing or expired, or
+  history cannot be read. Show the job's scheduled Saturday, even while reading another week. A failed deterministic
+  run can raise a badge but cannot authorize retrying an earlier completed synthesis.
 - **Retention, ENOSPC isolation, and quiet badges:** Weekly AI sidecars expire 12 weeks after their
   parent weekly revision's generation time and remain readable if the provider key is deleted, AI
   is disabled, or `keeper_ai` is turned off. Successful runs complete silently; failures, waiting

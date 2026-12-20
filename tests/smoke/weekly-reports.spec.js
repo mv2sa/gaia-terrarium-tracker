@@ -140,12 +140,105 @@ for (const width of [1280, 320]) {
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const download = page.waitForEvent('download');
     await panel.getByRole('button', { name: 'Download weekly report (.md)' }).click();
+    expect((await download).suggestedFilename()).toBe('example-room-weekly-report-2026-07-04-to-2026-07-10.md');
     expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe(data.markdown);
     expect(weeklyReads).toEqual([enclosure.id, reference.id, reference.id]);
     expect(requests).toHaveLength(0);
     expect(errors).toEqual([]);
   });
 }
+
+test('a completed reference run keeps the selected week; missing, failed and removed weeks are distinct', async ({ page }) => {
+  await fixture(page, { saved: true });
+  await page.clock.install();
+  const makeRevision = (saturday, startDate, endDate) => {
+    const saved_at = `${saturday}T05:00:00Z`;
+    return { saturday, startDate, endDate, saved_at, id: `weekly-reference-${saturday}-${Date.parse(saved_at)}` };
+  };
+  const oldest = makeRevision('2026-07-11', '2026-07-04', '2026-07-10');
+  const recent = makeRevision('2026-07-18', '2026-07-11', '2026-07-17');
+  const fresh = makeRevision('2026-08-01', '2026-07-25', '2026-07-31');
+  let revisions = [recent, oldest], running = true;
+  await page.route('**/api/reports?archive=weekly&**', route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get('terrarium') !== reference.id) return route.fulfill({ json: { scope: { id: enclosure.id, kind: 'enclosure' }, revisions: [] } });
+    const scope = { id: reference.id, kind: 'reference' };
+    if (!query.has('revision')) return route.fulfill({ json: {
+      scope, revisions, timezone: 'Pacific/Kiritimati', running, running_week: running ? fresh.saturday : null,
+      missing_weeks: ['2026-07-25'], failed_week: running ? null : '2026-08-08'
+    } });
+    const rev = revisions.find(item => item.id === query.get('revision'));
+    const data = report(reference);
+    data.period = { ...data.period, timezone: 'Pacific/Kiritimati', startDate: rev.startDate, endDate: rev.endDate, finalDatePartial: false };
+    data.weekly = { saturday: rev.saturday, periods: [{ ...periods[0], ...rev }, ...periods.slice(1)] };
+    data.markdown = `# ${rev.startDate}`;
+    return route.fulfill({ json: { ...snapshot(data, rev.id), saved_at: rev.saved_at } });
+  });
+  await page.goto('/?tab=tab-reports&terrarium=' + enclosure.id);
+  await page.locator('#reports-weekly-history > summary').click();
+  await page.locator('#reports-weekly-scope-reference').click();
+  const weeks = page.locator('#reports-weekly-revision');
+  await weeks.selectOption(oldest.id);
+  await expect(page.locator('#reports-weekly-result')).toContainText(oldest.startDate);
+  await expect(page.locator('#reports-weekly-running-text')).toContainText('2026-07-25 – 2026-07-31 (scheduled 2026-08-01, Pacific/Kiritimati)');
+  await expect(page.locator('#reports-weekly-gaps-title').locator('..')).toContainText('2026-06-07 03:14:00 Pacific/Kiritimati');
+  running = false;
+  revisions = [fresh, recent, oldest];
+  await page.clock.fastForward(3100);
+  await expect(weeks.locator('option')).toHaveCount(3);
+  await expect(weeks).toHaveValue(oldest.id);
+  await expect(page.locator('#reports-weekly-status')).toContainText('New week available: 2026-07-25 – 2026-07-31');
+  await expect(page.locator('#reports-weekly-failure')).toContainText('2026-08-01 – 2026-08-07');
+  await expect(page.locator('#reports-weekly-missing')).toContainText('2026-07-18 – 2026-07-24');
+  await expect(page.locator('#reports-weekly-history')).not.toContainText('will retry');
+  await page.locator('#reports-weekly-refresh').click();
+  await expect(page.locator('#reports-weekly-status')).toHaveText('Weekly report ready.');
+  await expect(weeks).toHaveValue(oldest.id);
+  const download = page.waitForEvent('download');
+  await page.locator('#reports-weekly-download').click();
+  expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe(`# ${oldest.startDate}`);
+  revisions.pop();
+  await page.locator('#reports-weekly-refresh').click();
+  await expect(page.locator('#reports-weekly-status')).toContainText('no longer available');
+  await expect(page.locator('#reports-weekly-download')).toBeHidden();
+  await expect(weeks).toHaveValue('');
+  await weeks.selectOption(fresh.id);
+  await expect(page.locator('#reports-weekly-download')).toBeVisible();
+  await weeks.selectOption('');
+  await expect(page.locator('#reports-weekly-status')).toHaveText('Choose another week to view its report.');
+  await expect(page.locator('#reports-weekly-download')).toBeHidden();
+  await weeks.selectOption(fresh.id);
+  await expect(page.locator('#reports-weekly-download')).toBeVisible();
+  const checks = [];
+  await page.route('**/api/keeper-ai/troubleshooter/inspect', route => {
+    const requested = route.request().postDataJSON();
+    checks.push(requested.terrarium_id);
+    return route.fulfill({ json: { requested, subsystems: [], symptoms: [], facts: [], matched_runbooks: [{
+      runbook_id: 'reports-weekly', subsystem: 'reports', title: 'Weekly report not published',
+      steps: [{ step_id: 'check', actor: 'keeper', title: 'Check weekly history', in_app_target: 'reports' },
+        { step_id: 'sensors', actor: 'keeper', title: 'Check probes', in_app_target: 'settings_sensors' }]
+    }] } });
+  });
+  await page.locator('#btn-reports-weekly-troubleshoot').click();
+  await expect(page.locator('#troubleshooter-scope')).toContainText(`Reference zone: ${reference.name}`);
+  await page.locator('#btn-troubleshooter-inspect').click();
+  await expect.poll(() => checks).toEqual([reference.id, reference.id]);
+  await expect(page.locator('#reports-active-scope')).toContainText(enclosure.name);
+  await page.locator('[data-troubleshooter-nav="settings_sensors"]').click();
+  await expect(page.locator('.toast').filter({ hasText: 'Sensor Assignment' })).toContainText('reference zone');
+  await expect(page.locator('#reports-active-scope')).toBeVisible();
+  const link = page.locator('[data-troubleshooter-nav="reports"]');
+  await expect(link).toHaveAttribute('data-terrarium', reference.id);
+  await page.locator('#reports-weekly-history > summary').click();
+  await link.click();
+  await expect(page.locator('#reports-weekly-history')).toHaveJSProperty('open', true);
+  await expect(page.locator('#reports-weekly-scope-reference')).toHaveAttribute('aria-pressed', 'true');
+  await expect(weeks).toHaveValue(fresh.id);
+  await expect(page.locator('#reports-weekly-result')).toContainText(reference.name);
+  await expect(page.locator('#terrarium-logo-name')).toHaveText(enclosure.name);
+  await expect(page.locator('#reports-active-scope')).toContainText(enclosure.name);
+  expect(new URL(page.url()).searchParams.get('terrarium')).toBe(enclosure.id);
+});
 
 for (const width of [1280, 320]) {
   test(`KA-03 weekly AI opt-in, notes confirmation, saved synthesis, saved reviews, and quiet badges at ${width}px`, async ({ page }) => {
@@ -164,6 +257,9 @@ for (const width of [1280, 320]) {
     let weeklyEnabled = false;
     let weeklyNotes = false;
     let weeklyRetried = false;
+    let retryReportAvailable = true;
+    let ambiguousSave = false;
+    const unresolved = [];
     const savedReviewsList = [];
     const policyUpdates = [];
     const retryBodies = [];
@@ -246,13 +342,24 @@ for (const width of [1280, 320]) {
       }
       if (url.pathname === '/api/keeper-ai/weekly/scope') {
         const sc = url.searchParams.get('terrarium');
+        let settlement = {};
         if (req.method() === 'PUT') {
           const body = req.postDataJSON();
+          if (ambiguousSave) {
+            ambiguousSave = false;
+            unresolved.push(body);
+            return json({}); // No receipt. The next read still has the same revision.
+          }
+          if (body.settle_consent_revision !== undefined) {
+            settlement = { settled_consent_revision: body.settle_consent_revision, enrichment_triggered: false };
+          }
           policyUpdates.push(body);
           if (typeof body.enabled === 'boolean') weeklyEnabled = body.enabled;
           if (typeof body.include_notes === 'boolean') weeklyNotes = body.include_notes;
         }
         return json({
+          ...settlement,
+          can_retry: weeklyEnabled && !weeklyRetried && retryReportAvailable,
           scope: { id: sc, kind: sc === reference.id ? 'reference' : 'enclosure', name: sc === reference.id ? reference.name : enclosure.name },
           experimental_enabled: experimentOn,
           active_provider: 'google',
@@ -260,7 +367,7 @@ for (const width of [1280, 320]) {
           active_connection: null,
           provider_config_epoch: 2,
           provider_ready: true,
-          policy: { enabled: weeklyEnabled, effective_enabled: weeklyEnabled, needs_reconfirm: false, include_notes: weeklyNotes, effective_include_notes: weeklyEnabled && weeklyNotes, notes_needs_reconfirm: false, consented_provider: weeklyEnabled ? 'google' : null, consented_provider_name: weeklyEnabled ? 'Google' : null, consent_revision: 1, granted_at: savedAt, notes_consented_at: weeklyNotes ? savedAt : null, updated_at: savedAt, state: 'ok' },
+          policy: { enabled: weeklyEnabled, effective_enabled: weeklyEnabled, needs_reconfirm: false, include_notes: weeklyNotes, effective_include_notes: weeklyEnabled && weeklyNotes, notes_needs_reconfirm: false, consented_provider: weeklyEnabled ? 'google' : null, consented_provider_name: weeklyEnabled ? 'Google' : null, consent_revision: 1 + policyUpdates.length, granted_at: savedAt, notes_consented_at: weeklyNotes ? savedAt : null, updated_at: savedAt, state: 'ok' },
           job: weeklyEnabled ? (weeklyRetried
             ? { status: 'completed', badge: null, revision_id: encRevId, saturday, notes_included: weeklyNotes, provider: 'google', model: 'gemini-4-argon', error_code: null, rejection: null, updated_at: savedAt }
             : { status: 'failed_manual_retry', badge: 'needs_review', revision_id: encRevId, saturday, notes_included: weeklyNotes, provider: 'google', model: 'gemini-4-argon', error_code: 'GOOGLE_API_ERROR', rejection: null, updated_at: savedAt }) : null,
@@ -330,20 +437,66 @@ for (const width of [1280, 320]) {
     await expect(page.locator('#reports-weekly-ai-notes')).toBeChecked();
     expect(policyUpdates[1]).toEqual({
       include_notes: true, confirm_notes: true,
-      expected_provider: 'google', expected_connection: null, expected_consent_revision: 1,
+      expected_provider: 'google', expected_connection: null, expected_consent_revision: 2,
       expected_scope_kind: 'enclosure', expected_provider_config_epoch: 2
     });
-    // Manual retry from browser sends exact { consent: true, revision_id, expected_consent_revision } payload.
+    // The job survives its parent report. Recheck the report after the dialog.
+    await page.locator('#reports-weekly-ai-retry').click();
+    await expect(page.locator('#system-dialog-message')).toContainText(saturday);
+    retryReportAvailable = false;
+    await page.locator('#system-dialog-confirm').click();
+    await expect(page.locator('#reports-weekly-ai-status')).toContainText('Nothing was sent');
+    await expect(page.locator('#reports-weekly-ai-retry')).toBeHidden();
+    expect(retryBodies).toHaveLength(0);
+    retryReportAvailable = true;
+    await page.locator('#reports-weekly-refresh').click();
+    // A new confirmation for an available report can dispatch exactly once.
     await expect(page.locator('#reports-weekly-ai-retry')).toBeVisible();
     await page.locator('#reports-weekly-ai-retry').click();
     await expect(page.locator('#system-dialog-modal')).toBeVisible();
+    await expect(page.locator('#system-dialog-message')).toContainText(saturday);
     await page.locator('#system-dialog-confirm').click();
     await expect(page.locator('#reports-weekly-ai-retry')).toBeHidden();
-    expect(retryBodies[0]).toEqual({ consent: true, revision_id: encRevId, expected_consent_revision: 1 });
+    expect(retryBodies).toEqual([{ consent: true, revision_id: encRevId, expected_consent_revision: 3 }]);
     await expect(page.locator('#reports-weekly-ai-result')).toContainText('Sustained warm shift vs one-month window');
     await page.locator('#reports-weekly-ai-result summary').first().click();
     await page.locator('#reports-weekly-ai-result [data-keeper-evidence]').first().click();
     await expect(page.locator('#reports-weekly-ai-result .keeper-fact').first()).toContainText('Current week Canopy temp_c');
+
+    // The earlier policy must not become confirmed merely by re-reading it.
+    ambiguousSave = true;
+    await page.locator('#reports-weekly-ai-notes').click();
+    await expect(page.locator('#reports-weekly-ai-error')).toContainText('unknown');
+    const checked = page.waitForResponse(res => res.request().method() === 'GET' && new URL(res.url()).pathname === '/api/keeper-ai/weekly/scope');
+    await page.locator('#reports-weekly-refresh').click();
+    await checked;
+    await expect(page.locator('#reports-weekly-status')).toHaveText('Weekly report ready.');
+    await expect(page.locator('#reports-weekly-ai-error')).toContainText('Weekly settings are unknown');
+    await expect(page.locator('#reports-weekly-ai-error')).toContainText(/opt-outs.*other tabs/i);
+    await expect(page.locator('#reports-weekly-ai-controls')).toBeHidden();
+    expect(unresolved).toEqual([{ include_notes: false, expected_scope_kind: 'enclosure', expected_consent_revision: 3 }]);
+    expect(policyUpdates).toHaveLength(2);
+    const resolve = page.locator('#reports-weekly-ai-resolve');
+    await expect(resolve).toBeVisible();
+    await expect(resolve).toHaveAccessibleDescription(/opt-outs.*other tabs/i);
+    await resolve.scrollIntoViewIfNeeded();
+    await expect(resolve).toBeInViewport();
+    await resolve.click({ trial: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const panel = page.locator('#reports-weekly-ai-panel');
+    // At doubled text the panel spans multiple screens. Extend height only for
+    // the illustration so the sticky header cannot cover the warning in it.
+    if (width === 320) {
+      await page.setViewportSize({ width, height: 2000 });
+      await panel.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    }
+    await panel.screenshot({ path: test.info().outputPath(`consent-unknown-${width}.png`), animations: 'disabled' });
+    if (width === 320) await page.setViewportSize({ width, height: 900 });
+    await resolve.click();
+    await expect(page.locator('#reports-weekly-ai-controls')).toBeVisible();
+    await expect(page.locator('#reports-weekly-ai-notes')).toBeChecked();
+    expect(policyUpdates[2]).toEqual({ settle_consent_revision: 3, expected_scope_kind: 'enclosure' });
+    expect(retryBodies).toHaveLength(1);
 
     // 3. Explicit Save answer on live review keeps conversation open and populates Saved Keeper AI reviews (no delete button).
     await expect(page.locator('#keeper-prepare-form')).toBeVisible();

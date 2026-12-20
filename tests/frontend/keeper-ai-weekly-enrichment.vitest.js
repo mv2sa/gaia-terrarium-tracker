@@ -67,6 +67,7 @@ function buildController() {
           nextPolicy.enabled = true;
           nextPolicy.needs_reconfirm = false;
           nextPolicy.consented_provider = scopeState.active_provider;
+          nextPolicy.consented_connection = scopeState.active_connection;
           nextPolicy.consent_revision = (nextPolicy.consent_revision || 0) + 1;
         }
         if (body.include_notes === true && body.confirm_notes === true) {
@@ -147,7 +148,7 @@ beforeEach(() => {
   enrichmentData = enrichmentFixture();
   factData = { id: 'E-TEMP-WEEK', label: 'Weekly upper air mean', value: { temp_c: 24.2 }, section: 'Climate' };
   ctx = {
-    state: { experimentalFeatures: { features: { keeper_ai: true } } },
+    state: { experimentalFeatures: { features: { keeper_ai: true } }, terrariumsRegistry: [{ id: 'orchard' }, { id: 'demo-legacy' }] },
     deps: { document },
     actions: {}
   };
@@ -273,12 +274,14 @@ describe('Keeper AI weekly enrichment panel', () => {
   it('gives Keepers read-only policy text plus confirmed manual retry without exposing raw provider error text', async () => {
     role = 'keeper';
     scopeState = {
+      scope: { id: 'orchard', kind: 'enclosure' }, provider_config_epoch: 4,
+      can_retry: true,
       active_provider: 'openai',
       provider_ready: true,
-      policy: { enabled: true, include_notes: false, needs_reconfirm: false, consented_provider: 'openai' },
+      policy: { enabled: true, include_notes: false, needs_reconfirm: false, consented_provider: 'openai', consent_revision: 0 },
       job: {
         status: 'failed_manual_retry',
-        revision_id: 'weekly-orchard-2026-07-11',
+        revision_id: 'weekly-enclosure-2026-07-11-1783746000000', saturday: '2026-07-11',
         error_code: 'RATE_LIMIT'
       },
       badge: 'needs_review'
@@ -305,7 +308,7 @@ describe('Keeper AI weekly enrichment panel', () => {
     expect(retryReq).toBeTruthy();
     expect(retryReq.body).toEqual({
       consent: true,
-      revision_id: 'weekly-orchard-2026-07-11',
+      revision_id: 'weekly-enclosure-2026-07-11-1783746000000',
       expected_consent_revision: 0
     });
     expect(el('reports-weekly-ai-state-badge').hidden).toBe(true);

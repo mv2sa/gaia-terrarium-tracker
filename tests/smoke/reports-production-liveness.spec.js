@@ -3,6 +3,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const { createIsolatedLivenessHarness } = require('../helpers/report-liveness-server');
+const { createLivenessHarness } = require('../helpers/report-v10-liveness-fixture');
 const { createReportsLiveTransport } = require('./helpers/reports-live-transport');
 const { startReportDurabilityServer } = require('../helpers/report-durability-server');
 const { createReportDurabilityFixture } = require('../helpers/report-durability-fixture');
@@ -28,6 +29,42 @@ const latestReads = transport => reads(transport, '/api/reports/latest');
 
 test.describe('Reports production live HTTP and supervised worker liveness smoke suite', () => {
   test.setTimeout(90000);
+
+  test('an occupied weekly worker refuses one manual request and releases Retry without replacing the snapshot', async ({ page }) => {
+    const harness = await createLivenessHarness({ backingHistoryDays: 8, serveStatic: true, priorSlot: 'small' });
+    const { reportExecutor, terrariumId, store } = harness;
+    const scope = { id: terrariumId, kind: 'enclosure' };
+    const prior = store.read(scope);
+    const coordinate = reportExecutor.coordinateLatestGeneration;
+    let weekly;
+    // Occupy the real supervisor slot in the same tick as manual admission, after hydration.
+    reportExecutor.coordinateLatestGeneration = args => {
+      weekly = reportExecutor.generateWeeklyReport({ scope, saturday: '2026-07-11', now: () => Date.parse('2026-07-11T05:00:00Z') })
+        .then(async prepared => { await prepared.releaseLease(); return prepared.manifest.reportId; });
+      return coordinate(args);
+    };
+    const calls = [];
+    page.on('request', req => calls.push(new URL(req.url()).pathname));
+    try {
+      await page.clock.install();
+      await openReports(page, harness, harness);
+      const refusal = page.waitForResponse(res => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/reports');
+      await page.locator('#btn-generate-report').click();
+      expect((await refusal).status()).toBe(409);
+      await expect(page.locator('#reports-error')).toContainText('Another report is running. This one didn’t start.');
+      await expect(page.locator('#btn-generate-report')).toBeEnabled();
+      await expect(page.locator('#reports-progress')).toBeHidden();
+      await expect(page.locator('#reports-recovery')).toBeHidden();
+      await page.clock.fastForward(15000);
+      expect(calls.filter(path => path === '/api/reports/progress')).toHaveLength(1);
+      expect(calls.filter(path => path === '/api/reports')).toHaveLength(1);
+      await expectExactDownload(page, prior);
+      expect(store.read(scope)).toEqual(prior);
+      expect(await weekly).toContain('weekly-enclosure-2026-07-11');
+    } finally {
+      await harness.cleanup();
+    }
+  });
 
   test('preserves the exact prior download after worker failure and hydrates a second browser after actual restart without POST replay', async ({ page, browser }) => {
     const fixture = createReportDurabilityFixture();

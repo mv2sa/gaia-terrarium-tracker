@@ -79,9 +79,25 @@ function formatFactValue(value) {
   return escapeHtml(String(value));
 }
 
-function renderNavButton(target, terrariumId) {
+function renderNavButton(target, snapshot, runbookId) {
   if (!target || !Object.hasOwn(TARGET_LABELS, target)) return '';
-  return `<button type="button" class="btn tertiary small troubleshooter-nav-btn" data-troubleshooter-nav="${escapeAttr(target)}" data-terrarium="${escapeAttr(terrariumId || '')}">${escapeHtml(TARGET_LABELS[target])}</button>`;
+  const scopes = new Map();
+  const id = snapshot.requested?.navigation_id ?? snapshot.requested?.terrarium_id;
+  if (id) scopes.set(id, '');
+  else for (const symptom of snapshot.symptoms || []) {
+    const scopeId = symptom.navigation_id ?? symptom.terrarium_id;
+    if (symptom.runbook_id === runbookId && scopeId) {
+      scopes.set(scopeId, symptom.enclosure_name || scopeId);
+    }
+  }
+  if (!scopes.size && ['settings_backup', 'settings_diagnostics', 'buzz_inbox'].includes(target)) scopes.set('', '');
+  if (!scopes.size && ['settings_sensors', 'settings_setup', 'settings_camera', 'settings_timelapse'].includes(target)) {
+    scopes.set('', 'selected enclosure');
+  }
+  return Array.from(scopes, ([scopeId, name]) => {
+    const label = name ? `${TARGET_LABELS[target]} · ${name}` : TARGET_LABELS[target];
+    return `<button type="button" class="btn tertiary small troubleshooter-nav-btn" data-troubleshooter-nav="${escapeAttr(target)}" data-terrarium="${escapeAttr(scopeId)}">${escapeHtml(label)}</button>`;
+  }).join('');
 }
 
 function renderSubsystemSummaryRow(subsystems = []) {
@@ -132,7 +148,7 @@ function renderSymptoms(snapshot) {
   </section>`;
 }
 
-function renderRunbookList(runbooks, terrariumId, { asDisclosure = false } = {}) {
+function renderRunbookList(runbooks, snapshot, { asDisclosure = false } = {}) {
   if (!runbooks.length) return '';
   const body = runbooks.map(rb => {
     const subLabel = SUBSYSTEM_LABELS[rb.subsystem] || rb.subsystem;
@@ -140,7 +156,7 @@ function renderRunbookList(runbooks, terrariumId, { asDisclosure = false } = {})
       const actor = ACTOR_LABELS[step.actor] || step.actor;
       const safety = step.safety_note
         ? `<p class="troubleshooter-safety-note"><strong>Safety note:</strong> ${escapeHtml(clean(step.safety_note))}</p>` : '';
-      const nav = renderNavButton(step.in_app_target, terrariumId);
+      const nav = renderNavButton(step.in_app_target, snapshot, rb.runbook_id);
       return `<li class="troubleshooter-step-item">
         <div class="troubleshooter-meta-row">
           <code class="troubleshooter-code">${escapeHtml(step.step_id)}</code>
@@ -194,8 +210,9 @@ function renderFactsDisclosure(facts = []) {
   </details>`;
 }
 
-export function renderDeterministicMarkup(snapshot, { launchContext = null, hasAiOutput = false } = {}) {
+export function renderDeterministicMarkup(snapshot, { launchContext = null, hasAiOutput = false, resultScope } = {}) {
   const parts = [];
+  if (resultScope) parts.push(`<p class="evidence-meta">Results · ${escapeHtml(resultScope)}</p>`);
   if (launchContext?.sourceLabel || snapshot.requested?.trigger_code) {
     const codePart = snapshot.requested?.trigger_code ? ` (${snapshot.requested.trigger_code})` : '';
     const scopePart = snapshot.requested?.terrarium_id ? ` for ${snapshot.requested.terrarium_id}` : '';
@@ -210,7 +227,7 @@ export function renderDeterministicMarkup(snapshot, { launchContext = null, hasA
     </div>`);
   }
   if (snapshot.matched_runbooks?.length) {
-    parts.push(renderRunbookList(snapshot.matched_runbooks, snapshot.requested?.terrarium_id, { asDisclosure: hasAiOutput }));
+    parts.push(renderRunbookList(snapshot.matched_runbooks, snapshot, { asDisclosure: hasAiOutput }));
   }
   parts.push(renderFactsDisclosure(snapshot.facts));
   parts.push(`<p class="evidence-meta troubleshooter-disclosure-copy">${escapeHtml(snapshot.disclosures?.instrumentation_only || '')}</p>`);
@@ -263,7 +280,7 @@ function renderInspector(ai) {
   if (!activeId) return '';
   const entry = ai.evidenceCache?.get(activeId);
   let body = `<p class="evidence-meta">Loading fact ${escapeHtml(activeId)}…</p>`;
-  if (entry?.error) body = `<p class="troubleshooter-error-inline" role="alert">${escapeHtml(clean(entry.error))}</p>`;
+  if (ai.evidenceError) body = `<p class="troubleshooter-error-inline" role="alert">${escapeHtml(clean(ai.evidenceError))} Close and reopen this fact to try again.</p>`;
   else if (entry?.data) {
     body = `<p class="troubleshooter-fact-label"><strong>${escapeHtml(clean(entry.data.label))}</strong></p>
       <div class="troubleshooter-fact-body">${formatFactValue(entry.data.value)}</div>`;
@@ -277,7 +294,7 @@ function renderInspector(ai) {
   </aside>`;
 }
 
-export function renderAiOutputMarkup(ai, terrariumId, { paused = false } = {}) {
+export function renderAiOutputMarkup(ai, snapshot, { paused = false } = {}) {
   const data = ai.result;
   const r = data?.response;
   if (!r) return '';
@@ -298,7 +315,7 @@ export function renderAiOutputMarkup(ai, terrariumId, { paused = false } = {}) {
   const stepsHtml = `<ol class="troubleshooter-step-list">${r.ordered_steps.map(step => {
     const tone = PRIORITY_TONES[step.priority_label] || 'muted';
     const actor = ACTOR_LABELS[step.actor] || step.actor;
-    const nav = renderNavButton(step.in_app_target, terrariumId);
+    const nav = renderNavButton(step.in_app_target, snapshot, step.runbook_id);
     const safety = step.safety_note
       ? `<p class="troubleshooter-safety-note"><strong>Safety note:</strong> ${escapeHtml(clean(step.safety_note))}</p>` : '';
     return `<li class="troubleshooter-step-item troubleshooter-step-prioritized" data-tone="${escapeAttr(tone)}">

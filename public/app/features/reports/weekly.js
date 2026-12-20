@@ -1,5 +1,6 @@
 import { escapeHtml } from '../../domain/html-escape.js';
 import { downloadReportFile } from './download.js';
+import { reportInstant } from './render.js';
 import { civilDateNumber, formatEvidenceValue, validateSnapshot } from './view-model.js';
 import { workspaceKey } from './state.js';
 
@@ -20,7 +21,14 @@ function fullWeek(start, end) {
   return first !== null && last !== null && last - first === 6;
 }
 
-function gapDetails(periods) {
+function weekBefore(saturday) {
+  const day = civilDateNumber(saturday);
+  if (day === null) throw new Error();
+  const date = offset => new Date((day - offset) * 86400000).toISOString().slice(0, 10);
+  return `${date(7)} – ${date(1)}`;
+}
+
+function gapDetails(periods, timezone) {
   const items = [];
   for (const period of periods) {
     const gaps = period.coverage_gap_provenance;
@@ -29,7 +37,8 @@ function gapDetails(periods) {
     for (const gap of gaps) {
       if (typeof gap?.reason !== 'string' || !gap.reason.trim() || !Number.isSafeInteger(gap.count) || gap.count < 1 ||
           typeof gap.first_at !== 'string' || typeof gap.last_at !== 'string' || !(Date.parse(gap.first_at) <= Date.parse(gap.last_at))) throw new Error();
-      const when = gap.first_at === gap.last_at ? gap.first_at : `${gap.first_at} – ${gap.last_at}`;
+      const first = reportInstant(gap.first_at, timezone);
+      const when = gap.first_at === gap.last_at ? first : `${first} – ${reportInstant(gap.last_at, timezone)}`;
       items.push(`<li><strong>${labels[period.key]}</strong> · ${e(gap.reason)} · ${gap.count} ${gap.count === 1 ? 'marker' : 'markers'} · ${e(when)}</li>`);
     }
   }
@@ -61,11 +70,15 @@ function comparisons(report) {
   }).join('');
   const cards = Array.from(probes.values(), probe => `<section class="reports-weekly-probe-group"><h4>${e(probe.label)}</h4><div class="reports-probe-grid">${ranges(probe.readings)}</div></section>`);
   if (!cards.length) cards.push(`<div class="reports-probe-grid">${ranges(new Map())}</div>`);
-  return `<h3>${e(report.scope.name)} · Weekly climate comparisons</h3><p class="evidence-meta">Sample means by probe. Coverage uses all seven dates in ${e(report.period.timezone)}.</p>${gapDetails(periods)}${cards.join('')}`;
+  const kind = report.scope.kind === 'reference' ? 'Reference zone' : 'Enclosure';
+  return `<h3>${kind}: ${e(report.scope.name)} · Weekly climate comparisons</h3><p class="evidence-meta">Sample means by probe. Coverage uses all seven dates in ${e(report.period.timezone)}.</p>${gapDetails(periods, report.period.timezone)}${cards.join('')}`;
 }
 
 function runningMessage(history) {
   const verb = history.stage === 'queued' ? 'Weekly report queued' : history.stage === 'saving' ? 'Saving weekly report' : 'Generating weekly report';
+  if (history.running_week && history.timezone) {
+    return `${verb} for ${weekBefore(history.running_week)} (scheduled ${history.running_week}, ${history.timezone})…`;
+  }
   return history.running_week ? `${verb} for ${history.running_week}…` : `${verb}…`;
 }
 
@@ -80,6 +93,7 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
   const weeklyAi = weeklyPorts?.weeklyAi || null;
   const onScopeChange = typeof weeklyPorts?.onScopeChange === 'function' ? weeklyPorts.onScopeChange : null;
   let controller, shown, mode = 'enclosure', pollController, pollTimer, pollDeadline;
+  let selection;
   const revisions = new Map();
   const activeEnclosure = () => ctx.state.terrariumsRegistry.find(item => item.id === ctx.state.activeTerrarium && item.role !== 'reference');
   const referenceZones = () => ctx.state.terrariumsRegistry.filter(item => item.role === 'reference');
@@ -106,7 +120,7 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
     if (history?.running === true) {
       node('running-text').textContent = runningMessage(history);
       badge.dataset.deterministicRunning = 'true';
-      node('running-badge-text').textContent = history.running_week ? `Generating ${history.running_week}…` : 'Generating weekly report…';
+      node('running-badge-text').textContent = history.running_week ? `Week: ${weekBefore(history.running_week)}…` : 'Generating weekly report…';
       badge.hidden = false;
     } else {
       delete badge.dataset.deterministicRunning;
@@ -171,6 +185,7 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
     weeks.replaceChildren();
     weeks.disabled = true;
     failure.hidden = true;
+    node('missing').hidden = true;
     const failRow = doc.getElementById('reports-weekly-failure-troubleshoot');
     if (failRow) failRow.hidden = true;
   }
@@ -178,15 +193,48 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
     stopPolling();
     clear();
     resetWeeks();
+    selection = null;
     mode = 'enclosure';
     syncScopeControls();
     panel.open = false;
     weeklyAi?.reset?.();
     onScopeChange?.(null);
   }
+  function populateHistory(history) {
+    const failed = history.failed_week;
+    failure.textContent = failed ? `Weekly report failed for ${weekBefore(failed)} (scheduled ${failed}).` : '';
+    failure.hidden = !failed;
+    node('failure-troubleshoot').hidden = !failed;
+    const missing = (history.missing_weeks || []).map(weekBefore);
+    node('missing').hidden = !missing.length;
+    node('missing').textContent = missing.length ? `No saved weekly report: ${missing.join(', ')}.` : '';
+    const counts = new Map();
+    for (const { saturday } of history.revisions) counts.set(saturday, (counts.get(saturday) || 0) + 1);
+    for (const rev of history.revisions) {
+      if (!fullWeek(rev.startDate, rev.endDate) || !rev.id || !Number.isFinite(Date.parse(rev.saved_at))) throw new Error();
+      const when = counts.get(rev.saturday) > 1 ? ' · ' + reportInstant(rev.saved_at, history.timezone) : '';
+      weeks.add(new Option(`${rev.startDate} – ${rev.endDate}${when}`, rev.id));
+      revisions.set(rev.id, rev);
+    }
+    weeks.disabled = !weeks.length;
+    const newest = history.revisions[0];
+    const added = selection.loaded && newest && (!selection.latest || newest.saturday > selection.latest);
+    selection.loaded = true;
+    selection.latest = newest?.saturday;
+    if (selection.id && !revisions.has(selection.id)) {
+      weeks.add(new Option('Choose another week', ''), 0);
+      weeks.value = '';
+      status.textContent = 'The selected report is no longer available. Choose another week or refresh history.';
+      return false;
+    }
+    if (!newest) { status.textContent = 'No weekly reports have been saved for this scope yet.'; return false; }
+    if (selection.id) weeks.value = selection.id;
+    if (added) return `New week available: ${newest.startDate} – ${newest.endDate}.`;
+    return 'Weekly report ready.';
+  }
   async function load(list) {
     clear();
-    if (list) resetWeeks();
+    if (list) { stopPolling(); resetWeeks(); }
     const scopeId = currentScopeId();
     const selected = ctx.state.terrariumsRegistry.find(item => item.id === scopeId);
     if (!panel.open || !selected || ctx.state.reportsView.scopeBlocked) {
@@ -194,38 +242,36 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
       return;
     }
     const workspace = workspaceKey(ctx);
+    const kind = selected.role === 'reference' ? 'reference' : 'enclosure';
     if (list) {
+      if (selection?.scopeId !== scopeId || selection.workspace !== workspace) selection = { scopeId, workspace };
+      const label = kind === 'reference' ? 'Reference zone' : 'Enclosure';
+      const schedule = ctx.state.demoModeActive ? 'Synthetic history.' : 'Scheduled Saturdays at 05:00 installation time. Saved reports expire after 12 weeks.';
+      node('scope').textContent = `${label}: ${selected.name || scopeId}. ${schedule}`;
       onScopeChange?.(scopeId);
       void weeklyAi?.loadScope?.({ scopeId, scopeName: selected.name || selected.id, workspace });
     }
     const { signal } = controller = new AbortController();
     const active = () => !signal.aborted && panel.open && currentScopeId() === scopeId &&
       workspace === workspaceKey(ctx) && ctx.state.reportsView.ports.getActiveTabId() === 'tab-reports';
-    const kind = selected.role === 'reference' ? 'reference' : 'enclosure';
     const registeredWorkspace = !ctx.state.demoModeActive;
     status.textContent = 'Loading weekly reports…';
+    let ready = 'Weekly report ready.';
     try {
       if (list) {
         const history = await request({ scopeId, signal, registeredWorkspace });
         if (!active()) return;
         if (history.scope?.id !== scopeId || history.scope.kind !== kind || !Array.isArray(history.revisions)) throw new Error();
+        ready = populateHistory(history);
         observeRunning(history, scopeId);
-        failure.textContent = history.failed_week ? `The weekly report scheduled for ${history.failed_week} could not be completed.` : '';
-        failure.hidden = !history.failed_week;
-        const failRow = doc.getElementById('reports-weekly-failure-troubleshoot');
-        if (failRow) failRow.hidden = !history.failed_week;
-        const seenWeeks = new Set();
-        for (const rev of history.revisions) {
-          if (!fullWeek(rev.startDate, rev.endDate) || !rev.id || !Number.isFinite(Date.parse(rev.saved_at))) throw new Error();
-          const when = seenWeeks.has(rev.saturday) ? ' · ' + rev.saved_at : '';
-          weeks.add(new Option(`${rev.startDate} – ${rev.endDate}${when}`, rev.id));
-          revisions.set(rev.id, rev);
-          seenWeeks.add(rev.saturday);
-        }
-        weeks.disabled = !weeks.length;
-        if (!weeks.length) { status.textContent = 'No weekly reports have been saved for this scope yet.'; return; }
+        if (!ready) return;
       }
       const revision = weeks.value;
+      if (!revision) {
+        status.textContent = 'Choose another week to view its report.';
+        return;
+      }
+      selection.id = revision;
       const data = await request({ scopeId, revision, signal, registeredWorkspace });
       if (!active() || revision !== weeks.value) return;
       const snapshot = validateSnapshot(data, scopeId, { latest: true });
@@ -236,9 +282,9 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
           !Array.isArray(snapshot.report.weekly.periods)) throw new Error();
       const report = snapshot.report;
       result.innerHTML = comparisons(report);
-      shown = { scope: report.scope, period: report.period, markdown: report.markdown };
+      shown = report;
       download.hidden = false;
-      status.textContent = 'Weekly report ready.';
+      status.textContent = ready;
       void weeklyAi?.loadWeekEnrichment?.({ scopeId, revisionId: revision, workspace });
     } catch {
       if (active()) { clear(); status.textContent = 'Weekly reports could not be loaded. Refresh history to try again.'; }
@@ -261,5 +307,18 @@ export function bindWeeklyHistory(ctx, request, options, weeklyPorts = {}) {
   }, options);
   options?.signal?.addEventListener('abort', reset, { once: true });
   const syncHeaderScope = () => { stopPolling(); mode = 'enclosure'; syncScopeControls(); if (panel.open) void load(true); };
-  return { reset, syncHeaderScope, probeRunning, setBlocked: blocked => { panel.hidden = blocked; } };
+  function openReference(id) {
+    if (panel.hidden || ctx.state.reportsView.scopeBlocked || !referenceZones().some(ref => ref.id === id)) return false;
+    const sameScope = mode === 'reference' && currentScopeId() === id;
+    mode = 'reference';
+    syncScopeControls();
+    if (!refSelect.hidden) refSelect.value = id;
+    // Opening the disclosure triggers its own read. Don't replace a selected older week
+    // when a diagnostic link returns to the history already on screen.
+    if (!panel.open) panel.open = true;
+    else if (!sameScope) void load(true);
+    panel.querySelector('summary').focus();
+    return true;
+  }
+  return { reset, currentScopeId, openReference, syncHeaderScope, probeRunning, setBlocked: blocked => { panel.hidden = blocked; } };
 }
