@@ -707,7 +707,7 @@ describe('createBackupRetentionAuditStore', () => {
       limits, authorityEnabled: true
     })).rejects.toMatchObject({ code: 'CAMERA_PREFIX_REQUIRED' });
 
-    // 4b. Reference terrarium missing enclosure_baseline.json -> BASELINE_MISSING when authorityEnabled=true, OK when false!
+    // 4b. Only animal enclosures need an authority baseline.
     const refNoBase = buildCustomZip({
       terrariums: [{ id: 'room-ref', name: 'Room Ref', role: 'reference', has_camera: false, has_sensors: true }],
       includeBaselines: false
@@ -715,11 +715,21 @@ describe('createBackupRetentionAuditStore', () => {
     await expect(runArchiveHeavyValidation({
       archiveSource: refNoBase.outPath, entryNames: refNoBase.entryNames, entryDigests: refNoBase.entryDigests,
       limits, authorityEnabled: true
-    })).rejects.toMatchObject({ code: 'BASELINE_MISSING' });
+    })).resolves.toMatchObject({ verified: true, files_verified: 1 });
     await expect(runArchiveHeavyValidation({
       archiveSource: refNoBase.outPath, entryNames: refNoBase.entryNames, entryDigests: refNoBase.entryDigests,
       limits, authorityEnabled: false
     })).resolves.toMatchObject({ verified: true });
+    const animalNoBase = buildCustomZip({
+      terrariums: [{ id: 'alpha', name: 'Alpha', role: 'animal', has_camera: false, has_sensors: true }],
+      includeBaselines: false
+    });
+    const animalInput = { archiveSource: animalNoBase.outPath, entryNames: animalNoBase.entryNames,
+      entryDigests: animalNoBase.entryDigests, limits };
+    await expect(runArchiveHeavyValidation({ ...animalInput, authorityEnabled: true }))
+      .rejects.toMatchObject({ code: 'BASELINE_MISSING' });
+    await expect(runArchiveHeavyValidation({ ...animalInput, authorityEnabled: false }))
+      .resolves.toMatchObject({ verified: true, files_verified: 1 });
 
     // 4c. runArchiveHeavyValidation in-process ZIP scanning (valid, maxSpecBytes, forbidden journal, missing manifest, entry > maxEntryBytes)
     await expect(runArchiveHeavyValidation({ archiveSource: zipPath, limits })).resolves.toMatchObject({ verified: true });

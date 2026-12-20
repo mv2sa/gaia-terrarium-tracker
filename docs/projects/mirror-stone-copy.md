@@ -15,14 +15,20 @@ several short confirmations leave out exactly what is saved or shared.
 
 ### W1 · Settings, resident setup, photos and backup
 
+The integrated 390 × 844 browser replay matched the new wording or verified the intended omissions
+for 26 of 29 decisions directly. The three contextual variants are identified below. The care-sheet
+control moved from 386 to 376px (42 to 29 preceding words). The restore file picker moved from 7,017
+to 6,583px (843 to 710 words). It still needs the direct Restore entry assigned to Z.
+
 | IDs | Decision and proof |
 | --- | --- |
-| TB-05, 32–33 | Applied. No generation promise or moving assignment claim. The stored profile, not the first list entry, supplies the sheet. Verified by creation and identity tests. |
+| TB-05, 32–33 | Applied. No generation promise or moving assignment claim. The stored profile, not the first list entry, supplies the sheet. Verified by creation/identity tests and `enclosure-records-roundtrip.spec.js`. |
 | TB-34, 37 | Applied. Inventory preservation and target limits checked against the sparse Settings save and invalid-pair rejection tests. |
 | TB-53–59 | Applied. TB-55 splits the off state into a heading and a separate sentence. The disabled history card says history was not inspected; unavailable storage is not shown as 0%. `backup-health-evidence.vitest.js` and the visual guide cover these states. |
 | TB-62–70 | Applied. Ready-state narration omitted. The reference-photo warning agrees with the ZIP when uploads are off. The receipt distinguishes managed encryption from a plain ZIP. |
 | TB-71–75 | Applied conditionally. TB-71 appears only when preparation is available; the disabled fixture showed the manual-copy explanation instead. `backup-identity-w1b.vitest.js` covers disabled, busy, expired and uncertain states. |
-| MS-34, 66 | Optional sheet import and per-photo status verified. Only confirmed failures can be retried. |
+| TB-76–78 | TB-76 revised to give the explicit newer-record warning before proceeding. Affected paths and loss consequences also appear in conflict review. TB-77–78 applied, preserving no fallback and the separate offline action. |
+| MS-02, 34, 66, 85 | Decision-critical disclosures applied: resident references, optional sheet import, per-photo status and newer-record risk. The upload tests distinguish retryable failures from uncertain receipts. |
 
 ## Where shortening helps
 

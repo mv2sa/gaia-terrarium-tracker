@@ -230,16 +230,19 @@ describe('restore coordinator mutation fence', () => {
   }
   async function archive() {
     return fixture.archiveFor({ terrariums: fixture.loadRegistry().terrariums.filter(row => row.id === 'primary'),
-      files: [{ path: 'notes/primary/config.json', buffer: Buffer.from('{"restored":true}') }] });
+      files: [{ path: 'notes/primary/config.json', buffer: Buffer.from('{"restored":true}') },
+        { path: 'notes/primary/second.json', buffer: Buffer.from('{"second":true}') }] });
   }
 
   test.each(['legacy', 'durable'])('%s apply preflight keeps captured refs, mutation boundary revokes before partial 500', async kind => {
-    let model, captured, atBoundary = false;
+    let model, captured, atBoundary = false, writes = 0;
     const { router, client } = fixture.mountedBackup({ writeFileAtomic(file, content) {
       expect(atBoundary).toBe(true);
       expect(model.scopes.validate(captured.scope)).toBe(false);
+      // The first callback can write a staging file. Fail on the next write
+      // so both legacy and staged restores have published the first file.
+      if (++writes === 2) throw new Error('Synthetic failure after first real data write');
       fixture.writeFileAtomic(file, content);
-      throw new Error('Synthetic failure after first real data write');
     } });
     model = models(router); captured = capture(model);
     const fleet = model.scopes.request({}, true);
@@ -267,7 +270,9 @@ describe('restore coordinator mutation fence', () => {
       response = await client.post(`/api/backup/restore/jobs/${upload.body.id}/apply`).send({ sha256: upload.body.sha256, mode: 'overwrite' });
     }
     expect(response.status).toBe(500); expect(atBoundary).toBe(true);
+    expect(writes).toBe(2);
     expect(fs.readFileSync(path.join(fixture.notesDir, 'primary/config.json'), 'utf8')).toBe('{"restored":true}');
+    expect(fs.existsSync(path.join(fixture.notesDir, 'primary/second.json'))).toBe(false);
     expect(model.scopes.validate(captured.scope)).toBe(false);
     expect((await model.overview.list(fleet, { limit: 1, cursor: page.body.next_cursor })).status).not.toBe(200);
     expect(() => model.references.open(captured.scope, captured.reference.id)).toThrow();

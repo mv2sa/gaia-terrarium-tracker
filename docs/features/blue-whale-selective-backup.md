@@ -80,11 +80,49 @@ ID and SHA-256. Preview is mandatory. Apply uses an explicit confirmation dialog
 Protected archives hand the already staged id/hash to the existing protected controller rather
 than uploading twice. Keeper continuity remains additive and does not recreate access or accounts.
 
+Preview lists affected zones, files and categories. Distinguish identical logs, additional local
+entries and divergent histories; neither mode can overwrite a different log. Disable Apply when a
+known conflict prevents the chosen mode. Warn that overwriting other files may remove newer data.
+A precisely matching Room Reference can be kept in an additive restore. A different role or changed
+assignment is not a match. An animal enclosure still requires its baseline.
+If the reference JSON already matches and only its Markdown is missing, verify the JSON again
+under the mutation lock and publish just the missing companion. Apply and Resume use the same
+read-only JSON and frozen migration time to derive that text. The retained JSON does not supply
+a new registry alias, lifecycle epoch or file checkpoint.
+
 Each accepted file write is atomic, with a durable journal for resume and registry publication
 last; there is no request-wide rollback. Interrupted jobs retain recovery controls. Cancelling an
 ordinary staged job does not undo files already restored. Recovery stores only
 job ID, archive hash and minimal completion metadata in optional browser storage, never care
 content or paths.
+
+An unconfirmed Apply is resolved by checking the same job, never by silently applying again. A
+repeat preview that finds the archive already applied follows the same completion path as a status
+check, direct success and **Finish restore**. If the server requires cancellation, neither status
+nor preview can offer Resume. Preserve dirty forms until the keeper accepts the reload. Keep the
+pre-restore editors unavailable while waiting for that decision and refreshing the registry, active
+enclosure configuration and revision-bound baseline. Show reload progress until the recovery pointer
+is cleared and the archive picker is released. If a read fails, keep the pointer and offer
+**Refresh restore status** to retry the reads without reapplying files. A resumed job rechecks
+every written file; changed or missing checkpoints stop recovery rather than replaying the write.
+
+After dispatch, an unreadable reply or interruption keeps the affected Settings forms unavailable.
+The notice outside the forms directs the keeper to **Data & Support → Refresh restore status**.
+Apply status covers archive validation before the first checkpoint. Zero recorded files alone
+cannot release the hold. A settled failure with explicit no-write evidence can. Cancelling a partial restore requires a
+workspace reload because cancellation leaves earlier files in place. When only a legacy text
+baseline exists, the server signals `X-Baseline-State: markdown-only` on the unavailable response.
+Other forms can finish reloading. Enclosure settings remain unavailable until a valid JSON baseline
+loads. An unreadable file, a dangling link or a pending regeneration cannot establish that state.
+
+For sensor logs, linking a new file into its final name is publication. A later directory-sync or
+cleanup failure still records the write. Recovery can recognize an interrupted link before its
+checkpoint only for an originally absent target with the exact expected bytes in the same plan.
+It rechecks those bytes under the apply locks, syncs the directory and removes only a recorded
+temporary sibling still linked to the same file. An append or replacement with different bytes
+stops recovery.
+New unlocked logs require hard-link support. If storage cannot publish the file safely, check the
+staged job and preserve local records before using a fresh installation on compatible storage.
 
 API clients restoring newly exported v2 ZIPs must use this upload/preview/apply job flow. Legacy
 direct dry-run/apply endpoints return `409 SELECTIVE_RESTORE_JOB_REQUIRED` for selective archives;

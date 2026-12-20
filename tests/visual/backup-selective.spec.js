@@ -51,6 +51,11 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     const dataProtection = page.getByRole('region', { name: 'Data Protection', exact: true });
     await expect(dataProtection).toContainText('Overwrite can remove records added after this backup.');
     await expect(dataProtection).toContainText('Fern enclosure · Settings · enclosure_baseline.json');
+    const conflict = dataProtection.getByRole('region', { name: 'Example blocked restore' });
+    await expect(conflict).toContainText('Extra local entries after the backup · blocked');
+    await expect(conflict).toContainText('2026-05-04-observations.jsonl');
+    await expect(conflict.getByRole('button', { name: 'Apply Restore' })).toBeDisabled();
+    await expect(dataProtection.getByRole('status').filter({ hasText: 'Settings editing is paused' })).toContainText('Refresh restore status');
     await dataProtection.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
     expect(await dataProtection.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await expectAlignedScreenshot(dataProtection, `backup-data-protection-${name}.png`);

@@ -101,6 +101,26 @@ function renderCareProfiles(...args) { return call('renderCareProfiles', ...args
 function collectResidentsForBaseline(...args) { return call('collectResidentsForBaseline', ...args); }
 function collectCareProfilesForBaseline(...args) { return call('collectCareProfilesForBaseline', ...args); }
 
+function markMarkdownOnly(terrariumId) {
+  const form = document.getElementById('baseline-form');
+  if (!form) return;
+  loadedForms.delete(form);
+  form.dataset.markdownOnly = terrariumId;
+  if (!form.hasAttribute('inert') || form.hasAttribute('data-restore-held')) {
+    form.setAttribute('inert', '');
+    form.dataset.markdownHold = '';
+  }
+  if (!document.getElementById('baseline-markdown-notice')) {
+    const notice = document.createElement('p');
+    notice.id = 'baseline-markdown-notice';
+    notice.className = 'section-desc';
+    notice.setAttribute('role', 'status');
+    notice.textContent = 'This enclosure has a text-only baseline. Restore a JSON baseline to edit enclosure settings.';
+    form.before(notice);
+  }
+  return 'markdown-only';
+}
+
 export async function loadBaseline({ requireRevision = false } = {}) {
   const ctx = captureSettingsContext(['terrarium']);
   const terrariumId = ctx.terrarium;
@@ -134,6 +154,10 @@ export async function loadBaseline({ requireRevision = false } = {}) {
       return;
     }
     const classified = classifyResidentContext(body);
+    if (resp.status === 503 && body?.code === 'RESIDENT_CONTEXT_UNAVAILABLE' && body.data === null &&
+        body.reason === 'authority_unavailable' && resp.headers?.get?.('X-Baseline-State') === 'markdown-only') {
+      return markMarkdownOnly(terrariumId);
+    }
     if (classified?.outcome === 'unavailable' || classified?.outcome === 'ambiguous') {
       renderBaselineContextError(classified);
       return;
@@ -377,6 +401,10 @@ export function populateBaselineForm(data, revision = loadedRevision(null, data)
   reapplyBaselinePanelControlState();
   const form = document.getElementById('baseline-form');
   if (form && revision) {
+    if (form.hasAttribute('data-markdown-hold') && !form.hasAttribute('data-restore-held')) form.removeAttribute('inert');
+    delete form.dataset.markdownHold;
+    delete form.dataset.markdownOnly;
+    document.getElementById('baseline-markdown-notice')?.remove();
     loadedForms.set(form, { revision, enveloped, terrarium: appState.baselineFormTerrarium,
       saved: data, before: collectBaselineDraftForSave(data, { snapshot: true }) });
   } else if (form) loadedForms.delete(form);

@@ -15,7 +15,7 @@ function setupStaged({ experimental = true, recoveryAllowed = false, fetchImpl, 
   const ports = {
     document, window, fetch, currentRole: () => 'owner', showToast: vi.fn(),
     showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: () => false,
-    confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob,
+    confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn().mockResolvedValue(true), adoptProtectedJob,
     isProtectedActive: () => false, syncExport: vi.fn(), getManagedRestoreSelections: () => [],
     confirmRestoreMaterial: vi.fn(), cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn(),
     isExperimentalEnabled: () => experimental, isRecoveryAllowed: () => recoveryAllowed

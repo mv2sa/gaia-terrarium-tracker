@@ -529,7 +529,7 @@ describe('Draft policy inventory and classification (#969)', () => {
         showConfirmDialog: vi.fn().mockResolvedValue(true),
         anySettingsFormDirty: vi.fn(() => false),
         confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true),
-        onApplied: vi.fn(),
+        onApplied: vi.fn().mockResolvedValue(true),
         adoptProtectedJob: vi.fn(),
         isProtectedActive: vi.fn(() => false),
         syncExport: vi.fn(),

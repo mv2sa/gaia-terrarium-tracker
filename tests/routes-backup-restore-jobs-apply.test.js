@@ -47,6 +47,93 @@ async function uploadPreviewedJob(client, archive, { mode } = {}) {
 }
 
 describe('POST /api/backup/restore/jobs/:id/apply (explicit confirmation + apply)', () => {
+  test('status reports Apply during archive validation even before the first write or durable status change', async () => {
+    const { buildRestorePreview } = require('../lib/restore-preview');
+    let enter, finish, validating = false;
+    const entered = new Promise(resolve => { enter = resolve; });
+    const gate = new Promise(resolve => { finish = resolve; });
+    const { client, router } = mountedBackup({ buildRestorePreview: async options => {
+      if (validating) { enter(); await gate; }
+      return buildRestorePreview(options);
+    } });
+    const archive = await archiveFor({ terrariums: [loadRegistry().terrariums[0]], files: [
+      { path: 'notes/primary/config.json', buffer: Buffer.from('{"restored":true}') }
+    ] });
+    const { id, sha256 } = await uploadPreviewedJob(client, archive);
+    const url = `/api/backup/restore/jobs/${id}`;
+    validating = true;
+    const pending = client.post(`${url}/apply`).send({ sha256, mode: 'overwrite' }).then(value => value);
+    await entered;
+    let status, result;
+    try {
+      expect(router.restoreJobs.get(id).status).toBe('previewed');
+      status = await client.get(url);
+    } finally { finish(); result = await pending; }
+    expect(status.body).toMatchObject({ status: 'applying', files_written_count: 0 });
+    expect(status.body.live_writes_performed).toBeUndefined();
+    expect(result.status).toBe(200);
+    expect((await client.get(url)).body).toMatchObject({ status: 'applied', files_written_count: 1 });
+    expect(JSON.parse(fs.readFileSync(path.join(notesDir, 'primary/config.json')))).toEqual({ restored: true });
+  });
+
+  test.each(['changed', 'missing', 'matching', 'changed under lock', 'missing under lock'])('restart checks a %s ordinary overwrite checkpoint before publishing more files', async state => {
+    const config = 'notes/primary/config.json';
+    const next = 'notes/primary/second.json';
+    const archive = await archiveFor({
+      terrariums: [loadRegistry().terrariums[0]],
+      files: [config, next].map(name => ({ path: name, buffer: Buffer.from('{"image":"/old/p"}') }))
+    });
+    let writes = 0;
+    const first = mountedBackup({ writeFileAtomic(target, bytes) {
+      if (++writes === 2) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      fs.writeFileSync(target, bytes);
+    } });
+    const { id, sha256 } = await uploadPreviewedJob(first.client, archive);
+    const apply = client => client.post(`/api/backup/restore/jobs/${id}/apply`).send({
+      sha256, mode: 'overwrite', legacyPathRewrites: [{ from: '/old', to: '/new' }]
+    });
+    expect((await apply(first.client)).body.code).toBe('RESTORE_DISK_FULL');
+    expect(first.router.restoreJobs.get(id).filesWritten).toEqual([config]);
+    const target = path.join(notesDir, 'primary/config.json');
+    expect(fs.readFileSync(target, 'utf8')).toBe('{"image":"/new/p"}');
+    if (state === 'changed') fs.writeFileSync(target, 'newer');
+    if (state === 'missing') fs.unlinkSync(target);
+    const writeFileAtomic = jest.fn((name, bytes) => fs.writeFileSync(name, bytes));
+    const { client, router } = mountedBackup({ writeFileAtomic, lifecycleRestoreHooks: {
+      withRestoreLocks(options, run) {
+        if (state === 'changed under lock') fs.writeFileSync(target, 'newer');
+        if (state === 'missing under lock') fs.unlinkSync(target);
+        return run({ baselineLocksHeld: new Set(options.terrariumIds) });
+      }
+    } });
+    if (state === 'matching') {
+      fs.writeFileSync(target, '{"image":"/other/p"}');
+      const altered = await client.post(`/api/backup/restore/jobs/${id}/apply`).send({
+        sha256, mode: 'overwrite', legacyPathRewrites: [{ from: '/old', to: '/other' }]
+      });
+      expect(altered.status).toBe(409);
+      expect(writeFileAtomic).not.toHaveBeenCalled();
+      fs.writeFileSync(target, '{"image":"/new/p"}');
+    } else {
+      expect(fs.existsSync(target)).toBe(state !== 'missing');
+    }
+    const result = await apply(client);
+    if (state === 'matching') {
+      expect(result.status).toBe(200);
+      expect(result.body.legacy_path_corrections.map(c => c.file)).toEqual([config, next]);
+      expect(writeFileAtomic).toHaveBeenCalledTimes(1);
+      expect(fs.readFileSync(path.join(notesDir, 'primary/second.json'), 'utf8')).toBe('{"image":"/new/p"}');
+      expect(router.restoreLockState.activeJobId).toBeNull();
+    } else {
+      expect(result.status).toBe(409);
+      expect(result.body.file_conflicts).toEqual([config]);
+      expect(writeFileAtomic).not.toHaveBeenCalled();
+      expect(router.restoreJobs.get(id).status).toBe('interrupted');
+      expect(router.restoreLockState.activeJobId).toBe(id);
+      expect(fs.existsSync(target) && fs.readFileSync(target, 'utf8')).toBe(state.startsWith('changed') ? 'newer' : false);
+    }
+  });
+
   test('applies an additive restore using the staged upload, requiring the exact confirmed hash', async () => {
       const archive = await archiveFor({
         terrariums: [{ id: 'restored', name: 'Restored', role: 'animal', has_camera: false, has_sensors: false }],
@@ -106,6 +193,8 @@ describe('POST /api/backup/restore/jobs/:id/apply (explicit confirmation + apply
     expect(codedResponse.status).toBe(422);
     expect(codedResponse.body.code).toBe('UNSUPPORTED_MANIFEST');
     expect(coded.router.restoreJobs.get(codedJob.id).status).toBe('failed');
+    const settled = await coded.client.get(`/api/backup/restore/jobs/${codedJob.id}`);
+    expect(settled.body).toMatchObject({ status: 'failed', files_written_count: 0, live_writes_performed: false });
 
     // A plain error falls back to 400 / RESTORE_APPLY_FAILED.
     let plainCalls = 0;
