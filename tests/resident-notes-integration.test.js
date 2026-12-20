@@ -117,6 +117,8 @@ describe('resident-notes integration', () => {
     fs.writeFileSync(h.p.baselineJsonFile, JSON.stringify(h.authority));
     const live = (await second.get(notes)).body.context_epoch;
     expect(live).not.toBe(savedEpoch);
+    const changed = await second.post(revisions).send({ ...edit, context_epoch: live, operation_id: id(8), note: 'Replacement text' });
+    expect(changed.status).toBe(201);
     const file = path.join(h.obsDir, `${date}-observations.jsonl`);
     const before = fs.readFileSync(file);
     for (const [url, body] of [[notes, create], [revisions, edit]]) {
@@ -127,13 +129,32 @@ describe('resident-notes integration', () => {
       expect(rejected.text).not.toContain('Private draft');
       delete stale.context_epoch;
       expect((await first.post(url).send(stale)).status).toBe(409);
-      expect((await first.post(url).send(body)).status).toBe(200);
+      const replay = await first.post(url).send(body);
+      expect(replay.status).toBe(200);
+      expect(replay.body).toMatchObject({ note: body.note, revision_id: body.operation_id, revisions: [{ note: body.note }] });
+      expect(replay.text).not.toContain('Replacement text');
       expect((await second.post(url).send({ ...body, context_epoch: live })).body.code).toBe('NOTE_OPERATION_CONFLICT');
     }
     expect(fs.readFileSync(file)).toEqual(before);
     const fresh = await second.post(notes).send({ ...create, operation_id: id(3), context_epoch: live, note: 'New draft' });
     expect(fresh.status).toBe(201);
     expect((await second.get(notes)).text).not.toContain('Private draft');
+    h.authority.residents = h.authority.residents.filter(row => row.id !== 'res-a');
+    h.authority.periods = h.authority.periods.filter(row => row.resident_id !== 'res-a');
+    h.authority.primary_resident_id = 'res-b';
+    h.authority.context_epoch = contextEpoch(h.authority);
+    fs.writeFileSync(h.p.baselineJsonFile, JSON.stringify(h.authority));
+    const removed = fs.readFileSync(file);
+    for (const [url, body] of [[notes, create], [revisions, edit]]) {
+      const replay = await first.post(url).send(body);
+      expect(replay.status).toBe(200);
+      expect(replay.body.revisions).toHaveLength(1);
+      expect(replay.text).not.toContain('Replacement text');
+      const newWrite = { ...body, operation_id: crypto.randomUUID() };
+      expect((await first.post(url).send(newWrite)).body.code).toBe('NOTE_EPOCH_CONFLICT');
+      expect((await first.post(url).send({ ...newWrite, context_epoch: h.authority.context_epoch })).body.code).toBe('NOTE_RESIDENT_NOT_FOUND');
+    }
+    expect(fs.readFileSync(file)).toEqual(removed);
   }, 15000);
 
   describe('Byte preservation across appends', () => {

@@ -14,13 +14,16 @@ import {
   activeBaselineSaveLabel,
   beginSettingsWrite,
   captureSettingsContext,
+  confirmDiscardSettingsChanges,
   finishSettingsWrite,
   hasPendingSettingsWrite,
+  isSettingsFormDirty,
   loadedBaselineForms as loadedForms,
   lockBaselineForm,
   markSettingsFormClean,
   reapplyBaselinePanelControlState,
   registerSettingsInvalidationHook,
+  resetSettingsDirtyTrackers,
   refreshSettingsFormsForTerrarium,
   setBaselineFormSaveReady,
   settingsContextIsCurrent,
@@ -149,6 +152,13 @@ export async function loadBaseline({ requireRevision = false } = {}) {
   const ctx = captureSettingsContext(['terrarium']);
   const terrariumId = ctx.terrarium;
   if (hasPendingSettingsWrite(terrariumId)) return;
+  if (appState.baselineFormTerrarium === terrariumId && isSettingsFormDirty('enclosureBaseline')) {
+    const previousRead = baselineRead;
+    const discard = await confirmDiscardSettingsChanges({ reason: 'reload enclosure settings', dirtyKeys: ['enclosureBaseline'], resetOnConfirm: false });
+    if (!discard || previousRead !== baselineRead || !settingsContextIsCurrent(ctx) ||
+        appState.baselineFormTerrarium !== terrariumId || hasPendingSettingsWrite(terrariumId)) return;
+    resetSettingsDirtyTrackers(['enclosureBaseline']);
+  }
   const read = ++baselineRead;
   const current = () => read === baselineRead && settingsContextIsCurrent(ctx);
   if (settingsContextIsCurrent(ctx)) {

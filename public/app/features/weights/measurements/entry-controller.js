@@ -16,7 +16,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   const domAction = name => panel.querySelector(`[data-${definition.id}-${name}]`);
   const weight = definition.id === 'weight';
   const view = { items: [], records: [], unit: definition.defaultUnit, timezone: null, context: null, revision: null, next: null, total: 0,
-    generation: 0, epoch: ctx.state.evidenceEpoch || 0, dirty: false, busy: false, ready: false, invalid: false,
+    generation: 0, epoch: ctx.state.evidenceEpoch || 0, dirty: false, busy: false, ready: false, invalid: false, scopeChanged: false,
     operation: null, correction: null, conflict: false, capacity: false, chart: null, controllers: new Set(), preferenceDirty: false,
     scopeTerrarium: scope.terrarium, scopeResident: scope.resident, dateMode: false, dateBusy: false, dateFailed: false,
     target: null, targetDraft: null, targetDirty: false, targetConflict: false, targetArchived: false, seriesKey: definition.initialSeriesKey || null, series: [] };
@@ -24,7 +24,23 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   const url = suffix => `${definition.endpoint}${suffix || ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: scope.resident })}`;
   const formatTime = (at, zone, dateOnly = false) => (ctx.deps.formatWeightTime || formatDisplayDateTime)(at, zone, dateOnly);
   const status = (name, message, failed = false) => { const node = el(name); if (!node) return; node.textContent = message; node.hidden = !message; node.setAttribute('role', failed ? 'alert' : 'status'); };
-  const request = (path, options) => measurementRequest({ ctx, view, current, scope, invalidate: shell.invalidate, definition }, path, options);
+  function blockChangedScope(error) {
+    if (!current() || !['RESIDENT_ROSTER_CHANGED', `${definition.code}_EPOCH_CONFLICT`, `${definition.code}_RESIDENT_NOT_FOUND`].includes(error.code)) return false;
+    view.scopeChanged = true; view.ready = false;
+    domAction('reload').hidden = true; domAction('date-retry').hidden = true;
+    const overlay = el('chart-state'); overlay.hidden = false; overlay.dataset.chartState = 'error';
+    overlay.textContent = `${definition.name} history unavailable.`;
+    const subject = view.dirty || view.operation ? 'save-status' : 'history-status';
+    status('history-status', ''); status('date-status', '');
+    status(subject, 'The residents or enclosure settings changed. Copy any edits, then close, refresh Settings and reopen this resident’s history.', true);
+    availability();
+    return true;
+  }
+  async function request(path, options) {
+    const generation = view.generation;
+    try { return await measurementRequest({ ctx, view, current, scope, invalidate: shell.invalidate, definition }, path, options); }
+    catch (error) { if (generation === view.generation) blockChangedScope(error); throw error; }
+  }
   const fieldset = el('entry-fields');
   const dates = createMeasurementDateSelection({ doc, definition, view, current, request, url, status, availability, discard, resetForm, formatTime });
   const target = definition.target?.({ doc, view, archived: scope.archived, current, request, url,
@@ -35,16 +51,18 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   function availability() {
     if (view.invalid) return;
     const locked = !view.ready || view.busy || view.dateBusy;
-    fieldset.disabled = locked || view.dateFailed || (view.dateMode && !view.correction) || (!!view.operation && !view.capacity);
-    fieldset.querySelectorAll('input, textarea').forEach(input => { input.readOnly = view.capacity; });
-    fieldset.querySelectorAll('select').forEach(select => { select.disabled = view.capacity; });
+    if (!view.ready) for (const format of ['json', 'csv']) el(`export-${format}`).removeAttribute('href');
+    const kept = view.scopeChanged && (view.dirty || !!view.operation);
+    fieldset.disabled = !kept && (locked || view.dateFailed || (view.dateMode && !view.correction) || (!!view.operation && !view.capacity));
+    fieldset.querySelectorAll('input, textarea').forEach(input => { input.readOnly = view.capacity || kept; });
+    fieldset.querySelectorAll('select').forEach(select => { select.disabled = view.capacity || kept; });
     el('save').disabled = locked || view.dateFailed || (view.dateMode && !view.correction) || view.conflict || view.capacity;
-    el('measured').disabled = !view.ready || view.busy || !!view.operation;
-    el('measured').readOnly = view.dateBusy;
+    el('measured').disabled = !kept && (!view.ready || view.busy || !!view.operation);
+    el('measured').readOnly = view.dateBusy || kept;
     el('recorded-date').disabled = locked || !!view.operation;
-    el('save').textContent = view.capacity ? 'Not saved' : view.operation ? `Retry same ${definition.id}` : view.correction ? 'Save correction' : `Save ${definition.id}`;
+    el('save').textContent = view.capacity || kept ? 'Not saved' : view.operation ? `Retry same ${definition.id}` : view.correction ? 'Save correction' : `Save ${definition.id}`;
     el('display-unit').disabled = locked;
-    domAction('new').hidden = !view.dateMode && !view.operation;
+    domAction('new').hidden = view.scopeChanged || (!view.dateMode && !view.operation);
     domAction('new').textContent = view.operation ? 'Discard submitted entry' : 'Cancel correction';
     domAction('new').disabled = view.busy || view.dateBusy;
     domAction('more').disabled = view.busy || !view.ready;
@@ -113,7 +131,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
           payload: { operation_id: generateLifecycleOperationId(), context_epoch: view.context, source_value: el('value').value,
             source_unit: el('unit').value, measured_date: date, note: el('note').value, ...(!weight ? classification(panel) : {}) } };
       }
-    } catch (error) { if (current()) status('save-status', error.message, true); return; }
+    } catch (error) { if (current() && !blockChangedScope(error)) status('save-status', error.message, true); return; }
     view.busy = true; view.dirty = true; availability(); status('save-status', `Saving ${definition.id}…`);
     try {
       const saved = await request(view.operation.path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(view.operation.payload) });
@@ -121,8 +139,13 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
       view.savedRecord = saved.record?.record_id;
       if (!weight) view.seriesKey = saved.record?.series_key || seriesKey(view.operation.payload);
       view.busy = false; resetForm(); const refreshed = await load();
-      if (current()) { status('save-status', refreshed ? `${definition.name} saved.` : `${definition.name} saved, but history could not be loaded. Retry loading to see it; do not enter this ${definition.id} again.`, !refreshed); el('entry-title').tabIndex = -1; el('entry-title').focus({ preventScroll: true }); }
-    } catch (error) { if (current()) submissionError(error); }
+      if (current()) {
+        const savedMessage = view.scopeChanged ? `${definition.name} saved. Do not enter it again.`
+          : `${definition.name} saved, but history could not be loaded. Retry loading to see it; do not enter this ${definition.id} again.`;
+        status('save-status', refreshed ? `${definition.name} saved.` : savedMessage, !refreshed);
+        el('entry-title').tabIndex = -1; el('entry-title').focus({ preventScroll: true });
+      }
+    } catch (error) { if (current() && !view.scopeChanged) submissionError(error); }
     finally { if (current()) { view.busy = false; availability(); } }
   }
   function submissionError(error) {
@@ -153,7 +176,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
       view.unit = data.preferred_unit; view.preferenceDirty = false; redraw();
       if (!view.dirty && !view.correction) el('unit').value = view.unit;
       status('preference-status', 'Saved.');
-    } catch (error) { if (current()) { view.preferenceDirty = true; status('preference-status', `${error.message} Reload history if the resident context changed.`, true); } }
+    } catch (error) { if (current()) { view.preferenceDirty = true; if (!view.scopeChanged) status('preference-status', `${error.message} Reload history if the resident context changed.`, true); } }
     finally { if (current()) { view.busy = false; availability(); } }
   }
   function dispose() {
@@ -176,7 +199,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     Object.keys(scope).forEach(key => { delete scope[key]; }); scope = {};
   }
   panel.addEventListener('input', event => {
-    if (!current()) return;
+    if (!current() || view.scopeChanged) return;
     if (!view.operation && el('entry-form').contains(event.target)) status('save-status', '');
     if (event.target === el('measured') && (!view.dateMode || !weight)) { view.dirty = true; clearFieldValidity(event.target); availability(); }
     if (!fieldset.contains(event.target) || view.capacity) return;
@@ -199,7 +222,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   el('display-unit').addEventListener('change', preference);
   el('entry-form').addEventListener('submit', submit);
   panel.addEventListener('click', async event => {
-    if (!current()) return;
+    if (!current() || view.scopeChanged) return;
     if (event.target.closest(`[data-${definition.id}-more]`)) load(true);
     if (event.target.closest(`[data-${definition.id}-reload]`)) load();
     if (event.target.closest(`[data-${definition.id}-correct]`)) dates.open();

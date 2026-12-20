@@ -339,6 +339,19 @@ describe('link and date view general_note (LB-06)', () => {
     expect(replayAfterEdit.item.note_id).toBe(id(211));
     expect(replayAfterEdit.item.note).toBe('Revised text after linking');
     expect(replayAfterEdit.item.revisions).toHaveLength(2);
+    const before = fs.readFileSync(dayFile);
+    s.authority.residents = s.authority.residents.filter(row => row.id !== 'res-active');
+    s.authority.periods = s.authority.periods.filter(row => row.resident_id !== 'res-active');
+    s.authority.primary_resident_id = 'res-other';
+    s.authority.context_epoch = contextEpoch(s.authority);
+    fs.writeFileSync(s.p.baselineJsonFile, JSON.stringify(s.authority));
+    const retired = await s.service.link(linkInput);
+    expect(retired.replayed).toBe(true);
+    expect(retired.item.note).toBe('Original caretaker text');
+    expect(retired.item.revisions).toHaveLength(1);
+    await expect(s.service.link({ ...linkInput, body: { ...linkInput.body, operation_id: id(213) } }))
+      .rejects.toMatchObject({ code: 'NOTE_EPOCH_CONFLICT' });
+    expect(fs.readFileSync(dayFile)).toEqual(before);
   });
 
   test('link validates epoch, occupancy, future date, and permits archived resident within occupancy', async () => {

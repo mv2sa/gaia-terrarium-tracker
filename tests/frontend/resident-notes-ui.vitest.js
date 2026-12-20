@@ -304,7 +304,7 @@ it.each(['create', 'revise'])('pins the independent Timeline %s to the loaded au
   expect(handlers.post).toHaveBeenCalledOnce();
   click('[data-notes-cancel]');
   await vi.waitFor(() => expect(feature.view.draft).toBeNull());
-  expect(el('notes-load-status').textContent).toContain('Close and reopen');
+  expect(el('notes-load-status').textContent).toMatch(/refresh Settings.*reopen/i);
   expect(document.activeElement).toBe(document.querySelector('.weight-dialog-footer [data-notes-close]'));
 });
 

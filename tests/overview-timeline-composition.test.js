@@ -112,6 +112,17 @@ describe('overview/timeline composition failure and lifecycle boundaries', () =>
     middleware({ path: '/api/upload', method: 'POST', query: { terrarium: 'unknown' } }, 200);
     middleware({ path: '/api/resident-notes', method: 'POST', query: { terrarium: 'unknown' } }, 200);
   });
+  test.each(['residents', 'residents/fern/archive', 'residents/fern/reactivate', 'residents/succession',
+    'residents/fern/care-profile', 'care-profiles/fern'])('resident mutation %s refreshes only its own Timeline after success', suffix => {
+    mount();
+    const resolve = jest.spyOn(group.scopes, 'request');
+    const req = { path: `/api/${suffix}`, method: suffix.includes('care-profile') ? 'DELETE' : 'POST', query: { terrarium: 'arbitrary' } };
+    middleware(req, 409);
+    middleware({ ...req, method: 'GET' }, 200);
+    expect(resolve).not.toHaveBeenCalled();
+    middleware(req, 200);
+    expect(resolve).toHaveBeenCalledWith(req);
+  });
   test('close rejects foreign cache entries and unsafe files, then only removes owned files', async () => {
     mount(); const directory = path.join(group.cacheRoot, 'thumbnails');
     const foreign = path.join(directory, 'foreign'); fs.writeFileSync(foreign, 'keep');

@@ -144,6 +144,8 @@ when the new roster is unavailable. A late response must not replace another enc
 Notes and Measurements opened from a roster require the matching revision for history reads. If
 the roster is replaced before submission, keep the draft for copying without sending it. Notes
 opened from Timeline use the originating enclosure and evidence view independently of Settings.
+Reloading the same enclosure's baseline requires confirming any unsaved baseline edits before
+clearing the roster. A confirmation for a previous enclosure cannot authorize the new read.
 
 An arrival or departure uses the current instant only when the keeper explicitly selects Now.
 With Now off, require a valid calendar date before sending the request. Keep the dialog open and

@@ -218,7 +218,11 @@ or converts existing evidence. It does not change the baseline epoch.
 
 ## Portable export
 
-`GET /api/resident-lengths/export?terrarium=...&resident_id=...[&format=json|csv]`
+`GET /api/resident-lengths/export?terrarium=...&resident_id=...[&format=json|csv][&context_epoch=...]`
+
+Browser downloads include the baseline revision from the opened history. The server checks it under
+the baseline lock before reading any ledger. A mismatch returns 409 `LENGTH_EPOCH_CONFLICT` without
+an attachment. Clients omitting the optional query parameter request current history as before.
 
 Export returns **all series and all records** for the resident in a single complete dataset:
 

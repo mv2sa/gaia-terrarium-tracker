@@ -74,10 +74,72 @@ it('does not confuse a resident id named enclosure with the whole-enclosure draf
   edit('General draft'); select('enclosure'); edit('Grove draft'); select(''); expect(el('txt-caretaker-note').value).toBe('General draft');
   select('enclosure'); expect(el('txt-caretaker-note').value).toBe('Grove draft');
 });
-it('never reclassifies a resident’s text as the general note if that resident disappears from the roster', async () => {
-  const { ctx } = await day(); select('animal'); edit('Resident draft'); ctx.state.currentBaseline.residents = []; await feature.load();
+it.each(['create', 'revise'])('recovers a removed resident’s %s draft without reclassifying it as a general note', async mode => {
+  const { ctx, handlers, data } = await day(mode === 'create' ? [] : [item()]);
+  select('animal'); edit('Resident draft');
+  ctx.state.currentBaseline.residents = [];
+  ctx.state.currentBaseline.context_epoch = data.context_epoch = 'b'.repeat(64);
+  await feature.load();
   expect(el('caretaker-note-target').value).toBe(''); expect(el('txt-caretaker-note').value).toBe('General saved text');
   expect(ctx.state.caretakerResidentDrafts.size).toBe(1); expect(el('caretaker-resident-status').textContent).toContain('no longer in the roster');
+  ctx.state.selectedDate = '2026-01-04'; data.date = ctx.state.selectedDate; data.items = [];
+  await loadCaretakerNote(ctx); await feature.load();
+  expect(el('caretaker-note-target').options).toHaveLength(1);
+  data.date = ctx.state.selectedDate = '2026-01-03'; await loadCaretakerNote(ctx); await feature.load();
+  expect(el('caretaker-note-target').textContent).toContain('Fern');
+  select('animal'); await feature.load();
+  const text = el('txt-caretaker-note'); text.focus(); text.select();
+  expect(document.activeElement).toBe(text); expect(text.readOnly).toBe(true);
+  expect(text.value.slice(text.selectionStart, text.selectionEnd)).toBe('Resident draft');
+  expect(el('btn-save-note').disabled).toBe(true); await feature.submit(vi.fn());
+  expect(handlers.post).not.toHaveBeenCalled();
+  document.querySelector('[data-caretaker-resident-action="discard"]').click();
+  await vi.waitFor(() => expect(ctx.state.caretakerResidentDrafts.size).toBe(0));
+  expect(el('caretaker-note-target').options).toHaveLength(1);
+  expect(text.value).toBe('General saved text');
+});
+
+it('refetches an unversioned roster and never pairs its cached name with replacement history', async () => {
+  const { ctx, handlers, data } = await day();
+  delete ctx.state.currentBaseline.context_epoch;
+  data.context_epoch = 'b'.repeat(64);
+  handlers.history.mockResolvedValueOnce(response({ data: { context_epoch: data.context_epoch, residents: [{ id: 'animal', name: 'Oak' }] } }));
+  await feature.load();
+  expect(handlers.history.mock.calls.at(-2)[0]).toBe('/api/baseline?terrarium=custom');
+  expect(el('caretaker-note-target').textContent).toContain('Oak');
+  expect(el('caretaker-note-target').textContent).not.toContain('Fern');
+  handlers.history.mockResolvedValueOnce(response(ctx.state.currentBaseline));
+  await feature.load();
+  expect(feature.view.ready).toBe(false); expect(el('caretaker-note-target').options).toHaveLength(1);
+  expect(handlers.post).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('only retries the original uncertain payload after a roster change (removed: %s)', async removed => {
+  const { ctx, handlers, data } = await day(); select('animal'); edit('Uncertain');
+  handlers.post.mockRejectedValueOnce(new Error('Lost reply'));
+  await feature.submit(vi.fn());
+  const [url, original] = handlers.post.mock.calls[0];
+  ctx.state.currentBaseline.context_epoch = data.context_epoch = 'c'.repeat(64);
+  ctx.state.currentBaseline.residents = removed ? [] : [{ id: 'animal', name: 'Oak' }];
+  await feature.load(); select('animal');
+  expect(el('btn-save-note').textContent).toBe('Retry same note');
+  expect(el('btn-save-note').disabled).toBe(false);
+  expect(el('caretaker-note-target').selectedOptions[0].textContent).toContain('Fern');
+  ctx.deps.showConfirmDialog.mockResolvedValueOnce(false);
+  document.querySelector('[data-caretaker-resident-action="discard"]').click();
+  await vi.waitFor(() => expect(feature.view.confirming).toBe(false));
+  expect(ctx.deps.showConfirmDialog.mock.calls.at(-1)[0].message).toContain('already be saved');
+  if (removed) handlers.post.mockResolvedValueOnce(response({ code: 'NOTE_RESIDENT_NOT_FOUND' }, 404));
+  else handlers.post.mockResolvedValueOnce(response(item({ note_id: JSON.parse(original.body).operation_id, note: 'Uncertain' }), 200));
+  await feature.submit(vi.fn());
+  expect(handlers.post.mock.calls[1][0]).toBe(url); expect(handlers.post.mock.calls[1][1].body).toBe(original.body);
+  if (removed) {
+    expect(el('btn-save-note').disabled).toBe(true); expect(el('txt-caretaker-note').readOnly).toBe(true);
+    expect(feature.view.draft.operation).toBeNull(); expect(el('txt-caretaker-note').value).toBe('Uncertain');
+  } else {
+    expect(ctx.state.caretakerResidentDrafts.size).toBe(0);
+    expect(ctx.deps.showToast.mock.calls[0][0]).not.toContain('Oak');
+  }
 });
 it('reverting resident text to the loaded value clears its dirty draft and unload blocker', async () => {
   const { ctx } = await day([item()]); select('animal'); edit('Changed'); expect(ctx.state.caretakerResidentDrafts.size).toBe(1);
@@ -205,11 +267,15 @@ it('does not mix the name from a cached roster with a newer history response', a
   data.context_epoch = 'b'.repeat(64);
   await feature.load();
   expect(feature.view.ready).toBe(false);
-  expect(el('caretaker-resident-status').textContent).toContain('resident list changed');
+  expect(el('caretaker-resident-status').textContent).toMatch(/enclosure settings/i);
   handlers.history.mockResolvedValueOnce(response({ data: { context_epoch: data.context_epoch, residents: [{ id: 'animal', name: 'New name' }] } }));
   await feature.load(true);
   expect(feature.view.ready).toBe(true);
   expect(el('caretaker-note-target').textContent).toContain('New name');
+  handlers.history.mockResolvedValueOnce(response({ data: { context_epoch: data.context_epoch, residents: [{ id: 'animal', name: 'New name' }] } }));
+  await feature.load();
+  expect(feature.view.ready).toBe(true);
+  expect(handlers.history.mock.calls.at(-2)[0]).toBe('/api/baseline?terrarium=custom');
 });
 it.each(['missing', 'quarantined', 'different note'])('explicit log Reload keeps the draft blocked when its chain is %s', async outcome => {
   const { handlers } = await day([item()]); select('animal'); edit('Kept draft');
@@ -273,9 +339,9 @@ it('a timed-out write remains locked for exact retry and ignores its late succes
   feature.invalidate(); pending.resolve(response(item({ note_id: operation.payload.operation_id, revision_id: operation.payload.operation_id }), 201)); await vi.advanceTimersByTimeAsync(0); expect(feature.view.draft).toBeNull();
 });
 it('loads the baseline roster when it is not already loaded and safely retries malformed data', async () => {
-  const { handlers, ctx, data } = await day(); ctx.state.baselineFormTerrarium = 'other'; handlers.history.mockResolvedValueOnce(response({ data: { residents: [{ id: 'animal', name: 'Fern' }] } })).mockResolvedValueOnce(response(data));
+  const { handlers, ctx, data } = await day(); ctx.state.baselineFormTerrarium = 'other'; handlers.history.mockResolvedValueOnce(response({ data: { context_epoch: data.context_epoch, residents: [{ id: 'animal', name: 'Fern' }] } })).mockResolvedValueOnce(response(data));
   await feature.load(); expect(handlers.history.mock.calls.at(-2)[0]).toBe('/api/baseline?terrarium=custom');
-  handlers.history.mockResolvedValueOnce(response({ data: {} })); await feature.load(); expect(el('caretaker-resident-status').textContent).toContain('roster could not be loaded');
+  handlers.history.mockResolvedValueOnce(response({ data: {} })); await feature.load(); expect(el('caretaker-resident-status').textContent).toContain('roster could not be verified');
 });
 it.each([401, 403])('resident POST %s scrubs all drafts, names and exact retry data before reading a body', async status => {
   const { handlers, ctx } = await day(); edit('Private general draft'); select('animal'); edit('Private resident draft'); const json = vi.fn();

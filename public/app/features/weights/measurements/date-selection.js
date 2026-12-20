@@ -80,7 +80,7 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
       status('date-status', '');
       return true;
     } catch (error) {
-      if (current() && token === generation) {
+      if (current() && token === generation && !view.scopeChanged) {
         view.dateFailed = true;
         status('date-status', error.status === 409 ? 'History changed. Retry loading history before choosing this date again. Your entry is kept.' : error.message, true);
         domAction('date-retry').hidden = false;

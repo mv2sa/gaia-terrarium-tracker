@@ -146,8 +146,8 @@ export function openResidentNotes(ctx, scope) {
   }
   function changedHistoryStatus() {
     status('notes-load-status', scope.timelineRevision
-      ? 'The resident list changed. Refresh Timeline before opening these notes.'
-      : 'Resident history changed. Close and reopen this resident’s notes.', true);
+      ? 'The residents or enclosure settings changed. Refresh Timeline before opening these notes.'
+      : 'The residents or enclosure settings changed. Close, refresh Settings and reopen this resident’s notes.', true);
   }
   function blockChangedResident() {
     view.ready = false;
@@ -166,8 +166,8 @@ export function openResidentNotes(ctx, scope) {
       status('notes-load-status', '');
       el('notes-editor-title').textContent = 'Kept draft';
       status('notes-save-status', scope.timelineRevision
-        ? 'The resident list changed. Copy your text, then close and refresh Timeline before reopening these notes.'
-        : 'The resident list changed. Copy your text, then close and reopen this resident’s notes before saving.', true);
+        ? 'The residents or enclosure settings changed. Copy your text, then close and refresh Timeline before reopening these notes.'
+        : 'The residents or enclosure settings changed. Copy your text, then close, refresh Settings and reopen this resident’s notes.', true);
     } else changedHistoryStatus();
     availability();
   }
@@ -213,7 +213,7 @@ export function openResidentNotes(ctx, scope) {
       return true;
     } catch (error) {
       if (!current() || generation !== view.generation) return false;
-      if (error.code === 'NOTE_EPOCH_CONFLICT') blockChangedResident();
+      if (['NOTE_EPOCH_CONFLICT', 'NOTE_RESIDENT_NOT_FOUND', 'RESIDENT_ROSTER_CHANGED'].includes(error.code)) blockChangedResident();
       else showLoadFailure(error, listState);
       return false;
     } finally {
@@ -235,8 +235,8 @@ export function openResidentNotes(ctx, scope) {
     event.preventDefault();
     if (!current() || !view.ready || view.loading || view.busy || view.draft?.unavailable) return;
     try {
-      assertHistoryRoster(scope);
       if (!view.operation) {
+        assertHistoryRoster(scope);
         if (view.draft?.mode === 'edit' && input.value === view.draft.original) { status('notes-save-status', 'No changes to save.'); return; }
         if (!view.draft || !validateFieldGroup([date, input], fieldError, { normalize: false }).ok) return;
         view.draft.date = date.value; view.draft.note = input.value;
@@ -245,7 +245,11 @@ export function openResidentNotes(ctx, scope) {
           operation_id: generateLifecycleOperationId(), context_epoch: view.draft.contextEpoch,
           ...(view.draft.mode === 'create' ? { date: date.value } : {}), note: input.value } };
       }
-    } catch (error) { status('notes-save-status', error.message, true); return; }
+    } catch (error) {
+      if (error.code === 'RESIDENT_ROSTER_CHANGED') blockChangedResident();
+      else status('notes-save-status', error.message, true);
+      return;
+    }
     const returnTo = form.contains(doc.activeElement) ? view.draft.noteId : undefined;
     view.busy = true; view.dirty = true; availability(); status('notes-save-status', 'Saving note…');
     let focusMoved = false;
@@ -258,13 +262,14 @@ export function openResidentNotes(ctx, scope) {
       view.busy = false; finish();
       const refreshed = await load();
       if (current()) {
-        status('notes-save-status', refreshed ? 'Note saved.' : 'Note saved, but notes could not be loaded. Retry loading to see it; do not enter it again.', !refreshed);
+        status('notes-save-status', refreshed ? 'Note saved.' : view.scopeChanged ? 'Note saved. Do not enter it again.'
+          : 'Note saved, but notes could not be loaded. Retry loading to see it; do not enter it again.', !refreshed);
         if (returnTo !== undefined && !focusMoved) focusEditorTrigger(returnTo);
       }
     } catch (error) {
       if (!current()) return;
       const editable = [400, 404, 422].includes(error.status) || ['NOTE_OUTSIDE_RESIDENCY', 'NOTE_OPERATION_CONFLICT'].includes(error.code);
-      if (error.code === 'NOTE_EPOCH_CONFLICT') {
+      if (error.code === 'NOTE_EPOCH_CONFLICT' || error.code === 'NOTE_RESIDENT_NOT_FOUND') {
         blockChangedResident();
       } else if (error.code === 'NOTE_UNCHANGED') {
         view.operation = null; view.draft.original = input.value; view.dirty = false;

@@ -27,7 +27,7 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 6 / 64], ['39
         const root = '11111111-1111-4111-8111-111111111111';
         const item = { resident_id: 'fern', note_id: root, revision_id: root, date: '2026-01-03', note: 'Moved the cork perch.\nRecorded its new position.', source: null, created_at: '2026-01-03T12:00:00Z', updated_at: '2026-01-03T13:00:00Z', actor: { label: 'Keeper' }, revisions: [{ revision_id: root, note: 'Moved the cork perch.', entered_at: '2026-01-03T12:00:00Z', actor: { label: 'Keeper' } }] };
         const data = { terrarium_id: 'example', date: '2026-01-03', context_epoch: 'a'.repeat(64), installation_timezone: 'UTC', items: [item], unavailable: [], skipped_lines: 0 };
-        const ctx = { state: { activeTerrarium: 'example', selectedDate: data.date, caretakerNoteReady: true, currentCaretakerNote: { note: 'General keeper note for the date.' }, baselineFormTerrarium: 'example', currentBaseline: { residents: [{ id: 'fern', name: 'Fern' }, { id: 'moss', name: 'Moss', active: false }] } }, actions: {}, deps: { document, showConfirmDialog: async () => true, fetch: async (_url, options = {}) => {
+        const ctx = { state: { activeTerrarium: 'example', selectedDate: data.date, caretakerNoteReady: true, currentCaretakerNote: { note: 'General keeper note for the date.' }, baselineFormTerrarium: 'example', currentBaseline: { context_epoch: data.context_epoch, residents: [{ id: 'fern', name: 'Fern' }, { id: 'moss', name: 'Moss', active: false }] } }, actions: {}, deps: { document, showConfirmDialog: async () => true, fetch: async (_url, options = {}) => {
           if (state === 'error') return { ok: false, status: 503, json: async () => ({ error: 'Notes could not be loaded.' }) };
           if (options.method === 'POST') {
             if (state === 'retry') throw new Error('The connection was interrupted.');
@@ -49,7 +49,13 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 6 / 64], ['39
       await expect(modal.locator('#caretaker-current-note, [data-caretaker-resident-action="review"]')).toHaveCount(0);
       if (['unavailable-history', 'retry'].includes(state)) { await expect(modal.locator('#txt-caretaker-note')).toHaveValue('My draft: moved the cork perch.\nRecorded its new position.'); await expect(modal.locator('#txt-caretaker-note')).toHaveAttribute('readonly', ''); }
       if (state === 'unavailable-history') { await expect(modal.locator('#btn-save-note')).toBeDisabled(); await expect(modal.getByRole('button', { name: 'Reload', exact: true })).toBeVisible(); }
-      if (state === 'retry') { await expect(modal.locator('#btn-save-note')).toBeEnabled(); await expect(modal.locator('#btn-save-note')).toHaveText('Retry same note'); }
+      if (state === 'retry') {
+        await expect(modal.locator('#btn-save-note')).toBeEnabled();
+        await expect(modal.locator('#btn-save-note')).toHaveText('Retry same note');
+        await expect(modal.getByRole('button', { name: 'Discard draft', exact: true })).toBeInViewport();
+      } else {
+        await expect(modal.getByRole('button', { name: 'Discard draft', exact: true })).toHaveCount(0);
+      }
       await expect(modal.locator('.caretaker-modal-actions')).toBeInViewport();
       await expectVisualComparison(modal, 'visual:resident-notes-day-timeline:dialog-modal', `caretaker-${state}-${name}.png`, { animations: 'disabled' });
       if (state === 'resident') await page.screenshot({ path: info.outputPath(`polish-notes-caretaker-${name}.png`), animations: 'disabled' });

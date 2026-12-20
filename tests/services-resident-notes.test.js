@@ -204,6 +204,7 @@ describe('resident-notes service', () => {
       fs.writeFileSync(file, JSON.stringify(legacy) + '\n');
       const replayWithout = await s.service.create(inputWithoutEpoch);
       expect(replayWithout.replayed).toBe(true);
+      expect(replayWithout.item).toMatchObject({ unavailable: true, revisions: [{ note: legacy.note }] });
 
       const inputWithStaleEpoch = s.createInput({ operation_id: id(11), context_epoch: 'stale-epoch-value' });
       await expect(s.service.create(inputWithStaleEpoch)).rejects.toMatchObject({ status: 409, code: 'NOTE_EPOCH_CONFLICT' });

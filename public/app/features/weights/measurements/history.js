@@ -15,7 +15,12 @@ export async function measurementRequest({ ctx, view, current, scope, invalidate
         const data = await response.json();
         if (!current()) throw new Error('Request context changed.');
         if (!response.ok) throw Object.assign(new Error(data.error || `${definition.name} history is unavailable.`), { status: response.status, code: data.code });
-        if (!options.method || options.method === 'GET') assertHistoryRoster(scope, data);
+        if (!options.method || options.method === 'GET') {
+          assertHistoryRoster(scope, data);
+          if (view.context && view.context !== data?.context_epoch) {
+            throw Object.assign(new Error('This measurement belongs to a different enclosure revision.'), { code: 'RESIDENT_ROSTER_CHANGED' });
+          }
+        }
         return data;
       })(),
       new Promise((_, reject) => { abort = () => reject(new Error('Request context changed.')); controller.signal.addEventListener('abort', abort, { once: true }); }),
@@ -32,7 +37,7 @@ export function createMeasurementHistory({ definition, scope, view, current, req
     if (!Number.isSafeInteger(data.total) || data.total < data.items.length || (data.next_offset !== null && (!Number.isSafeInteger(data.next_offset) || data.next_offset <= (append ? view.next : 0)))) throw new Error('History pagination could not be read. Retry loading.');
   }
   async function load(append = false) {
-    if (!current() || view.busy || view.dateBusy || (append && view.next === null)) return;
+    if (!current() || view.scopeChanged || view.busy || view.dateBusy || (append && view.next === null)) return;
     const generation = ++view.generation;
     view.ready = false; availability();
     const overlay = el('chart-state'); overlay.hidden = false; overlay.dataset.chartState = 'loading';
@@ -66,10 +71,14 @@ export function createMeasurementHistory({ definition, scope, view, current, req
       retry.hidden = true;
       if (view.conflict) status('save-status', 'History reloaded. Your submitted entry is preserved. Start a new entry or choose the current measurement to correct; nothing has been resubmitted.', true);
       redraw();
-      for (const format of ['json', 'csv']) el(`export-${format}`).href = `${url('/export')}&format=${format}`;
+      for (const format of ['json', 'csv']) {
+        el(`export-${format}`).href = `${url('/export')}&format=${format}&context_epoch=${encodeURIComponent(view.context)}`;
+      }
       return true;
     } catch (error) {
       if (!current() || generation !== view.generation) return;
+      view.ready = false;
+      if (view.scopeChanged) return false;
       overlay.hidden = false; overlay.dataset.chartState = 'error'; overlay.textContent = `${definition.name} history unavailable. Retry loading to try again.`;
       status('history-status', error.status === 409 ? 'History changed while loading. Retry loading to start again; your entry is kept.' : error.code === `${definition.code}_LEDGER_VERSION_UNSUPPORTED` ? `This ${definition.id} history uses an older format and cannot be loaded. Ask the installation owner to review it. No records have been changed.` : error.message, true);
       domAction('reload').hidden = false; availability();

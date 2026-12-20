@@ -98,7 +98,7 @@ Its `unavailable` entries also carry `resident_id`. Supplying both `resident_id`
 {"operation_id":"<UUIDv4>","context_epoch":"<epoch from GET>","note":"Corrected text"}
 ```
 
-Responses are 201 on append and 200 on exact replay, both with the full item. Rules, in order:
+Responses are 201 on append and 200 on exact replay. Rules, in order:
 
 1. Bodies accept these fields. The optional legacy `revises` UUIDv4 on edits is type-checked but
    does not select the parent revision. IDs are lowercase UUIDv4 strings. Unknown fields and invalid
@@ -111,12 +111,15 @@ Responses are 201 on append and 200 on exact replay, both with the full item. Ru
    line is never changed.
 3. Under the lock, scope, authorization, restore state and workspace authority are rechecked live.
 4. Exact replay: an existing `revision_id` equal to `operation_id` with the same `request_hash`
-   returns 200 with the current item, even if the note has since been edited. A different hash is
-   409 `NOTE_OPERATION_CONFLICT`. `request_hash` covers the body as sent, legacy fields included.
-   Exact replay precedes the recipient check, including for previously committed requests without
-   an epoch. A new append requires the history's `context_epoch` to match the live baseline under
+   returns 200. A different hash is 409 `NOTE_OPERATION_CONFLICT`. `request_hash` covers the body
+   as sent, legacy fields included. Exact replay precedes the recipient check. For an unchanged
+   recipient and matching revision it returns the current item. When the recipient was removed,
+   the revision is stale or the committed request had no epoch, the response acknowledges only
+   the committed revision with `unavailable: true`. It never includes later edits in that case.
+   A new append requires the history's `context_epoch` to match the full enclosure baseline under
    the mutation lock and again at append. A missing or stale epoch returns non-retryable 409
-   `NOTE_EPOCH_CONFLICT`. Matching enclosure and resident IDs alone do not identify a replacement.
+   `NOTE_EPOCH_CONFLICT`, even if another resident or an unrelated enclosure setting changed.
+   A missing recipient on an otherwise current roster returns 404 `NOTE_RESIDENT_NOT_FOUND`.
 5. `date` is a strict Gregorian `YYYY-MM-DD`, not after today in the installation timezone, and must
    intersect one of the resident's occupancy periods using the resident-weight rule. Active and
    archived residents both accept notes within their occupancy.
@@ -203,11 +206,11 @@ Validation covers the whole enclosure:
   incomplete history instead says **No matches in readable notes** when nothing matches and
   always discloses that results are incomplete. A skipped-only history is not an empty history.
 - **Draft recovery:** uncertain writes keep their exact payload and operation UUID, with copyable,
-   read-only inputs and **Retry same note**. Concurrent text edits for the same recipient still
-   append to the latest version without a conflict review. If the baseline changes, keep the draft
-   copyable with Save disabled. Never attach its text to the refreshed roster automatically. Reopen
-   Notes, or explicitly discard the stale day-editor draft before choosing the recipient again.
-   A missing or unavailable chain never becomes editable; if its history cannot be read at
+  read-only inputs and **Retry same note**. Concurrent text edits for the same recipient still
+  append to the latest version without a conflict review. If the baseline changes, keep the draft
+  copyable with Save disabled. Never attach its text to the refreshed roster automatically. Close
+  and refresh Settings or Timeline before reopening Notes. A missing or unavailable chain never
+  becomes editable; if its history cannot be read at
   save time the draft is kept with a **Reload** action and nothing is resubmitted. Closing or
   replacing a submitted draft warns that it may already be saved. Authority loss clears private
   text immediately, without asking to retain it. Notes use their own unload guard, not the generic
@@ -258,9 +261,13 @@ marked **(archived)**. There is no separate resident-note list, add or edit sect
   with no existing note, saving creates one for the log's date. A successful save shows **Note
   saved for <name>.**
 - Resident writes send the operation UUID, recipient epoch, text and (on create) date. Uncertain
-  writes keep their exact request; the text stays read-only and **Retry same note** replays it.
+  writes keep their exact request even across baseline changes. **Retry same note** can confirm a
+  committed write without binding a draft to a replacement. Discard warns it may already be saved.
   `NOTE_UNCHANGED` shows **No changes to save.** Unreadable history keeps the draft with **Reload**;
   nothing is resubmitted automatically. Occupancy and date errors appear inline.
+- The day editor requires a verified roster revision matching the date history. It fetches a fresh
+  roster if the cached one lacks a revision or is known to be stale. A removed recipient's draft
+  stays selectable by its original name on the original date for copying or explicit discard.
 - Drafts and retry information are kept separately by enclosure, date and target. Switching **Note
   for** swaps to that target's draft or loaded text without prompting, and closing dirty drafts is
   silent. The unload guard covers dirty drafts, retry payloads and pending writes; pending writes
@@ -313,7 +320,7 @@ an ordinary root revision whose `note` is a verbatim copy of the cited general n
   line hash), the request is 409 `NOTE_ALREADY_LINKED`. Other residents may link the same source.
 - The appended root has `revises: null`, `revision_id === note_id === operation_id`, the copied
   `note`, and `source: {"type":"caretaker_note","date","timestamp","line_sha256"}` built by the
-  server. Responses are 201 on append and 200 on exact replay, with the full item.
+  server. Responses are 201 on append and 200 on exact replay, with the same replay limits as creation.
 
 The date view adds `general_note`: the day's current general note (the last valid
 `caretaker_note` line, as `GET /api/caretaker-note` selects it) as

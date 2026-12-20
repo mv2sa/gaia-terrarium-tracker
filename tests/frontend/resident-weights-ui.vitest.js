@@ -17,7 +17,27 @@ it('opens independently with no visible table, caption, routine reload or empty 
   expect(el('weight-entry-form').textContent).not.toContain('CSV decimal');
   expect([...ctx.state.reloadBlockers][0]()).toBe(true);
   expect(el('baseline-draft').value).toBe('unsaved');
-  expect(el('weight-export-json').getAttribute('href')).toBe('/api/resident-weights/export?terrarium=custom&resident_id=animal&format=json');
+  expect(el('weight-export-json').getAttribute('href')).toBe(`/api/resident-weights/export?terrarium=custom&resident_id=animal&format=json&context_epoch=${epoch}`);
+});
+
+it.each(['submit','reload'])('a stale %s keeps submitted weight values copyable and revokes downloads', async phase => {
+  const { handlers } = open(); await ready(); fill('00042.20'); edit('weight-note', 'Original draft');
+  if (phase === 'submit') {
+    handlers.post.mockResolvedValueOnce(response({ code: 'WEIGHT_EPOCH_CONFLICT' }, 409)); submit();
+  } else {
+    handlers.history.mockResolvedValueOnce(response(history([], { context_epoch: 'b'.repeat(64) })));
+    click('[data-weight-reload]');
+  }
+  await vi.waitFor(() => expect(el('weight-save-status').textContent).toMatch(/copy.*refresh Settings/i));
+  expect(el('weight-save').disabled).toBe(true);
+  for (const field of [el('weight-note'), el('weight-value')]) {
+    field.focus(); field.select(); expect(document.activeElement).toBe(field); expect(field.readOnly).toBe(true);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(field.id==='weight-value' ? '00042.20' : 'Original draft');
+  }
+  expect(el('weight-export-json').hasAttribute('href')).toBe(false);
+  expect(el('weight-export-csv').hasAttribute('href')).toBe(false);
+  expect(document.querySelector('[data-weight-reload]').hidden).toBe(true);
+  submit(); expect(handlers.post).toHaveBeenCalledTimes(phase === 'submit' ? 1 : 0);
 });
 
 it('uses revision-bound pages for accessible values and a keyboard-readable recorded-date selector', async () => {

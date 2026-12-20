@@ -16,7 +16,7 @@ import {
   loadBaseline,
   saveBaseline
 } from '../../public/app/features/settings/baseline.js';
-import { init as initSettingsState, invalidateSettingsForms, refreshSettingsFormsForTerrarium } from '../../public/app/features/settings/state.js';
+import { init as initSettingsState, invalidateSettingsForms, refreshSettingsFormsForTerrarium, isSettingsFormDirty, markSettingsFormClean } from '../../public/app/features/settings/state.js';
 
 // EV-01A2: `GET`/`POST /api/baseline` speak one four-outcome authority envelope once the backend
 // cutover is active, but stay their exact legacy raw shape while it is off (today's production
@@ -295,6 +295,35 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
       document.querySelector('[data-notes-close], [data-weight-close]')?.click();
     });
 
+    it.each(['cancel', 'switch', 'confirm'])('preserves dirty fields while confirming an in-place Settings reload: %s', async outcome => {
+      const prompt = deferred();
+      const confirm = vi.fn(() => prompt.promise);
+      initSettingsState({ deps: { captureRequestContext, requestContextIsCurrent, showConfirmDialog: confirm } });
+      markSettingsFormClean('enclosureBaseline');
+      const original = trigger('weight'); edit('enc-dim', 'Unsaved size');
+      expect(isSettingsFormDirty('enclosureBaseline')).toBe(true);
+      fetch.mockClear();
+      const loading = loadBaseline();
+      expect(original.isConnected).toBe(true); expect(fetch).not.toHaveBeenCalled();
+      expect(confirm).toHaveBeenCalledOnce();
+      if (outcome === 'switch') navigate('second');
+      prompt.resolve(outcome !== 'cancel'); await loading;
+      if (outcome === 'confirm') {
+        expect(fetch).toHaveBeenCalledOnce(); expect(original.isConnected).toBe(false);
+        expect(isSettingsFormDirty('enclosureBaseline')).toBe(false);
+      } else {
+        expect(fetch).not.toHaveBeenCalled();
+        if (outcome === 'cancel') {
+          expect(trigger('weight')).toBe(original); expect(el('enc-dim').value).toBe('Unsaved size');
+          expect(isSettingsFormDirty('enclosureBaseline')).toBe(true);
+        } else {
+          expect(appState.activeTerrarium).toBe('second');
+          expect(appState.baselineFormTerrarium).toBeNull();
+          expect(original.isConnected).toBe(false);
+        }
+      }
+    });
+
     it.each(['notes', 'weight'])('rejects a detached or superseded %s button during lazy open', async kind => {
       const button = trigger(kind);
       button.click();
@@ -345,7 +374,8 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
         trigger(kind).click();
       }
       const status = kind === 'notes' ? 'notes-load-status' : `${kind}-history-status`;
-      await vi.waitFor(() => expect(el(status)?.textContent).toMatch(/resident list changed/i));
+      await vi.waitFor(() => expect(el(status)?.textContent).toMatch(/refresh Settings/i));
+      expect(document.querySelector(`[data-${kind}-reload]`).hidden).toBe(true);
       expect(el(kind === 'notes' ? 'notes-add' : `${kind}-save`).disabled).toBe(true);
     });
 
@@ -363,9 +393,37 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
       await loadBaseline();
       ctx.deps.fetch.mockClear();
       el(kind === 'notes' ? 'notes-editor' : `${kind}-entry-form`).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-      await vi.waitFor(() => expect(el(`${kind}-save-status`).textContent).toMatch(/resident list changed/i));
+      await vi.waitFor(() => expect(el(`${kind}-save-status`).textContent).toMatch(/refresh Settings/i));
       expect(ctx.deps.fetch).not.toHaveBeenCalled();
       expect(draft.value).toBe(value);
+      expect(draft.readOnly).toBe(true); draft.focus(); expect(document.activeElement).toBe(draft);
+      expect(el(`${kind}-save`).disabled).toBe(true);
+    });
+
+    it.each(['weight', 'length'])('revokes %s exports and keeps the exact draft selectable on remote changes', async kind => {
+      trigger(kind).click(); await weightReady();
+      if (kind === 'length') { el('length-tab').click(); await lengthReady(); fillLength('other', '007.200', '2026-01-03', 'Shell'); }
+      else fill('007.200');
+      edit(`${kind}-note`, 'Keep all of this');
+      for (const format of ['json', 'csv']) {
+        const url = new URL(el(`${kind}-export-${format}`).href);
+        expect(url.searchParams.get('context_epoch')).toBe(epoch);
+        expect(url.searchParams.get('format')).toBe(format);
+      }
+      ctx.deps.fetch.mockResolvedValueOnce(response({ context_epoch: 'b'.repeat(64) }));
+      const submit = () => el(`${kind}-entry-form`).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      submit();
+      await vi.waitFor(() => expect(el(`${kind}-save-status`).textContent).toMatch(/refresh Settings/i));
+      for (const [id, value] of [['value', '007.200'], ['note', 'Keep all of this'], ...(kind === 'length' ? [['label','Shell']] : [])]) {
+        const field = el(`${kind}-${id}`); field.focus(); field.select();
+        expect(document.activeElement).toBe(field); expect(field.readOnly).toBe(true);
+        expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(value);
+      }
+      expect(el(`${kind}-save`).disabled).toBe(true);
+      expect(document.querySelector(`[data-${kind}-reload]`).hidden).toBe(true);
+      expect(document.querySelector(`[data-${kind}-date-retry]`).hidden).toBe(true);
+      for (const fmt of ['json', 'csv']) expect(el(`${kind}-export-${fmt}`).hasAttribute('href')).toBe(false);
+      ctx.deps.fetch.mockClear(); submit(); expect(ctx.deps.fetch).not.toHaveBeenCalled();
     });
 
     it.each(['notes', 'weight', 'length'])('blocks stale archived %s submissions through Back, delayed load and Forward', async kind => {

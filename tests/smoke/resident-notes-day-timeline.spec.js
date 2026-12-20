@@ -58,6 +58,43 @@ test('a stale Timeline action cannot open or edit a replacement recipient’s no
   await expect(page.locator('#notes-add')).toBeEnabled();
 });
 
+for (const kind of ['weight', 'length']) {
+  test(`stale ${kind} exports refuse changed occupancy and the draft remains keyboard-copyable`, async () => {
+    await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+    await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
+    await expect(page.locator('#weight-save')).toBeEnabled();
+    if (kind === 'length') await page.locator('#length-tab').click();
+    const field = id => page.locator(`#${kind}-${id}`);
+    await expect(field('save')).toBeEnabled();
+    if (kind === 'length') await field('type').selectOption('total');
+    await field('value').fill('007.200'); await field('note').fill('Keep this draft');
+    const result = await context.request.post(`/api/residents/fern/archive?terrarium=${terrarium}`, { data: {
+      operation_id: randomUUID(), expected_context_epoch: contextEpoch, reason: 'rehomed', departure_date: '2026-01-04'
+    } });
+    expect(result.status()).toBe(200);
+    for (const format of ['json', 'csv']) {
+      const href = await field(`export-${format}`).getAttribute('href');
+      expect(new URL(href, fixture.baseURL).searchParams.get('context_epoch')).toBe(contextEpoch);
+      const download = await context.request.get(href);
+      expect(download.status()).toBe(409);
+      expect(download.headers()['content-disposition']).toBeUndefined();
+    }
+    const posts = [];
+    page.on('request', req => { if (req.method() === 'POST' && req.url().includes(`/api/resident-${kind}s`)) posts.push(req); });
+    await field('save').click();
+    await expect(field('save-status')).toContainText('refresh Settings');
+    await expect(field('save')).toBeDisabled();
+    for (const format of ['json', 'csv']) await expect(field(`export-${format}`)).not.toHaveAttribute('href');
+    for (const [id, value] of [['value', '007.200'], ['note', 'Keep this draft']]) {
+      const input = field(id);
+      await input.focus(); await expect(input).toBeFocused(); await expect(input).toHaveAttribute('readonly', '');
+      await input.press('Control+a');
+      expect(await input.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(value);
+    }
+    expect(posts).toHaveLength(0);
+  });
+}
+
 test('a stale day draft remains copyable until explicit discard, then a new draft uses the fresh roster', async () => {
   await page.goto(`/?tab=tab-timeline&terrarium=${terrarium}&date=${date}`);
   await expect(page.locator('#app-loading-splash')).toBeHidden();

@@ -143,6 +143,22 @@ test('HTTP v2 date-only DTO, daily race, amendment collision, direct lookup and 
   expect(csv.text).toContain('grams,measured_date,entered_at');
   expect(csv.text).not.toMatch(/measured_time|measured_at|timezone/);
 });
+test.each(['json', 'csv'])('a pinned %s export cannot follow a same-ID replacement under the lock', async format => {
+  const s = wired();
+  const authority = s.deps.services.lifecycleService.load();
+  const url = s.url.replace('weights?', 'weights/export?') + `&format=${format}&context_epoch=${authority.context_epoch}`;
+  expect((await request(s.app).get(url)).status).toBe(200);
+  s.deps.services.lifecycleService.assertRepairClearLocked = async () => {
+    authority.context_epoch = 'b'.repeat(64);
+    authority.residents[0].name = 'Replacement';
+  };
+  const blocked = await request(s.app).get(url);
+  expect(blocked.status).toBe(409);
+  expect(blocked.body.code).toBe('WEIGHT_EPOCH_CONFLICT');
+  expect(blocked.headers['content-disposition']).toBeUndefined();
+  expect(blocked.body).not.toHaveProperty('records');
+  expect((await request(s.app).get(`${url}&context_epoch=${authority.context_epoch}`)).status).toBe(409);
+});
 test('wiring rejects unknown, reference and malicious scope without fallback', async () => {
   const s = wired();
   expect((await request(s.app).get(s.url.replace('arbitrary_Name', 'unknown'))).status).toBe(404);

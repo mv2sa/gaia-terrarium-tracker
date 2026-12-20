@@ -65,8 +65,8 @@ a baseline clean or submit unrelated Settings drafts.
   with **No weights recorded yet.** outside the canvas and in the accessible list.
 - Copy never calls the range healthy, normal, safe or ideal, and never assesses older measurements
   against it. Helper text: **A reference range you set. It does not change recorded weights.**
-- Archived residents show an existing target read-only and cannot set or clear one. Save, clear and
-  stale-epoch errors keep the draft and follow the 409 reload rule below.
+- Archived residents show an existing target read-only and cannot set or clear one. A changed
+  baseline keeps target values copyable and requires reopening from a refreshed roster.
 - Target edits share the dialog's close, replacement and beforeunload draft guards. Confirmed
   replacement restores the saved target as well as the saved display unit; reload keeps an edited
   target until the keeper deliberately saves or clears it. A target conflict disables both writes
@@ -90,8 +90,12 @@ including invalid/future dates and out-of-occupancy dates, keep the entry editab
 There is no routine New measurement action; **Cancel correction** is contextual. Loading a saved
 date for reading does not create a dirty draft; edits do. Changing dates preserves unsaved edits
 unless the keeper confirms replacement. Unsupported legacy ledgers show unavailable, never empty.
-409 conflicts keep the source entry and require reloading history and deliberately choosing a
-new entry/current correction leaf. There is no automatic changed-payload resubmission.
+Same-roster 409 conflicts keep the source entry and require reloading history and deliberately
+choosing a new entry/current correction leaf. There is no automatic changed-payload resubmission.
+When the recipient disappears or the baseline changes, both measurement panels keep the draft
+read-only and keyboard-selectable. Close, refresh Settings and reopen the resident. Save and
+in-place retries are unavailable. JSON and CSV links include the history's opening baseline
+revision and disappear while history is loading or unavailable.
 
 Requests capture the explicit resident/enclosure and UI generation. Workspace invalidation aborts
 reads and immediately replaces the entire dialog with a neutral context-changed message. Resident

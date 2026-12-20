@@ -431,6 +431,30 @@ in two different enclosures so an ID or revision match alone cannot satisfy the 
   references and the comparison tolerances are unchanged. With snapshot updates disabled,
   `npm run test:arcadia:visual` passed both viewports and all six comparisons.
 
+### W2 · Resident note and measurement review · 2026-12-20
+
+The [owner decision on #94](https://github.com/mv2sa/gaia-terrarium-tracker/pull/94#issuecomment-7878370558)
+requires the full saved enclosure baseline revision on new resident notes, edits and links. An
+unrelated baseline edit can interrupt a draft. Older clients must include `context_epoch` from
+history. A committed operation still replays after a resident is removed. If the revision is
+missing or changed, the reply contains only that operation's own revision.
+
+The day editor checks the roster revision against date history. A removed recipient's draft stays
+available under its original name for copying or explicit discard. A lost reply retains its original
+request for exact retry. Successful lifecycle changes invalidate Timeline. The baseline portion of
+MS-28 moved forward: a same-enclosure reload now checks for unsaved edits before clearing the form.
+The later navigation batch retains the other Settings drafts.
+
+The measurement dialog binds JSON and CSV downloads to its opening revision. A simulated change
+during the locked request reproduced four stale downloads before the fix. The same requests now
+return 409 with no attachment. The service checks the revision through the shared HTTP authority
+loader. The 334 Blue Whale contract inputs and 34 source pins are unchanged.
+
+The focused checks passed 522 backend tests and 88 browser tests. The frontend suite passed
+5,274 tests. The day-log visual fixture now supplies a matching roster revision. The three
+reviewed retry images at 320, 390 and 1,280 px show the new **Discard draft** action alongside
+the existing retry and close controls. Comparison tolerances are unchanged.
+
 ### W2 · Delivery checks · 2026-12-20
 
 Each change was built on the preceding one, starting at `c8202c2`. These focused checks used

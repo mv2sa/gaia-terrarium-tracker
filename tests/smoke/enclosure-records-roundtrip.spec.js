@@ -32,6 +32,25 @@ async function openResidentArchive(page, id) {
   await page.locator('#lifecycle-archive-reason').selectOption('other');
 }
 
+test('canceling an active Settings reload keeps resident edits even when the baseline cannot be read', async ({ smokeServer }, info) => {
+  const { original, baseline } = seedMatchingResidents(smokeServer.notesDir);
+  const { page, cleanup } = await createSmokePage(test, info, { reducedMotion: 'reduce' });
+  try {
+    await page.goto('/?terrarium=smoke-enclosure&tab=tab-settings&settings=residents-care');
+    await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+    const name = page.locator('#resident-roster [data-resident-field="name"]').first();
+    await name.fill('Kept name');
+    let reads = 0;
+    await page.route('**/api/baseline?**', route => { reads++; return route.abort(); });
+    await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+    await expect(page.locator('#system-dialog-modal')).toContainText('Discard unsaved Settings changes?');
+    await page.locator('#system-dialog-cancel').click();
+    await expect(name).toHaveValue('Kept name');
+    expect(reads).toBe(0);
+    expect(fs.readFileSync(baseline('smoke-enclosure'))).toEqual(original);
+  } finally { await cleanup(); }
+});
+
 test('Archive cannot follow Back or Forward between matching residents', async ({ smokeServer }, info) => {
   const { original, baseline, id } = seedMatchingResidents(smokeServer.notesDir);
   const { page, cleanup } = await createSmokePage(test, info, { reducedMotion: 'reduce' });

@@ -188,6 +188,24 @@ describe('routes-resident-lengths', () => {
     expect((await request(s.app).post(s.url).send(s.body)).status).toBe(403);
   });
 
+  test.each(['json', 'csv'])('a pinned %s export cannot follow a same-ID replacement under the lock', async format => {
+    const s = wired();
+    const authority = s.deps.services.lifecycleService.load();
+    const url = s.url.replace('lengths?', 'lengths/export?') + `&format=${format}&context_epoch=${authority.context_epoch}`;
+    expect((await request(s.app).get(url)).status).toBe(200);
+    s.deps.services.lifecycleService.assertRepairClearLocked = async () => {
+      authority.context_epoch = 'b'.repeat(64);
+      authority.residents[0].name = 'Replacement';
+    };
+    const blocked = await request(s.app).get(url);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe('LENGTH_EPOCH_CONFLICT');
+    expect(blocked.headers['content-disposition']).toBeUndefined();
+    expect(blocked.body).not.toHaveProperty('records');
+    Object.assign(s.p, { demo: true, workspaceRoot: path.dirname(s.p.notesDir), workspaceGeneration: 'generation' });
+    expect((await request(s.app).get(url)).status).toBe(409);
+  });
+
   test('HTTP endpoints enforce scope, dates, replay, corrections and exports', async () => {
     const s = wired();
     const result = await request(s.app).post(s.url).send(s.body);

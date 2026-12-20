@@ -58,6 +58,7 @@ export function captureHistoryAction(state, trigger, key) {
 export function assertHistoryRoster(scope, history) {
   if (scope.rosterCurrent?.() === false ||
       (history !== undefined && scope.rosterRevision && history?.context_epoch !== scope.rosterRevision)) {
-    throw new Error('The resident list changed. Copy any edits, then close and reopen this resident’s history.');
+    throw Object.assign(new Error('The residents or enclosure settings changed. Copy any edits, then close, refresh Settings and reopen this resident’s history.'),
+      { code: 'RESIDENT_ROSTER_CHANGED' });
   }
 }

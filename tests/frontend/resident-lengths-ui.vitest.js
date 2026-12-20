@@ -19,6 +19,20 @@ it('loads explicit Total Length history with blank entry type, own mm preference
   expect(el('length-recorded-date').options).toHaveLength(2); expect(el('length-accessible-values').querySelectorAll('li')).toHaveLength(1);
   expect(el('length-type').value).toBe(''); expect(el('length-labels').options[0].value).toBe('Shell width');
 });
+it('keeps a length label, value and note selectable after losing the recipient at submit', async () => {
+  const { handlers } = await open(); fillLength('other', '003.120', '2026-01-03', 'Shell width'); edit('length-note', 'Copy this');
+  handlers.post.mockResolvedValueOnce(response({ code: 'LENGTH_EPOCH_CONFLICT' }, 409)); submitLength();
+  await vi.waitFor(() => expect(el('length-save-status').textContent).toMatch(/copy.*refresh Settings/i));
+  expect(el('length-save').disabled).toBe(true);
+  for (const [name, value] of [['value','003.120'], ['label','Shell width'], ['note','Copy this']]) {
+    const field = el(`length-${name}`); field.focus(); field.select();
+    expect(document.activeElement).toBe(field); expect(field.readOnly).toBe(true);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(value);
+  }
+  expect(el('length-export-csv').hasAttribute('href')).toBe(false);
+  expect(el('length-export-json').hasAttribute('href')).toBe(false);
+  submitLength(); expect(handlers.post).toHaveBeenCalledOnce();
+});
 it('requires explicit classification and canonical Other label, submits exact decimals and null for standards', async () => {
   const fixture = await open();
   expect(el('length-type').required).toBe(true); expect(el('length-type').querySelector('option[value=""]')).not.toBeNull();

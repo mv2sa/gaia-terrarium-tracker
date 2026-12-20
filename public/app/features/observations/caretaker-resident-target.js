@@ -17,6 +17,7 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
   const current = () => !view.invalid && scope?.terrarium === state.activeTerrarium && scope?.date === state.selectedDate && scope?.epoch === (state.evidenceEpoch || 0);
   const request = createNotesRequest(ctx, view, current, authorityLost);
   const resident = () => view.residents.find(row => row.id === select.value);
+  const validEpoch = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
   const latest = () => view.items.filter(item => item.resident_id === select.value).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || null;
   function retainDialogFocus(node) {
     if (node?.contains(doc.activeElement)) doc.getElementById('caretaker-modal-title')?.focus();
@@ -33,19 +34,37 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     }
   };
   function keepStaleDraft(draft) {
+    if (draft.operation) {
+      message('This note may already be saved. Retry sends only the original request. Check the resident before entering it again.', true, 'discard');
+      return;
+    }
     draft.stale = true;
-    message('The resident list changed. Copy your text before discarding this draft. It won’t be saved to the new roster.', true, 'discard');
+    message('The residents or enclosure settings changed. Copy your text before discarding this draft. It won’t be saved to the new roster.', true, 'discard');
+  }
+  function renderTargets() {
+    const labels = new Map(view.residents.map(row => [row.id, residentNoteName(row)]));
+    for (const [draftKey, draft] of drafts) {
+      if (draftKey !== key(draft.residentId)) continue;
+      draft.removed = !labels.has(draft.residentId);
+      if (draft.removed || draft.stale || draft.contextEpoch !== view.contextEpoch) {
+        if (!draft.operation) draft.stale = true;
+        labels.set(draft.residentId, `${draft.residentName} · Kept draft`);
+      }
+    }
+    select.replaceChildren(new Option('Enclosure', ''), ...Array.from(labels, ([id, name]) => new Option(name, id)));
   }
   async function discardStaleDraft() {
     const draft = view.draft;
-    if (!current() || !draft?.stale || view.confirming || view.loading || view.busy) return;
+    if (!current() || !(draft?.stale || draft?.operation) || view.confirming || view.loading || view.busy) return;
     view.confirming = true; availability();
     try {
       const confirmed = await deps.showConfirmDialog({ title: 'Discard this resident note draft?',
-        message: 'Only this draft will be removed. Saved notes and your other drafts stay unchanged.',
+        message: draft.operation ? 'This note may already be saved. Discarding removes its exact retry information. Check the resident’s notes before entering it again.'
+          : 'Only this draft will be removed. Saved notes and your other drafts stay unchanged.',
         confirmLabel: 'Discard draft', cancelLabel: 'Keep draft' });
       if (!confirmed || !current() || view.draft !== draft) return;
       drafts.delete(key(draft.residentId));
+      renderTargets();
       select.value = ''; paint();
     } finally { view.confirming = false; availability(); }
     await load();
@@ -75,13 +94,12 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     if (select.value) input.dataset.preserveWhitespace = 'true'; else delete input.dataset.preserveWhitespace;
     if (select.value) {
       const item = latest(), baseline = doc.createElement('textarea'); baseline.value = item?.note || '';
-      view.draft = drafts.get(key(select.value)) || { residentId: select.value, contextEpoch: view.contextEpoch,
+      view.draft = drafts.get(key(select.value)) || { residentId: select.value, residentName: resident()?.name || 'Unknown resident', contextEpoch: view.contextEpoch,
         note: baseline.value, original: baseline.value, item, operation: null, unavailable: false };
       input.value = view.draft.note;
       input.dataset.noteDirty = String(input.value !== view.draft.original || !!view.draft.operation);
-      if (view.draft.stale || view.draft.contextEpoch !== view.contextEpoch || view.draft.contextEpoch === view.staleEpoch) keepStaleDraft(view.draft);
+      if (view.draft.stale || view.draft.operation || !resident() || view.draft.contextEpoch !== view.contextEpoch || view.draft.contextEpoch === view.staleEpoch) keepStaleDraft(view.draft);
       else if (view.draft.unavailable) message(unavailableMessage, true, 'reload');
-      else if (view.draft.operation) message('The submitted note may already be saved. Retry sends the exact same note, without duplicating it.', true);
     } else {
       view.draft = null;
       const draft = state.caretakerDrafts?.get(key(''));
@@ -108,27 +126,38 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     const recovering = !!view.draft?.unavailable;
     const generation = ++view.generation; view.loading = true; view.ready = false; availability();
     try {
-      const cached = state.baselineFormTerrarium === scope.terrarium && state.currentBaseline?.context_epoch !== view.staleEpoch;
+      const cached = state.baselineFormTerrarium === scope.terrarium && validEpoch(state.currentBaseline?.context_epoch) &&
+        state.currentBaseline.context_epoch !== view.staleEpoch;
       const baseline = cached ? state.currentBaseline : await request(`/api/baseline?terrarium=${encodeURIComponent(scope.terrarium)}`);
       if (!current() || generation !== view.generation) return;
       const roster = baseline?.data || baseline;
       const residents = roster?.residents;
-      if (!Array.isArray(residents)) throw new Error('The resident roster could not be loaded. Retry before choosing a resident.');
+      if (!validEpoch(roster?.context_epoch) || !Array.isArray(residents) || residents.some(r => !r || typeof r.id !== 'string' || !r.id) ||
+          new Set(residents.map(r => r.id)).size !== residents.length) {
+        stash(); view.residents = []; view.items = []; view.contextEpoch = null; renderTargets(); paint();
+        throw new Error('The resident roster could not be verified. Reload before choosing a resident.');
+      }
       const data = await request(`/api/resident-notes?${new URLSearchParams({ terrarium: scope.terrarium, date: scope.date })}`);
       if (!current() || generation !== view.generation) return;
       if (!validNoteHistory(data, scope)) throw new Error('Notes could not be matched to this date. Retry loading.');
-      if (roster.context_epoch !== undefined && roster.context_epoch !== data.context_epoch) {
-        view.staleEpoch = roster.context_epoch;
-        throw new Error('The resident list changed. Reload before choosing a resident.');
+      if (roster.context_epoch !== data.context_epoch) {
+        if (cached) view.staleEpoch = roster.context_epoch;
+        throw new Error('The residents or enclosure settings changed. Reload before choosing a resident.');
       }
-      view.staleEpoch = null;
+      if (cached) view.staleEpoch = null;
       view.residents = residents; view.items = data.items; view.timezone = data.installation_timezone; view.contextEpoch = data.context_epoch;
       const target = select.value; stash();
-      select.replaceChildren(new Option('Enclosure', ''), ...residents.map(row => new Option(residentNoteName(row), row.id)));
-      select.value = residents.some(row => row.id === target) ? target : '';
+      const removed = target && !residents.some(row => row.id === target);
+      const showingKept = view.draft?.removed || view.draft?.operation;
+      renderTargets();
+      select.value = removed && !showingKept ? '' : target;
       view.ready = true;
-      if (select.value !== target) { paint(); message('The selected resident is no longer in the roster. Its draft is kept.', true); }
-      else if (view.draft && drafts.has(key(target)) && (view.draft.stale || view.draft.contextEpoch !== view.contextEpoch)) keepStaleDraft(view.draft);
+      if (select.value !== target) {
+        paint();
+        message(drafts.has(key(target)) ? 'The selected resident is no longer in the roster. Select the kept draft to copy or discard it.'
+          : 'The selected resident is no longer in the roster.', true);
+      }
+      else if (view.draft && drafts.has(key(target)) && (view.draft.stale || view.draft.operation || view.draft.contextEpoch !== view.contextEpoch)) keepStaleDraft(view.draft);
       else if (view.draft?.unavailable) {
         const item = view.items.find(item => item.note_id === view.draft.item.note_id && item.resident_id === target);
         view.draft.unavailable = !item;
@@ -174,7 +203,7 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     if (!select.value) return false;
     if (!current() || !view.ready || view.loading || view.busy || view.confirming || view.draft?.unavailable || state.caretakerNoteSaving) return true;
     const draft = view.draft, generation = view.generation;
-    if (!draft || draft.stale || draft.residentId !== select.value || draft.contextEpoch !== view.contextEpoch) return true;
+    if (!draft || draft.stale || draft.residentId !== select.value || (!draft.operation && (!resident() || draft.contextEpoch !== view.contextEpoch))) return true;
     try {
       if (!draft.operation && !await buildOperation()) return true;
       if (!current() || generation !== view.generation || view.draft !== draft || draft.residentId !== select.value || view.busy) return true;
@@ -182,10 +211,12 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
       const saved = await request(draft.operation.path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft.operation.payload) });
       if (!current()) return true;
       if (!validNoteItem(saved) || saved.note_id !== (draft.item?.note_id || draft.operation.payload.operation_id) || saved.date !== scope.date) throw new Error('The save response could not be matched.');
-      const name = resident().name;
-      view.items = view.items.filter(item => item.note_id !== saved.note_id).concat({ ...saved, resident_id: select.value });
+      const name = draft.residentName;
+      const sameRoster = draft.contextEpoch === view.contextEpoch && !!resident() && !saved.unavailable;
+      if (sameRoster) view.items = view.items.filter(item => item.note_id !== saved.note_id).concat({ ...saved, resident_id: select.value });
       drafts.delete(key(select.value)); draft.operation = null; draft.item = saved; draft.original = input.value; draft.note = input.value;
       input.dataset.noteDirty = 'false'; view.busy = false; availability(); message();
+      if (!sameRoster) { renderTargets(); paint(); }
       (ctx.actions.showToast || deps.showToast)(`Note saved for ${name}.`, 'success');
       await close(); await ctx.actions.refreshTimeline?.();
     } catch (error) {
@@ -196,7 +227,7 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
   }
   function handleError(error) {
     const messages = { NOTE_OUTSIDE_RESIDENCY: 'This date is outside this resident’s recorded occupancy. Choose another resident, or close the log to choose another date.', NOTE_FUTURE_DATE: 'Note date cannot be in the future.', NOTE_INVALID_DATE: 'Enter a valid note date.' };
-    if (error.code === 'NOTE_EPOCH_CONFLICT') {
+    if (error.code === 'NOTE_EPOCH_CONFLICT' || error.code === 'NOTE_RESIDENT_NOT_FOUND') {
       view.draft.operation = null;
       view.staleEpoch = view.draft.contextEpoch;
       keepStaleDraft(view.draft);
@@ -211,7 +242,7 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
       const text = messages[error.code] || error.message;
       if (error.code !== 'NOTE_OPERATION_CONFLICT') applyFieldValidity(input, text);
       message(`${text} Note not saved. Your draft is kept.`, true);
-    } else message(`${error.message} Retry sends the exact same note, without duplicating it.`, true);
+    } else message(`${error.message} Retry sends the exact same note, without duplicating it.`, true, 'discard');
   }
   function invalidate() {
     view.invalid = true; view.generation++; view.controllers.forEach(controller => controller.abort());

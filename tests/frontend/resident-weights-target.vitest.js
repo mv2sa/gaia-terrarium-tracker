@@ -101,20 +101,20 @@ it('a failed clear preserves the edited fields and existing target', async () =>
   expect(el('weight-target-summary').textContent).toBe('Current keeper-set target: 40–48.5 g');
 });
 
-it.each(['save', 'clear'])('409 %s requires reload, preserves the draft and uses the reloaded epoch only on a deliberate new action', async action => {
+it.each(['save', 'clear'])('409 %s on the same roster requires reload and a deliberate new action', async action => {
   const { handlers } = open(history([row()], { target })); await ready(); draft('41.00', '49.00', 'oz');
-  handlers.target.mockResolvedValueOnce(response({ code: 'WEIGHT_EPOCH_CONFLICT', error: 'Changed', retryable: false }, 409));
+  handlers.target.mockResolvedValueOnce(response({ code: 'WEIGHT_LOCK_BUSY', error: 'Busy', retryable: true }, 409));
   if (action === 'save') save(); else el('weight-target-clear').click();
   await vi.waitFor(() => expect(feature.view.targetConflict).toBe(true));
   expect(el('weight-target-save').disabled).toBe(true); expect(el('weight-target-clear').disabled).toBe(true); save();
-  const nextEpoch = 'c'.repeat(64); handlers.history.mockResolvedValueOnce(response(history([row()], { target: { ...target, lower: '39' }, context_epoch: nextEpoch })));
+  handlers.history.mockResolvedValueOnce(response(history([row()], { target: { ...target, lower: '39' } })));
   click('[data-weight-reload]'); await ready();
   expect(el('weight-target-lower').value).toBe('41.00'); expect(el('weight-target-unit').value).toBe('oz');
   expect(el('weight-target-summary').textContent).toBe('Current keeper-set target: 39–48.5 g');
   expect(el('weight-target-status').textContent).toContain('nothing has been resubmitted'); expect(handlers.target).toHaveBeenCalledOnce();
-  handlers.target.mockResolvedValueOnce(response({ target: { lower: '41.00', upper: '49.00', unit: 'oz' }, preferred_unit: 'g', context_epoch: nextEpoch }));
+  handlers.target.mockResolvedValueOnce(response({ target: { lower: '41.00', upper: '49.00', unit: 'oz' }, preferred_unit: 'g', context_epoch: epoch }));
   save(); await vi.waitFor(() => expect(el('weight-target-status').textContent).toBe('Target saved.'));
-  expect(JSON.parse(handlers.target.mock.calls[1][1].body).context_epoch).toBe(nextEpoch);
+  expect(JSON.parse(handlers.target.mock.calls[1][1].body).context_epoch).toBe(epoch);
 });
 
 it('server-reported archival keeps a copyable draft but blocks writes even after reload', async () => {
@@ -225,11 +225,18 @@ it('does not steal focus the keeper deliberately moved while a target save was p
   expect(document.activeElement).toBe(close);
 });
 
-it('moves focus to Reload history after an epoch conflict disables the target actions', async () => {
+it.each(['save', 'clear'])('keeps a target copyable and never adopts a replacement after an epoch conflict on %s', async action => {
   const { handlers } = open(history([row()], { target })); await ready(); draft('41.00', '49.00', 'oz');
   const pending = deferred(); handlers.target.mockReturnValueOnce(pending.promise);
-  save(); dropFocus(); pending.resolve(response({ code: 'WEIGHT_EPOCH_CONFLICT', error: 'Changed', retryable: false }, 409));
+  if (action === 'save') save(); else el('weight-target-clear').click();
+  dropFocus(); pending.resolve(response({ code: 'WEIGHT_EPOCH_CONFLICT', error: 'Changed', retryable: false }, 409));
   await vi.waitFor(() => expect(feature.view.targetConflict).toBe(true));
   expect(el('weight-target-save').disabled).toBe(true);
-  expect(document.activeElement).toBe(document.querySelector('[data-weight-reload]')); expect(inDialog(document.activeElement)).toBe(true);
+  expect(document.activeElement).toBe(el('weight-target-lower')); expect(inDialog(document.activeElement)).toBe(true);
+  expect(el('weight-target-lower').readOnly).toBe(true);
+  expect(el('weight-target-upper').value).toBe('49.00'); expect(el('weight-target-unit').disabled).toBe(true);
+  expect(el('weight-target-clear').disabled).toBe(true);
+  expect(document.querySelector('[data-weight-reload]').hidden).toBe(true);
+  expect(el('weight-target-status').textContent).toContain('refresh Settings');
+  click('[data-weight-reload]'); save(); expect(handlers.target).toHaveBeenCalledOnce(); expect(handlers.history).toHaveBeenCalledOnce();
 });
