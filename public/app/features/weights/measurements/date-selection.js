@@ -93,8 +93,9 @@ export function createMeasurementDateSelection({ doc, definition, view, current,
     // A cancelled or invalid selection never started a request and cannot
     // replace the date, series or correction associated with the Retry button.
     const attempted = { date, series: weight ? null : series ?? view.seriesKey, submission, correction: view.correction };
-    view.dateBusy = true; view.dateFailed = false; availability();
+    view.dateBusy = true; view.dateFailed = false;
     if (doc.activeElement === domAction('date-retry')) el('measured').focus({ preventScroll: true });
+    availability();
     domAction('date-retry').hidden = true;
     status('date-status', 'Loading this date…');
     try {

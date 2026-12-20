@@ -77,6 +77,35 @@ for (const kind of ['weight', 'length']) {
     } });
     expect(result.status()).toBe(200);
   }
+  test(`Retry date keeps keyboard focus in ${kind} after another failure and an empty lookup`, async () => {
+    const field = await openMeasurement();
+    const retry = page.getByRole('button', { name: 'Retry date', exact: true });
+    const lookups = [];
+    await page.route(`**/api/resident-${kind}s?**`, route => {
+      const request = route.request();
+      lookups.push([request.method(), new URL(request.url()).searchParams.get('measured_date')]);
+      if (lookups.length > 2) return route.continue();
+      return route.fulfill({ status: 503, json: { error: `Lookup failed ${lookups.length}` } });
+    });
+    const selected = await field('measured').inputValue();
+    await field('value').fill('41.25');
+    await field('save').click();
+    await expect(field('date-status')).toHaveText('Lookup failed 1');
+    // Some engines defer blur on disable. Check the handoff itself as well as final focus.
+    await retry.evaluate(button => {
+      button.addEventListener('blur', () => { button.dataset.disabledAtBlur = String(button.disabled); });
+    });
+    await retry.press('Enter');
+    await expect(field('date-status')).toHaveText('Lookup failed 2');
+    await expect(field('measured')).toBeFocused();
+    expect(await retry.getAttribute('data-disabled-at-blur')).toBe('false');
+    await retry.press('Space');
+    await expect(field('save')).toBeEnabled();
+    await expect(retry).toBeHidden();
+    await expect(field('measured')).toBeFocused();
+    await expect(field('value')).toHaveValue('41.25');
+    expect(lookups).toEqual([['GET', selected], ['GET', selected], ['GET', selected]]);
+  });
   test(`a lost ${kind} receipt stays unconfirmed when the retry encounters a changed roster`, async () => {
     const field = await openMeasurement();
     const writes = [];
