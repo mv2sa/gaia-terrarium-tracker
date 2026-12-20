@@ -335,6 +335,8 @@ it.each(['reload', 'receipt'])('uncertain hours retire old reads until a baselin
   expect(panel(1).querySelector('[data-plug-hours]').textContent).toBe('');
   expect(panel(1).querySelector('[data-last-reading]').textContent).toBe('Last plug reading');
   expect(panel(1).querySelector('[data-plug-override-countdown]')).toBeNull();
+  expect(panel(1).querySelector('[data-plug-override]').textContent).toMatch(/override.*On.*unverified/i);
+  expect(panel(1).querySelector('[data-plug-override-start]')).toBeNull();
   expect(label(0)).toBe('Synced');
   delayed.resolve(obsolete);
   await refresh(1);
@@ -342,10 +344,12 @@ it.each(['reload', 'receipt'])('uncertain hours retire old reads until a baselin
   query('#setup').hidden = false;
   sync();
   await vi.waitFor(() => expect(query('[data-plug-assignment-id="link-1"]').textContent).toContain('Status unverified'));
+  expect(query('[data-plug-assignment-id="link-1"]').textContent).toMatch(/override.*On.*unverified/i);
   expect(query('#smart-plug-list li:nth-child(2) [data-last-reading]')).not.toBeNull();
   query('#setup').hidden = true;
   sync();
   await vi.waitFor(() => expect(label(1)).toBe('Status unverified'));
+  expect(panel(1).querySelector('[data-plug-override]').textContent).toMatch(/override.*On.*unverified/i);
   const after = Promise.withResolvers();
   fetch.mockReturnValueOnce(after.promise);
   if (recovery === 'receipt') smartPlugScheduleSaved(ctx, 'fern', patch, previous);

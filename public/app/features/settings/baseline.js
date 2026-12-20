@@ -487,9 +487,10 @@ const scheduleTimings = new WeakMap();
 function scheduleTiming(tr) {
   const original = scheduleTimings.get(tr);
   const start_time = tr.querySelector('.input-start').value;
-  const end_time = tr.querySelector('.input-end').value;
+  const end = tr.querySelector('.input-end');
+  const end_time = end.value;
   const chart_visible = original?.chart_visible !== false;
-  if (original?.duration_minutes && end_time === original.end_time) {
+  if (original?.duration_minutes && !end.dataset.manualEnd && end_time === original.end_time) {
     return { start_time, chart_visible, timing_mode: 'duration', duration_minutes: original.duration_minutes };
   }
   return { start_time, end_time, chart_visible };
@@ -558,12 +559,12 @@ function attachSchedulePreview(tr, row) {
     // A manual End edit switches this row to clock time. Returning to a
     // previously derived display value must not silently restore the duration.
     const editEnd = () => {
-      if (end.value !== timing.end_time) timing.duration_minutes = null;
+      if (end.value !== timing.end_time) end.dataset.manualEnd = 'true';
     };
     end.addEventListener('input', editEnd);
-    end.addEventListener('change', editEnd);
+    end.addEventListener('change', () => { editEnd(); schedulePreviewText(tr); });
     const moveEnd = () => {
-      if (!timing.duration_minutes || end.value !== timing.end_time) return;
+      if (end.dataset.manualEnd || end.value !== timing.end_time) return;
       const minutes = scheduleTime.parseClockMinutes(start.value);
       end.value = minutes === null ? '' : scheduleTime.eventLabelForMinutes(minutes + timing.duration_minutes);
       timing.end_time = end.value;
@@ -821,7 +822,7 @@ export async function saveBaseline() {
       const row = field.closest('tr');
       const timing = scheduleTiming(row);
       const start = row.querySelector('.input-start');
-      const changed = field.value !== field.defaultValue || start.value !== start.defaultValue;
+      const changed = field.dataset.manualEnd || field.value !== field.defaultValue || start.value !== start.defaultValue;
       if (timing.end_time?.length > 5 || (changed && timing.end_time && timing.start_time === timing.end_time)) {
         issues.push({ field, message: 'Choose a different end time in whole minutes, or restore the saved duration.' });
       }

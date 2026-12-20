@@ -132,6 +132,7 @@ async function mockHardware(page, initial = {}) {
     const posted = request.postDataJSON();
     expect(posted).toEqual({ schedules: { ventilation: { timer: [mock.baseline.schedules.ventilation.timer[0], { ...fanTiming, end_time: '20:00' }] } } });
     expect(posted.schedules.ventilation.timer[1].id).toBe(fanTiming.id);
+    if (mock.saveReply === 'lost before commit') return route.abort('failed');
     mock.baseline = { ...mock.baseline, ...mergeSettingsFields(mock.baseline, posted, {}) };
     mock.writes = (mock.writes || 0) + 1;
     mock.bindings = mock.bindings.map(item => ({ ...item, override: undefined, status: 'pending' }));
@@ -202,6 +203,36 @@ test('Saved hours lose previous verification immediately and a failed check requ
   await fans(page).locator('[data-plug-retry]').click();
   await expect(fanStatus(page)).toContainText('Pending');
 });
+
+for (const output of [true, false]) {
+  test(`A lost save before commit keeps the original ${output ? 'On' : 'Off'} override visible but unverified`, async ({ page }) => {
+    const active = { ...binding, output, override: { id: 'temporary', output, state: 'active',
+      hardwareTimerExpected: true, expiresAtMs: Date.now() + 900000 } };
+    const { mock, calls } = await mockHardware(page, { enabled: true, plugs: [plug], bindings: [active], saveReply: 'lost before commit' });
+    await page.goto(fansUrl);
+    const panel = page.locator('#smart-plug-fan-section');
+    const override = panel.locator('[data-plug-override]');
+    await expect(override).toContainText(output ? 'Plug auto-off verified' : 'Plug auto-resume verified');
+    await fans(page).getByLabel('End', { exact: true }).last().fill('20:00');
+    await page.locator('#btn-save-baseline').click();
+    await expect(panel).toContainText('Save status unknown');
+    const check = async () => {
+      await expect(override).toBeVisible();
+      await expect(override).toContainText(output ? /override.*On.*unverified/i : /override.*Off.*unverified/i);
+      await expect(override.locator('[data-plug-override-countdown], [data-plug-override-start]')).toHaveCount(0);
+      await expect(panel).not.toContainText(/auto-off verified|auto-resume verified|active on plug|Synced/);
+    };
+    await check();
+    mock.bindings = [{ ...active, override: { ...active.override, overdue: !output } }];
+    const response = page.waitForResponse(res => new URL(res.url()).pathname === API);
+    await panel.locator('[data-plug-retry]').dispatchEvent('click');
+    await response;
+    await expect(panel.locator('[data-plug-retry]')).toHaveAttribute('aria-disabled', 'false');
+    await check();
+    expect(mock.baseline.schedules.ventilation.timer[1].end_time).toBe('19:45');
+    expect(calls.filter(call => call.method !== 'GET')).toEqual([]);
+  });
+}
 
 for (const saveReply of ['lost', 'unreadable', 'server error']) {
   test(`Uncertain schedule after a committed save (${saveReply}) retires previous verification until reconciled`, async ({ page }) => {

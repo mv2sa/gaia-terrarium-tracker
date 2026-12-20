@@ -52,7 +52,7 @@ function scheduleEdits(table, rows) {
     if (!origin) return row;
     const edits = changedFields(origin.before, scheduleFields(tr));
     const result = { ...origin.source, ...edits };
-    if (Object.hasOwn(edits, 'end_time') || Object.hasOwn(edits, 'start_time')) {
+    if (tr.querySelector('.input-end')?.dataset.manualEnd || Object.hasOwn(edits, 'end_time') || Object.hasOwn(edits, 'start_time')) {
       delete result.time;
       result.start_time = row.start_time;
       // The draft distinguishes a derived end from an explicit edit. The merged

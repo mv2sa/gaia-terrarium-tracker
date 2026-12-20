@@ -537,6 +537,67 @@ describe('Settings save contract', () => {
     expect(entry).not.toHaveProperty('duration_minutes');
   });
 
+  const restoredEnds = ['main_lights', 'uvb_lights', 'fogger', 'mist_king', 'ventilation'].flatMap(group => [
+    [group, false], [group, true]
+  ]);
+  it.each(restoredEnds)('retains a manual %s End at the original clock time through save and reload (rename: %s)', async (group, rename) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'settings-end-'));
+    try {
+      const row = { id: 'timed', label: 'Brief', desc: 'Pulse', start_time: '08:00', duration: '30 minutes', chart_visible: false };
+      const nested = ['uvb_lights', 'ventilation'].includes(group);
+      const { saved, receipts } = mountLegacyApi(dir, { [group]: nested ? { timer: [row] } : [row] });
+      await baseline.loadBaseline();
+      const table = field(`table-${group.replace('_', '-')}`);
+      const input = name => table.querySelector(`.input-${name}`);
+      const edit = (name, value) => {
+        input(name).value = value;
+        input(name).dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      expect(input('end').value).toBe('08:30');
+      expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(false);
+      edit('end', '08:45');
+      edit('end', '08:30');
+      if (rename) edit('label', 'Renamed');
+      expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+      await baseline.saveBaseline();
+      expect(receipts).toEqual([200, 200]);
+      const stored = saved().schedules[group];
+      const [entry] = nested ? stored.timer : stored;
+      expect(entry).toMatchObject({ label: rename ? 'Renamed' : 'Brief', start_time: '08:00', end_time: '08:30',
+        timing_mode: 'wall_clock_end', chart_visible: false });
+      expect(entry).not.toHaveProperty('duration');
+      expect(entry).not.toHaveProperty('duration_minutes');
+      expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(false);
+      await baseline.loadBaseline();
+      expect(receipts).toEqual([200, 200, 200]);
+      edit('start', '08:15');
+      expect(input('end').value).toBe('08:30');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('keeps a mode-only edit dirty when Hardware Cards hides the original schedule', async () => {
+    ctx.state = { activeTerrarium: 'synthetic-a', baselineFormTerrarium: 'synthetic-a', auth: { enabled: false, role: 'owner' },
+      experimentalFeatures: { features: { hardware_cards: false } } };
+    initHardwareCards(ctx);
+    const timer = { id: 'one', label: 'Morning', desc: 'Mist', start_time: '08:00', duration_minutes: 30 };
+    const data = { ...empty, schedules: { mist_king: [timer] } };
+    ctx.state.currentBaseline = data;
+    const mock = await load(data);
+    const end = document.querySelector('#table-mist-king .input-end');
+    for (const time of ['08:45', '08:30']) {
+      end.value = time;
+      end.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    expect(document.querySelector('#table-mist-king .schedule-preview').textContent).toContain('08:00-08:30');
+    ctx.state.experimentalFeatures.features.hardware_cards = true;
+    syncHardwareCardsSurface(ctx);
+    field('soil-litter').value = 'Maple';
+    await baseline.saveBaseline();
+    expect(mock).not.toHaveBeenCalled();
+    expect(ctx.deps.showToast).toHaveBeenCalledWith(expect.stringContaining('Schedule edits are hidden'), 'error');
+    expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+  });
+
   const elapsedCases = ['main_lights', 'uvb_lights', 'fogger', 'mist_king', 'ventilation'].flatMap(group => [
     [group, { duration_minutes: 0.5 }, '23:59:30'], [group, { duration: '90 seconds' }, '00:00:30']
   ]);

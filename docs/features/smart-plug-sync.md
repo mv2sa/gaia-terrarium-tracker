@@ -87,8 +87,9 @@ the initiating Owner session is still active and outside Demo Mode.
   override confirmation. The plug, binding, saved intent and eligibility must still agree.
   Setup retains its separately scoped Stop action.
 - When a schedule save has no trustworthy receipt, the affected hours and countdown lose their
-  verification immediately. The editor retains the draft. Reconcile the baseline before checking
-  the affected plug again. A late status response cannot confirm the save.
+  verification immediately. The editor retains the draft. A reported On or Off override may still
+  be in effect. Environmental Setup and the assignment list show it as unverified. No countdown or
+  new override is available until the baseline is reconciled. A status read cannot confirm the save.
 - **Last known setting** shows the last reported permanent setting. A pending change or failed readback
   shows the last verified state separately when available. Treat the current relay state as unknown
   until a fresh check confirms it. A second failure on another plug leaves the first failure

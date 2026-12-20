@@ -304,6 +304,10 @@ export function statusKey(model, binding) {
   return binding.status;
 }
 
+function unverifiedOverride(override) {
+  return override ? `Manual override · ${override.output ? 'On' : 'Off'} unverified. The override may still be in effect.` : '';
+}
+
 function renderBinding(element, model, binding, name, suffix = '') {
   const key = statusKey(model, binding);
   const [label, baseDetail] = (binding.kind === 'steady' && STEADY_STATES[key]) ? STEADY_STATES[key] : STATES[key];
@@ -326,6 +330,9 @@ function renderBinding(element, model, binding, name, suffix = '') {
       : binding.override.overdue ? 'Override deadline passed. Saved settings are not yet verified.'
         : binding.override.state === 'active' && key !== 'synced' ? 'Override state unverified. Check plug status.'
           : `Temporary manual override ${ovAction} (${binding.override.state === 'active' ? 'active on plug' : 'applying…'}).`;
+  }
+  if (model.scope?.surface === 'setup' && binding.override && model.uncertainSchedules.has(conflictKey(binding.terrariumId, binding.target))) {
+    detail = `${unverifiedOverride(binding.override)} ${detail}`;
   }
   element.dataset.state = binding.override && key === 'synced'
     ? 'override'
@@ -726,8 +733,10 @@ function paintPanel(model, panel, targetKey, targetLabel, info) {
       const status = statusKey(model, linked);
       markHistoricalReading(telemetryEl, status !== 'synced');
       if (uncertain) {
-        overrideEl.hidden = true;
-        overrideEl.replaceChildren();
+        // The POST might never have reached Gaia. Keep the last reported override
+        // visible without a live countdown or controls for an unconfirmed schedule.
+        overrideEl.hidden = !linked.override;
+        setText(overrideEl, unverifiedOverride(linked.override));
         return;
       }
       // The last snapshot can still be synced while a save, stop or cancellation

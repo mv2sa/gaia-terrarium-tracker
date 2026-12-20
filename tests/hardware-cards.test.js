@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { settingsApi } = require('./helpers/settings-api');
 const {
   MAX_HARDWARE_CARDS,
   MAX_CARD_TIMERS,
@@ -317,6 +318,35 @@ describe('lib/hardware-cards catalog & rules', () => {
     expect(md).toContain('UVB last changed: 2026-09-15');
     expect(md).toContain('Probe "Canopy Upper" below 65 % RH');
   });
+});
+
+describe.each(['main_lights', 'uvb_lights'])('legacy %s beside a dimming cycle', key => {
+  test.each([{ duration: '30 minutes' }, { timing_mode: 'duration', duration_minutes: 30 }])(
+    'saving the displayed End as clock time removes only the selected duration %j', async elapsed => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'settings-mixed-lighting-'));
+      try {
+        const paths = { notesDir: dir, terrariumId: 'synthetic', terrarium: { name: 'Test' },
+          baselineJsonFile: path.join(dir, 'baseline.json'), baselineFile: path.join(dir, 'baseline.txt'), configFile: path.join(dir, 'config.json') };
+        const group = rows => key === 'main_lights' ? rows : { timer: rows };
+        const rows = data => data.schedules[key].timer || data.schedules[key];
+        const steps = [{ id: 'first', time: '5 am', action: 'ON' }, { id: 'dim', time: '5:30 am', action: '40%' },
+          { id: 'off', time: '6 am', action: 'OFF' }];
+        const timer = { id: 'later', label: 'Separate timer', start_time: '08:00', action: 'ON', custom: { retained: true } };
+        fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({ resident: null, residents: [], primary_resident_id: null,
+          schedules: { [key]: group([...steps, { ...timer, ...elapsed }]) } }));
+        const { http } = settingsApi({ paths, fs, current: false, mock: jest.fn });
+        const url = '/api/baseline?terrarium=synthetic';
+        const read = await http.get(url).expect(200);
+        const edit = rows(read.body);
+        expect(edit[1]).toMatchObject({ id: timer.id, end_time: '08:30', timing_mode: 'duration' });
+        edit[1].timing_mode = 'wall_clock_end';
+        delete edit[1].duration;
+        delete edit[1].duration_minutes;
+        await http.post(url).set('X-Baseline-Revision', read.headers['x-baseline-revision']).send({ schedules: { [key]: group(edit) } }).expect(200);
+        expect(rows(JSON.parse(fs.readFileSync(paths.baselineJsonFile)))).toEqual([...steps, { ...timer, timing_mode: 'wall_clock_end', end_time: '08:30' }]);
+        expect(rows((await http.get(url).expect(200)).body)[1]).toMatchObject(edit[1]);
+      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    });
 });
 
 describe('M4 downstream integrations with baseline.hardware[]', () => {

@@ -662,6 +662,19 @@ revision, `a8e7e05`. Follow-up tests used only temporary records and simulated p
   cancellation, editing after review, reload and turning the feature off. The original schedules
   remain available and the setup sends no plug changes.
 
+#### Hardware review · Round 2
+
+The [second review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/98#issuecomment-7888867175)
+identified two cases that the first corrections missed. A lost schedule request can leave the
+original temporary override in effect. The editor and assignment list now keep its On or Off
+direction visible as unverified, without a countdown. Browser tests cover both directions and
+status reads after a simulated request that never committed.
+
+Changing End from 08:30 to 08:45 and back preserved elapsed timing on disk even though the editor
+showed clock time. Ten cases across all five tables now exercise that edit alone and alongside a
+rename through the real API, save and reload. Four additional checks cover independent main and UVB
+timers next to dimming steps. Only the selected interval changes; its original neighbors stay intact.
+
 ## Original audit
 
 **Start with the writes.** Gaia can acknowledge a note under the wrong resident, archive the wrong
