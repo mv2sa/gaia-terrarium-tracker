@@ -10,6 +10,9 @@ const {
   parseUiReviewArgs,
   resolveUiReviewTargets
 } = require('./ui-review-targets');
+const {
+  readAndValidateUiReviewReport
+} = require('./ui-review-report');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PLAYWRIGHT_CONFIG = path.join(REPO_ROOT, 'playwright.ui-review.config.js');
@@ -212,25 +215,108 @@ function availablePort() {
   });
 }
 
-function publishStableEvidence(runEvidenceRoot, stableEvidenceRoot = STABLE_EVIDENCE_ROOT) {
-  if (!fs.existsSync(runEvidenceRoot)) return false;
-  fs.mkdirSync(path.dirname(stableEvidenceRoot), { recursive: true, mode: 0o700 });
+function publishStableEvidence(runEvidenceRoot, stableEvidenceRoot = STABLE_EVIDENCE_ROOT, { fsImpl = fs } = {}) {
+  if (!fsImpl.existsSync(runEvidenceRoot)) return false;
+  fsImpl.mkdirSync(path.dirname(stableEvidenceRoot), { recursive: true, mode: 0o700 });
   const stagedRoot = `${stableEvidenceRoot}.next-${process.pid}`;
   const previousRoot = `${stableEvidenceRoot}.previous-${process.pid}`;
-  fs.rmSync(stagedRoot, { recursive: true, force: true });
-  fs.rmSync(previousRoot, { recursive: true, force: true });
-  if (fs.existsSync(stableEvidenceRoot)) fs.renameSync(stableEvidenceRoot, previousRoot);
+  fsImpl.rmSync(stagedRoot, { recursive: true, force: true });
+  fsImpl.rmSync(previousRoot, { recursive: true, force: true });
+  if (fsImpl.existsSync(stableEvidenceRoot)) fsImpl.renameSync(stableEvidenceRoot, previousRoot);
   try {
-    fs.renameSync(runEvidenceRoot, stableEvidenceRoot);
+    fsImpl.renameSync(runEvidenceRoot, stableEvidenceRoot);
   } catch (error) {
-    if (fs.existsSync(previousRoot) && !fs.existsSync(stableEvidenceRoot)) fs.renameSync(previousRoot, stableEvidenceRoot);
+    if (fsImpl.existsSync(previousRoot) && !fsImpl.existsSync(stableEvidenceRoot)) fsImpl.renameSync(previousRoot, stableEvidenceRoot);
     throw error;
   }
-  fs.rmSync(previousRoot, { recursive: true, force: true });
+  fsImpl.rmSync(previousRoot, { recursive: true, force: true });
   return true;
 }
 
-async function run(argv = process.argv.slice(2)) {
+function finalizeUiReviewRun({
+  childStatus,
+  runRoot,
+  targetIds,
+  viewports,
+  stableEvidenceRoot = STABLE_EVIDENCE_ROOT,
+  fsImpl = fs,
+  logger = console
+}) {
+  const runEvidenceRoot = path.join(runRoot, 'evidence');
+  const inspection = readAndValidateUiReviewReport(runEvidenceRoot, {
+    targetIds,
+    viewports,
+    runId: path.basename(runRoot),
+    fsImpl
+  });
+
+  let finalStatus = childStatus === 0 ? 0 : (childStatus || 1);
+  if (!inspection.validation.ok) {
+    finalStatus = 1;
+    logger.error('Targeted UI review evidence failed completeness validation:');
+    for (const error of inspection.validation.errors) logger.error(`- ${error}`);
+  } else if (inspection.report.outcome !== 'passed') {
+    finalStatus = 1;
+  }
+
+  if (inspection.report && Array.isArray(inspection.report.results)) {
+    const { passedCount, failedCount, totalCount } = inspection.validation;
+    logger.log(`UI_REVIEW_SUMMARY passed=${passedCount} failed=${failedCount} total=${totalCount}`);
+    if (failedCount === 0 && inspection.report.outcome === 'failed') {
+      logger.error('The capture pairs passed, but the overall UI review failed. Check report.json for run-level failures.');
+    }
+    if (failedCount > 0) {
+      logger.error('Targeted UI review recorded failures (other requested target × viewport results were preserved):');
+      for (const entry of inspection.report.results) {
+        if (entry && entry.status !== 'passed') {
+          const detail = Array.isArray(entry.failures) && entry.failures.length
+            ? entry.failures.join(' | ')
+            : 'unknown failure';
+          logger.error(`- ${entry.target} (${entry.viewport}): ${detail}`);
+        }
+      }
+    }
+  }
+
+  let published;
+  if (!inspection.validation.ok) {
+    logger.log('UI_REVIEW_STABLE_EVIDENCE_NOT_UPDATED previous evidence retained');
+    return 1;
+  }
+  try {
+    published = publishStableEvidence(runEvidenceRoot, stableEvidenceRoot, { fsImpl });
+  } catch (error) {
+    logger.error(`Unable to publish UI-review evidence: ${error.message}`);
+    return 1;
+  }
+  if (published) {
+    logger.log(`UI_REVIEW_STABLE_EVIDENCE ${path.relative(REPO_ROOT, stableEvidenceRoot)}`);
+  } else {
+    logger.log('UI_REVIEW_STABLE_EVIDENCE_NOT_UPDATED previous evidence retained');
+  }
+  if (finalStatus === 0 && published) {
+    try {
+      fsImpl.rmSync(runRoot, { recursive: true, force: true });
+    } catch (error) {
+      logger.error(`Unable to remove successful UI-review workspace: ${error.message}`);
+      return 1;
+    }
+  }
+  return finalStatus;
+}
+
+async function run(argv = process.argv.slice(2), deps = {}) {
+  const {
+    spawnImpl = spawnSync,
+    portImpl = availablePort,
+    runId = crypto.randomUUID(),
+    registryDir = ACTIVE_RUNS_DIR,
+    runsRoot = RUNS_ROOT,
+    stableEvidenceRoot = STABLE_EVIDENCE_ROOT,
+    fsImpl = fs,
+    logger = console,
+    settleMs = 50
+  } = deps;
   const parsed = parseUiReviewArgs(argv);
   let resolution;
   try {
@@ -254,10 +340,9 @@ async function run(argv = process.argv.slice(2)) {
     return 1;
   }
 
-  const runId = crypto.randomUUID();
   let registration;
   try {
-    registration = registerUiReviewRun({ runId });
+    registration = registerUiReviewRun({ registryDir, runId, settleMs, fsImpl });
   } catch (error) {
     reportErrors([`Unable to register the UI-review run: ${error.message}`]);
     return 1;
@@ -268,17 +353,18 @@ async function run(argv = process.argv.slice(2)) {
   }
 
   try {
-    const port = await availablePort();
-    const runRoot = path.join(RUNS_ROOT, runId);
+    const port = await portImpl();
+    const runRoot = path.join(runsRoot, runId);
+    const targetIds = resolution.targets.map(target => target.id);
     const options = {
-      targetIds: resolution.targets.map(target => target.id),
+      targetIds,
       viewports: resolution.viewports,
       mode: resolution.mode,
       note: resolution.note || null,
       changedFiles: resolution.changedFiles,
       mappings: resolution.mappings
     };
-    const child = spawnSync(process.execPath, [
+    const child = spawnImpl(process.execPath, [
       require.resolve('@playwright/test/cli'),
       'test',
       `--config=${PLAYWRIGHT_CONFIG}`
@@ -295,33 +381,21 @@ async function run(argv = process.argv.slice(2)) {
     });
 
     if (child.error) {
-      console.error(`Unable to start Playwright: ${child.error.message}`);
+      logger.error(`Unable to start Playwright: ${child.error.message}`);
       return 1;
     }
     const status = child.status === null ? 1 : child.status;
-    let published;
-    try {
-      published = publishStableEvidence(path.join(runRoot, 'evidence'));
-    } catch (error) {
-      console.error(`Unable to publish UI-review evidence: ${error.message}`);
-      return 1;
-    }
-    if (published) {
-      console.log(`UI_REVIEW_STABLE_EVIDENCE ${path.relative(REPO_ROOT, STABLE_EVIDENCE_ROOT)}`);
-    } else {
-      console.log('UI_REVIEW_STABLE_EVIDENCE_NOT_UPDATED previous evidence retained');
-    }
-    if (status === 0 && published) {
-      try {
-        fs.rmSync(runRoot, { recursive: true, force: true });
-      } catch (error) {
-        console.error(`Unable to remove successful UI-review workspace: ${error.message}`);
-        return 1;
-      }
-    }
-    return status;
+    return finalizeUiReviewRun({
+      childStatus: status,
+      runRoot,
+      targetIds,
+      viewports: resolution.viewports,
+      stableEvidenceRoot,
+      fsImpl,
+      logger
+    });
   } finally {
-    releaseUiReviewRun(registration);
+    releaseUiReviewRun(registration, { fsImpl });
   }
 }
 
@@ -340,6 +414,7 @@ module.exports = {
   STABLE_EVIDENCE_ROOT,
   changedFilesForReview,
   collectChangedFiles,
+  finalizeUiReviewRun,
   processOwnerIsAlive,
   publishStableEvidence,
   registerUiReviewRun,
