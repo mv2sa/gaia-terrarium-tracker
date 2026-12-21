@@ -4,10 +4,10 @@ import { base64UrlToUint8Array, createPushController } from '../../public/app/fe
 
 const key = 'AQID';
 const digest = value => createHash('sha256').update(value).digest('hex');
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); localStorage.clear(); });
 
-async function pendingMutation(mode) {
-  const entered = Promise.withResolvers(), receipt = Promise.withResolvers(), check = Promise.withResolvers();
+async function readyBrowser(mode) {
+  const entered = Promise.withResolvers(), receipt = Promise.withResolvers();
   const state = { id: 'synthetic', key, authorized: true, saved: ['disable', 'clear'].includes(mode), locked: false };
   const endpoint = name => {
     const url = 'https://push.invalid/' + name;
@@ -19,7 +19,7 @@ async function pendingMutation(mode) {
   let local = mode === 'new' ? null : old;
   const manager = { getSubscription: async () => local, subscribe: vi.fn(async () => { local = fresh; return fresh; }) };
   const registration = { active: {}, pushManager: manager, showNotification: vi.fn() };
-  const win = { navigator: { serviceWorker: { register: async () => registration, getRegistration: async () => registration },
+  const win = { localStorage, navigator: { serviceWorker: { register: async () => registration, getRegistration: async () => registration },
     locks: { request: async (_, work) => {
       expect(state.locked).toBe(false);
       state.locked = true;
@@ -40,23 +40,149 @@ async function pendingMutation(mode) {
     await receipt.promise;
     return result;
   });
+  const repaint = vi.fn();
   const controller = createPushController({ win, requestPush, account: () => state.id, admission: () => state.check,
-    authorized: id => id === state.id && state.authorized, repaint: vi.fn() });
+    authorized: id => id === state.id && state.authorized, repaint });
   await controller.sync();
+  return { state, receipt, entered, controller, requestPush, old, fresh, win, manager, writes, repaint };
+}
+
+async function pendingMutation(mode) {
+  const f = await readyBrowser(mode);
+  const { controller, state, entered, win, manager, writes } = f;
+  const check = Promise.withResolvers();
   const work = mode === 'clear' ? controller.clearAll() : controller.toggle();
   await entered.promise;
   state.authorized = false;
   state.check = check.promise;
   const settle = () => { state.authorized = true; check.resolve(); };
-  const once = () => {
+  const once = (otherGestures = 0) => {
     const enable = !['disable', 'clear'].includes(mode);
-    expect(win.Notification.requestPermission).toHaveBeenCalledTimes(Number(enable));
+    expect(win.Notification.requestPermission).toHaveBeenCalledTimes(Number(enable) + otherGestures);
     expect(manager.subscribe).toHaveBeenCalledTimes(Number(enable && mode !== 'reused'));
     expect(writes).toEqual(mode === 'replacement' ? ['/subscribe', '/subscribe']
       : [mode === 'clear' ? '/subscriptions' : mode === 'disable' ? '/unsubscribe' : '/subscribe']);
   };
-  return { state, receipt, settle, check, work, controller, once, requestPush, old, fresh };
+  return { ...f, settle, check, work, once };
 }
+
+it.each(['reused', 'new'])('refuses %s enrollment without shared storage and keeps revocation available', async mode => {
+  const f = await readyBrowser(mode);
+  f.win.localStorage = { setItem() { throw new Error('blocked'); } };
+  f.receipt.resolve();
+  await f.controller.toggle();
+  expect(f.writes).toEqual([]);
+  expect(f.controller.status().help).toMatch(/storage/i);
+  expect(f.old.unsubscribe).not.toHaveBeenCalled();
+  expect(f.fresh.unsubscribe).toHaveBeenCalledTimes(Number(mode === 'new'));
+  await f.controller.clearAll();
+  expect(f.requestPush).toHaveBeenLastCalledWith('/subscriptions', { method: 'DELETE' });
+});
+
+async function uncertainEnrollment() {
+  const f = await pendingMutation('new');
+  f.requestPush.mockRejectedValueOnce(new Error('status unavailable'));
+  f.settle();
+  f.receipt.resolve();
+  await f.work;
+  expect(f.controller.status().disabled).toBe(true);
+  expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
+  return f;
+}
+
+it.each(['success', 'lost receipt'])('protects same-endpoint adoption by another tab after %s', async outcome => {
+  const f = await uncertainEnrollment();
+  const empty = { publicKey: key, subscriptionCount: 0, endpointHashes: [] };
+  const saved = { publicKey: key, subscriptionCount: 1, endpointHashes: [digest(f.fresh.endpoint)] };
+  const post = vi.fn(async path => {
+    if (!path) return empty;
+    if (outcome === 'lost receipt') throw new Error('reply lost after transfer');
+    return saved;
+  });
+  const other = createPushController({ win: f.win, requestPush: post, account: () => 'next', authorized: () => true, repaint: vi.fn() });
+  await other.sync();
+  await other.toggle();
+  expect(post.mock.calls.filter(([path]) => path)).toEqual([['/subscribe', expect.objectContaining({
+    method: 'POST', body: expect.objectContaining({ endpoint: f.fresh.endpoint, reuse: true }) })]]);
+  f.state.authorized = false;
+  f.controller.reset();
+  await new Promise(setImmediate);
+  await f.controller.sync();
+  expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
+  expect(f.manager.subscribe).toHaveBeenCalledOnce();
+  expect(localStorage.length).toBe(1);
+  expect(localStorage.getItem(localStorage.key(0))).toMatch(/^[a-f0-9-]{36}$/);
+  f.once(1);
+});
+
+it.each(['lock', 'lookup', 'missing manager', 'storage', 'missing marker', 'unsubscribe', 'false'])('retries a denied retirement after failed %s without re-enrollment', async failure => {
+  const f = await uncertainEnrollment();
+  const lock = f.win.navigator.locks.request;
+  if (failure === 'lock') f.win.navigator.locks.request = async () => { throw new Error('busy'); };
+  if (failure === 'lookup') f.manager.getSubscription = vi.fn(f.manager.getSubscription).mockRejectedValueOnce(new Error('lookup'));
+  if (failure === 'missing manager') {
+    const worker = f.win.navigator.serviceWorker;
+    worker.getRegistration = vi.fn(worker.getRegistration).mockResolvedValueOnce({});
+  }
+  if (failure === 'storage') f.win.localStorage = { getItem: () => { throw new Error('unavailable'); } };
+  if (failure === 'missing marker') f.win.localStorage = { getItem: () => null };
+  if (failure === 'unsubscribe') f.fresh.unsubscribe.mockRejectedValueOnce(new Error('retry'));
+  if (failure === 'false') f.fresh.unsubscribe.mockResolvedValueOnce(false);
+  f.state.authorized = false;
+  f.controller.reset();
+  await new Promise(setImmediate);
+  const first = Number(failure === 'unsubscribe' || failure === 'false');
+  expect(f.fresh.unsubscribe).toHaveBeenCalledTimes(first);
+  f.win.navigator.locks.request = lock;
+  f.win.localStorage = localStorage;
+  await f.controller.sync();
+  await f.controller.sync();
+  expect(f.fresh.unsubscribe).toHaveBeenCalledTimes(first + 1);
+  f.once();
+});
+
+it('keeps a denied retirement pending even after access returns with the same application key', async () => {
+  const f = await uncertainEnrollment();
+  f.fresh.unsubscribe.mockRejectedValueOnce(new Error('unavailable'));
+  f.controller.reset();
+  await new Promise(setImmediate);
+  expect(f.fresh.unsubscribe).toHaveBeenCalledOnce();
+  f.fresh.unsubscribe.mockImplementationOnce(async () => { f.state.saved = false; return true; });
+  await f.controller.sync();
+  await f.controller.sync();
+  expect(f.fresh.unsubscribe).toHaveBeenCalledTimes(2);
+  expect(f.controller.status()).toMatchObject({ on: false, disabled: false });
+  f.once();
+});
+
+it.each(['key rotated', 'old read failed'])('a completed account check cannot settle enrollment with its previous status: %s', async mode => {
+  const f = await uncertainEnrollment();
+  let tail = Promise.resolve();
+  const lock = f.win.navigator.locks.request;
+  f.win.navigator.locks.request = (name, work) => {
+    const job = tail.then(() => lock(name, work));
+    tail = job.catch(() => {});
+    return job;
+  };
+  const release = Promise.withResolvers(), started = Promise.withResolvers();
+  f.requestPush.mockClear();
+  f.repaint.mockClear();
+  f.manager.getSubscription = vi.fn(f.manager.getSubscription).mockImplementationOnce(() => { started.resolve(); return release.promise; });
+  const old = f.controller.sync();
+  await started.promise;
+  f.state.check = Promise.resolve();
+  f.state.key = 'BAUG';
+  const resumed = f.controller.sync();
+  const simultaneous = f.controller.sync();
+  if (mode === 'old read failed') release.reject(new Error('obsolete lookup'));
+  else release.resolve(f.fresh);
+  await Promise.all([old, resumed, simultaneous]);
+  expect(f.requestPush.mock.calls).toEqual([[''], ['']]);
+  expect(f.repaint).toHaveBeenCalledOnce();
+  expect(f.fresh.unsubscribe).toHaveBeenCalledOnce();
+  expect(f.controller.status()).toMatchObject({ on: false, disabled: false });
+  f.once();
+});
 
 for (const mode of ['new', 'replacement', 'reused']) {
   it.each(['same account', 'denied', 'changed account', 'rotated key', 'already rechecked'])(
@@ -92,7 +218,7 @@ for (const mode of ['new', 'disable', 'clear']) {
     f.settle();
     await f.work;
     expect(f.controller.status().disabled).toBe(result !== 'success');
-    expect(f.controller.status().clearDisabled).toBe(result !== 'success');
+    expect(f.controller.status().clearDisabled).toBe(false);
     await f.controller.sync();
     expect(f.controller.status()).toMatchObject({ disabled: false, on: mode === 'new' });
     expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
@@ -131,17 +257,33 @@ it.each(['denied', 'changed account', 'rotated key', 'refused read'])('retires o
   f.once();
 });
 
-it('preserves a valid opt-in when the reconciliation read fails and blocks another gesture until retry', async () => {
+it('preserves a valid opt-in when the reconciliation read fails and blocks enrollment until retry', async () => {
   const f = await pendingMutation('new');
   f.requestPush.mockRejectedValueOnce(new Error('temporary'));
   f.settle();
   f.receipt.resolve();
   await f.work;
   await f.controller.toggle();
-  await f.controller.clearAll();
-  expect(f.controller.status()).toMatchObject({ unknown: true, disabled: true, clearDisabled: true });
+  expect(f.controller.status()).toMatchObject({ unknown: true, disabled: true, clearDisabled: false, showClear: true });
   await f.controller.sync();
   expect(f.controller.status()).toMatchObject({ on: true, disabled: false });
   expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
   f.once();
+});
+
+it('allows verified removal of all browsers when status stays unavailable after enrollment', async () => {
+  const f = await pendingMutation('new');
+  f.requestPush.mockRejectedValueOnce(new Error('status unavailable'));
+  f.settle();
+  f.receipt.resolve();
+  await f.work;
+  f.requestPush.mockRejectedValueOnce(new Error('status still unavailable'));
+  await f.controller.sync();
+  expect(f.controller.status()).toMatchObject({ unknown: true, disabled: true, showClear: true, clearDisabled: false });
+  f.requestPush.mockResolvedValueOnce({ publicKey: null, subscriptionCount: 0, endpointHashes: [] });
+  await f.controller.clearAll();
+  expect(f.requestPush.mock.calls.filter(([path]) => path === '/subscriptions')).toEqual([['/subscriptions', { method: 'DELETE' }]]);
+  expect(f.requestPush.mock.calls.filter(([path]) => path === '/subscribe')).toHaveLength(1);
+  expect(f.controller.status()).toMatchObject({ on: false, disabled: false, showClear: false });
+  expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
 });

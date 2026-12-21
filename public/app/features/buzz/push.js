@@ -1,7 +1,20 @@
 import { SCOPE, activeRegistration, readForConsent } from './notifications.js';
 
 const SUBSCRIPTION_LOCK = 'gaia.buzz.subscription';
+const ENROLLMENT_KEY = 'gaia.buzz.enrollment';
 const OWNERSHIP_WAIT_MS = 3000;
+
+// Reuse can transfer the same endpoint to another account. Rotate under the
+// browser lock before sending, since even a lost response can mean a transfer.
+// The one shared value contains no account, endpoint or subscription data.
+function claimEnrollment(win) {
+  try {
+    const token = win.crypto.randomUUID();
+    win.localStorage.setItem(ENROLLMENT_KEY, token);
+    if (token && win.localStorage.getItem(ENROLLMENT_KEY) === token) return token;
+  } catch { /* No shared ownership proof. */ }
+  throw Object.assign(new Error('Browser storage unavailable'), { code: 'BUZZ_STORAGE' });
+}
 
 function pushUnavailableReason(win) {
   if (!win?.isSecureContext) {
@@ -40,9 +53,10 @@ async function sha256Hex(win, value) {
 
 async function existingBrowserSubscription(win) {
   const sw = win?.navigator?.serviceWorker;
-  if (typeof sw?.getRegistration !== 'function') return null;
+  if (typeof sw?.getRegistration !== 'function') return undefined;
   const registration = await sw.getRegistration(SCOPE);
-  if (typeof registration?.pushManager?.getSubscription !== 'function') return null;
+  if (!registration) return null;
+  if (typeof registration.pushManager?.getSubscription !== 'function') return undefined;
   return registration.pushManager.getSubscription();
 }
 
@@ -55,6 +69,7 @@ export function createPushController({ win, account, authorized, requestPush, re
   let verificationFailed = false;
   let statusRead = null;
   let enrollment = null;
+  let retirement = null;
   let unconfirmed = false;
 
   function reset({ revoked = true } = {}) {
@@ -62,10 +77,9 @@ export function createPushController({ win, account, authorized, requestPush, re
     if (attempt) attempt.revoked = revoked;
     // Active writes still own the lock and handle their own rollback. After a
     // transient failure, retain only the new endpoint until access is settled.
-    if (revoked && attempt?.unresolved) {
-      void withSubscriptionLock(() => retire(attempt)).catch(() => {});
-    }
+    if (revoked && attempt?.unresolved) retirement = attempt;
     if (revoked || !attempt?.sub || attempt.reusable) enrollment = null;
+    if (retirement) void retryRetirement();
     unconfirmed = Boolean(enrollment);
     generation += 1;
     pending = false;
@@ -77,8 +91,8 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   function status(monitoring) {
-    if (unconfirmed) return { label: 'Unavailable', meta: 'Unavailable', unknown: true, on: false,
-      disabled: true, clearDisabled: true, showClear: false,
+    if (unconfirmed || retirement) return { label: 'Unavailable', meta: 'Unavailable', unknown: true, on: false,
+      disabled: true, clearDisabled: pending, showClear: true,
       help: 'Gaia could not verify the change. Status will refresh automatically.' };
     const count = serverStatus?.subscriptionCount || 0;
     const hasExpired = Boolean(serverStatus?.expiredEndpointHashes?.length);
@@ -147,9 +161,32 @@ export function createPushController({ win, account, authorized, requestPush, re
     return locks?.request ? locks.request(SUBSCRIPTION_LOCK, work) : work();
   }
 
-  async function retire(attempt) {
-    const current = await existingBrowserSubscription(win);
-    if (current?.endpoint === attempt.sub.endpoint) await current.unsubscribe();
+  // Only a real lock holder may unsubscribe. Absence or supersession also
+  // settles the obligation. Unknown ownership and failed removals stay pending.
+  async function retireLocked(sub) {
+    const attempt = retirement;
+    if (!attempt) return true;
+    if (!win.navigator.locks?.request) return false;
+    const current = sub === undefined ? await existingBrowserSubscription(win) : sub;
+    if (current !== null && !current?.endpoint) return false;
+    if (current?.endpoint === attempt.sub.endpoint) {
+      const token = win.localStorage.getItem(ENROLLMENT_KEY);
+      if (!token || (token === attempt.token && !await current.unsubscribe())) return false;
+    }
+    if (retirement === attempt) retirement = null;
+    return !retirement;
+  }
+
+  async function retryRetirement() {
+    if (!retirement) return;
+    try { await win.navigator.locks.request(SUBSCRIPTION_LOCK, () => retireLocked()); }
+    catch { /* A later sync or reset can retry without repeating enrollment. */ }
+  }
+
+  async function rollbackNew(attempt) {
+    try { if (await attempt.sub.unsubscribe()) return; }
+    catch { /* Preserve the failed rollback after releasing the lock. */ }
+    if (attempt.token) retirement = attempt;
   }
 
   // Only account-scoped server removals can proceed without the browser lock.
@@ -171,10 +208,11 @@ export function createPushController({ win, account, authorized, requestPush, re
   // its queue. A new account or subscription change must get a fresh read.
   function sync() {
     const id = account();
-    if (!id || !authorized(id)) return Promise.resolve();
-    if (statusRead?.ticket === generation && statusRead.id === id) return statusRead.promise;
-    const read = { id, ticket: generation };
-    read.promise = readStatus(id, generation).finally(() => {
+    if (!id || !authorized(id)) return retryRetirement();
+    const decision = admission?.();
+    if (statusRead?.ticket === generation && statusRead.id === id && statusRead.decision === decision) return statusRead.promise;
+    const read = { id, ticket: generation, decision };
+    read.promise = readStatus(read).finally(() => {
       if (statusRead === read) statusRead = null;
     });
     statusRead = read;
@@ -189,23 +227,25 @@ export function createPushController({ win, account, authorized, requestPush, re
     return hash && data.endpointHashes.includes(hash) ? hash : null;
   }
 
-  async function readStatus(id, ticket) {
-    const current = () => ticket === generation && authorized(id);
+  async function readStatus({ id, ticket, decision }) {
+    const current = () => ticket === generation && decision === admission?.() && authorized(id);
     try {
       return await withSubscriptionLock(async () => {
         if (!current() || pending) return;
+        if (retirement && !await retireLocked()) return;
+        if (!current() || pending) return;
         const data = await requestPush('');
         if (!current()) return;
-        const sub = supportsWebPush(win) ? await existingBrowserSubscription(win) : null;
+        const sub = supportsWebPush(win) ? await existingBrowserSubscription(win) : undefined;
         if (!current()) return;
         let hash = await localEndpointHash(data, sub);
         if (!current()) return;
         const attempt = enrollment;
         if (attempt?.unresolved) {
           enrollment = null;
-          if ((attempt.id !== id || attempt.key !== data.publicKey) && sub?.endpoint === attempt.sub.endpoint) {
-            await sub.unsubscribe();
-            if (!current()) return;
+          if (attempt.id !== id || attempt.key !== data.publicKey) {
+            retirement = attempt;
+            if (!await retireLocked(sub) || !current()) return;
             hash = null;
           }
         }
@@ -240,12 +280,14 @@ export function createPushController({ win, account, authorized, requestPush, re
   async function workerOwnsDelivery(openedAt, poll = {}) {
     if (!supportsWebPush(win)) return false;
     // Simultaneous openings share one deadline, not one wait per episode.
-    if (poll.ticket !== generation) {
+    if (poll.ticket !== generation || poll.decision !== admission?.()) {
       poll.ticket = generation;
+      poll.decision = admission?.();
       poll.since = verifyOwnership();
     }
-    const since = await poll.since;
-    return poll.ticket === generation && Number.isSafeInteger(since) && since >= 0 && since < openedAt;
+    const { ticket, decision, since: verification } = poll;
+    const since = await verification;
+    return ticket === generation && decision === admission?.() && Number.isSafeInteger(since) && since >= 0 && since < openedAt;
   }
 
   async function subscribeFlow(id, ticket) {
@@ -350,7 +392,8 @@ export function createPushController({ win, account, authorized, requestPush, re
       serverStatus = data;
       verificationFailed = false;
       localSubscribed = subscribed;
-      if (attempt) enrollment = null;
+      unconfirmed = false;
+      if (attempt || enrollment?.id === id) enrollment = null;
       // Publish before a queued resume read can enter the lock.
       pending = false;
     } catch (error) {
@@ -358,7 +401,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     } finally {
       if (ticket === generation && pending) unconfirmed = true;
       if (attempt && enrollment === attempt && !denied && !attempt.reusable) attempt.unresolved = true;
-      if (denied && attempt && !attempt.reusable) await attempt.sub.unsubscribe().catch(() => {});
+      if (denied && attempt && !attempt.reusable) await rollbackNew(attempt);
     }
   }
 
@@ -377,6 +420,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       decision = admission?.();
       attempt.sub = sub;
       attempt.reusable = reusable;
+      attempt.token = claimEnrollment(win);
       saved = await requestPush('/subscribe', {
         method: 'POST',
         body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
@@ -384,7 +428,10 @@ export function createPushController({ win, account, authorized, requestPush, re
       });
     } catch (saveError) {
       if (!reusable && attempt.sub && attempt.revoked === false) attempt.unresolved = true;
-      if (!reusable && attempt.revoked !== false) await sub?.unsubscribe?.().catch(() => {});
+      if (!reusable && attempt.revoked !== false) {
+        if (attempt.sub) await rollbackNew(attempt);
+        else await sub.unsubscribe().catch(() => {});
+      }
       throw saveError;
     }
     await reconcile(attempt.id, attempt.ticket, decision, saved, attempt);
@@ -419,7 +466,9 @@ export function createPushController({ win, account, authorized, requestPush, re
       else await subscribeFlow(id, ticket);
     } catch (err) {
       if (ticket === generation) {
-        if (err?.code === 'BUZZ_PUSH_LIMIT') {
+        if (err?.code === 'BUZZ_STORAGE') {
+          error = 'Allow browser storage for Gaia before turning on closed-tab alerts.';
+        } else if (err?.code === 'BUZZ_PUSH_LIMIT') {
           error = 'Push subscription limit reached. Turn off push on another browser, or remove all your browsers here.';
         } else {
           error = current.on
@@ -438,7 +487,7 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   async function clearAll() {
     const id = account();
-    if (!authorized(id) || pending || unconfirmed) return;
+    if (!authorized(id) || pending) return;
     const ticket = ++generation;
     error = '';
     pending = true;

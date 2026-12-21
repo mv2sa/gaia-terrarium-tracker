@@ -908,6 +908,10 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
 - Follow-up tests cover a transient check followed by denial, an added schedule row after a
   discard prompt, reopening Settings with an uncertain camera revision, and keyboard focus on
   All probes and History summary after a selection change. The changed selection starts closed.
+- Two Chromium tabs exercised the same synthetic push address. After the second account opted
+  in, denial in the first tab left the successor's subscription intact. The tests also cover
+  unavailable browser storage, a lost transfer reply, a failed removal followed by retry and a
+  status read held across a fresh account check. No real push service received a request.
 
 ## Original audit
 

@@ -15,7 +15,7 @@ function setup(replacing) {
   const subscribe = vi.fn(() => held.promise);
   const requestPermission = vi.fn(async () => 'granted');
   const registration = { active: {}, showNotification: vi.fn(), pushManager: { getSubscription: async () => old, subscribe } };
-  const win = { setTimeout, clearTimeout, isSecureContext: true, PushManager: {},
+  const win = { localStorage, crypto, setTimeout, clearTimeout, isSecureContext: true, PushManager: {},
     Notification: { permission: 'granted', requestPermission }, navigator: {
       locks: { request: async (_, work) => work() }, serviceWorker: { register: async () => registration }
     } };

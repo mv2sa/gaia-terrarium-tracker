@@ -170,7 +170,7 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
   const repaint = vi.fn();
   const scope = { id: accountId, access: true };
   const win = { isSecureContext: true, navigator, setTimeout, clearTimeout, Notification: browser.notificationApi, PushManager: window.PushManager,
-    crypto: digest ? window.crypto : {} };
+    localStorage, crypto: digest ? window.crypto : {} };
   const controller = createPushController({ win, account: () => scope.id, authorized: id => !!id && scope.access && id === scope.id,
     requestPush: request, repaint, admission: () => scope.admission });
   async function verifyOff(target = controller) {

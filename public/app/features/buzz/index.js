@@ -344,6 +344,7 @@ export function syncBuzz(ctx, { checking = false } = {}) {
     // An earlier transient failure can leave a new browser endpoint awaiting
     // a decision even though the inbox is already closed.
     if (!same || disabled) model.push?.reset();
+    else void model.push?.sync();
     // Binding can land before or inside the initial GET. Once settled,
     // an omitted optional flag is a denial too.
     const reading = !decision || checking || (decision.request && !decision.request.feature);

@@ -262,7 +262,18 @@ the existing browser lock. A changed account, disabled feature or different appl
 retires a newly created browser subscription. A reused endpoint stays intact. If verification
 is temporarily unavailable, the controls wait for a status check without repeating the change.
 The tab remembers an unresolved new subscription until access and the application key are
-verified. A later denial retires only the matching endpoint.
+verified. A status request belongs to the account check that started it. A later check requests
+fresh status even if an earlier response is still pending. **Remove all my browsers** remains
+available to a verified account during a status outage once the current change has settled.
+
+Before sending an enrollment request, including reuse, Gaia writes one random identifier to
+`gaia.buzz.enrollment` in browser storage under the subscription lock. It contains no account,
+address or key. A different tab can take over the same endpoint. Its enrollment replaces the
+identifier before sending because a lost reply can still mean the transfer succeeded. If the
+browser prevents this check, Gaia stops enrollment. Status and account-wide removal still work.
+After denial, the original tab removes a new subscription only while the browser endpoint and
+identifier both match. A failed removal stays pending in that tab for the next check. Closing
+the tab ends this in-memory retry. No enrollment request is replayed.
 
 ## Qualification and later signals
 
