@@ -1,5 +1,10 @@
 /* v8 ignore start -- Sensor trend Chart.js builders extracted from sensor-charts.js; covered by smoke/visual and app integration tests. */
 import * as environmentTargets from '../../domain/environment-targets.js';
+import * as temperature from '../../domain/temperature.js';
+import { localClock } from '../../domain/display-clock.js';
+import { clockFormat } from '../../core/clock-preference.js';
+import { trendTooltipTitle } from './view-model.js';
+import { trendOverlayPrefs } from './chart-controls.js';
 import * as targetBands from '../../domain/target-bands.js';
 import * as sensorTrendInsights from '../sensor-trend-insights.js';
 import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
@@ -39,17 +44,16 @@ function temperatureUnitLabel(ctx, token = null) {
 }
 
 function convertTempC(ctx, value, token = null) {
-  if (value == null || !Number.isFinite(value)) return null;
-  const u = temperatureUnit(ctx, token);
-  if (u === 'f') return Math.round((value * 9) / 5 + 32);
-  return dep(ctx, 'convertTempC', v => v)(value);
+  return Number.isFinite(value) ? temperature.convertTempC(value, temperatureUnit(ctx, token)) : null;
 }
 
 function convertDeltaC(ctx, value, token = null) {
-  if (value == null || !Number.isFinite(value)) return null;
-  const u = temperatureUnit(ctx, token);
-  if (u === 'f') return Math.round((value * 9) / 5);
-  return dep(ctx, 'convertDeltaC', v => v)(value);
+  return Number.isFinite(value) ? temperature.convertDeltaC(value, temperatureUnit(ctx, token)) : null;
+}
+
+function displayValue(value) {
+  if (Math.abs(value) < sensorTrendInsights.TREND_TOLERANCE) return 0;
+  return Number(Math.abs(value) < 0.01 ? value.toPrecision(2) : value.toFixed(2));
 }
 
 function formatTargetInputValue(ctx, value) {
@@ -109,7 +113,7 @@ function buildSensorTargetBands(ctx, buckets, labels, targets, baseline, overlay
       return range ? { index, key: bucket.key, label: labels[index], min: range.min, max: range.max } : null;
     }).filter(Boolean)
     : [];
-  const singleHumidityTarget = !humidityTargetSegments.length ? (humidityRangeForLabel(ctx, '', targets, baseline, ctx.state.activeTrendRange) || targets.humidity) : null;
+  const singleHumidityTarget = !humidityTargetSegments.length ? humidityRangeForLabel(ctx, '', targets, baseline) : null;
   const humidityTargetBand = overlayPrefs.targets && humidityTargetSegments.length
     ? [{ axisId: 'y', fill: targetFill, segments: humidityTargetSegments }]
     : (overlayPrefs.targets && singleHumidityTarget ? [{ axisId: 'y', min: singleHumidityTarget.min, max: singleHumidityTarget.max, fill: targetFill }] : []);
@@ -126,7 +130,7 @@ function buildSensorTempChart(ctx, { runner, Chart, canvas, labels, buckets, pro
     ...probeSeries.flatMap(probe => comparisonSeriesForBuckets(buckets, sensorComparison, `${probe.name} ${tempUnit}`, bucket => convertTempC(ctx, bucket.probes?.[probe.seriesId]?.temp_c, token), colors.comparison, { parentSeriesKey: `temp:${probe.seriesId}` }))
   );
   const tempOverlayOpts = { targetBands: tempTargetBand };
-  const tempOptions = applyAxisBounds(sensorChartOptions(ctx, colors, `Temperature ${tempUnit}`, false, tempOverlayOpts), sensorTempDatasets, 'y', { minPad: temperatureUnit(ctx, token) === 'f' ? 5 : 2, padRatio: 0.35 }, targetBandValues(tempTargetBand, 'y'));
+  const tempOptions = applyAxisBounds(sensorChartOptions(ctx, colors, `Temperature ${tempUnit}`, true, tempOverlayOpts), sensorTempDatasets, 'y', { allowNegative: true, minPad: temperatureUnit(ctx, token) === 'f' ? 5 : 2, padRatio: 0.35 }, targetBandValues(tempTargetBand, 'y'));
   tempOptions.plugins.tooltip = tooltipOptions;
   const config = { type: 'line', data: { labels, datasets: sensorTempDatasets }, options: tempOptions, plugins };
   if (runner) return runner.construct(c, config);
@@ -180,7 +184,7 @@ function buildSensorDeltaChart(ctx, { runner, Chart, canvas, labels, buckets, se
     { label: `Temp delta vs room ${tempUnit}`, seriesKey: 'ambient:temp_delta', data: buckets.map(bucket => convertDeltaC(ctx, bucket.ambient_temp_delta_c, token)), borderColor: colors.ambientDelta, backgroundColor: colors.ambientDeltaFill, fill: true, tension: 0.2, borderWidth: 2, yAxisID: 'y', spanGaps: false },
     { label: 'Humidity delta vs room %RH', seriesKey: 'ambient:humidity_delta', data: buckets.map(bucket => bucket.ambient_humidity_delta_pct), borderColor: colors.humidity, backgroundColor: colors.humidityFill, tension: 0.2, borderWidth: 2, yAxisID: 'y1', spanGaps: false }
   ];
-  sensorDeltaDatasets.push(
+  if (sensorComparison?.metadata?.ambient_available !== false) sensorDeltaDatasets.push(
     ...comparisonSeriesForBuckets(buckets, sensorComparison, `Temp delta vs room ${tempUnit}`, bucket => convertDeltaC(ctx, bucket.ambient_temp_delta_c, token), colors.comparison, { yAxisID: 'y', parentSeriesKey: 'ambient:temp_delta' }),
     ...comparisonSeriesForBuckets(buckets, sensorComparison, 'Humidity delta vs room %RH', bucket => bucket.ambient_humidity_delta_pct, colors.comparison, { yAxisID: 'y1', parentSeriesKey: 'ambient:humidity_delta' })
   );
@@ -216,6 +220,33 @@ function constructSensorDrafts(ctx, { runner, Chart, labels, buckets, probeSerie
   return drafts;
 }
 
+function targetSummary(ctx, buckets, targets, baseline) {
+  const options = { activeTrendRange: ctx.state.activeTrendRange, hardwareCardsEnabled: hardwareCardsActiveForTrends(ctx) };
+  const temps = buckets.filter(bucket => Number.isFinite(bucket.temp_c));
+  const humidities = buckets.filter(bucket => Number.isFinite(bucket.humidity_pct));
+  const describe = (name, count, summary) => summary.pct === null
+    ? summary.note
+    : `${summary.pct}% of ${count} ${name} bucket${count === 1 ? '' : 's'} in range`;
+  if (!targets.tempDay && !targets.tempNight && !targets.humidityDay && !targets.humidityNight) {
+    return targets.tempBasking ? 'No enclosure target set' : 'No target set';
+  }
+  return [
+    describe('temperature', temps.length, sensorTrendInsights.tempTargetSummary(temps, targets, baseline, options)),
+    describe('humidity', humidities.length, sensorTrendInsights.humidityTargetSummary(humidities, targets, baseline, options))
+  ].join(' · ');
+}
+
+function trackSummary(ctx, eventPayload, timingRows, token) {
+  if (eventPayload?.unavailable) return 'Environmental timing unavailable';
+  if (!timingRows.length) return eventPayload?.warnings?.length ? 'Review timing in Settings.' : 'No scheduled events in this period.';
+  if (ctx.state.activeTrendRange !== '1d') return 'Schedule summary below. Use 24h for event tracks.';
+  const overlays = token?.overlayPrefs ?? trendOverlayPrefs(ctx);
+  if (!overlays.schedules) return 'Event tracks off · see schedule below';
+  const tracks = ['Temperature', 'Humidity'].filter(name =>
+    doc(ctx)?.querySelector(`[data-chart-key="sensor${name === 'Temperature' ? 'Temp' : name}"] .chart-event-timeline`));
+  return tracks.length ? `Event tracks below ${tracks.join(' and ')}` : 'No tracks to show · see schedule below';
+}
+
 function renderSensorInsights(ctx, data, targets, scheduleEvents, baseline = {}, options = {}) {
   const el = doc(ctx)?.getElementById('sensor-insights-grid');
   if (!el) return;
@@ -231,16 +262,6 @@ function renderSensorInsights(ctx, data, targets, scheduleEvents, baseline = {},
     probeSeries = []
   } = options;
   const metadata = data?.metadata || {};
-  const hardwareCardsEnabled = hardwareCardsActiveForTrends(ctx);
-  const tempTarget = sensorTrendInsights.tempTargetSummary(buckets, targets, baseline, {
-    activeTrendRange: ctx.state.activeTrendRange,
-    convertTempC: value => convertTempC(ctx, value, token),
-    hardwareCardsEnabled
-  });
-  const humidityTarget = sensorTrendInsights.humidityTargetSummary(buckets, targets, baseline, {
-    activeTrendRange: ctx.state.activeTrendRange,
-    hardwareCardsEnabled
-  });
   const tempUnitLabel = temperatureUnitLabel(ctx, token);
   const baskingText = targets.tempBasking
     ? ` · basking ${formatTargetInputValue(ctx, convertTempC(ctx, targets.tempBasking.min, token))}-${formatTargetInputValue(ctx, convertTempC(ctx, targets.tempBasking.max, token))} ${tempUnitLabel}`
@@ -249,13 +270,13 @@ function renderSensorInsights(ctx, data, targets, scheduleEvents, baseline = {},
   const spreads = buckets.map(b => b.humidity_spread_pct).filter(v => Number.isFinite(v));
   let gradientHealthBody;
   if (!grads.length && !spreads.length) {
-    gradientHealthBody = probeSeries.length <= 1 ? 'Gradient unavailable — single probe configured' : 'No gradient telemetry in range';
+    gradientHealthBody = probeSeries.length <= 1 ? 'Gradient unavailable — multiple probes required' : 'No gradient telemetry in range';
   } else if (grads.length && spreads.length) {
-    gradientHealthBody = `Max temp gradient ${Math.round(Math.max(...grads))} ${tempUnitLabel} · max humidity spread ${Math.round(Math.max(...spreads))}% RH`;
+    gradientHealthBody = `Max temp gradient ${displayValue(Math.max(...grads))} ${tempUnitLabel} · max humidity spread ${displayValue(Math.max(...spreads))}% RH`;
   } else if (grads.length) {
-    gradientHealthBody = `Max temp gradient ${Math.round(Math.max(...grads))} ${tempUnitLabel} · humidity spread unavailable`;
+    gradientHealthBody = `Max temp gradient ${displayValue(Math.max(...grads))} ${tempUnitLabel} · humidity spread unavailable`;
   } else {
-    gradientHealthBody = `Temp gradient unavailable · max humidity spread ${Math.round(Math.max(...spreads))}% RH`;
+    gradientHealthBody = `Temp gradient unavailable · max humidity spread ${displayValue(Math.max(...spreads))}% RH`;
   }
   let latestWithDelta = null;
   for (let i = buckets.length - 1; i >= 0; i--) {
@@ -267,21 +288,21 @@ function renderSensorInsights(ctx, data, targets, scheduleEvents, baseline = {},
   }
   let latestRoomBody;
   if (metadata.ambient_available === false) {
-    latestRoomBody = 'Room reference delta unavailable — no ambient reference configured';
+    latestRoomBody = 'Room reference unavailable for this period.';
   } else if (!latestWithDelta) {
     latestRoomBody = 'Room reference delta unavailable — no paired room telemetry in range';
   } else {
     const tDelta = Number.isFinite(latestWithDelta.ambient_temp_delta_c)
-      ? `Enclosure ${Math.round(convertDeltaC(ctx, latestWithDelta.ambient_temp_delta_c, token))} ${tempUnitLabel} vs room`
+      ? `Enclosure ${displayValue(convertDeltaC(ctx, latestWithDelta.ambient_temp_delta_c, token))} ${tempUnitLabel} vs room`
       : 'Temp delta unavailable';
     const hDelta = Number.isFinite(latestWithDelta.ambient_humidity_delta_pct)
-      ? `${Math.round(latestWithDelta.ambient_humidity_delta_pct)}% RH`
+      ? `${displayValue(latestWithDelta.ambient_humidity_delta_pct)}% RH`
       : 'humidity delta unavailable';
     latestRoomBody = `${tDelta} · ${hDelta}`;
   }
   const targetRangeBody = !baselineAvailable
     ? 'Target range unavailable — baseline authority could not be verified'
-    : `${tempTarget.pct === null ? tempTarget.note : `${tempTarget.pct}% temp buckets in range`} · ${humidityTarget.pct === null ? humidityTarget.note : `${humidityTarget.pct}% humidity buckets in range`}${baskingText}`;
+    : targetSummary(ctx, buckets, targets, baseline) + baskingText;
   const timingRows = environmentEventSummaryRows(eventPayload, { resolveColor: (name, fallback) => cssChartColor(ctx, name, fallback) });
   const timingWarnings = Array.isArray(eventPayload?.warnings) ? eventPayload.warnings : [];
   const escapeHtml = dep(ctx, 'escapeHtml', String);
@@ -289,16 +310,13 @@ function renderSensorInsights(ctx, data, targets, scheduleEvents, baseline = {},
   const timingSummaryHtml = eventPayload?.unavailable === true
     ? `<div class="sensor-insight-card sensor-timing-summary-card">
         <strong>Environmental timing unavailable</strong>
-        <span>${escapeHtml(eventPayload.error || 'Environmental timing events could not be loaded for this window.')}</span>
+        <span>Schedules could not be loaded for this period.</span>
       </div>`
     : (timingRows.length
       ? `<div class="sensor-insight-card sensor-timing-summary-card">
-          <strong>Events in view</strong>
-          <span>${ctx.state.activeTrendRange === '1d'
-            ? 'Thin timelines below Temperature and Humidity show scheduled timing; the readable schedule is summarized below.'
-            : 'Daily schedules apply throughout this range; repeated timing details are summarized here instead of drawn over the data.'}</span>
+          <strong>Scheduled events</strong>
           <ul class="sensor-timing-summary-list">
-            ${timingRows.map(row => `<li><i style="--timing-color:${escapeAttr(row.color || 'rgba(255,255,255,0.35)')}"></i><b>${escapeHtml(row.time)}</b><span>${escapeHtml(row.label)}</span></li>`).join('')}
+            ${timingRows.map(row => `<li><i style="--timing-color:${escapeAttr(row.color || 'rgba(255,255,255,0.35)')}"></i><b>${escapeHtml(row.time.split('-').map(t => localClock(t, clockFormat())).join('–'))}</b><span>${escapeHtml(row.label)}</span></li>`).join('')}
           </ul>
           ${timingWarnings.length ? `<span>${timingWarnings.length} timing row${timingWarnings.length === 1 ? '' : 's'} need review in Settings.</span>` : ''}
         </div>`
@@ -308,17 +326,12 @@ function renderSensorInsights(ctx, data, targets, scheduleEvents, baseline = {},
             <span>Timing rows are saved, but none can be plotted. Review Settings for ${timingWarnings.length} invalid row${timingWarnings.length === 1 ? '' : 's'}.</span>
           </div>`
         : ''));
-  const activeOverlaysBody = eventPayload?.unavailable === true
-    ? 'Environmental timing unavailable'
-    : (timingRows.length
-      ? (ctx.state.activeTrendRange === '1d' ? `${scheduleEvents.length} timing event${scheduleEvents.length === 1 ? '' : 's'} shown below Temperature and Humidity · see summary` : `${timingRows.length} daily scheduled timing${timingRows.length === 1 ? '' : 's'} summarized below`)
-      : 'No environmental timing schedule configured');
   const cards = [
-    { title: 'Coverage', body: `${metadata.usable_rows ?? 0} usable rows · ${metadata.heater_rows_excluded ?? 0} heater rows excluded · ${metadata.fault_values_dropped ?? 0} fault values dropped` },
+    { title: 'Coverage', body: `${metadata.usable_rows ?? 'Unknown'} usable rows · ${metadata.heater_rows_excluded ?? 'Unknown'} heater rows excluded · ${metadata.fault_values_dropped ?? 'Unknown'} fault values dropped` },
     { title: 'Target range', body: targetRangeBody },
-    { title: 'Gradient health', body: gradientHealthBody },
+    { title: 'Gradient and spread', body: gradientHealthBody },
     { title: 'Latest room context', body: latestRoomBody },
-    { title: 'Active overlays', body: activeOverlaysBody }
+    { title: 'Environmental timing', body: trackSummary(ctx, eventPayload, timingRows, token) }
   ];
   el.innerHTML = cards.map(card => `
     <div class="sensor-insight-card">
@@ -328,7 +341,18 @@ function renderSensorInsights(ctx, data, targets, scheduleEvents, baseline = {},
   `).join('') + timingSummaryHtml;
 }
 
-function prepareSensorChartConfig(ctx, { token, buckets, baseline, baselineAvailable, overlayPrefs, tempUnit, window }) {
+function intervalTitle(bucket, timezone) {
+  // Calendar boundaries can have different UTC offsets within one interval.
+  const format = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const boundary = instant => {
+    const parts = Object.fromEntries(format.formatToParts(new Date(instant)).map(({ type, value }) => [type, value]));
+    return `${parts.year}-${parts.month}-${parts.day} ${localClock(`${parts.hour}:${parts.minute}`, clockFormat())}`;
+  };
+  return `${boundary(bucket.starts_at)}\nto ${boundary(bucket.ends_at)} (exclusive)\n${timezone}`;
+}
+
+function prepareSensorChartConfig(ctx, { token, buckets, sensorComparison, baseline, baselineAvailable, overlayPrefs, tempUnit, window }) {
   const targets = baselineAvailable ? environmentTargets.normalizeEnvironmentTargets(baseline) : environmentTargets.normalizeEnvironmentTargets({});
   const scheduleEvents = overlayPrefs.schedules ? buildScheduleOverlayEventsFromPayload(ctx.state.currentEnvironmentEvents, {
     activeTrendRange: ctx.state.activeTrendRange,
@@ -341,7 +365,18 @@ function prepareSensorChartConfig(ctx, { token, buckets, baseline, baselineAvail
   const fontOptions = trendFontOptions();
   const timezone = window?.timezone || '';
   const colors = chartPalette(ctx);
-  const tooltipOptions = trendTooltipOptions(colors, fontOptions, { buckets, timezone });
+  const tooltipOptions = trendTooltipOptions(colors, fontOptions, {
+    titleCallback: items => {
+      const index = items[0]?.dataIndex;
+      const bucket = buckets[index];
+      if (!['90d', '1y'].includes(window?.range) || !timezone || !bucket?.starts_at || !bucket.ends_at) {
+        return trendTooltipTitle(bucket, timezone);
+      }
+      const title = intervalTitle(bucket, timezone);
+      const prior = items.some(item => item.dataset?.comparison) && trendComparison.comparisonBucketForCurrentBucket(sensorComparison, bucket);
+      return prior?.starts_at && prior.ends_at ? `${title}\nComparison: ${intervalTitle(prior, timezone)}` : title;
+    }
+  });
   return { targets, scheduleEvents, tempTargetBand, humidityTargetBand, tooltipOptions, colors };
 }
 
@@ -349,6 +384,7 @@ export {
   temperatureUnitLabel,
   convertTempC,
   convertDeltaC,
+  displayValue,
   constructSensorDrafts,
   renderSensorInsights,
   prepareSensorChartConfig

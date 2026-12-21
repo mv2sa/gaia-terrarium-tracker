@@ -346,6 +346,15 @@ describe('Reports evidence rendering', () => {
       .toEqual([['Minimum', '60% RH'], ['Maximum', '80% RH']]);
   });
 
+  it('inherits legacy humidity for a missing period and keeps an explicitly cleared period empty', async () => {
+    const data = report();
+    data.sections[0].records = [{ humidity: { min_pct: 55, max_pct: 78 }, humidity_day: null }];
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
+    await generateReport(ctx, selected('orchard'));
+    expect(targetMetricFields('day', 'Relative humidity')).toEqual([['Minimum', 'Not configured'], ['Maximum', 'Not configured']]);
+    expect(targetMetricFields('night', 'Relative humidity')).toEqual([['Minimum', '55% RH'], ['Maximum', '78% RH']]);
+  });
+
   it('renders only configured basking temperature and explicit missing day/night target bounds without tables', async () => {
     const data = report();
     data.sections[0].records = [{ temperature_day: { min_c: 20.123, max_c: 28 }, humidity: { min_pct: 50, max_pct: 79.999 }, temperature_basking: { min_c: 30, max_c: null } }];

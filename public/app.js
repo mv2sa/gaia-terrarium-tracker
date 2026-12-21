@@ -147,6 +147,7 @@ import {
   loadTrends as loadTrendsFeature,
   cssChartColor as cssChartColorFeature
 } from './app/features/trends/index.js';
+import { leaveTrends as leaveTrendsFeature } from './app/features/trends/chart-state.js';
 import {
   init as initScheduleActivityFeature
 } from './app/features/trends/schedule-activity.js';
@@ -560,6 +561,10 @@ function loadTrends() {
   return loadTrendsFeature(appContext);
 }
 
+function leaveTrends() {
+  leaveTrendsFeature(appContext);
+}
+
 function syncTrendChartsLayout() {
   import('./app/features/trends/chart-lifecycle.js')
     .then(module => module.syncTrendChartsLayout(appContext))
@@ -722,6 +727,7 @@ Object.assign(appContext.actions, {
     invalidateResidentNotes,
     invalidateLightboxMedia,
     loadTrends,
+    leaveTrends,
     syncTrendChartsLayout,
     startDemoModeFromOnboarding,
     exitDemoMode,

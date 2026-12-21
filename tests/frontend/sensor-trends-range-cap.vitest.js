@@ -94,9 +94,11 @@ describe('trends 1y sensor cap on the shared 2y range control through canonical 
     const sensorTrendsCall = fetchMock.mock.calls.find(call => String(call[0]).includes('/api/sensor-trends'));
     expect(sensorTrendsCall).toBeUndefined();
     expect(document.getElementById('sensor-trends-grid').hidden).toBe(false);
-    const stateHtml = document.getElementById('sensor-trends-grid').innerHTML;
-    expect(stateHtml).toContain('limited to 1 year');
-    expect(stateHtml).toContain('Choose 1y or a shorter range');
+    const state = document.getElementById('sensor-trends-state');
+    expect(state.textContent).toContain('limited to 1 year');
+    expect(state.textContent).toContain('Choose 1y or a shorter range');
+    expect(document.querySelector('#sensor-trends-grid [data-chart-state-layer]').textContent).toBe('Temperature unavailable');
+    expect(document.querySelector('#sensor-trends-grid canvas').getAttribute('aria-hidden')).toBe('true');
   });
 
   it('does not gate 1y and issues the sensor-trends request with as_of through authority sequencing', async () => {

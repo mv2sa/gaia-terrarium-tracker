@@ -93,6 +93,16 @@ describe('fleet overview', () => {
     expect(document.getElementById('overview-status').getAttribute('role')).toBe('status');
   });
 
+  it.each([['day', 'Night'], ['night', 'Day']])('keeps a cleared %s humidity band empty in older Overview responses', async (cleared, inherited) => {
+    const ctx = evidenceFixture();
+    const item = enclosure();
+    item.targets.values = { humidity: { min_pct: 0, max_pct: 75 }, [`humidity_${cleared}`]: null };
+    ctx.deps.fetch.mockResolvedValue(response(page([item])));
+    await loadOverview(ctx);
+    const rows = document.querySelectorAll('.overview-targets dl > div');
+    expect([...rows].map(row => row.textContent)).toEqual([`${inherited} humidity0% – 75%`]);
+  });
+
   it('expands three named probes and saved unit-specific targets without inventing missing endpoints', async () => {
     const ctx = evidenceFixture();
     const item = enclosure();

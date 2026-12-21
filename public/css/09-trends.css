@@ -179,6 +179,7 @@
 
 .sensor-trends-card {
   margin-top: var(--space-4);
+  overflow-wrap: anywhere;
 }
 
 .sensor-trends-header {
@@ -218,6 +219,17 @@
   padding: var(--space-2-5) var(--space-3);
 }
 
+.sensor-trends-note .btn {
+  display: flex;
+  margin-top: var(--space-2);
+  max-width: 100%;
+  white-space: normal;
+}
+
+.sensor-trends-card[aria-busy="true"] .chart-series-controls {
+  display: none;
+}
+
 .sensor-trends-grid {
   display: grid;
   /* Each telemetry chart keeps the full reading width, including on wide screens. */
@@ -234,6 +246,8 @@
 .chart-series-controls summary {
   cursor: pointer;
   font-weight: 600;
+  min-height: var(--chart-legend-min-height);
+  padding-block: var(--space-3);
 }
 
 .chart-series-options {
@@ -247,6 +261,16 @@
   display: inline-flex;
   gap: var(--space-1-5);
   align-items: center;
+  min-height: var(--chart-legend-min-height);
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.chart-series-options .btn {
+  min-height: var(--chart-legend-min-height);
+  white-space: normal;
+  max-width: 100%;
 }
 
 /* Comparison-series toggles pick up the same --chart-comparison token as their dashed chart
@@ -350,6 +374,7 @@
 
 .sensor-timing-summary-list li {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: baseline;
 }
@@ -433,6 +458,8 @@
   background: var(--bg-gradient);
   color: var(--text-secondary);
   text-align: center;
+  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .chart-plot-state-body {

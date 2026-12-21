@@ -257,6 +257,14 @@ function exportWindowError(query, deps) {
   return null;
 }
 
+function compileWindow(deps, tPaths, query) {
+  const { sensorsService, referenceZoneId, isReferenceZone, resolveReferenceContext } = deps;
+  if (typeof sensorsService?.compileSensorTrendWindow !== 'function') throw new Error('Trend window authority is unavailable.');
+  return sensorsService.compileSensorTrendWindow({
+    query, tPaths, referenceZoneId, isReferenceZone, referenceContext: resolveReferenceContext?.(tPaths)
+  });
+}
+
 async function exportSensorTrends(req, res, deps) {
   res.set('Cache-Control', 'private, no-store');
   const invalid = exportScopeError(req, deps) || exportWindowError(req.query, deps);
@@ -272,10 +280,7 @@ async function exportSensorTrends(req, res, deps) {
     return res.status(503).json({ code: 'SENSOR_CONFIG_UNAVAILABLE', error: 'Enclosure configuration is unavailable.' });
   }
   try {
-    const payload = await deps.sensorsService.compileSensorTrendWindow({
-      query: { format: 'v2', range: deps.normalizeRange(range), date, as_of },
-      tPaths: req.tPaths, referenceZoneId: deps.referenceZoneId, isReferenceZone: deps.isReferenceZone
-    });
+    const payload = await compileWindow(deps, req.tPaths, { format: 'v2', range: deps.normalizeRange(range), date, as_of });
     if (payload.metadata.available === false) {
       return res.status(409).json({ code: 'SENSOR_TRENDS_UNAVAILABLE', error: 'Sensor telemetry is unavailable.' });
     }
@@ -296,7 +301,6 @@ async function exportSensorTrends(req, res, deps) {
 }
 
 function createSensorTrendsRouter(deps) {
-  const service = deps.sensorsService;
   const router = (deps.createRouter || express.Router)();
 
   router.get('/api/sensor-trends/export', (req, res) => exportSensorTrends(req, res, deps));
@@ -304,13 +308,7 @@ function createSensorTrendsRouter(deps) {
   router.get('/api/sensor-trends', async (req, res) => {
     try {
       if (req.query.format === 'v2') {
-        if (!service || typeof service.compileSensorTrendWindow !== 'function') throw new Error('Trend window authority is unavailable.');
-        return res.json(await service.compileSensorTrendWindow({
-          query: req.query,
-          tPaths: req.tPaths,
-          referenceZoneId: deps.referenceZoneId,
-          isReferenceZone: deps.isReferenceZone
-        }));
+        return res.json(await compileWindow(deps, req.tPaths, req.query));
       }
       return await handleLegacySensorTrends(req, res, deps);
     } catch (err) {

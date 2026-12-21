@@ -3,7 +3,6 @@ import { createInitialAppState } from '../../public/app/app-state.js';
 import {
   captureTrendRequestToken,
   clearChartSlots,
-  createChartReadinessPlugin,
   enterTrendsLoading,
   getChartCard,
   isTokenCurrent,
@@ -17,6 +16,7 @@ import {
   setDomainError,
   setDomainUnavailable
 } from '../../public/app/features/trends/chart-state.js';
+import { createChartReadinessPlugin } from '../../public/app/features/trends/chart-construction.js';
 const SENSOR_CARDS = [
   ['sensorTemp', 'chart-sensor-temp'],
   ['sensorHumidity', 'chart-sensor-humidity'],
@@ -232,7 +232,7 @@ describe('trends chart-state coverage', () => {
       const token = captureTrendRequestToken(ctx);
 
       setDomainError(ctx, token, 'sensor', { action: 'reload' });
-      const reloadBtn = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="reload-app"]');
+      const reloadBtn = document.querySelector('#sensor-trends-state button[data-action="reload-app"]');
       expect(reloadBtn).toBeTruthy();
 
       reloadBtn.click();
@@ -244,7 +244,7 @@ describe('trends chart-state coverage', () => {
       const token = captureTrendRequestToken(ctx);
 
       setDomainError(ctx, token, 'sensor', { action: 'reload' });
-      const reloadBtn = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="reload-app"]');
+      const reloadBtn = document.querySelector('#sensor-trends-state button[data-action="reload-app"]');
       expect(() => reloadBtn.click()).not.toThrow();
     });
 
@@ -254,7 +254,7 @@ describe('trends chart-state coverage', () => {
       const token1 = captureTrendRequestToken(ctx1);
 
       setDomainError(ctx1, token1, 'sensor', { action: 'retry' });
-      const retryBtn1 = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+      const retryBtn1 = document.querySelector('#sensor-trends-state button[data-action="retry-trends"]');
       retryBtn1.click();
       expect(actionsLoadTrends).toHaveBeenCalledTimes(1);
 
@@ -263,7 +263,7 @@ describe('trends chart-state coverage', () => {
       const token2 = captureTrendRequestToken(ctx2);
 
       setDomainError(ctx2, token2, 'sensor', { action: 'retry' });
-      const retryBtn2 = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+      const retryBtn2 = document.querySelector('#sensor-trends-state button[data-action="retry-trends"]');
       retryBtn2.click();
       expect(depsLoadTrends).toHaveBeenCalledTimes(1);
     });
@@ -408,12 +408,32 @@ describe('trends chart-state coverage', () => {
       expect(document.activeElement).toBe(document.getElementById('trend-comparison-select'));
     });
 
+    it.each(['summary', 'button', 'input', 'missing'])('restores the %s Series control only after the latest refresh settles', kind => {
+      const ctx = createCtx();
+      const slot = getChartCard(document, 'sensorTemp').querySelector('[data-chart-slot="series-controls"]');
+      const markup = '<details class="chart-series-controls" open><summary>Series</summary><input data-series-key="probe"><button>Hide all</button></details>';
+      slot.innerHTML = markup;
+      const previous = slot.querySelector(kind === 'missing' ? 'input' : kind);
+      previous.focus();
+      const first = captureTrendRequestToken(ctx);
+      enterTrendsLoading(ctx, first);
+      previous.blur();
+      const latest = captureTrendRequestToken(ctx);
+      enterTrendsLoading(ctx, latest);
+      slot.innerHTML = kind === 'missing' ? markup.replace('probe', 'other') : markup;
+      revealDomainPopulated(ctx, first, 'sensor', { populatedKeys: ['sensorTemp'] });
+      expect(document.activeElement).toBe(document.body);
+      revealDomainPopulated(ctx, latest, 'sensor', { populatedKeys: ['sensorTemp'] });
+      expect(document.activeElement).toBe(slot.querySelector(kind === 'missing' ? 'summary' : kind));
+      expect(ctx.state._trendFocusRestore).toBeNull();
+    });
+
     it('clears pending focus restore if activeElement is already another valid element', () => {
       const ctx = createCtx();
       const token = captureTrendRequestToken(ctx);
 
       setDomainError(ctx, token, 'sensor', { action: 'retry' });
-      const retryBtn = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+      const retryBtn = document.querySelector('#sensor-trends-state button[data-action="retry-trends"]');
       retryBtn.focus();
 
       const nextToken = captureTrendRequestToken(ctx);

@@ -6,6 +6,13 @@ periods, targets, schedules and resident data are outside the download. Measurem
 the instruments, not animal welfare. The server reads history again at download time: a late
 reading can appear, but the window does not move.
 
+**Compatibility:** Sensor API v2 and download v1 retain their version numbers. A longer window can
+contain intervals with no readings, and means can have more than two decimal places. Count samples
+using `samples` on enclosure rows. Use `is_gap` for a missing CSV measurement pair and JSON `null`
+for individual missing values. Round only for display. CSV now has 43 columns. The first 39 keep
+their positions, followed by four Room Reference fields. Readers that require exactly 39 columns
+should accept the extra fields or look up columns by header.
+
 ## Request
 
 `GET /api/sensor-trends/export` requires one of each query parameter:
@@ -51,9 +58,13 @@ probe descriptors, samples, nulls, source and exclusion metadata even for an emp
 7. `source_policy`, `ambient_available`, `cache_partial`, `cache_days`, `cache_expected_days`,
    `total_rows`, `usable_rows`, `heater_rows_excluded`, `fault_values_dropped` are repeated
    **window** context; do not sum them across rows.
+8. `ambient_source`, `ambient_cache_partial`, `ambient_cache_days`, `ambient_cache_expected_days`
+   give the Room Reference's source and coverage separately. Day counts apply only when using
+   restored reference history. An unavailable reference leaves room differences blank in CSV
+   and null in JSON, even if a damaged file contains some readable rows.
 
 CSV is UTF-8 with CRLF records. Text is quoted, embedded quotes doubled, and formula-like
 prefixes escaped with an apostrophe. Negative numbers and real zeroes remain numeric.
-Missing or excluded measurements and unavailable fields are blank. Empty hourly slots remain;
-sparse longer windows retain only the returned buckets. No readings are interpolated. A window
-with no buckets produces a header alone; use JSON for its metadata.
+Missing or excluded measurements and unavailable fields are blank. Empty hourly slots and missing
+calendar intervals in longer windows stay in the same order as the chart. No readings are
+interpolated. A window with no buckets produces a header alone; use JSON for its metadata.

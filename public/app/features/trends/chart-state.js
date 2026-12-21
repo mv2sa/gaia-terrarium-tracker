@@ -1,4 +1,4 @@
-import { trendOverlayPrefs, destroyTrendCharts } from './chart-controls.js';
+import { trendOverlayPrefs, destroyTrendCharts, seriesFocusTarget } from './chart-controls.js';
 
 const SENSOR_CHART_KEYS = ['sensorTemp', 'sensorHumidity', 'sensorGradient', 'sensorDelta'];
 
@@ -139,6 +139,9 @@ function setCardStateLayer(card, state, htmlContent) {
 
 function clearChartSlots(card) {
   if (!card) return;
+  const canvas = card.querySelector('canvas');
+  canvas?.removeAttribute('aria-label');
+  canvas?.removeAttribute('aria-describedby');
   const timelineSlot = card.querySelector('[data-chart-slot="timeline"]');
   if (timelineSlot) timelineSlot.innerHTML = '';
   const noteSlot = card.querySelector('[data-chart-slot="notes"]');
@@ -161,16 +164,27 @@ function clearTerminalChartSlots(card) {
   return focusWasInControls;
 }
 
+function stableTrendControl(doc) {
+  return doc?.querySelector('[data-trend-range][aria-pressed="true"]') ||
+    doc?.querySelector('.chart-range-chip[aria-pressed="true"]') || doc?.getElementById('trend-comparison-select');
+}
+
 function restoreStableTrendFocus(doc) {
-  return focusWithoutScroll(doc?.querySelector('.chart-range-chip[aria-pressed="true"]') || doc?.getElementById('trend-comparison-select'));
+  return focusWithoutScroll(stableTrendControl(doc));
 }
 
 function rememberTrendActionFocus(ctx, token, doc) {
   const active = doc?.activeElement;
-  if (!active?.matches?.('button[data-action="retry-trends"], button[data-action="reload-app"]')) return;
-  const chartKey = active.closest?.('.trend-chart-card')?.dataset?.chartKey;
-  if (!chartKey) return;
-  ctx.state._trendFocusRestore = { generation: token.generation, chartKey };
+  const series = active?.closest?.('.chart-series-controls');
+  if (series) {
+    ctx.state._trendFocusRestore = { generation: token.generation, chartKey: series.closest('[data-chart-key]')?.dataset.chartKey,
+      tagName: active.tagName, seriesKey: active.dataset.seriesKey };
+  } else if (active?.matches?.('button[data-action="retry-trends"], button[data-action="reload-app"]')) {
+    ctx.state._trendFocusRestore = { generation: token.generation };
+  } else if (active === doc.body && ctx.state._trendFocusRestore) {
+    // A second refresh can supersede the first while the controls are hidden.
+    ctx.state._trendFocusRestore.generation = token.generation;
+  } else ctx.state._trendFocusRestore = null;
 }
 
 function focusWithoutScroll(target) {
@@ -179,20 +193,20 @@ function focusWithoutScroll(target) {
   return true;
 }
 
-function restoreTrendActionFocus(ctx, token, chartKeys, { action = false } = {}) {
+function restoreTrendActionFocus(ctx, token, { action = false } = {}) {
   const pending = ctx.state._trendFocusRestore;
-  if (!pending || pending.generation !== token.generation || !chartKeys.includes(pending.chartKey)) return;
+  if (!pending || pending.generation !== token.generation) return;
   const doc = getDoc(ctx);
   const active = doc?.activeElement;
   if (active && active !== doc.body && active !== doc.documentElement) {
     ctx.state._trendFocusRestore = null;
     return;
   }
-  const card = getChartCard(doc, pending.chartKey);
-  const target = action
-    ? card?.querySelector('button[data-action]')
-    : (doc?.querySelector('.chart-range-chip[aria-pressed="true"]') || doc?.getElementById('trend-comparison-select'));
-  if (focusWithoutScroll(target)) ctx.state._trendFocusRestore = null;
+  ctx.state._trendFocusRestore = null;
+  const target = pending.chartKey
+    ? seriesFocusTarget(getChartCard(doc, pending.chartKey)?.querySelector('.chart-series-controls'), pending.tagName, pending.seriesKey)
+    : action && doc?.querySelector('#sensor-trends-state button[data-action]');
+  focusWithoutScroll(target || stableTrendControl(doc));
 }
 
 function setExportState(ctx, snapshot, message = '') {
@@ -200,9 +214,9 @@ function setExportState(ctx, snapshot, message = '') {
   const button = doc?.getElementById('trend-download');
   const format = doc?.getElementById('trend-export-format');
   const status = doc?.getElementById('trend-export-status');
-  if (!button || !format || !status) return;
   ctx.state.trendExportSnapshot = snapshot;
   ctx.state.trendExportPending = null;
+  if (!button || !format || !status) return;
   button.disabled = format.disabled = !snapshot;
   button.removeAttribute('aria-busy');
   button.removeAttribute('aria-disabled');
@@ -263,6 +277,39 @@ function publishTrendExport(ctx, token, populatedKeys) {
   setExportState(ctx, token);
 }
 
+function retireResult(ctx, meta = '', { refreshing = false } = {}) {
+  ctx.state.currentTrendBuckets = [];
+  ctx.state.currentTrendWindow = null;
+  ctx.state.currentEnvironmentEvents = null;
+  if (!refreshing && ctx.state.trendCharts) destroyTrendCharts(ctx, SENSOR_CHART_KEYS);
+  const doc = getDoc(ctx);
+  const metadata = doc?.getElementById('sensor-trends-meta');
+  if (metadata) metadata.textContent = meta;
+  for (const id of ['sensor-trends-state', 'sensor-insights-grid']) {
+    const el = doc?.getElementById(id);
+    if (el) el.textContent = '';
+  }
+}
+
+function leaveTrends(ctx) {
+  ctx.state.trendsFetchGeneration = (ctx.state.trendsFetchGeneration || 0) + 1;
+  ctx.state.trendsAbortController?.abort();
+  ctx.state.trendsAbortController = null;
+  ctx.state._trendFocusRestore = null;
+  setExportState(ctx, null);
+  retireResult(ctx);
+  const doc = getDoc(ctx);
+  const status = getWorkspaceStatus(doc);
+  if (status) status.textContent = '';
+  getDomainElement(doc, 'sensor')?.setAttribute('aria-busy', 'false');
+  for (const key of SENSOR_CHART_KEYS) {
+    const card = getChartCard(doc, key);
+    clearTerminalChartSlots(card);
+    setCardStateLayer(card, 'unavailable', '');
+    card?.querySelector('canvas')?.setAttribute('aria-hidden', 'true');
+  }
+}
+
 function enterTrendsLoading(ctx, token) {
   setExportState(ctx, null);
   const doc = getDoc(ctx);
@@ -270,17 +317,13 @@ function enterTrendsLoading(ctx, token) {
   rememberTrendActionFocus(ctx, token, doc);
 
   const hasCommittedSensor = SENSOR_CHART_KEYS.some(k => Boolean(ctx.state.trendCharts?.[k]));
+  retireResult(ctx, '', { refreshing: true });
   const sensorState = hasCommittedSensor ? 'refreshing' : 'loading';
   const actionWord = (state) => state === 'loading' ? 'Loading' : 'Refreshing';
 
   const sensorDomain = getDomainElement(doc, 'sensor');
   if (sensorDomain) {
     sensorDomain.setAttribute('aria-busy', 'true');
-    const domainNotes = doc.getElementById('sensor-trends-state') || sensorDomain.querySelector('[data-domain-notes]');
-    if (domainNotes) domainNotes.innerHTML = '';
-    const domainSummary = doc.getElementById('sensor-insights-grid') || sensorDomain.querySelector('[data-domain-summary]');
-    if (domainSummary) domainSummary.innerHTML = '';
-
     for (const key of SENSOR_CHART_KEYS) {
       const card = getChartCard(doc, key);
       if (card) {
@@ -319,94 +362,64 @@ function wireActionButtons(card, ctx, actionType) {
   }
 }
 
-function setDomainError(ctx, token, domain, { title = 'Chart unavailable', detail = 'Failed to load data.', action = 'retry' } = {}) {
-  if (!isTokenCurrent(ctx, token)) return;
-  setExportState(ctx, null, 'Download unavailable.');
+function showRecovery(ctx, title, detail, action) {
+  const state = getDoc(ctx)?.getElementById('sensor-trends-state');
+  if (!state) return;
+  const reload = action === 'reload';
+  const notice = state.ownerDocument.createElement('div');
+  notice.className = 'chart-state-card sensor-trends-note';
+  notice.innerHTML = `
+    <strong>${escapeHtml(title)}</strong> ${escapeHtml(detail)}
+    <button type="button" class="btn secondary small" data-action="${reload ? 'reload-app' : 'retry-trends'}">↻ ${reload ? 'Reload app' : 'Retry'}</button>`;
+  state.appendChild(notice);
+  wireActionButtons(notice, ctx, action);
+}
+
+function settleUnplottable(ctx, token, domain, outcome, title, detail, action) {
   const doc = getDoc(ctx);
   if (!doc) return;
-
-  const domainEl = getDomainElement(doc, domain);
-  if (domainEl) domainEl.setAttribute('aria-busy', 'false');
-
-  const keys = SENSOR_CHART_KEYS;
-  const btnLabel = action === 'reload' ? '↻ Reload app' : '↻ Retry';
-  const actionAttr = action === 'reload' ? 'reload-app' : 'retry-trends';
-  let restoreStableFocus = false;
-
-  for (const key of keys) {
-    const card = getChartCard(doc, key);
-    if (card) {
-      const bodyHtml = `<div class="chart-plot-state-body"><strong class="chart-plot-state-title">${escapeHtml(title)}</strong><span class="chart-plot-state-detail">${escapeHtml(detail)}</span><button type="button" class="btn secondary small" data-action="${actionAttr}">${btnLabel}</button></div>`;
-      setCardStateLayer(card, 'error', bodyHtml);
-      const canvas = card.querySelector('canvas');
-      if (canvas) canvas.setAttribute('aria-hidden', 'true');
-      wireActionButtons(card, ctx, action);
-      restoreStableFocus = clearTerminalChartSlots(card) || restoreStableFocus;
-    }
+  getDomainElement(doc, domain)?.setAttribute('aria-busy', 'false');
+  if (outcome === 'error') showRecovery(ctx, title, detail, action);
+  if (outcome === 'unavailable') {
+    const state = doc.getElementById('sensor-trends-state');
+    if (state) state.innerHTML = `<div class="chart-state-card sensor-trends-note"><strong>${escapeHtml(title)}</strong> ${escapeHtml(detail)}</div>`;
   }
-
-  restoreTrendActionFocus(ctx, token, keys, { action: true });
+  let restoreStableFocus = false;
+  for (const key of SENSOR_CHART_KEYS) {
+    const card = getChartCard(doc, key);
+    if (!card) continue;
+    const body = outcome === 'empty'
+      ? `<div class="chart-plot-state-body"><strong class="chart-plot-state-title">${escapeHtml(title)}</strong><span class="chart-plot-state-detail">${escapeHtml(detail)}</span></div>`
+      : `<strong class="chart-plot-state-title">${escapeHtml(CHART_TITLES[key])} unavailable</strong>`;
+    setCardStateLayer(card, outcome, body);
+    card.querySelector('canvas')?.setAttribute('aria-hidden', 'true');
+    restoreStableFocus = clearTerminalChartSlots(card) || restoreStableFocus;
+  }
+  restoreTrendActionFocus(ctx, token, { action: outcome === 'error' });
   if (restoreStableFocus) restoreStableTrendFocus(doc);
-
-  const announcement = `Sensor telemetry error: ${detail}`;
+  const announcement = outcome === 'empty' ? 'Sensor telemetry empty: no sensor data in range.'
+    : outcome === 'error' ? `${title} ${detail}` : title;
   announceWorkspaceStatus(doc, announcement);
+}
+
+function setDomainError(ctx, token, domain, { title = 'Chart unavailable', detail = 'Failed to load data.', action = 'retry' } = {}) {
+  if (!isTokenCurrent(ctx, token)) return;
+  retireResult(ctx, 'Unavailable');
+  setExportState(ctx, null, 'Download unavailable.');
+  settleUnplottable(ctx, token, domain, 'error', title, detail, action);
 }
 
 function setDomainEmpty(ctx, token, domain, { title = 'No data in this range', detail = 'Choose a wider range or select another date.' } = {}) {
   if (!isTokenCurrent(ctx, token)) return;
   setExportState(ctx, null, 'No readings to download.');
-  const doc = getDoc(ctx);
-  if (!doc) return;
-
-  const domainEl = getDomainElement(doc, domain);
-  if (domainEl) domainEl.setAttribute('aria-busy', 'false');
-
-  const keys = SENSOR_CHART_KEYS;
-  let restoreStableFocus = false;
-  for (const key of keys) {
-    const card = getChartCard(doc, key);
-    if (card) {
-      const bodyHtml = `<div class="chart-plot-state-body"><strong class="chart-plot-state-title">${escapeHtml(title)}</strong><span class="chart-plot-state-detail">${escapeHtml(detail)}</span></div>`;
-      setCardStateLayer(card, 'empty', bodyHtml);
-      const canvas = card.querySelector('canvas');
-      if (canvas) canvas.setAttribute('aria-hidden', 'true');
-      restoreStableFocus = clearTerminalChartSlots(card) || restoreStableFocus;
-    }
-  }
-
-  restoreTrendActionFocus(ctx, token, keys);
-  if (restoreStableFocus) restoreStableTrendFocus(doc);
-
-  const announcement = 'Sensor telemetry empty: no sensor data in range.';
-  announceWorkspaceStatus(doc, announcement);
+  settleUnplottable(ctx, token, domain, 'empty', title, detail);
 }
 
 function setDomainUnavailable(ctx, token, domain, { title = 'Telemetry unavailable', detail = '' } = {}) {
   if (!isTokenCurrent(ctx, token)) return;
+  retireResult(ctx);
   setExportState(ctx, null, token.range === '2y' ? 'Choose 1y or less to download.' : 'Download unavailable.');
-  const doc = getDoc(ctx);
-  if (!doc) return;
-
-  const domainEl = getDomainElement(doc, domain);
-  if (domainEl) domainEl.setAttribute('aria-busy', 'false');
-
-  const keys = SENSOR_CHART_KEYS;
-  let restoreStableFocus = false;
-  for (const key of keys) {
-    const card = getChartCard(doc, key);
-    if (card) {
-      const bodyHtml = `<div class="chart-plot-state-body"><strong class="chart-plot-state-title">${escapeHtml(title)}</strong><span class="chart-plot-state-detail">${escapeHtml(detail)}</span></div>`;
-      setCardStateLayer(card, 'unavailable', bodyHtml);
-      const canvas = card.querySelector('canvas');
-      if (canvas) canvas.setAttribute('aria-hidden', 'true');
-      restoreStableFocus = clearTerminalChartSlots(card) || restoreStableFocus;
-    }
-  }
-
-  restoreTrendActionFocus(ctx, token, keys);
-  if (restoreStableFocus) restoreStableTrendFocus(doc);
-
-  announceWorkspaceStatus(doc, title);
+  settleUnplottable(ctx, token, domain, 'unavailable', title, detail);
 }
 
 function setCardEmpty(docOrCard, chartKeyOrOptions, maybeOptions) {
@@ -459,89 +472,13 @@ function setCardNotes(card, notes = [], type = 'partial') {
   }).join('');
 }
 
-function createSafeChartRunner(Chart) {
-  const attemptedCanvases = new Set();
-  const createdCharts = [];
-
-  function destroyRegisteredInstance(canvas) {
-    if (!canvas) return;
-    try {
-      if (typeof Chart?.getChart === 'function') {
-        const instance = Chart.getChart(canvas) || (canvas.id ? Chart.getChart(canvas.id) : null);
-        instance?.destroy?.();
-      }
-    } catch (_) {}
-  }
-
-  function cleanup() {
-    for (const chart of createdCharts) {
-      try { chart?.destroy?.(); } catch (_) {}
-    }
-    createdCharts.length = 0;
-    for (const canvas of attemptedCanvases) {
-      destroyRegisteredInstance(canvas);
-    }
-    attemptedCanvases.clear();
-  }
-
-  function construct(canvas, config) {
-    if (!canvas) {
-      cleanup();
-      throw new Error('Canvas element is unavailable.');
-    }
-    let renderCtx = null;
-    try {
-      renderCtx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-    } catch (err) {
-      cleanup();
-      throw new Error(`Failed to acquire 2D rendering context: ${err.message}`);
-    }
-    if (!renderCtx) {
-      cleanup();
-      throw new Error('Failed to acquire 2D rendering context.');
-    }
-
-    attemptedCanvases.add(canvas);
-
-    let chart = null;
-    try {
-      chart = new Chart(renderCtx, config);
-    } catch (err) {
-      cleanup();
-      throw err;
-    }
-
-    const hasCanvas = chart && (chart.canvas === canvas || chart.canvas != null);
-    const hasCtx = chart && (chart.ctx != null || (chart.canvas?.getContext?.('2d') != null));
-    const hasDestroy = chart && typeof chart.destroy === 'function';
-
-    if (!chart || !hasCanvas || !hasCtx || !hasDestroy) {
-      cleanup();
-      throw new Error('Constructed chart did not return a usable canvas and rendering context.');
-    }
-
-    createdCharts.push(chart);
-    return chart;
-  }
-
-  return {
-    construct,
-    cleanup,
-    get charts() {
-      return createdCharts;
-    }
-  };
-}
-
-function showModuleLoadError(ctx, token, err) {
+function showModuleLoadError(ctx, token) {
   if (!isTokenCurrent(ctx, token)) return;
   setDomainError(ctx, token, 'sensor', {
     title: 'Sensor telemetry unavailable',
-    detail: err?.message || 'Module failed to load.',
+    detail: 'Chart module failed to load. Please reload the app.',
     action: 'reload'
   });
-  const doc = getDoc(ctx);
-  announceWorkspaceStatus(doc, 'Application error loading trends modules. Please reload the app.');
 }
 
 function settleTrendsTimeout(ctx, token) {
@@ -549,12 +486,6 @@ function settleTrendsTimeout(ctx, token) {
   const doc = getDoc(ctx);
   const grid = doc?.getElementById('sensor-trends-grid');
   if (grid) grid.hidden = false;
-  const meta = doc?.getElementById('sensor-trends-meta');
-  if (meta) meta.textContent = 'Unavailable';
-
-  if (ctx?.state?.trendCharts) {
-    destroyTrendCharts(ctx, SENSOR_CHART_KEYS);
-  }
 
   const detail = ctx?.deps?.trendsTimeoutMessage || 'The request timed out. Please retry.';
   setDomainError(ctx, token, 'sensor', {
@@ -566,31 +497,6 @@ function settleTrendsTimeout(ctx, token) {
   try {
     token.abortController?.abort();
   } catch (_) {}
-}
-
-function isChartGeometryReady(chart) {
-  if (!chart) return false;
-  const w = chart.width;
-  const h = chart.height;
-  if (!(typeof w === 'number' && w > 0 && typeof h === 'number' && h > 0)) return false;
-  const area = chart.chartArea;
-  if (!area) return false;
-  const areaW = typeof area.width === 'number' ? area.width : (area.right - area.left);
-  const areaH = typeof area.height === 'number' ? area.height : (area.bottom - area.top);
-  return typeof areaW === 'number' && areaW > 0 && typeof areaH === 'number' && areaH > 0;
-}
-
-function createChartReadinessPlugin(chartKey, onChartReady) {
-  let reported = false;
-  return {
-    id: `trendReadiness_${chartKey}`,
-    afterRender(chart) {
-      if (reported) return;
-      if (!isChartGeometryReady(chart)) return;
-      reported = true;
-      onChartReady(chartKey, chart);
-    }
-  };
 }
 
 function registerTrendDraftBatch(ctx, token, domain, drafts) {
@@ -630,42 +536,20 @@ function revealDomainPopulated(ctx, token, domain, { populatedKeys = [], partial
   const domainEl = getDomainElement(doc, domain);
   if (domainEl) domainEl.setAttribute('aria-busy', 'false');
 
-  for (const key of populatedKeys) {
-    if (partialKeys.includes(key)) continue;
+  for (const key of new Set([...populatedKeys, ...partialKeys])) {
     const card = getChartCard(doc, key);
     if (card) {
-      setCardStateLayer(card, 'populated', '');
+      setCardStateLayer(card, partialKeys.includes(key) ? 'partial' : 'populated', '');
       const canvas = card.querySelector('canvas');
       if (canvas) canvas.setAttribute('aria-hidden', 'false');
     }
   }
 
-  for (const key of partialKeys) {
-    const card = getChartCard(doc, key);
-    if (card) {
-      setCardStateLayer(card, 'partial', '');
-      const canvas = card.querySelector('canvas');
-      if (canvas) canvas.setAttribute('aria-hidden', 'false');
-    }
+  for (const key of [...emptyKeys, ...unavailableKeys]) {
+    getChartCard(doc, key)?.querySelector('canvas')?.setAttribute('aria-hidden', 'true');
   }
 
-  for (const key of emptyKeys) {
-    const card = getChartCard(doc, key);
-    if (card) {
-      const canvas = card.querySelector('canvas');
-      if (canvas) canvas.setAttribute('aria-hidden', 'true');
-    }
-  }
-
-  for (const key of unavailableKeys) {
-    const card = getChartCard(doc, key);
-    if (card) {
-      const canvas = card.querySelector('canvas');
-      if (canvas) canvas.setAttribute('aria-hidden', 'true');
-    }
-  }
-
-  restoreTrendActionFocus(ctx, token, [...populatedKeys, ...partialKeys, ...emptyKeys, ...unavailableKeys]);
+  restoreTrendActionFocus(ctx, token);
 
   if (announcement) {
     announceWorkspaceStatus(doc, announcement);
@@ -673,6 +557,8 @@ function revealDomainPopulated(ctx, token, domain, { populatedKeys = [], partial
 }
 
 export {
+  leaveTrends,
+  showRecovery,
   bindTrendExport,
   getChartCard,
   captureTrendRequestToken,
@@ -686,10 +572,8 @@ export {
   setCardEmpty,
   setCardUnavailable,
   setCardNotes,
-  createSafeChartRunner,
   showModuleLoadError,
   settleTrendsTimeout,
-  createChartReadinessPlugin,
   registerTrendDraftBatch,
   releaseTrendDraftBatch,
   pendingTrendDraftCharts,

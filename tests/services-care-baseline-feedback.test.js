@@ -100,6 +100,8 @@ test('manual context default and sparse rendering branches remain available', ()
     cleanup_crew: { springtails: [], isopods: [], other: [] }, plants: { background: [], cork_mounted: [], ground: [] } };
   const md = service.generateBaselineMarkdown(data);
   for (const text of ['#Named enclosure#', 'Humidity target: 55–65% RH', '###extra-id###']) expect(md).toContain(text);
+  const cleared = { humidity_day: null, humidity_night: null, humidity: { min_pct: 55, max_pct: 65 } };
+  expect(service.generateBaselineMarkdown({ ...data, environment_targets: cleared })).not.toContain('Humidity target:');
   for (const [key, min, max] of [['humidity_day', 44, 55], ['humidity_night', 66, 77]]) {
     const sparse = service.generateBaselineMarkdown({ resident: { id: 'r', care_overrides: {} }, primary_resident_id: 'r', residents: [{ id: 'r', active: true }], enclosure: {}, environment_targets: { [key]: { min_pct: min, max_pct: max } } }, { species: 'Terrarium species' });
     expect(sparse).toContain(`Humidity target: ${min}–${max}% RH`); expect(sparse).toContain('Primary resident - Terrarium species');

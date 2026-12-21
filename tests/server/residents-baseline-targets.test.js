@@ -446,6 +446,29 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       expect(saved.resident.name).toBe('Safe');
     });
 
+    it.each(['legacy', 'canonical'].flatMap(format => ['day', 'night'].map(period => [format, period])))(
+      'a cleared %s %s humidity band stays empty across reads and sibling edits', async (format, period) => {
+        const key = `humidity_${period}`;
+        const other = period === 'day' ? 'humidity_night' : 'humidity_day';
+        const humidity = { min_pct: 65, max_pct: 90 };
+        const changed = { min_pct: 0, max_pct: 75 };
+        const initial = { resident: null, residents: [], primary_resident_id: null, environment_targets: { humidity, [key]: null } };
+        const data = format === 'legacy' ? initial : createOccupancyAuthority({ baseline: initial, installationTimezone: 'UTC' });
+        fs.writeFileSync(baselineFile, JSON.stringify(data));
+        const before = await request(app).get(url).expect(200);
+        const empty = format === 'legacy' ? { min_pct: null, max_pct: null } : null;
+        expect(before.body.environment_targets[key]).toEqual(empty);
+        const result = await save({ environment_targets: { [other]: changed } });
+        expect(result.status).toBe(200);
+        const fresh = await request(app).get(url).expect(200);
+        const stored = JSON.parse(fs.readFileSync(baselineFile)).environment_targets;
+        expect(stored).toEqual({ [key]: null, [other]: changed, humidity: changed });
+        for (const doc of [result.body.baseline, fresh.body]) {
+          expect(doc.environment_targets[key]).toEqual(empty);
+          expect(doc.environment_targets[other]).toEqual(changed);
+        }
+      });
+
     it.each(['legacy', 'canonical'])('keeps a partial %s humidity value when splitting a single band', async format => {
       const humidity = { min_pct: 61.875, source: 'original', detail: { keep: true } };
       const initial = { resident: null, residents: [], primary_resident_id: null, environment_targets: { humidity } };

@@ -117,6 +117,28 @@ test('short saved reports distinguish measured rapid candidates from unexpected 
   expect(history).toHaveBeenCalledTimes(1);
 });
 
+test.each([['day', 'night'], ['night', 'day']])('saved drift keeps a cleared %s target separate from %s humidity', async (cleared, saved) => {
+  const band = { min_pct: 0, max_pct: 75 };
+  fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({
+    schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] },
+    environment_targets: { humidity: band, [`humidity_${saved}`]: band, [`humidity_${cleared}`]: null }
+  }));
+  const { service, history } = createService(root, {
+    reportLatestStore: createReportLatestStore({ fs, path, notesDir: root }), resolveRegisteredReportScope: () => SCOPE
+  });
+  history.mockResolvedValue({ source: 'test-authority', terrariumHistory: historyEnvelope() });
+  const { body } = await service.generateLatestReport(paths, { startDate: '2026-09-12', endDate: '2026-10-11' }, SCOPE.id);
+  expect(body.status).toBe('saved');
+  const probes = body.report.telemetry.details.rapid_changes.probes;
+  expect(probes).toHaveLength(2);
+  for (const probe of probes) {
+    const drift = probe.metrics.humidity_pct.drift;
+    expect(drift.find(row => row.phase === cleared).target).toBeNull();
+    expect(drift.find(row => row.phase === saved).target).toEqual({ min: 0, max: 75 });
+  }
+  expect((await service.getLatestReport(paths, SCOPE.id)).report).toEqual(body.report);
+});
+
 test('basking-only reports retain rapid changes and target-free drift', async () => {
   fs.writeFileSync(paths.baselineJsonFile, JSON.stringify({
     baskingProbes: [{ terrarium: SCOPE.id, label: 'warm' }],

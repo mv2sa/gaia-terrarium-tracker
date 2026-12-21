@@ -102,6 +102,15 @@ describe('buildEnvironmentTargetsMarkdown (Bug DD04 UI/Markdown partial parity)'
       expect(md).toContain('- Day temperature: Minimum Not configured; maximum 25 °C');
     });
 
+    test.each([['Day', 'Night'], ['Night', 'Day']])('omits a cleared %s humidity period despite a complete alias', (cleared, saved) => {
+      const range = { min_pct: 0, max_pct: 75 };
+      const data = { environment_targets: { humidity: range, [`humidity_${cleared.toLowerCase()}`]: null,
+        [`humidity_${saved.toLowerCase()}`]: range } };
+      const md = buildEnvironmentTargetsMarkdown(data, { structured: true });
+      expect(md).not.toContain(`${cleared} humidity:`);
+      expect(md).toContain(`${saved} humidity: 0–75% RH`);
+    });
+
     test('does not fall back to legacy humidity when modern partial humidity_night is present', () => {
       const data = {
         environment_targets: {

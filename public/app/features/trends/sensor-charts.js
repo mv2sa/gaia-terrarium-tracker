@@ -10,24 +10,26 @@ import { attachSeriesControls, destroyTrendCharts, trendOverlayPrefs } from './c
 import { timelineLayoutPlugin, setupTrendLifecycle } from './chart-lifecycle.js';
 import { renderEventTimelineForChart } from './event-timeline.js';
 import { telemetryOverlayPlugin } from './telemetry-overlays.js';
+import { bindChartTap } from './chart-style.js';
 import {
   getChartCard,
   isTokenCurrent,
   setCardStateLayer,
   setDomainError,
+  showRecovery,
   setCardEmpty,
   setCardUnavailable,
   setCardNotes,
-  createSafeChartRunner,
   revealDomainPopulated,
-  createChartReadinessPlugin,
   registerTrendDraftBatch,
   releaseTrendDraftBatch
 } from './chart-state.js';
+import { createSafeChartRunner, createChartReadinessPlugin } from './chart-construction.js';
 import {
   temperatureUnitLabel,
   convertTempC,
   convertDeltaC,
+  displayValue,
   constructSensorDrafts,
   renderSensorInsights,
   prepareSensorChartConfig
@@ -86,23 +88,24 @@ function sensorTempSummaryText(ctx, buckets = [], metadata = {}, token = null) {
     return 'No temperature telemetry in this range.';
   }
   const unit = temperatureUnitLabel(ctx, token);
-  const enclosureTemps = buckets.map(b => convertTempC(ctx, b?.temp_c, token)).filter(v => Number.isFinite(v));
+  const enclosureTemps = buckets.map(b => b?.temp_c).filter(Number.isFinite);
+  const display = c => displayValue(convertTempC(ctx, c, token));
   const sourceRowsText = metadata.usable_rows != null ? ` (${metadata.usable_rows} source row${metadata.usable_rows === 1 ? '' : 's'})` : '';
 
   if (enclosureTemps.length) {
-    const mean = Math.round(enclosureTemps.reduce((s, v) => s + v, 0) / enclosureTemps.length);
-    const min = Math.round(Math.min(...enclosureTemps));
-    const max = Math.round(Math.max(...enclosureTemps));
+    const mean = display(enclosureTemps.reduce((s, v) => s + v, 0) / enclosureTemps.length);
+    const min = display(Math.min(...enclosureTemps));
+    const max = display(Math.max(...enclosureTemps));
     return `Temperature summary: mean ${mean} ${unit} (min ${min}, max ${max}) across ${enclosureTemps.length} aggregate bucket${enclosureTemps.length === 1 ? '' : 's'}${sourceRowsText}.`;
   }
 
-  const probeValues = buckets.flatMap(b => Object.values(b?.probes || {}).map(p => convertTempC(ctx, p?.temp_c, token)).filter(v => Number.isFinite(v)));
+  const probeValues = buckets.flatMap(b => Object.values(b?.probes || {}).map(p => p?.temp_c).filter(Number.isFinite));
   const activeProbes = new Set(buckets.flatMap(b => Object.keys(b?.probes || {}).filter(k => Number.isFinite(b.probes[k]?.temp_c))));
   if (!probeValues.length) return 'No temperature telemetry in this range.';
 
-  const mean = Math.round(probeValues.reduce((s, v) => s + v, 0) / probeValues.length);
-  const min = Math.round(Math.min(...probeValues));
-  const max = Math.round(Math.max(...probeValues));
+  const mean = display(probeValues.reduce((s, v) => s + v, 0) / probeValues.length);
+  const min = display(Math.min(...probeValues));
+  const max = display(Math.max(...probeValues));
   return `Temperature summary: probe mean ${mean} ${unit} (min ${min}, max ${max}) across ${probeValues.length} probe reading${probeValues.length === 1 ? '' : 's'} (${activeProbes.size} probe series)${sourceRowsText}.`;
 }
 
@@ -114,9 +117,9 @@ function sensorHumiditySummaryText(buckets = [], metadata = {}) {
   const sourceRowsText = metadata.usable_rows != null ? ` (${metadata.usable_rows} source row${metadata.usable_rows === 1 ? '' : 's'})` : '';
 
   if (enclosureHums.length) {
-    const mean = Math.round(enclosureHums.reduce((s, v) => s + v, 0) / enclosureHums.length);
-    const min = Math.round(Math.min(...enclosureHums));
-    const max = Math.round(Math.max(...enclosureHums));
+    const mean = displayValue(enclosureHums.reduce((s, v) => s + v, 0) / enclosureHums.length);
+    const min = displayValue(Math.min(...enclosureHums));
+    const max = displayValue(Math.max(...enclosureHums));
     return `Humidity summary: mean ${mean}% RH (min ${min}, max ${max}) across ${enclosureHums.length} aggregate bucket${enclosureHums.length === 1 ? '' : 's'}${sourceRowsText}.`;
   }
 
@@ -124,9 +127,9 @@ function sensorHumiditySummaryText(buckets = [], metadata = {}) {
   const activeProbes = new Set(buckets.flatMap(b => Object.keys(b?.probes || {}).filter(k => Number.isFinite(b.probes[k]?.humidity_pct))));
   if (!probeValues.length) return 'No humidity telemetry in this range.';
 
-  const mean = Math.round(probeValues.reduce((s, v) => s + v, 0) / probeValues.length);
-  const min = Math.round(Math.min(...probeValues));
-  const max = Math.round(Math.max(...probeValues));
+  const mean = displayValue(probeValues.reduce((s, v) => s + v, 0) / probeValues.length);
+  const min = displayValue(Math.min(...probeValues));
+  const max = displayValue(Math.max(...probeValues));
   return `Humidity summary: probe mean ${mean}% RH (min ${min}, max ${max}) across ${probeValues.length} probe reading${probeValues.length === 1 ? '' : 's'} (${activeProbes.size} probe series)${sourceRowsText}.`;
 }
 
@@ -140,8 +143,8 @@ function sensorGradientSummaryText(ctx, buckets = [], token = null, probeSeries 
       ? 'Gradient summary: unavailable — multiple probes required to calculate thermal gradient and humidity spread.'
       : 'No gradient telemetry in this range.';
   }
-  const maxGrad = grads.length ? Math.round(Math.max(...grads)) : null;
-  const maxSpread = spreads.length ? Math.round(Math.max(...spreads)) : null;
+  const maxGrad = grads.length ? displayValue(Math.max(...grads)) : null;
+  const maxSpread = spreads.length ? displayValue(Math.max(...spreads)) : null;
   if (maxGrad !== null && maxSpread !== null) {
     return `Gradient summary: max temperature gradient ${maxGrad} ${unit}, max humidity spread ${maxSpread}% RH.`;
   }
@@ -152,7 +155,7 @@ function sensorGradientSummaryText(ctx, buckets = [], token = null, probeSeries 
 }
 
 function sensorDeltaSummaryText(ctx, buckets = [], metadata = {}, token = null) {
-  if (metadata.ambient_available === false) return 'Room reference delta unavailable: no ambient room reference configured for this range.';
+  if (metadata.ambient_available === false) return 'Room reference delta unavailable for this period.';
   if (!Array.isArray(buckets) || !buckets.length) return 'No room reference delta telemetry in this range.';
 
   let latestWithDelta = null;
@@ -171,10 +174,10 @@ function sensorDeltaSummaryText(ctx, buckets = [], metadata = {}, token = null) 
   const hasTemp = Number.isFinite(latestWithDelta.ambient_temp_delta_c);
   const hasHum = Number.isFinite(latestWithDelta.ambient_humidity_delta_pct);
   const tempPart = hasTemp
-    ? `enclosure ${Math.round(convertDeltaC(ctx, latestWithDelta.ambient_temp_delta_c, token))} ${unit} vs room`
+    ? `enclosure ${displayValue(convertDeltaC(ctx, latestWithDelta.ambient_temp_delta_c, token))} ${unit} vs room`
     : 'temperature delta unavailable';
   const humPart = hasHum
-    ? `${Math.round(latestWithDelta.ambient_humidity_delta_pct)}% RH vs room`
+    ? `${displayValue(latestWithDelta.ambient_humidity_delta_pct)}% RH vs room`
     : 'humidity delta unavailable';
 
   return `Latest available room comparison: ${tempPart}, ${humPart}.`;
@@ -215,17 +218,65 @@ function buildSensorComparison(comparison, data, ctx) {
   return normalized;
 }
 
-function renderSensorStateNotes(ctx, state, metadata) {
+function sourceMetadata(metadata) {
+  if (!metadata) return {};
+  return ['pi_sensor_history', 'server_sensor_authority'].includes(metadata.source_policy)
+    ? { ...metadata, cache_partial: false } : metadata;
+}
+
+function sourceSummary(data, metadata, range) {
+  if (metadata.available === false) return 'Unavailable';
+  const text = sensorMetaText(data, metadata, range);
+  return metadata.source_policy === 'pi_sensor_history' ? `${text} · live sensor history` : text;
+}
+
+function cacheCoverage(metadata) {
+  const source = metadata.source_policy === 'demo_session_cache' ? 'Demo history'
+    : metadata.source_policy === 'restored_sensor_cache' ? 'restored cache' : 'local cache';
+  return `${source} covers ${metadata.cache_days ?? '?'} of ${metadata.cache_expected_days ?? '?'} days in this range`;
+}
+
+function roomCoverage(metadata, prefix = '') {
+  if (!metadata?.ambient_available || !metadata.ambient_cache_partial) return '';
+  return `${prefix}Room Reference uses restored history for ${metadata.ambient_cache_days} of ${metadata.ambient_cache_expected_days} days. Room differences are partial.`;
+}
+
+function comparisonNote(ctx, charts, data) {
+  if (!ctx.state.activeTrendComparison || ctx.state.activeTrendComparison === 'none') return '';
+  if (!Object.values(charts).some(chart => chart?.data.datasets.some(dataset => dataset.comparison))) {
+    return 'Comparison unavailable for this period.';
+  }
+  const prior = sourceMetadata(data.comparison?.metadata);
+  const notes = [];
+  if (prior.cache_partial) notes.push(`Comparison partial: ${cacheCoverage(prior)}.`);
+  else if (prior.source_policy === 'restored_sensor_cache') notes.push('Comparison uses restored history.');
+  if (charts.sensorDelta?.data.datasets.some(dataset => dataset.comparison)) {
+    if (prior.ambient_cache_partial) notes.push(roomCoverage(prior, 'Comparison '));
+    else if (restoredRoomReference(prior)) notes.push('Comparison Room Reference uses restored history.');
+  } else if (charts.sensorDelta && prior.ambient_available === false) {
+    notes.push('Comparison Room Reference unavailable.');
+  }
+  return notes.join(' ');
+}
+
+function restoredRoomReference(metadata) {
+  return metadata.source_policy === 'pi_sensor_history' && metadata.ambient_available === true && metadata.ambient_source === 'restored_sensor_cache';
+}
+
+function renderSensorStateNotes(ctx, state, metadata, comparison) {
   if (!state) return;
   const notes = [];
   if (metadata.source_policy === 'restored_sensor_cache' || metadata.source_policy === 'local_sensor_cache') {
     notes.push(metadata.live_pi_unavailable ? 'Showing restored sensor history from local cache; live sensor telemetry is unavailable.' : 'Showing sensor history from local cache.');
   }
-  if (metadata.cache_partial) notes.push(`Instrumentation gap: restored cache covers ${metadata.cache_days || 0} of ${metadata.cache_expected_days || 0} day(s) in this range, so aggregates are partial.`);
-  if (metadata.ambient_available === false) notes.push('Room Reference delta unavailable — no ambient cache is available for this restored range.');
+  if (metadata.cache_partial) notes.push(`Instrumentation gap: ${cacheCoverage(metadata)}. Averages are partial.`);
+  if (metadata.ambient_available === false) notes.push('Room Reference delta unavailable for this period.');
+  else if (metadata.ambient_cache_partial) notes.push(`Instrumentation gap: ${roomCoverage(metadata)}`);
+  else if (restoredRoomReference(metadata)) notes.push('Room Reference uses restored history.');
+  if (comparison) notes.push(comparison);
   const envEvents = ctx?.state?.currentEnvironmentEvents;
   if (envEvents?.unavailable === true || envEvents?.error) {
-    notes.push(`Environmental timing unavailable — ${envEvents.error || 'Environmental events could not be loaded for this window.'}`);
+    notes.push('Environmental timing unavailable for this period.');
   }
   state.innerHTML = notes.map(note => `<div class="chart-state-card sensor-trends-note">${dep(ctx, 'escapeHtml', String)(note)}</div>`).join('');
 }
@@ -275,14 +326,14 @@ function classifySensorCards(buckets, metadata, probeSeries) {
   return { hasTemp, hasHumidity, hasGradient, hasDelta, plottableKeys, emptyKeys, unavailableKeys };
 }
 
-function collectSensorCardNotes({ envDegraded, envEvents, baselineAvailable, metadata, hasTemp, hasHumidity, hasGradient, hasDelta }) {
+function collectSensorCardNotes({ envDegraded, baselineAvailable, metadata, priorRoom, hasTemp, hasHumidity, hasGradient, hasDelta }) {
   const tempNotes = [];
   const humNotes = [];
   const gradNotes = [];
   const deltaNotes = [];
 
   if (envDegraded) {
-    const envNote = { title: 'Environmental timing unavailable', detail: envEvents?.error || 'Schedule overlay events could not be loaded for this window.' };
+    const envNote = { title: 'Environmental timing unavailable', detail: 'Schedules could not be verified for this period.' };
     tempNotes.push(envNote);
     humNotes.push(envNote);
   }
@@ -294,13 +345,16 @@ function collectSensorCardNotes({ envDegraded, envEvents, baselineAvailable, met
   }
 
   if (metadata.cache_partial) {
-    const cacheNote = { title: 'Partial cache', detail: `Restored cache covers ${metadata.cache_days || 0} of ${metadata.cache_expected_days || 0} day(s) in this range; aggregates are partial.` };
+    const cacheNote = { title: 'Partial cache', detail: `${cacheCoverage(metadata)}; aggregates are partial.` };
     tempNotes.push(cacheNote);
     humNotes.push(cacheNote);
     gradNotes.push(cacheNote);
     deltaNotes.push(cacheNote);
   }
 
+  for (const detail of [roomCoverage(metadata), roomCoverage(priorRoom, 'Comparison ')]) {
+    if (detail) deltaNotes.push({ title: 'Instrumentation gap', detail });
+  }
   const partialKeys = [];
   if (hasTemp && tempNotes.length) partialKeys.push('sensorTemp');
   if (hasHumidity && humNotes.length) partialKeys.push('sensorHumidity');
@@ -333,7 +387,8 @@ function publishSensorDrafts(ctx, {
   hasDelta
 }) {
   publishMeta();
-  renderSensorStateNotes(ctx, state, metadata);
+  const comparison = comparisonNote(ctx, draftCharts, data);
+  renderSensorStateNotes(ctx, state, metadata, comparison);
 
   const tempCard = getChartCard(doc(ctx), 'sensorTemp');
   const humCard = getChartCard(doc(ctx), 'sensorHumidity');
@@ -355,7 +410,7 @@ function publishSensorDrafts(ctx, {
     }
   }
   if (!hasDelta && deltaCard) {
-    const detail = metadata.ambient_available === false ? 'No ambient room reference is configured for this range.' : 'No paired room reference telemetry in this range.';
+    const detail = 'No paired room reference telemetry in this range.';
     setCardUnavailable(doc(ctx), 'sensorDelta', { title: metadata.ambient_available === false ? 'Room reference unavailable' : 'Room reference delta unavailable', detail });
   }
 
@@ -375,7 +430,18 @@ function publishSensorDrafts(ctx, {
     baselineAvailable,
     probeSeries
   });
+  const failed = Object.keys(draftCharts).filter(key => !draftCharts[key]);
+  if (token?.signal) {
+    for (const chart of Object.values(draftCharts)) {
+      if (chart) bindChartTap(ctx, chart, token.signal);
+    }
+  }
+  for (const key of failed) setCardUnavailable(doc(ctx), key, { title: 'Chart unavailable', detail: 'This chart could not be displayed.' });
+  if (failed.length) showRecovery(ctx, 'Some charts are unavailable.', 'Reload the app to try again.', 'reload');
   Object.assign(ctx.state.trendCharts, draftCharts);
+  const partial = failed.length || metadata.cache_partial || deltaNotes.length || !baselineAvailable || ctx.state.currentEnvironmentEvents?.unavailable;
+  return [partial ? 'Sensor telemetry partially loaded.' : 'Sensor telemetry loaded.',
+    comparison, failed.length ? 'Reload the app to retry unavailable charts.' : ''].filter(Boolean).join(' ');
 }
 
 function settleNonPlottableSensorDomain(ctx, {
@@ -399,14 +465,12 @@ function settleNonPlottableSensorDomain(ctx, {
   if (deltaCard) deltaCard.hidden = false;
 
   const state = docObj?.getElementById('sensor-trends-state');
-  renderSensorStateNotes(ctx, state, metadata);
+  const comparison = comparisonNote(ctx, {}, data);
+  renderSensorStateNotes(ctx, state, metadata, comparison);
 
-  const metaText = sensorMetaText(data, metadata, ctx.state.activeTrendRange);
+  const metaText = sourceSummary(data, metadata, ctx.state.activeTrendRange);
   const window = data?.window || ctx.state.currentTrendWindow || null;
-  const windowBoundaryText = window && window.start_at && window.end_at
-    ? ` · Window: ${window.start_at} to ${window.end_at} (${window.timezone || 'Etc/UTC'})`
-    : '';
-  publishSensorMeta(ctx, metaText, windowBoundaryText);
+  publishSensorMeta(ctx, metaText, sensorWindowBoundaryText(window));
 
   const noSensors = metadata.reason === 'no_sensors';
   const emptyConfigs = {
@@ -429,7 +493,7 @@ function settleNonPlottableSensorDomain(ctx, {
     });
   }
   if (unavailableKeys.includes('sensorDelta') && deltaCardEl) {
-    const detail = metadata.ambient_available === false ? 'No ambient room reference is configured for this range.' : 'No paired room reference telemetry in this range.';
+    const detail = 'No paired room reference telemetry in this range.';
     setCardUnavailable(docObj, 'sensorDelta', { title: metadata.ambient_available === false ? 'Room reference unavailable' : 'Room reference delta unavailable', detail });
   }
 
@@ -451,7 +515,7 @@ function settleNonPlottableSensorDomain(ctx, {
       populatedKeys: [],
       emptyKeys,
       unavailableKeys,
-      announcement
+      announcement: [announcement, comparison].filter(Boolean).join(' ')
     });
   } else {
     const domainEl = docObj?.getElementById('sensor-trends-card') || docObj?.querySelector('[data-domain="sensor"]');
@@ -504,21 +568,21 @@ function awaitSensorReadiness(ctx, token, {
       }
       settled = true;
       try {
-        publishDrafts();
+        const announcement = publishDrafts();
         releaseTrendDraftBatch(ctx, batchKey, draftCharts);
         revealDomainPopulated(ctx, token, 'sensor', {
           populatedKeys: requiredKeys,
           partialKeys,
           emptyKeys,
           unavailableKeys,
-          announcement: 'Sensor telemetry loaded'
+          announcement
         });
         setupTrendLifecycle(ctx);
-      } catch (err) {
+      } catch {
         discardDrafts();
         setDomainError(ctx, token, 'sensor', {
           title: 'Sensor telemetry unavailable',
-          detail: err?.message || 'Sensor chart publication error',
+          detail: 'Charts could not be displayed. Please reload the app.',
           action: 'reload'
         });
       }
@@ -533,26 +597,16 @@ function awaitSensorReadiness(ctx, token, {
   });
 }
 
-function createSensorDraftCharts(ctx, {
-  Chart,
-  token,
-  requiredKeys,
-  labels,
-  buckets,
-  probeSeries,
-  sensorComparison,
-  tempTargetBand,
-  humidityTargetBand,
-  colors,
-  tempUnit,
-  tooltipOptions,
-  hasTemp,
-  hasHumidity,
-  hasGradient,
-  hasDelta,
-  onChartReady
-}) {
-  const runner = createSafeChartRunner(Chart);
+function createSensorDraftCharts(ctx, { Chart, token, requiredKeys, onChartReady, ...params }) {
+  // Isolate canvas registration and cleanup so a failed plot cannot destroy its siblings.
+  const runners = [];
+  const runner = {
+    construct(canvas, config) {
+      const single = createSafeChartRunner(Chart);
+      runners.push(single);
+      try { return single.construct(canvas, config); } catch { return null; }
+    }
+  };
   function makePlugins(key) {
     const plugins = [telemetryOverlayPlugin, timelineLayoutPlugin];
     if (token) {
@@ -563,31 +617,13 @@ function createSensorDraftCharts(ctx, {
     return plugins;
   }
   try {
-    const draftCharts = constructSensorDrafts(ctx, {
-      runner,
-      Chart,
-      labels,
-      buckets,
-      probeSeries,
-      sensorComparison,
-      tempTargetBand,
-      humidityTargetBand,
-      colors,
-      tempUnit,
-      tooltipOptions,
-      hasTemp,
-      hasHumidity,
-      hasGradient,
-      hasDelta,
-      makePlugins,
-      token
-    });
-    if (requiredKeys.some(key => !draftCharts[key])) {
+    const draftCharts = constructSensorDrafts(ctx, { ...params, runner, Chart, makePlugins, token });
+    if (requiredKeys.every(key => !draftCharts[key])) {
       throw new Error('A required sensor chart canvas is unavailable.');
     }
     return { draftCharts };
   } catch (err) {
-    runner.cleanup();
+    for (const single of runners) single.cleanup();
     throw err;
   }
 }
@@ -595,11 +631,11 @@ function createSensorDraftCharts(ctx, {
 function tryCreateSensorDrafts(ctx, token, draftParams) {
   try {
     return createSensorDraftCharts(ctx, { token, ...draftParams });
-  } catch (err) {
+  } catch {
     if (token) {
       setDomainError(ctx, token, 'sensor', {
         title: 'Sensor telemetry unavailable',
-        detail: err?.message || 'Sensor chart rendering error',
+        detail: 'Charts could not be displayed. Please reload the app.',
         action: 'reload'
       });
     }
@@ -654,10 +690,10 @@ function resolveSensorBaselineContext(ctx, baseline, token, options) {
 
 function prepareSensorTrendDomain(ctx, data, comparison, token, { baseline, baselineAvailable }) {
   const buckets = Array.isArray(data?.buckets) ? data.buckets : [];
-  const metadata = data?.metadata || {};
+  const metadata = sourceMetadata(data?.metadata);
   const window = data?.window || ctx.state.currentTrendWindow || null;
   const sensorComparison = buildSensorComparison(comparison, data, ctx);
-  const metaText = sensorMetaText(data, metadata, ctx.state.activeTrendRange);
+  const metaText = sourceSummary(data, metadata, ctx.state.activeTrendRange);
   const windowBoundaryText = sensorWindowBoundaryText(window);
   const probeSeries = sensorSeriesDescriptors(data);
   const cards = classifySensorCards(buckets, metadata, probeSeries);
@@ -667,6 +703,7 @@ function prepareSensorTrendDomain(ctx, data, comparison, token, { baseline, base
   const chartConfig = prepareSensorChartConfig(ctx, {
     token,
     buckets,
+    sensorComparison,
     baseline,
     baselineAvailable,
     overlayPrefs,
@@ -747,14 +784,17 @@ function renderSensorTrendCharts(ctx, data, baseline = {}, comparison = null, op
   const envEvents = ctx.state.currentEnvironmentEvents;
   const envDegraded = envEvents?.unavailable === true || Boolean(envEvents?.error);
   const cardNotes = collectSensorCardNotes({
-    envDegraded, envEvents, baselineAvailable: baselineContext.baselineAvailable, metadata, hasTemp: cards.hasTemp, hasHumidity: cards.hasHumidity, hasGradient: cards.hasGradient, hasDelta: cards.hasDelta
+    priorRoom: created.draftCharts.sensorDelta?.data.datasets.some(ds => ds.comparison) ? domain.sensorComparison?.metadata : null,
+    envDegraded, baselineAvailable: baselineContext.baselineAvailable, metadata, hasTemp: cards.hasTemp, hasHumidity: cards.hasHumidity, hasGradient: cards.hasGradient, hasDelta: cards.hasDelta
   });
+  cardNotes.partialKeys = cardNotes.partialKeys.filter(key => created.draftCharts[key]);
 
   const publishMeta = () => publishSensorMeta(ctx, domain.metaText, domain.windowBoundaryText);
 
   return dispatchSensorTrendDrafts(ctx, token, {
     publishMeta, state, metadata, buckets, data, targets: chartConfig.targets, scheduleEvents: chartConfig.scheduleEvents, baseline: baselineContext.baseline,
-    baselineAvailable: baselineContext.baselineAvailable, probeSeries, draftCharts: created.draftCharts, cardNotes, cards, requiredKeys, readyKeys, onReadyRegistrar: fn => { onReadyNotify = fn; }
+    baselineAvailable: baselineContext.baselineAvailable, probeSeries, draftCharts: created.draftCharts, cardNotes, cards,
+    requiredKeys: requiredKeys.filter(key => created.draftCharts[key]), readyKeys, onReadyRegistrar: fn => { onReadyNotify = fn; }
   });
 }
 

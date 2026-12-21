@@ -1,4 +1,5 @@
 import { escapeHtml as e } from '../../domain/html-escape.js';
+import { humidityPeriod } from '../../domain/environment-targets.js';
 import { formatEvidenceValue, SECTION_STATES } from './view-model.js';
 
 function targetMetric(label, range, key, unit) {
@@ -16,8 +17,8 @@ export function targetsSummary(report) {
     const card = (title, temperature, humidity, basking = false) => `<article class="reports-probe-card reports-target-card" data-report-target="${title.toLowerCase()}"><h4>${title}</h4>${targetMetric('Air temperature', temperature, 'temp_c', report.temperature_unit)}${basking ? '' : targetMetric('Relative humidity', humidity, 'humidity_pct', report.temperature_unit)}</article>`;
     const basking = targets.temperature_basking;
     const configured = basking && ['min_c', 'max_c', 'min', 'max'].some(key => Number.isFinite(basking[key]));
-    return card('Day', targets.temperature_day, targets.humidity_day || targets.humidity)
-      + card('Night', targets.temperature_night, targets.humidity_night || targets.humidity)
+    return card('Day', targets.temperature_day, humidityPeriod(targets, 'humidity_day'))
+      + card('Night', targets.temperature_night, humidityPeriod(targets, 'humidity_night'))
       + (configured ? card('Basking', basking, null, true) : '');
   }).join('') : '';
   const state = usable && section.state !== 'partial' ? '' : `<p class="reports-section-state">${e(SECTION_STATES[section.state])}${section.reason ? ` · ${e(section.reason.replace(/_/g, ' '))}` : ''}</p>`;

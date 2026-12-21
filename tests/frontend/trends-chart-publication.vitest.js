@@ -42,12 +42,12 @@ it('publishes only after every required chart paints and preserves immutable Fah
   expect(charts).toHaveLength(4);
   expect(Object.values(ctx.state.trendCharts).filter(Boolean)).toHaveLength(0);
   expect(charts[0].data.datasets[0].label).toContain('°F');
-  expect(charts[0].data.datasets[0].data).toEqual([75]);
+  expect(charts[0].data.datasets[0].data).toEqual([75.2]);
   charts.slice(0, 3).forEach(paint);
   expect(document.getElementById('sensor-trends-card').getAttribute('aria-busy')).toBe('true');
   paint(charts[3]); await pending;
   expect(document.querySelectorAll('[data-chart-state="populated"]')).toHaveLength(4);
-  expect(document.getElementById('chart-summary-sensorTemp').textContent).toContain('75 °F');
+  expect(document.getElementById('chart-summary-sensorTemp').textContent).toContain('75.2 °F');
 });
 it('lets stale generations destroy only their own unpublished drafts', async () => {
   const old = start(); const oldCharts = [...charts];
@@ -59,12 +59,23 @@ it('lets stale generations destroy only their own unpublished drafts', async () 
   expect(freshCharts.every(chart => !chart.destroyed)).toBe(true);
   expect(ctx.state._pendingTrendDrafts).toBeNull();
 });
-it('cleans failed registered chart instances and exposes reload controls', async () => {
+it('cleans only the failed chart, waits for its siblings to paint and offers one reload', async () => {
   failAt = 2;
-  await start();
-  expect(charts.every(chart => chart.destroyed)).toBe(true);
-  expect(document.querySelector('[data-chart-state-layer]').dataset.chartState).toBe('error');
-  expect(document.body.textContent).toContain('Reload app');
+  const pending = start();
+  expect(charts).toHaveLength(4);
+  expect(charts[1].destroy).toHaveBeenCalledOnce();
+  const others = [charts[0], charts[2], charts[3]];
+  others.slice(0, 2).forEach(paint);
+  expect(document.getElementById('sensor-trends-card').getAttribute('aria-busy')).toBe('true');
+  paint(others[2]);
+  await pending;
+  expect(others.every(chart => !chart.destroyed)).toBe(true);
+  expect(document.querySelectorAll('[data-chart-state="populated"]')).toHaveLength(3);
+  expect(document.querySelector('[data-chart-key="sensorHumidity"]').dataset.chartOutcome).toBe('unavailable');
+  expect(document.getElementById('chart-sensor-humidity').getAttribute('aria-hidden')).toBe('true');
+  expect(document.querySelectorAll('#sensor-trends-state [data-action="reload-app"]')).toHaveLength(1);
+  expect(document.getElementById('trends-workspace-status').textContent).toContain('partially loaded');
+  expect(ctx.state._pendingTrendDrafts).toBeNull();
 });
 it('keeps missing room reference visible while the three other charts publish', async () => {
   const pending = start(payload({ metadata: { ambient_available: false } }));
@@ -74,6 +85,58 @@ it('keeps missing room reference visible while the three other charts publish', 
   expect(card.dataset.chartOutcome).toBe('unavailable');
   expect(card.textContent).toContain('Room reference unavailable');
 });
+it('distinguishes a restored room reference from the live enclosure history', async () => {
+  const pending = start(payload({ metadata: { source_policy: 'pi_sensor_history', ambient_available: true,
+    ambient_source: 'restored_sensor_cache', cache_partial: true, cache_days: 1, cache_expected_days: 4 } }));
+  charts.forEach(paint); await pending;
+  expect(document.getElementById('sensor-trends-meta').textContent).toContain('live sensor history');
+  const notice = document.getElementById('sensor-trends-state').textContent;
+  expect(notice).toContain('Room Reference uses restored history.');
+  expect(notice).not.toContain('1 of 4');
+  expect(document.querySelector('[data-chart-key="sensorTemp"]').dataset.chartOutcome).not.toBe('partial');
+});
+
+it.each([true, false])('attributes a restored reference only when a comparison delta is plotted (%s)', async available => {
+  ctx.state.activeTrendComparison = 'previous_day';
+  const current = payload();
+  current.buckets[0].window_offset_ms = 0;
+  current.comparison = {
+    window: { key: 'previous_day' },
+    buckets: [{ window_offset_ms: 0, temp_c: 22, ambient_temp_delta_c: available ? 1 : null }],
+    metadata: { source_policy: 'pi_sensor_history', ambient_available: true, ambient_source: 'restored_sensor_cache' }
+  };
+  const pending = start(current);
+  charts.forEach(paint); await pending;
+  const note = document.getElementById('sensor-trends-state').textContent;
+  expect(note.includes('Comparison Room Reference uses restored history.')).toBe(available);
+  expect(note).not.toContain('Comparison unavailable');
+  expect(document.getElementById('sensor-trends-meta').textContent).toContain('server authority');
+});
+
+it.each(['current', 'prior', 'unavailable'])('isolates %s room coverage from the enclosure and the other period', async mode => {
+  ctx.state.activeTrendComparison = 'previous_day';
+  const current = payload();
+  const room = { source_policy: 'pi_sensor_history', ambient_source: 'restored_sensor_cache', ambient_available: true,
+    ambient_cache_partial: true, ambient_cache_days: 1, ambient_cache_expected_days: 7 };
+  current.buckets[0].window_offset_ms = 0;
+  if (mode === 'current') Object.assign(current.metadata, room);
+  current.comparison = { window: { key: 'previous_day' },
+    buckets: [{ window_offset_ms: 0, temp_c: 22, ambient_temp_delta_c: 1, ambient_humidity_delta_pct: 2 }],
+    metadata: mode === 'prior' ? room : { ambient_available: mode !== 'unavailable' } };
+  const pending = start(current);
+  charts.forEach(paint); await pending;
+  const delta = document.getElementById('sensor-delta-card');
+  const note = document.getElementById('sensor-trends-state').textContent;
+  const partial = mode !== 'unavailable';
+  expect(delta.dataset.chartOutcome).toBe(partial ? 'partial' : 'populated');
+  expect(delta.querySelector('[data-chart-slot="notes"]').textContent.includes('1 of 7')).toBe(partial);
+  expect(note).toContain(mode === 'current' ? 'Room Reference' : 'Comparison Room Reference');
+  expect(note).toContain(partial ? '1 of 7' : 'unavailable');
+  expect(charts[3].data.datasets.some(ds => ds.comparison)).toBe(partial);
+  expect(charts[0].data.datasets.some(ds => ds.comparison)).toBe(true);
+  for (const key of keys.slice(0, 3)) expect(document.querySelector(`[data-chart-key="${key}"]`).dataset.chartOutcome).toBe('populated');
+});
+
 it('discloses partial restored-cache coverage on every affected card', async () => {
   const pending = start(payload({ metadata: { ambient_available: true, cache_partial: true, cache_days: 18, cache_expected_days: 30 } }));
   charts.forEach(paint); await pending;

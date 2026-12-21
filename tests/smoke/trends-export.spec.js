@@ -46,6 +46,14 @@ test('keyboard downloads use the settled primary window and all series across da
     await expect(page.locator('#trend-download')).toBeEnabled();
     await page.locator('#trend-comparison-select').selectOption('previous_day');
     await expect(page.locator('#trend-download')).toBeEnabled();
+    const plots = await page.locator('#chart-sensor-temp').evaluate(el =>
+      window.Chart.getChart(el).data.datasets.map(d => ({ prior: !!d.comparison, values: d.data })));
+    expect(plots).toHaveLength(6);
+    for (const { prior, values } of plots) {
+      expect(values).toHaveLength(7);
+      expect(values.map(Number.isFinite)).toEqual([false, false, false, false, false, !prior, prior]);
+    }
+    await expect(page.locator('#sensor-trends-state')).toContainText('Comparison partial');
     const series = page.locator('[data-chart-key="sensorTemp"] .chart-series-controls');
     await series.locator('summary').click();
     await series.getByRole('button', { name: 'Hide all' }).click();
@@ -53,6 +61,13 @@ test('keyboard downloads use the settled primary window and all series across da
     expect(json).toMatchObject({ schema: 'gaia-sensor-trends', version: 1, telemetry: { range: '7d',
       window: { selected_date: '2026-06-20', anchor_at: charts.at(-1).as_of }, metadata: { cache_partial: true } } });
     expect(json.telemetry.probe_series).toHaveLength(2);
+    expect(json.telemetry.buckets).toHaveLength(7);
+    const hiddenCsv = await download(page, 'csv');
+    expect(hiddenCsv.body.trim().split('\r\n')).toHaveLength(1 + 7 * 3);
+    expect(hiddenCsv.body).toContain('"Canopy"');
+    expect(hiddenCsv.body).toContain('"Floor"');
+    expect(hiddenCsv.body).toContain(json.telemetry.window.anchor_at);
+    expect(hiddenCsv.body).not.toContain('previous_day');
     expect(json.telemetry.comparison).toBeUndefined();
     expect(files.at(-1)).not.toHaveProperty('comparison');
     expect(modules).toHaveLength(1);
@@ -90,6 +105,10 @@ test('download failure is local, stale responses are discarded and empty or unsu
     release();
     await expect(button).toBeDisabled();
     await expect(page.locator('#trend-export-status')).toContainText('1y');
+    await expect(page.locator('#sensor-trends-meta')).toBeEmpty();
+    await expect(page.locator('#sensor-trends-state')).toContainText('limited to 1 year');
+    await expect(page.locator('.chart-series-controls')).toHaveCount(0);
+    expect(await page.locator('#tab-trends canvas').evaluateAll(nodes => nodes.every(c => !window.Chart.getChart(c)))).toBe(true);
     await page.locator('.trends-toolbar').screenshot({ path: info.outputPath('unsupported.png') });
     await page.locator('#date-select').fill('2026-05-01');
     await page.locator('[data-trend-range="1d"]').click();

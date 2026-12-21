@@ -138,6 +138,32 @@ afterAll(() => {
   cleanTestDir();
 });
 
+describe('v2 period isolation', () => {
+  const query = { format: 'v2', range: '7d', date: '2026-03-11', as_of: '2026-03-12T15:04:00Z' };
+  const reading = { timestamp: '2026-03-10T01:00:00Z', probes: { Upper: { temp_c: 25.25 } } };
+  function requestWindow(read) {
+    const sensorsService = createSensorsService({
+      fs, path, notesDir: testDir, terrariumIdPattern: /^[a-z0-9_-]+$/,
+      trendWindowResolver: createTrendWindowResolver({ timezone: 'America/Los_Angeles' }),
+      trendFetchPiHistoryRange: read
+    });
+    return mounted(createSensorTrendsRouter(sensorTrendsDeps({ sensorsService, referenceZoneId: null })))
+      .get('/api/sensor-trends').query(query);
+  }
+
+  test('only reports partial cache coverage when serving cached telemetry', async () => {
+    fs.mkdirSync(defaultTPaths.sensorsDir, { recursive: true });
+    fs.writeFileSync(path.join(defaultTPaths.sensorsDir, '2026-03-09-sensors.jsonl'), JSON.stringify(reading));
+    const live = await requestWindow(async () => [reading]).expect(200);
+    expect(live.body.metadata).toMatchObject({ source_policy: 'pi_sensor_history', cache_partial: false });
+    expect(live.body.metadata.cache_days).toBeUndefined();
+    const cached = await requestWindow(async () => { throw new Error('offline'); }).expect(200);
+    expect(cached.body.metadata).toMatchObject({
+      source_policy: 'restored_sensor_cache', cache_partial: true, cache_days: 1, cache_expected_days: 7
+    });
+  });
+});
+
 describe('sensors router', () => {
   test('proxies latest readings and preserves the Pi-offline 503 payload', async () => {
     const deps = sensorsDeps();

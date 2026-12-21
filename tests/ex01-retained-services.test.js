@@ -105,6 +105,9 @@ test('manual targets preserve bounds, legacy humidity and source; care factory e
   expect(service.sanitizeEnvironmentTargets({ humidity_day: { min_pct: 40, max_pct: 60 }, source: 'keeper' }).humidity).toEqual({ min_pct: 40, max_pct: 60 });
   expect(service.sanitizeEnvironmentTargets({ humidity_night: { min_pct: 30, max_pct: 50 } }).humidity).toEqual({ min_pct: 30, max_pct: 50 });
   expect(service.hasAnyEnvironmentTarget()).toBe(false);
+  const cleared = { humidity: { min_pct: 0, max_pct: 75 }, humidity_day: null, humidity_night: null };
+  expect(service.hasAnyEnvironmentTarget(cleared)).toBe(false);
+  expect(service.hasAnyEnvironmentTarget(service.sanitizeEnvironmentTargets(cleared))).toBe(false);
   expect(service.hasAnyEnvironmentTarget(service.sanitizeEnvironmentTargets())).toBe(false);
   for (const key of ['temperature_day', 'temperature_night', 'temperature_basking', 'humidity_day', 'humidity_night', 'humidity']) {
     expect(service.hasAnyEnvironmentTarget({ [key]: key.startsWith('humidity') ? { min_pct: 40, max_pct: 60 } : { min_c: 20, max_c: 25 } })).toBe(true);
