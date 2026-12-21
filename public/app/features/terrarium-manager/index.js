@@ -778,7 +778,8 @@ export async function removeActiveTerrarium() {
       invalidateRegistryReadiness();
       populateSwitcher(appState.activeTerrarium);
     }
-    if (!appState.terrariumsRegistry.some(t => t.id === currentT.id)) showToast(outcome, 'success');
+    // The validated receipt confirms this removal even if a newer list is still loading.
+    showToast(outcome, 'success');
   } catch (err) {
     if (sameActor()) showToast(err.message, 'error');
   } finally {
