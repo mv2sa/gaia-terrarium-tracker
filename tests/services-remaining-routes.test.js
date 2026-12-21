@@ -8,6 +8,7 @@ const request = require('supertest');
 const { createApp } = require('../lib/create-app');
 const { createRuntimeContext } = require('../lib/runtime-context');
 const { createCaretakerNoteService, validDate } = require('../lib/services/caretaker-note');
+const { touchWorkspaceActivity, withWorkspaceLifecycleLock, assertWorkspaceGeneration } = require('../lib/demo-workspace');
 const { createDiagnosticService } = require('../lib/services/diagnostic');
 const { createStaticService } = require('../lib/services/static');
 const { createTerrariumsService } = require('../lib/services/terrariums');
@@ -127,14 +128,22 @@ describe('caretaker note service', () => {
     expect(fs.readFileSync(badFile, 'utf8')).toContain('"caretaker_note"');
   });
 
-  test('persists Demo notes through the report simulator without starting the real compiler', async () => {
+  test('persists Demo notes only in the reviewed workspace without starting either report compiler', async () => {
     const runDailyReportBackground = jest.fn();
     const demoReportSimulator = { simulateExistingReport: jest.fn(() => ({ demo: true })) };
-    const tPaths = { observationsDir: path.join(root, 'demo-obs'), demo: true };
-    const result = await service({ runDailyReportBackground, demoReportSimulator })
-      .saveNote(tPaths, { date: '2026-07-15', note: 'reviewed' });
+    const workspaceRoot = path.join(root, 'demo');
+    fs.mkdirSync(workspaceRoot);
+    const { generation } = touchWorkspaceActivity(workspaceRoot);
+    const tPaths = { observationsDir: path.join(workspaceRoot, 'observations'), demo: true, workspaceRoot, workspaceGeneration: generation };
+    const notes = service({ runDailyReportBackground, demoReportSimulator, withWorkspaceLifecycleLock, assertWorkspaceGeneration });
+    const date = '2026-07-15';
+    const result = await notes.saveNote(tPaths, { date, note: 'reviewed' });
 
     expect(result.body.success).toBe(true);
+    expect(notes.getNote(tPaths, date).body.note).toBe('reviewed');
+    const stale = await notes.saveNote({ ...tPaths, workspaceGeneration: 'stale' }, { date, note: 'wrong workspace' });
+    expect(stale).toMatchObject({ status: 409, body: { code: 'DEMO_WORKSPACE_STALE' } });
+    expect(notes.getNote(tPaths, date).body.note).toBe('reviewed');
     expect(demoReportSimulator.simulateExistingReport).not.toHaveBeenCalled();
     expect(runDailyReportBackground).not.toHaveBeenCalled();
   });
