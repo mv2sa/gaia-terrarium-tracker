@@ -29,6 +29,7 @@ import {
 } from './state.js';
 
 let activeCtx = null;
+let editorOwner = null;
 
 // A missing form control must never silently clobber a saved setting on submit: return the control's
 // value when it exists (honouring a legitimately empty value), otherwise the caller-supplied fallback,
@@ -46,6 +47,7 @@ export function init(ctx) {
 }
 
 function releaseBrandingEditor() {
+  editorOwner = null;
   const form = document.getElementById('terrarium-branding-form');
   if (!form?.dataset.saving) return;
   delete form.dataset.saving;
@@ -155,6 +157,21 @@ function reconcileBrandingReturn(editor, saved) {
   call('applyTerrariumSettings');
 }
 
+// A failed reply can hide a committed rename. Reuse the registry refresh,
+// keeping the write hold if that read is inconclusive. Never repeat the PATCH.
+async function recoverBrandingReceipt({ publish, sameActor, editor, terrarium }) {
+  appState.registryRefreshRequired = true;
+  try {
+    if (!await publish(null, 'Dashboard save status unknown.') || !sameActor()) return;
+    call('populateSwitcher', appState.activeTerrarium);
+    const saved = appState.terrariumsRegistry.find(row => row.id === terrarium);
+    if (saved && terrarium === appState.activeTerrarium) reconcileBrandingReturn(editor, saved);
+    showToast('Dashboard save interrupted. Review the refreshed settings before saving again.', 'info');
+  } catch (error) {
+    if (sameActor()) showToast(error.message, 'error');
+  }
+}
+
 export async function saveTerrariumBranding(e) {
   e.preventDefault();
   const terrarium = appState.activeTerrarium;
@@ -201,6 +218,7 @@ export async function saveTerrariumBranding(e) {
   }
 
   brandingWrites.set(terrarium, sameActor);
+  editorOwner = sameActor;
   editor.dataset.saving = 'true';
   if (btnSave) {
     btnSave.disabled = true;
@@ -209,8 +227,10 @@ export async function saveTerrariumBranding(e) {
   setDashboardConfigControlsEnabled(false);
 
   let saveSucceeded = false;
+  let awaitingReceipt = false;
   try {
     if (!ready(activeCtx)) return;
+    awaitingReceipt = true;
     const resp = await fetch(`/api/terrariums/${encodeURIComponent(terrarium)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -218,11 +238,13 @@ export async function saveTerrariumBranding(e) {
     });
 
     if (!resp.ok) {
+      awaitingReceipt = resp.status >= 500;
       const errData = await resp.json().catch(() => ({}));
       throw new Error(errData.error || 'Failed to save terrarium branding');
     }
 
     const data = await resp.json();
+    awaitingReceipt = false;
     if (!await publish(data, 'Dashboard configuration saved.') || !sameActor()) return;
     call('populateSwitcher', appState.activeTerrarium);
     const saved = appState.terrariumsRegistry.find(row => row.id === terrarium);
@@ -253,12 +275,16 @@ export async function saveTerrariumBranding(e) {
     populateBrandingForm(call('getActiveTerrarium'), { force: true });
     showToast('Dashboard configuration saved!', 'success');
   } catch (err) {
+    if (awaitingReceipt && sameActor()) {
+      await recoverBrandingReceipt({ publish, sameActor, editor, terrarium });
+      return;
+    }
     if (sameActor()) showToast(current() ? err.message : `Dashboard configuration for ${originalName}: ${err.message}`, 'error');
   } finally {
     if (brandingWrites.get(terrarium) === sameActor) brandingWrites.delete(terrarium);
+    if (editorOwner === sameActor) releaseBrandingEditor();
     if (current()) {
       if (sensorDisableDiscardConfirmed && !saveSucceeded) setSensorAssignmentControlsEnabled(true);
-      releaseBrandingEditor();
       if (sensorDisableDiscardConfirmed && saveSucceeded) resetSettingsDirtyTrackers(['sensorAssignment']);
     }
   }

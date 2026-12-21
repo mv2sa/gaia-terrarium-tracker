@@ -335,14 +335,14 @@ describe('EV-02 phase 3 public defensive coverage', () => {
     try {
       const missing = fixtures.mountedBackup();
       expect((await missing.client.post('/api/backup/export/jobs/protected-resident-profile').send({
-        terrarium_id: 'forest-1', resident_id: 'fern', media_ids: [], sensitive_media_acknowledged: true
+        terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: [], sensitive_media_acknowledged: true
       })).status).toBe(400);
       const scheduled = [];
       const group = { profileService: {}, mediaService: {}, exportService: {} };
       const active = fixtures.mountedBackup({ protectedResidentProfileGroup: group,
         createProtectedResidentArchive: async () => ({ path: '/x', size: 1, sha256: 'a'.repeat(64), subject: {}, omissions: [] }),
         setImmediateFn: fn => scheduled.push(fn) });
-      const body = { terrarium_id: 'forest-1', resident_id: 'fern', media_ids: [], sensitive_media_acknowledged: true };
+      const body = { terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: [], sensitive_media_acknowledged: true };
       const started = await active.client.post('/api/backup/export/jobs/protected-resident-profile').send(body);
       expect(started.status).toBe(202);
       expect((await active.client.post('/api/backup/export/jobs/protected-resident-profile').send(body))).toMatchObject({ status: 409 });
@@ -382,6 +382,7 @@ describe('EV-02 phase 3 public defensive coverage', () => {
     };
     const cleanup = Object.assign(new Error('cleanup failed'), { code: 'EACCES' });
     await expect(createProtectedResidentExportService().createArchive({ profileService, mediaService: { resolveFrozen: () => null },
+      expectedRevision: makeProfile({ terrariumId: 'forest', residentId: 'fern' }).revision,
       terrariumId: 'forest', residentId: 'fern', mediaIds: [], generatedAt: '2026-08-14T12:00:00.000Z', scratchDir,
       tmpPath: path.join(root, 'tmp'), destPath: path.join(root, 'out'), stageFile: async () => { throw new Error('stage failed'); },
       removeScratch: () => { throw cleanup; } })).rejects.toMatchObject({ backupExportOwnedScratchDir: scratchDir });
@@ -396,6 +397,7 @@ describe('EV-02 phase 3 public defensive coverage', () => {
     authority.context_epoch = contextEpoch(authority);
     const cleanup = Object.assign(new Error('cleanup only'), { code: 'EACCES' });
     await expect(createProtectedResidentExportService().createArchive({
+      expectedRevision: makeProfile({ terrariumId: 'forest', residentId: 'fern' }).revision,
       profileService: { withArchivedProfile: async (_args, callback) => callback({ authority,
         profile: makeProfile({ terrariumId: 'forest', residentId: 'fern' }), tPaths: {} }) },
       mediaService: { resolveFrozen: () => null }, terrariumId: 'forest', residentId: 'fern', mediaIds: [],
@@ -466,18 +468,18 @@ describe('EV-02 phase 3 public defensive coverage', () => {
         protectedResidentProfileGroup: { profileService: {}, mediaService: {}, exportService: {} }
       });
       const duplicate = await client.post('/api/backup/export/jobs/protected-resident-profile').send({
-        terrarium_id: 'forest-1', resident_id: 'fern', media_ids: ['resident-reference:profile', 'resident-reference:profile'], sensitive_media_acknowledged: true
+        terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: ['resident-reference:profile', 'resident-reference:profile'], sensitive_media_acknowledged: true
       });
       expect(duplicate.status).toBe(400);
       const invalidMedia = await client.post('/api/backup/export/jobs/protected-resident-profile').send({
-        terrarium_id: 'forest-1', resident_id: 'fern', media_ids: ['invalid-media'], sensitive_media_acknowledged: true
+        terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: ['invalid-media'], sensitive_media_acknowledged: true
       });
       expect(invalidMedia.status).toBe(400);
       expect((await client.post('/api/backup/export/jobs/protected-resident-profile').send({
-        terrarium_id: null, resident_id: null, media_ids: [], sensitive_media_acknowledged: true
+        terrarium_id: null, resident_id: null, expected_revision: null, media_ids: [], sensitive_media_acknowledged: true
       })).status).toBe(400);
       expect((await client.post('/api/backup/export/jobs/protected-resident-profile').send({
-        terrarium_id: 'forest-1', resident_id: null, media_ids: [], sensitive_media_acknowledged: true
+        terrarium_id: 'forest-1', resident_id: null, expected_revision: null, media_ids: [], sensitive_media_acknowledged: true
       })).status).toBe(400);
       const malformed = await client.post('/api/backup/restore/apply').send({ archiveBase64: Buffer.from('PK\u0003\u0004').toString('base64') });
       expect(malformed.status).toBe(500);
@@ -502,7 +504,7 @@ describe('EV-02 phase 3 public defensive coverage', () => {
         setImmediateFn: callback => scheduled.push(callback)
       });
       const response = await client.post('/api/backup/export/jobs/protected-resident-profile').send({
-        terrarium_id: 'forest-1', resident_id: 'fern', media_ids: [], sensitive_media_acknowledged: true
+        terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: [], sensitive_media_acknowledged: true
       });
       expect(response.status).toBe(202);
       await scheduled[0]();
@@ -523,7 +525,7 @@ describe('EV-02 phase 3 public defensive coverage', () => {
         }, setImmediateFn: callback => scheduled.push(callback) });
       router = mounted.router;
       const started = await mounted.client.post('/api/backup/export/jobs/protected-resident-profile').send({
-        terrarium_id: 'forest-1', resident_id: 'fern', media_ids: [], sensitive_media_acknowledged: true
+        terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: [], sensitive_media_acknowledged: true
       });
       expect(started.status).toBe(202); await scheduled[0]();
       expect(router.backupExportState.activeJobId).toBe('newer-job');

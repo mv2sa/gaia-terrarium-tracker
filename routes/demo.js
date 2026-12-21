@@ -20,6 +20,10 @@ function rejectLegacyFixtureRead(req, res) {
 }
 
 function sendDemoScopeError(err, res) {
+  if (err?.code === 'DEMO_WORKSPACE_STALE') {
+    res.status(409).json({ error: 'The Demo workspace changed. Reload before continuing.', code: err.code, available: false });
+    return true;
+  }
   if (err?.name === 'DemoScopeError' && typeof err.status === 'number' && err.code) {
     res.status(err.status).json({ error: err.message, code: err.code, available: false });
     return true;

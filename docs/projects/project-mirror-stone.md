@@ -971,6 +971,14 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   keeps the day log closed until refusal or completion. Only confirmed draft versions can be
   discarded. The second blocks export until the saved version is verified and checks the
   profile again when the keeper accepts the disclosure.
+- [The Owner decision for #105](https://github.com/mv2sa/gaia-terrarium-tracker/pull/105#issuecomment-7925135820)
+  keeps all three shared Owner sections on hold until the temperature unit loads. During an
+  outage, the clock and permitted Keeper saves stay available. Retry reopens the Owner editor.
+- The first hosted review added tests for a missing Demo reply, a replaced workspace, stale
+  protected export consent, a rename with a lost reply, and two history moves during one prompt.
+  A replacement timer with the same visible values still counts as an edit. Switching display
+  units alone leaves temperature targets out of an inventory save. The first native check also
+  identified two stale inventory counts: the new browser suite is the 58th active smoke spec.
 
 ## Original audit
 

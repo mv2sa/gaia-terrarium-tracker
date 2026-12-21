@@ -203,7 +203,7 @@ export async function openMonitoringReports({ prepareOnly = false } = {}) {
   const enclosure = state().activeTerrarium;
   const epoch = state().evidenceEpoch;
   let reset;
-  const options = { reason: 'switch tabs' };
+  const options = { reason: 'switch tabs', keepTimelapse: true };
   if (prepareOnly) options.deferReset = discard => { reset = discard; };
   if (currentTab === 'tab-settings' && !await call('confirmDiscardSettingsChanges', options)) return false;
   // Notification callers revalidate the latest click before committing both
@@ -231,7 +231,8 @@ async function openReports(scopeId) {
     });
     if (!proceed) return false;
   }
-  if (currentTab === 'tab-settings' && !await call('confirmDiscardSettingsChanges', { reason: 'switch tabs' })) return false;
+  if (currentTab === 'tab-settings' && selectedScope === appState.activeTerrarium &&
+      !await call('confirmDiscardSettingsChanges', { reason: 'switch tabs', keepTimelapse: true })) return false;
   if (selectedScope !== appState.activeTerrarium && !await call('switchActiveTerrarium', selectedScope, { syncUrl: false })) return false;
   switchTab('tab-reports', { scopeId: selectedScope });
   syncStateToUrl(appState.selectedDate, 'tab-reports', appState.activeTerrarium, { reportScope: null });
@@ -286,8 +287,8 @@ function loadStateFromUrl() {
   if (targetTab) {
     currentState.activeSettingsSection = targetTab === 'tab-settings' && isValidSettingsSectionId(sectionParam) ? sectionParam : null;
     currentState.activeSettingsSubPage = targetTab === 'tab-settings' ? resolveSettingsSubPageId(settingsParam, currentState.activeSettingsSection) : DEFAULT_SETTINGS_SUBPAGE_ID;
-    const reportScope = targetTab === 'tab-reports' && !currentState.demoModeActive
-      ? params.has('reportScope') ? params.get('reportScope') : currentState.activeTerrarium
+    const reportScope = targetTab === 'tab-reports'
+      ? !currentState.demoModeActive && params.has('reportScope') ? params.get('reportScope') : currentState.activeTerrarium
       : null;
     switchTab(targetTab, { scopeId: reportScope, fromUrl: true });
     if ((currentState.demoModeActive && (terrariumParam !== currentState.activeTerrarium || params.has('reportScope'))) ||

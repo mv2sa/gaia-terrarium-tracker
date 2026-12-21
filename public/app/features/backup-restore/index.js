@@ -9,6 +9,7 @@ import { clearCarePreview, requestRestoreArchive } from './care-preview.js';
 import { blockingReasons, registerUnloadGuard } from '../../core/unload-guard.js';
 import { recordEditorBlocksNavigation } from '../evidence/paging.js';
 import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
+import { changeDemoSession, holdWorkspaceForReload } from './demo-transition.js';
 import { isOnboardingDirty, ONBOARDING_FIELD_IDS } from '../core/onboarding.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { createSelectiveExportController } from './selective-export.js';
@@ -411,9 +412,14 @@ export function demoAssetImageUrl(imageRef = '') {
   return `/api/images/timelapse/demo-asset/${encodeURIComponent(assetId)}`;
 }
 
+function workspaceBusy() {
+  return experimentalBackupWorkStatus().active || dep('experimentalWorkStatus')?.()?.blue_whale?.legacyActive ||
+    call('hasPendingSettingsWrite') || doc().querySelector('#terrarium-branding-form[data-saving]');
+}
+
 async function confirmWorkspaceChange(reason) {
   if (recordEditorBlocksNavigation(activeCtx)) return false;
-  if (protectionBusy() || call('hasPendingSettingsWrite') || doc().querySelector('#terrarium-branding-form[data-saving]')) {
+  if (workspaceBusy()) {
     showToast('Wait for the current operation to finish before changing workspaces.', 'info');
     return false;
   }
@@ -444,51 +450,32 @@ async function changeWorkspace(reason, change) {
   source.demoStatusRead = (source.demoStatusRead || 0) + 1;
   const held = [];
   try {
-    if (!await confirmWorkspaceChange(reason) || !current() || !recordWriteReady(activeCtx)) return;
+    if (!await confirmWorkspaceChange(reason) || !current() || !recordWriteReady(activeCtx) || workspaceBusy()) return;
     for (const element of doc().querySelectorAll('.tab-pane, #onboarding-overlay, #demo-mode-ribbon, .tab-btn, #terrarium-picker-trigger, #date-select, #gaia-overview-link')) {
       if (!element.inert) { element.inert = true; held.push(element); }
     }
     return await change(current);
   } catch (error) {
-    if (!current() && source === state() && !source.terrariumsRegistry?.length) {
-      // A successful mutation followed by a failed fleet read must not enable
-      // the old workspace's controls. Recovery requires a new trusted read.
-      const unavailable = doc().getElementById('app-loading-splash');
-      if (unavailable) {
-        unavailable.dataset.state = 'failed';
-        unavailable.hidden = false;
-        doc().getElementById('app-loading-splash-title').textContent = 'Enclosure list unavailable';
-        doc().getElementById('app-loading-splash-copy').textContent = 'The workspace changed. Reload before editing.';
-        if (!source.demoModeActive) {
-          const url = new URL(window.location.href);
-          url.searchParams.delete('terrarium');
-          url.searchParams.delete('reportScope');
-          history.replaceState(null, '', url);
-        }
-        held.length = 0;
-        doc().getElementById('app-loading-splash-retry').focus();
-      }
+    if (source === state() && (error.holdWorkspace || (!current() && !source.terrariumsRegistry?.length))) {
+      held.length = 0;
+      holdWorkspaceForReload(doc(), source);
     }
     throw error;
   } finally {
     for (const element of held) element.inert = false;
-    source.demoTransition = false;
+    source.demoTransition = Boolean(source.demoRecoveryRequired);
   }
 }
 
 async function enterDemoSandbox(current = () => true) {
-  const resp = await fetch('/api/demo/provision', { method: 'POST' });
-  const data = await resp.json().catch(() => ({}));
-  if (!current()) return;
-  if (!resp.ok) throw new Error(data.error || 'Failed to provision demo workspace');
-  if (!data.terrariumId) throw new Error('Demo workspace could not be verified. Reload before continuing.');
+  const data = await changeDemoSession(state(), 'provision', current, fetch);
   state().demoTerrariumId = data.terrariumId;
   setDemoModeRibbon(true, true, data.generation);
   invalidateDemoTransitionState();
   state().selectedDate = data.anchorDate || state().selectedDate;
   const dateInput = doc().getElementById('date-select');
   if (dateInput) dateInput.value = state().selectedDate;
-  if ((await fetchTerrariums())?.stale) return;
+  if ((await fetchTerrariums())?.stale) throw new Error('Demo enclosure list changed. Reload before editing.');
   if (!await refreshDemoDashboard()) return;
   syncStateToUrl(state().selectedDate, getActiveTabId(), state().activeTerrarium);
   return data;
@@ -503,7 +490,7 @@ export async function startDemoModeFromOnboarding() {
   try {
     if (!await changeWorkspace('enter Demo', async current => {
       await requireAuthenticatedDemoSession();
-      if (current() && recordWriteReady(activeCtx)) return enterDemoSandbox(current);
+      if (current() && recordWriteReady(activeCtx) && !workspaceBusy()) return enterDemoSandbox(current);
     })) return;
     state().onboardingInitial = false;
     doc().body.classList.remove('onboarding-initial');
@@ -555,22 +542,19 @@ async function resetWorkspace(current) {
     btn.textContent = 'Resetting…';
   }
   try {
-    const resp = await fetch('/api/demo/reset', { method: 'POST' });
-    const data = await readJsonResponse(resp, 'Failed to reset demo workspace.');
-    if (!current()) return;
-    if (!resp.ok) throw new Error(data.error || 'Failed to reset demo workspace.');
-    state().demoTerrariumId = data.terrariumId || state().demoTerrariumId;
+    const data = await changeDemoSession(state(), 'reset', current, fetch);
+    state().demoTerrariumId = data.terrariumId;
     setDemoModeRibbon(true, true, data.generation);
     invalidateDemoTransitionState();
     state().selectedDate = data.anchorDate || state().selectedDate;
     const dateInput = doc().getElementById('date-select');
     if (dateInput) dateInput.value = state().selectedDate;
-    if ((await fetchTerrariums())?.stale) return;
+    if ((await fetchTerrariums())?.stale) throw new Error('Demo enclosure list changed. Reload before editing.');
     if (!await refreshDemoDashboard()) return;
     syncStateToUrl(state().selectedDate, getActiveTabId(), state().activeTerrarium);
     showToast('Arcadia was restored to its pristine synthetic scenario.', 'success');
   } catch (err) {
-    if (!current()) throw err;
+    if (!current() || err.holdWorkspace) throw err;
     showToast(err.message || 'Failed to reset demo workspace.', 'error');
   } finally {
     if (btn) {
@@ -582,18 +566,14 @@ async function resetWorkspace(current) {
 
 export async function exitDemoMode() {
   try { await changeWorkspace('exit Demo', exitWorkspace); }
-  catch { showToast('Demo ended. Reload to check the real enclosure list.', 'error'); }
+  catch { showToast('Reload to verify the current workspace and enclosure list.', 'error'); }
 }
 
 async function exitWorkspace(current) {
   try {
-    const resp = await fetch('/api/demo', { method: 'DELETE' });
-    if (!current()) return;
-    if (!resp.ok) {
-      const data = await resp.json().catch(() => ({}));
-      throw new Error(data.error || 'Failed to clear demo workspace.');
-    }
+    await changeDemoSession(state(), 'exit', current, fetch);
   } catch (err) {
+    if (err.holdWorkspace) throw err;
     showToast(err.message || 'Failed to clear demo workspace.', 'error');
     return;
   }
@@ -602,7 +582,7 @@ async function exitWorkspace(current) {
   invalidateDemoTransitionState();
   state().activeTerrarium = null;
   const { needsSetup, stale } = await fetchTerrariums({ selectDefault: true });
-  if (stale) return;
+  if (stale) throw new Error('Enclosure list changed. Reload before editing.');
   if (needsSetup) {
     state().activeTerrarium = null;
     state().defaultTerrarium = null;

@@ -291,6 +291,8 @@ describe('terrarium manager feature', () => {
 
     it.each(['offline', 'http', 'invalid'])('distinguishes a committed deletion from a failed refresh (%s)', async failure => {
       const { first, fetch, latest, deps } = setup();
+      appState.caretakerDraftActor = () => true;
+      appState.caretakerDrafts = new Map([['east:2026-05-01:enclosure', 'Reviewed'], ['west:2026-05-01:enclosure', 'Retained']]);
       document.getElementById('preserve-terrarium-data').checked = false;
       const pending = removeActiveTerrarium();
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
@@ -305,6 +307,7 @@ describe('terrarium manager feature', () => {
       expect(deps.showToast.mock.calls.filter(([text]) => text.startsWith('Removed East'))).toHaveLength(1);
       expect(appState.terrariumsRegistry).toBe(current);
       expect(appState.activeTerrarium).toBe('west');
+      expect([...appState.caretakerDrafts]).toEqual([['west:2026-05-01:enclosure', 'Retained']]);
       await removeActiveTerrarium();
       expect(fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE')).toHaveLength(1);
     });
@@ -388,6 +391,21 @@ describe('terrarium manager feature', () => {
       await removeActiveTerrarium();
       expect(appState.terrariumsRegistry).toBe(initial);
       expect(deps.showToast).toHaveBeenCalledWith(expect.stringContaining('could not be verified'), 'error');
+    });
+
+    it('restores the current picker when a registry refresh supersedes switch consent', async () => {
+      const { deps } = setup();
+      populateSwitcher('east');
+      const select = document.getElementById('terrarium-switcher');
+      select.value = 'west';
+      deps.confirmDiscardSettingsChanges.mockImplementationOnce(async () => {
+        appState.evidenceEpoch++;
+        return true;
+      });
+      expect(await switchActiveTerrarium('west')).toBe(false);
+      expect(appState.activeTerrarium).toBe('east');
+      expect(select.value).toBe('east');
+      expect(document.getElementById('terrarium-picker-trigger').getAttribute('aria-expanded')).toBe('false');
     });
 
     it('retires a destructive confirmation when the account changes before the answer', async () => {

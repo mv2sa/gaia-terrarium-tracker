@@ -121,6 +121,10 @@ function settingsDirtyContainer(key) {
 }
 
 function semanticFieldValue(el) {
+  if (el.id.startsWith('target-temp-')) {
+    const loaded = loadedBaselineForms.get(el.form);
+    if (loaded?.temperatureValue) return loaded.temperatureValue(el);
+  }
   if (el.type === 'checkbox' || el.type === 'radio') {
     return !!el.checked;
   }
@@ -141,6 +145,7 @@ export function snapshotFormFields(container) {
       }
       // A chosen End can match the displayed end of an elapsed cycle but behave differently.
       return { tag: el.tagName.toLowerCase(), type: el.type || '', key: el.id || el.name || '', value: semanticFieldValue(el),
+        ...(el.classList.contains('input-start') ? { scheduleOrigin: el.closest('tr')?.dataset.scheduleOrigin || null } : {}),
         ...(el.dataset.manualEnd ? { manualEnd: true } : {}) };
     });
 }
@@ -171,7 +176,23 @@ function baselinePanels() {
   return document.querySelectorAll('#baseline-form > .settings-subpage-panel');
 }
 
+const saveSections = {
+  'residents-care': ['residents', 'primary_resident_id', 'care_profiles', 'care_sheet', 'care_reconciliation_acceptances'],
+  'environmental-setup': ['enclosure', 'environment_targets', 'baskingProbes', 'schedules', 'hardware'],
+  'bioactive-inventory': ['bioactive', 'soil', 'cleanup_crew', 'plants']
+};
+
 function editedSections() {
+  const form = settingsDirtyContainer('enclosureBaseline');
+  const loaded = loadedBaselineForms.get(form);
+  if (loaded?.changes && loaded.terrarium === appState.baselineFormTerrarium) {
+    const patch = loaded.changes();
+    // Preserve attribution for incomplete rows that validation will stop before
+    // submission. Complete rows use the same identity-aware projection as Save.
+    const incomplete = form.querySelector('.schedule-table :invalid');
+    return SETTINGS_SUBPAGES.filter(page => saveSections[page.id]?.some(key => Object.hasOwn(patch, key)) ||
+      (page.id === 'environmental-setup' && incomplete)).map(page => page.label);
+  }
   return Array.from(baselinePanels()).filter(panel => sectionSnapshots.has(panel) &&
     !dirtyTracking.snapshotsEqual(snapshotFormFields(panel), sectionSnapshots.get(panel)))
     .map(panel => SETTINGS_SUBPAGES.find(page => settingsSubPagePanelId(page.id, 'baseline') === panel.id)?.label)
@@ -258,7 +279,7 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
   const activeDirtyKeys = keys.filter(isSettingsFormDirty);
   // Same-enclosure tab navigation keeps the mounted render controls. A scope
   // change retires them, including an unsaved choice to keep a dated copy.
-  const discardRender = !explicit && !keepTimelapse && !deferReset && timelapseDraft();
+  const discardRender = !explicit && !keepTimelapse && timelapseDraft();
   const valid = deferReset && deferredDiscard(explicit ? keys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS));
   if (!activeDirtyKeys.length && !discardRender) {
     if (deferReset) deferReset(valid);

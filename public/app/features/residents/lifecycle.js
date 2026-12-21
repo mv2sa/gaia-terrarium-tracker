@@ -99,14 +99,19 @@ async function postResidentLifecycle(path, body, scope = captureRosterScope(appS
       body: JSON.stringify({ operation_id: operation.id, expected_context_epoch: scope.revision, ...body })
     });
     data = await resp.json();
-    if (!data || (resp.ok && !data.authority) || (!resp.ok && !data.code)) throw new Error();
+    const receipt = resp.ok ? data : data?.committed === true ? data.response : null;
+    if (resp.ok || data?.committed === true) {
+      if (!receipt?.authority || receipt.operation_id !== operation.id) throw new Error();
+    } else if (!data?.code) throw new Error();
   } catch {
     throw lifecycleError('LIFECYCLE_UNAVAILABLE', { uncertain: true,
       message: 'Save status unknown. Retry sends the same request. Check the roster before starting another change.' });
   }
-  // A busy or unavailable authority cannot settle an earlier lost receipt.
-  // Keep that operation bound to its original body until the outcome is known.
-  if (!resp.ok && previous && !data.committed && (resp.status >= 500 || lifecycleErrorCopy(data.code).retryable)) {
+  // Retryable copy can also mean “reload the roster”. A definitive conflict
+  // releases the old operation; an unavailable authority cannot settle it.
+  const unconfirmed = resp.status >= 500 || ['LIFECYCLE_LOCK_BUSY', 'LIFECYCLE_REPAIR_PENDING',
+    'LIFECYCLE_AUTHORITY_UNAVAILABLE', 'LIFECYCLE_DURABLE_STATE_CORRUPT'].includes(data.code);
+  if (!resp.ok && data.committed !== true && unconfirmed) {
     throw lifecycleError(data.code, { uncertain: true });
   }
   pendingChanges.delete(scope);

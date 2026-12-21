@@ -467,10 +467,6 @@ function openDiagnosticTroubleshooter(options) { return openDiagnosticTroublesho
 function createTroubleshooterPorts() {
   return {
     openReportsTab: async () => {
-      if (getActiveTabId() === 'tab-settings') {
-        const ok = await confirmDiscardSettingsChanges('Reports');
-        if (!ok) return false;
-      }
       if (getActiveTabId() !== 'tab-reports') {
         const opened = await tabUrlController.openMonitoringReports();
         if (opened === false) return false;

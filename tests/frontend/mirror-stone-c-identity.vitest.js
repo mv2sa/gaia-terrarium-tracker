@@ -166,7 +166,7 @@ it.each(orders)('archives the named primary and opens its exact saved profile an
   const [other, primary] = residents;
   const archived = residents.map(row => row === primary ? { ...row, active: false, archive_reason: 'rehomed' } : row);
   const fetch = vi.fn(async (url, options) => {
-    if (url.includes('/archive?')) return response({ ok: true, context_epoch: 'b'.repeat(64),
+    if (url.includes('/archive?')) return response({ ok: true, operation_id: JSON.parse(options.body).operation_id, context_epoch: 'b'.repeat(64),
       authority: { residents: archived, primary_resident_id: other.id, context_epoch: 'b'.repeat(64) } });
     if (options?.method === 'PUT') {
       const { story, highlights } = JSON.parse(options.body);

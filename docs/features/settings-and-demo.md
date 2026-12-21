@@ -70,7 +70,7 @@ the archive is **not encrypted** and anyone with the file can view it, the fixed
 (auth, account-attribution, care-profiles, pending-candidates, observations,
 external-camera-frames), that story/highlights are keeper-entered fact rather than generated
 content, and that the normal v1 Download Backup flow is unaffected. Confirming posts the exact
-`{ terrarium_id, resident_id, media_ids, sensitive_media_acknowledged: true }` body to
+`{ terrarium_id, resident_id, expected_revision, media_ids, sensitive_media_acknowledged: true }` body to
 `POST /api/backup/export/jobs/protected-resident-profile` and polls the existing job status
 endpoint, reporting progress/omissions by friendly slot name. Once the job is genuinely `ready`,
 the status says **"Protected archive ready"** and reveals a secondary, real `<a download>` link
@@ -81,6 +81,10 @@ preserves the keeper's media selections for a retry; only the acknowledgement ch
 fresh disclosure dialog every time). Protected export always uses the saved authority version:
 visible unsaved story/highlight edits block the export flow with save-first guidance rather than
 being silently omitted from an archive whose disclosure says they are included.
+`expected_revision` is the saved profile revision shown to the keeper, or explicit `null` if no
+profile was saved. The job checks it inside the lock that freezes the archive. A mismatch produces
+no download. Reopen the profile and review the saved version before exporting. Earlier clients
+that omit the revision must reload before creating a protected export.
 
 Backup & Restore's existing upload-once restore job flow (`docs/backup-restore-semantics.md`)
 detects a protected archive automatically: the v1 Dry Run/Apply Restore buttons and their unchanged
@@ -146,6 +150,14 @@ workspaces, confirm any draft loss before the request and retain the draft if th
 After a successful switch, load the new workspace's enclosure list before enabling its editors.
 Recheck the account and workspace after confirmation. A pending or failed check blocks Demo
 changes. Starting another check never repeats the requested change.
+Owners wait for a verified temperature unit before editing any part of the shared form. Retry
+restores those sections together. A switch of display units alone never changes a saved target.
+
+Demo changes wait for active backup and recovery work. Reset and Exit send the reviewed
+`X-Gaia-Demo-Generation`. The server compares it under the workspace lock. A request without a
+generation cannot replace or remove an existing workspace. If a reply is lost or incomplete,
+the old editors remain blocked and Reload workspace restarts account, Demo and registry checks.
+A refusal can return to the existing drafts only after those reads confirm the original scope.
 
 Discard only the named edits. Moving between Settings sections, including the protected export
 link to Residents & Care, keeps the shared editor. Adding or deleting a timer or a care profile
@@ -158,7 +170,9 @@ date across registry refreshes. Removing an enclosure asks before discarding its
 leaves unrelated notes intact. The day log stays closed for that enclosure while removal is
 pending. Discard applies only to the reviewed notes and retries. Back cannot dismiss a pending
 or unconfirmed resident change.
-Temporary lock and repair responses preserve the original request. After an unconfirmed legacy
+Temporary lock and repair responses preserve the original request. The response must name the
+same operation. A confirmed conflict releases the retry hold, while closing an unresolved change
+requires explicit confirmation. After an unconfirmed legacy
 profile save, even a reversion to the previous text remains protected until the outcome is known.
 Protected export requires a settled profile. Confirming the disclosure checks the saved revision
 and unsaved changes again before starting the export.

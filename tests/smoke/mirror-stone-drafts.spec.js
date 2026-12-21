@@ -73,7 +73,7 @@ test('Demo failures keep private drafts; trusted selection wins on Back and exit
     active = true;
     return route.fulfill({ json: { terrariumId: demo, generation: 'synthetic-one' } });
   });
-  await page.route('**/api/demo', route => { active = false; return route.fulfill({ json: { ok: true } }); });
+  await page.route('**/api/demo', route => { active = false; return route.fulfill({ json: { deleted: true } }); });
   await page.route('**/api/terrariums', route => route.fulfill({ json: active
     ? { scope: 'demo', default_terrarium: demo, terrariums: [{ id: demo, name: 'Synthetic Demo' }] }
     : { default_terrarium: first, terrariums: [{ id: first, name: 'Smoke Enclosure' }] } }));
@@ -222,6 +222,71 @@ test('the shared save names only changed sections and leaves an independent dash
   await expect(actions).not.toContainText('Inventory');
 });
 
+test('history consent belongs to the destination that opened the prompt', async ({ page }) => {
+  await go(page, `/?terrarium=${first}&tab=tab-timeline&date=2026-05-01`);
+  await tab(page, 'settings').click();
+  await chip(page, 'environmental-setup').click();
+  const door = page.locator('#enc-door');
+  await door.fill('Review this');
+  await page.goBack();
+  await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/tab=tab-settings/);
+  await page.locator('#system-dialog-confirm').click();
+  await expect(door).toHaveValue('Review this');
+  expect(await unload(page)).toBe(true);
+  await tab(page, 'timeline').click();
+  await expect(page.locator('#system-dialog-modal')).toContainText('Environmental Setup');
+});
+
+test('a display unit change leaves a pending inventory-only save scoped to inventory', async ({ page }) => {
+  const data = saved(first);
+  data.environment_targets.temperature_day = { min_c: 23, max_c: 28 };
+  data.context_epoch = contextEpoch(data);
+  fs.writeFileSync(file(first), JSON.stringify(data));
+  await go(page, dashboard);
+  await chip(page, 'bioactive-inventory').click();
+  await page.locator('#settings-substrate-section .settings-section-toggle').click();
+  await page.locator('#soil-litter').fill('Oak');
+  await chip(page, 'setup-hardware').click();
+  await page.locator('#temperature-unit').selectOption('f');
+  const settled = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/config?'));
+  await page.locator('#config-form [type=submit]').click();
+  expect((await settled).ok()).toBe(true);
+  await chip(page, 'bioactive-inventory').click();
+  await expect(page.locator('#baseline-save-summary')).toHaveText('Changes: Bioactive Inventory');
+  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/baseline?'));
+  await page.locator('#btn-save-baseline').click();
+  expect((await sent).postDataJSON()).toEqual({ soil: { leaf_litter: 'Oak' } });
+  await expect(page.locator('#settings-dirty-status')).toBeHidden();
+  expect(saved(first).environment_targets.temperature_day).toEqual(data.environment_targets.temperature_day);
+});
+
+test('a replaced timer with identical visible values is named before Save and gets a new ID', async ({ page }) => {
+  const data = saved(first);
+  data.schedules.main_lights = [{ id: 'old-day', start_time: '08:00', end_time: '15:00', max_intensity_pct: 80, label: 'Day' }];
+  data.context_epoch = contextEpoch(data);
+  fs.writeFileSync(file(first), JSON.stringify(data));
+  await go(page, settings + 'bioactive-inventory&section=settings-substrate-section');
+  await page.locator('#soil-litter').fill('Oak');
+  await chip(page, 'environmental-setup').click();
+  await page.locator('#settings-lighting-section .settings-section-toggle').click();
+  const table = page.locator('#table-main-lights');
+  await table.locator('tbody .danger').click();
+  await page.locator('[data-schedule-add="table-main-lights"]').click();
+  for (const [field, value] of [['label', 'Day'], ['start', '08:00'], ['end', '15:00'], ['max-intensity', '80']]) {
+    await table.locator(`.input-${field}`).fill(value);
+  }
+  await expect(page.locator('#baseline-save-summary')).toHaveText('Changes: Environmental Setup, Bioactive Inventory');
+  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/baseline?'));
+  await page.locator('#btn-save-baseline').click();
+  const patch = (await sent).postDataJSON();
+  expect(patch.schedules.main_lights[0].id).not.toBe('old-day');
+  expect(patch.soil.leaf_litter).toBe('Oak');
+  await expect(page.locator('#settings-dirty-status')).toBeHidden();
+  expect(saved(first).schedules.main_lights[0].id).toBe(patch.schedules.main_lights[0].id);
+});
+
 for (const outcome of ['unavailable', 'ambiguous']) {
   test(`Residents shows a usable ${outcome} retry while the previous enclosure stays hidden`, async ({ page }) => {
     await go(page, settings + 'residents-care');
@@ -329,12 +394,16 @@ test('the day editor stays closed for a pending removal and opens after a refusa
   const open = page.locator('#btn-caretaker-toggle');
   const response = page.waitForResponse(path);
   try {
+    await expect(page.locator('#tab-settings .settings-container')).toHaveAttribute('inert', '');
+    await chip(page, 'environmental-setup').focus();
+    await expect(chip(page, 'environmental-setup')).not.toBeFocused();
     await tab(page, 'timeline').click();
     await open.click();
     await expect(page.locator('#caretaker-modal')).toBeHidden();
   } finally { release.resolve(); }
   expect((await response).status()).toBe(409);
   await expect(page.locator('#btn-remove-terrarium')).toBeEnabled();
+  await expect(page.locator('#tab-settings .settings-container')).not.toHaveAttribute('inert', '');
   await open.click();
   await expect(page.locator('#txt-caretaker-note')).toBeEditable();
 });
@@ -642,6 +711,41 @@ test('a failed fleet read after leaving Demo cannot reopen the outgoing controls
   await expect(page).not.toHaveURL(/synthetic-demo-only/);
 });
 
+for (const action of ['provision', 'reset', 'exit']) {
+  test(`lost Demo ${action} reply keeps outgoing editors held without a second mutation`, async ({ page }) => {
+    const demo = 'synthetic-demo-only';
+    let active = action !== 'provision', generation = 'a'.repeat(32);
+    const mutations = [];
+    await page.route('**/api/auth/status*', route => route.fulfill({ json: { enabled: true, authenticated: true, user: { role: 'owner', id: 'synthetic' } } }));
+    await page.route('**/api/demo/status', route => route.fulfill({ json: { provisioned: active, terrariumId: active ? demo : null, generation: active ? generation : null } }));
+    await page.route('**/api/terrariums', route => active ? route.fulfill({ json: { scope: 'demo', default_terrarium: demo,
+      terrariums: [{ id: demo, name: 'Synthetic Demo', has_camera: false }] } }) : route.continue());
+    await page.route(`**/api/baseline?terrarium=${demo}`, route => route.fulfill({ json: saved('second') }));
+    await page.route(`**/api/config?terrarium=${demo}`, route => route.fulfill({ json: { temperatureUnit: 'c' } }));
+    await page.goto(environment, { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+    await page.locator('#enc-door').fill('Private draft');
+    const url = action === 'exit' ? '**/api/demo' : `**/api/demo/${action}`;
+    await page.route(url, route => {
+      mutations.push(route.request().headers()['x-gaia-demo-generation']);
+      active = action !== 'exit';
+      generation = 'b'.repeat(32);
+      return route.abort();
+    });
+    const button = action === 'provision' ? '#btn-start-demo-mode' : `#btn-${action}-demo-mode`;
+    await page.locator(button).dispatchEvent('click');
+    if (action === 'reset') await page.locator('#system-dialog-confirm').click();
+    await expect(page.locator('#system-dialog-modal')).toContainText('Environmental Setup');
+    await page.locator('#system-dialog-confirm').click();
+    await expect(page.locator('#app-loading-splash-retry')).toBeFocused();
+    await expect(page.locator('#tab-settings')).toHaveAttribute('inert', '');
+    await expect(page.locator('#enc-door')).toHaveValue('Private draft');
+    await page.locator(button).dispatchEvent('click');
+    expect(mutations).toEqual([action === 'provision' ? undefined : 'a'.repeat(32)]);
+  });
+}
+
 for (const field of ['dashboard', 'unit']) {
   test(`a confirmed care discard still protects the next ${field} draft`, async ({ page }) => {
     await go(page, environment);
@@ -682,7 +786,7 @@ test('a discarded temperature draft reloads after returning through a cached enc
   await expect(page.locator('#baseline-load-status')).toBeHidden();
 });
 
-test('a delayed rename and a newer theme edit both survive the next save', async ({ page }) => {
+for (const reply of ['delayed', 'lost']) test(`a ${reply} rename and a newer theme edit both survive the next save`, async ({ page }) => {
   await go(page, dashboard);
   const name = page.locator('#terrarium-display-name');
   const theme = page.locator('#terrarium-theme');
@@ -695,7 +799,11 @@ test('a delayed rename and a newer theme edit both survive the next save', async
     writes.push(route.request().postDataJSON());
     const response = await route.fetch();
     expect(response.ok()).toBe(true);
-    if (writes.length === 1) { stored.resolve(); await gate.promise; }
+    if (writes.length === 1) {
+      stored.resolve();
+      await gate.promise;
+      if (reply === 'lost') return route.abort();
+    }
     await route.fulfill({ response });
   });
   await name.fill('Submitted');
@@ -706,10 +814,12 @@ test('a delayed rename and a newer theme edit both survive the next save', async
   await change(page, first);
   await expect(name).toHaveValue('Smoke Enclosure');
   await theme.selectOption('wetlands');
-  const receipt = page.waitForResponse(path);
+  const receipt = page.waitForResponse(reply === 'lost' ? '**/api/terrariums' : path);
   gate.resolve();
   await receipt;
   await page.waitForLoadState('networkidle');
+  await expect(name).toHaveValue('Submitted');
+  await expect(page.locator('#btn-save-baseline')).toHaveText('Save changes to Submitted');
   await expect(theme).toHaveValue('wetlands');
   const done = page.waitForResponse(path);
   await save.click();
@@ -741,12 +851,28 @@ test('Back keeps the exact resident creation request during submission and a los
   await submit.click();
   await sent.promise;
   try {
+    await expect(page.locator('.lifecycle-modal-card')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.lifecycle-modal-card')).toBeFocused();
     await page.goBack();
     await expect(page).toHaveURL(/terrarium=second/);
     await expect(submit).toBeDisabled();
     expect(await unload(page)).toBe(true);
   } finally { held.resolve(); }
   await expect(page.locator('#resident-lifecycle-modal-error')).toContainText('Retry');
+  await expect(submit).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#resident-lifecycle-modal-close')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(submit).toBeFocused();
+  for (const dismiss of [() => page.keyboard.press('Escape'), () => page.locator('#resident-lifecycle-modal-cancel').click(),
+    () => page.locator('#resident-lifecycle-modal-close').click(), () => page.locator('#resident-lifecycle-modal').click({ position: { x: 2, y: 2 } })]) {
+    await dismiss();
+    await expect(page.locator('#system-dialog-modal')).toContainText('exact retry');
+    await page.locator('#system-dialog-cancel').click();
+    await expect(submit).toHaveText('Retry same change');
+    expect(calls).toHaveLength(1);
+  }
   await page.goBack();
   await expect(page).toHaveURL(/terrarium=second/);
   await expect(submit).toBeEnabled();
@@ -768,6 +894,15 @@ test('a timelapse-only draft needs discard consent on enclosure change', async (
   await page.locator('.timelapse-range summary').click();
   const date = page.locator('#timelapse-start-date');
   await date.fill('2026-04-29');
+  await page.evaluate(async () => {
+    const { openReports } = await import('/app/features/core/tab-url-controller.js');
+    void openReports();
+  });
+  await expect(page).toHaveURL(/tab=tab-reports/);
+  await expect(page.locator('#system-dialog-modal')).toBeHidden();
+  await tab(page, 'settings').click();
+  await expect(output).toHaveValue('dated');
+  await expect(date).toHaveValue('2026-04-29');
   await change(page, 'second');
   await expect(page.locator('#system-dialog-modal')).toContainText(/timelapse/i);
   await page.locator('#system-dialog-cancel').click();

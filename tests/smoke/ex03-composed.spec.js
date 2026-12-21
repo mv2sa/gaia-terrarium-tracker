@@ -360,6 +360,9 @@ test('composed workspace reset and ABA without loading B revoke reading authorit
   });
   await demoButton.click();
   expect(await page.evaluate(() => window.__trustedDemoStartClick)).toBe(true);
+  await expect(page.locator('#system-dialog-modal')).toContainText('Discard terrarium setup?');
+  expect(provisionRequests).toHaveLength(0);
+  await page.locator('#system-dialog-confirm').click();
   await expect.poll(() => provisionResponses.length).toBe(1);
   expect(provisionResponses[0].status()).toBe(201);
   expect(provisionRequests).toHaveLength(1);
@@ -387,11 +390,18 @@ test('composed workspace reset and ABA without loading B revoke reading authorit
     const { appContext: ctx } = await import(new URL('/app/runtime-context.js', location.href).href);
     return { known: ctx.state.registryReadinessKnown, scope: ctx.state.registryReadinessScope };
   })).toEqual({ known: true, scope: `demo:${demoScope.id}` });
-  await expect(page.locator('#system-dialog-modal')).toBeVisible();
-  await expect(page.locator('#system-dialog-modal')).toContainText('Discard terrarium setup?');
-  await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#system-dialog-modal')).toBeHidden();
   await expect(page.locator('#onboarding-overlay')).toBeHidden();
-  expect((await context.request.post('/api/demo/reset')).status()).toBe(200);
+  await page.evaluate(() => {
+    history.pushState({}, '', '/?tab=tab-reports&terrarium=unrelated&reportScope=unrelated');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page.locator('#tab-reports')).toHaveClass(/active/);
+  await expect(page.locator('#reports-scope-blocked')).toBeHidden();
+  expect(new URL(page.url()).searchParams.get('terrarium')).toBe(demoScope.id);
+  expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
+  const reviewed = await provisionResponses[0].json();
+  expect((await context.request.post('/api/demo/reset', { headers: { 'X-Gaia-Demo-Generation': reviewed.generation } })).status()).toBe(200);
   const resetScope = await page.evaluate(async () => {
     const contextUrl = new URL('/app/runtime-context.js', location.href);
     const { appContext: ctx } = await import(contextUrl.href);

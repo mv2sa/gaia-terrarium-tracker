@@ -231,6 +231,24 @@ describe('EV-02 resident profile routes', () => {
 });
 
 describe('EV-02 protected export service', () => {
+  test.each([false, true])('rejects a profile changed after review before staging any bytes (existing: %s)', async existing => {
+    const fixture = tempFixture();
+    const subject = { terrariumId: 'forest-1', residentId: 'fern', context_epoch: fixture.current.context_epoch };
+    const reviewed = existing ? await fixture.profileService.put({ ...subject, expected_revision: null, story: 'Reviewed' }) : null;
+    const expectedRevision = reviewed?.revision ?? null;
+    await fixture.profileService.put({ ...subject, expected_revision: expectedRevision, story: 'Changed in another tab' });
+    const stageFile = jest.fn();
+    const destPath = path.join(fixture.root, 'protected.zip');
+    const scratchDir = path.join(fixture.root, 'scratch');
+    await expect(createProtectedResidentExportService().createArchive({ ...subject, expectedRevision,
+      profileService: fixture.profileService, mediaService: fixture.mediaService, mediaIds: [],
+      stageFile, destPath, scratchDir, tmpPath: `${destPath}.tmp`, generatedAt: '2026-08-14T12:00:00.000Z'
+    })).rejects.toMatchObject({ code: 'PROFILE_REVISION_CONFLICT' });
+    expect(stageFile).not.toHaveBeenCalled();
+    expect(fs.existsSync(destPath)).toBe(false);
+    expect(fs.existsSync(scratchDir)).toBe(false);
+  });
+
   test('exports immutable selected bytes, omissions, and strict ZIP payload', async () => {
     const fixture = tempFixture();
     const original = Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]);
@@ -240,6 +258,7 @@ describe('EV-02 protected export service', () => {
     fs.mkdirSync(staging);
     const service = createProtectedResidentExportService();
     const archive = await service.createArchive({
+      expectedRevision: null,
       profileService: fixture.profileService,
       mediaService: fixture.mediaService,
       terrariumId: 'forest-1', residentId: 'fern',
@@ -275,6 +294,7 @@ describe('EV-02 protected export service', () => {
     const staging = path.join(fixture.root, 'lock-staging');
     fs.mkdirSync(staging);
     const promise = createProtectedResidentExportService().createArchive({
+      expectedRevision: null,
       profileService: lockedProfileService, mediaService: fixture.mediaService,
       terrariumId: 'forest-1', residentId: 'fern', mediaIds: ['resident-reference:profile'],
       scratchDir: path.join(staging, 'job.d'), tmpPath: path.join(staging, 'job.zip.tmp'), destPath: path.join(staging, 'job.zip'),
@@ -298,6 +318,7 @@ describe('EV-02 protected export service', () => {
     fs.mkdirSync(staging);
     const scratchDir = path.join(staging, 'job.d');
     await expect(createProtectedResidentExportService().createArchive({
+      expectedRevision: null,
       profileService: fixture.profileService, mediaService,
       terrariumId: 'forest-1', residentId: 'fern', mediaIds: ['resident-reference:profile'],
       scratchDir, tmpPath: path.join(staging, 'job.zip.tmp'), destPath: path.join(staging, 'job.zip'),
@@ -316,6 +337,7 @@ describe('EV-02 protected export service', () => {
     opened.close = () => { originalClose(); throw Object.assign(new Error('close only failed'), { code: 'EIO' }); };
     const root = path.join(fixture.root, 'close-only'); fs.mkdirSync(root);
     await expect(createProtectedResidentExportService().createArchive({
+      expectedRevision: null,
       profileService: fixture.profileService, mediaService: { resolveFrozen: () => opened },
       terrariumId: 'forest-1', residentId: 'fern', mediaIds: ['resident-reference:profile'],
       scratchDir: path.join(root, 'job.d'), tmpPath: path.join(root, 'job.zip.tmp'), destPath: path.join(root, 'job.zip'),
@@ -343,6 +365,7 @@ describe('EV-02 protected export service', () => {
     const scratchDir = path.join(staging, 'job.d');
     fs.writeFileSync(path.join(staging, 'job.zip.tmp'), 'occupied');
     await expect(service.createArchive({
+      expectedRevision: null,
       profileService: fixture.profileService, mediaService: fixture.mediaService,
       terrariumId: 'forest-1', residentId: 'fern', mediaIds: ['resident-reference:profile'],
       scratchDir, tmpPath: path.join(staging, 'job.zip.tmp'), destPath: path.join(staging, 'job.zip'),
@@ -361,6 +384,26 @@ describe('EV-02 protected export HTTP jobs', () => {
     return { profileService: {}, mediaService: {}, exportService: {} };
   }
 
+  test('requires a reviewed revision and reports a stale version without releasing a download', async () => {
+    const scheduled = [];
+    const createArchive = jest.fn(async () => { throw Object.assign(new Error('private'), { code: 'PROFILE_REVISION_CONFLICT' }); });
+    const { client } = fixtures.mountedBackup({ protectedResidentProfileGroup: protectedGroup(),
+      createProtectedResidentArchive: createArchive, setImmediateFn: callback => scheduled.push(callback) });
+    const url = '/api/backup/export/jobs/protected-resident-profile';
+    const request = { terrarium_id: 'forest-1', resident_id: 'fern', media_ids: [], sensitive_media_acknowledged: true };
+    for (const expected_revision of [undefined, 'short', ['a'.repeat(64)]]) {
+      expect((await client.post(url).send({ ...request, expected_revision })).status).toBe(400);
+    }
+    expect(scheduled).toHaveLength(0);
+    const started = await client.post(url).send({ ...request, expected_revision: 'a'.repeat(64) });
+    expect(started.status).toBe(202);
+    await scheduled[0]();
+    expect(createArchive).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: 'a'.repeat(64) }));
+    const job = await client.get(`/api/backup/export/jobs/${started.body.job_id}`);
+    expect(job.body).toMatchObject({ status: 'failed', error: { code: 'PROFILE_REVISION_CONFLICT', message: expect.stringContaining('Reopen') } });
+    expect(JSON.stringify(job.body)).not.toContain('private');
+  });
+
   test('requires exact sensitive-media request and shares the active-job singleton', async () => {
     const scheduled = [];
     const createArchive = jest.fn(async ({ destPath }) => {
@@ -378,12 +421,12 @@ describe('EV-02 protected export HTTP jobs', () => {
     });
     const endpoint = '/api/backup/export/jobs/protected-resident-profile';
     expect((await client.post(endpoint).send({})).status).toBe(400);
-    expect((await client.post(endpoint).send({ terrarium_id: 'forest-1', resident_id: 'fern', media_ids: [], sensitive_media_acknowledged: false })).status).toBe(400);
-    expect((await client.post(endpoint).send({ terrarium_id: '../bad', resident_id: 'fern', media_ids: [], sensitive_media_acknowledged: true })).status).toBe(400);
-    expect((await client.post(endpoint).send({ terrarium_id: 'forest-1', resident_id: 'fern', media_ids: ['resident-reference:profile', 'resident-reference:profile'], sensitive_media_acknowledged: true })).status).toBe(400);
+    expect((await client.post(endpoint).send({ terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: [], sensitive_media_acknowledged: false })).status).toBe(400);
+    expect((await client.post(endpoint).send({ terrarium_id: '../bad', resident_id: 'fern', expected_revision: null, media_ids: [], sensitive_media_acknowledged: true })).status).toBe(400);
+    expect((await client.post(endpoint).send({ terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: ['resident-reference:profile', 'resident-reference:profile'], sensitive_media_acknowledged: true })).status).toBe(400);
 
     const started = await client.post(endpoint).send({
-      terrarium_id: 'forest-1', resident_id: 'fern', media_ids: [], sensitive_media_acknowledged: true
+      terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: [], sensitive_media_acknowledged: true
     });
     expect(started.status).toBe(202);
     expect(started.body).toMatchObject({
@@ -401,7 +444,7 @@ describe('EV-02 protected export HTTP jobs', () => {
     expect(download.status).toBe(200);
     expect(download.body.toString()).toBe('protected-zip');
     expect(createArchive).toHaveBeenCalledWith(expect.objectContaining({
-      terrariumId: 'forest-1', residentId: 'fern', mediaIds: [],
+      terrariumId: 'forest-1', residentId: 'fern', expectedRevision: null, mediaIds: [],
       profileService: expect.any(Object), mediaService: expect.any(Object)
     }));
   });
@@ -414,7 +457,7 @@ describe('EV-02 protected export HTTP jobs', () => {
       setImmediateFn: callback => scheduled.push(callback)
     });
     const started = await client.post('/api/backup/export/jobs/protected-resident-profile').send({
-      terrarium_id: 'forest-1', resident_id: 'fern', media_ids: [], sensitive_media_acknowledged: true
+      terrarium_id: 'forest-1', resident_id: 'fern', expected_revision: null, media_ids: [], sensitive_media_acknowledged: true
     });
     await scheduled[0]();
     const failed = await client.get(`/api/backup/export/jobs/${started.body.job_id}`);

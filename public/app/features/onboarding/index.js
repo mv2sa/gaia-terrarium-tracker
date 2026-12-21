@@ -268,10 +268,10 @@ export function applyThemePreview(theme) {
 }
 
 function isOnboardingDirty() {
-  const fieldIds = ['ob-name', 'ob-species', 'ob-resident', 'ob-gender', 'ob-gender-confirmed', 'ob-origin', 'ob-dob', 'ob-dob-confirmed', 'ob-diet', 'ob-care-sheet'];
-  const fieldValues = Object.fromEntries(fieldIds.map(id => [id, document.getElementById(id)?.value || '']));
-  fieldValues['ob-gender-confirmed'] = document.getElementById('ob-gender-confirmed')?.checked ? 'true' : '';
-  fieldValues['ob-dob-confirmed'] = document.getElementById('ob-dob-confirmed')?.checked ? 'true' : '';
+  const fieldValues = Object.fromEntries(onboarding.ONBOARDING_FIELD_IDS.map(id => {
+    const field = document.getElementById(id);
+    return [id, field?.type === 'checkbox' ? field.checked : field?.value];
+  }));
   return onboarding.isOnboardingDirty(fieldValues);
 }
 

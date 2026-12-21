@@ -436,8 +436,7 @@ export async function switchActiveTerrarium(nextTerrarium, { now = Date.now, syn
     const previous = appState.activeTerrarium;
     const epoch = appState.evidenceEpoch;
     const discard = !recordEditorBlocksNavigation(activeCtx) && await confirmDiscardSettingsChanges({ reason: 'switch terrariums' });
-    if (previous !== appState.activeTerrarium || epoch !== appState.evidenceEpoch) return false;
-    if (!discard) {
+    if (!discard || previous !== appState.activeTerrarium || epoch !== appState.evidenceEpoch) {
       if (switcher) switcher.value = appState.activeTerrarium;
       updateTerrariumPickerTrigger(appState.activeTerrarium);
       closeTerrariumPicker();
@@ -633,6 +632,7 @@ export function setControlCapability(el, enabled, _disabledMessage, disableNativ
 }
 
 export function applyTerrariumSettings() {
+  syncRemovalHold();
   const currentT = getActiveTerrarium();
   if (!currentT) return;
   const emoji = getTerrariumEmoji(currentT);
@@ -708,8 +708,20 @@ export function applyTerrariumSettings() {
   if (resNameInput) resNameInput.placeholder = `e.g. ${getResidentName()}`;
   if (resSpeciesInput) resSpeciesInput.placeholder = `e.g. ${getSpeciesName()}`;
   populateBrandingForm(currentT);
+  if (appState.baselineFormTerrarium === currentT.id) updateBaselineFormSaveAvailability();
 
   document.title = `${name} — Gaia Terrarium Tracker`;
+}
+
+function syncRemovalHold() {
+  const panel = document.querySelector('#tab-settings .settings-container');
+  if (!panel) return;
+  if (appState.pendingTerrariumRemovals?.has(appState.activeTerrarium)) {
+    if (!panel.inert) { panel.dataset.removalHold = 'true'; panel.inert = true; }
+  } else if (panel.dataset.removalHold) {
+    delete panel.dataset.removalHold;
+    panel.inert = false;
+  }
 }
 
 export async function removeActiveTerrarium() {
@@ -770,6 +782,7 @@ export async function removeActiveTerrarium() {
   beginSettingsWrite(currentT.id);
   const removing = appState.pendingTerrariumRemovals ||= new Set();
   removing.add(currentT.id);
+  syncRemovalHold();
   try {
     const resp = await fetch(`/api/terrariums/${encodeURIComponent(currentT.id)}`, {
       method: 'DELETE',
@@ -791,9 +804,11 @@ export async function removeActiveTerrarium() {
     }
     const outcome = `Removed ${target} from the switcher. Saved data and generated videos were ${preserveData ? 'kept' : 'deleted'}.`;
     appState.configCacheByTerrarium.delete(currentT.id);
+    // The exact removal receipt settles the reviewed drafts even when a
+    // competing registry update requires a separate refresh that may fail.
+    discardNotes?.();
     const publication = await publish(data, outcome);
     if (!sameActor()) return;
-    if (!appState.terrariumsRegistry.some(row => row.id === currentT.id)) discardNotes?.();
     if (publication && !publication.removedSelection) {
       invalidateRegistryReadiness();
       populateSwitcher(appState.activeTerrarium);
@@ -804,6 +819,7 @@ export async function removeActiveTerrarium() {
     if (sameActor()) showToast(err.message, 'error');
   } finally {
     removing.delete(currentT.id);
+    syncRemovalHold();
     finishSettingsWrite(currentT.id);
     if (preserve) preserve.checked = true;
     updateTerrariumRemovalControls();

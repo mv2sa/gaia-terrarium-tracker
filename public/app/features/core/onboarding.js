@@ -4,15 +4,17 @@
 // is passed in explicitly — so they can be required directly from
 // without changing runtime behavior in the browser.
 
-const ONBOARDING_FIELD_IDS = ['ob-name', 'ob-species', 'ob-resident', 'ob-gender', 'ob-gender-confirmed', 'ob-origin', 'ob-dob', 'ob-dob-confirmed', 'ob-diet', 'ob-care-sheet'];
+const ONBOARDING_FIELD_IDS = ['ob-name', 'ob-species', 'ob-resident', 'ob-gender', 'ob-gender-confirmed', 'ob-origin', 'ob-dob',
+  'ob-dob-confirmed', 'ob-diet', 'ob-care-sheet', 'ob-theme', 'ob-camera', 'ob-sensors', 'ob-has-resident'];
 const ONBOARDING_LAST_STEP = 3;
 const ONBOARDING_STEP_LABELS = { 1: 'Basics', 2: 'Resident', 3: 'Care Sheet' };
 
-// Mirrors isOnboardingDirty: true when any wizard field has non-blank
-// content, used to gate the discard-confirmation prompt on close.
+// Include choices whose untouched value is nonblank or checked by default.
 function isOnboardingDirty(fieldValues) {
   return ONBOARDING_FIELD_IDS.some(id => {
+    if (id === 'ob-has-resident') return fieldValues?.[id] === false;
     const value = String((fieldValues || {})[id] || '').trim();
+    if (id === 'ob-theme') return value !== '' && value !== 'tropical';
     if (id === 'ob-gender') return value !== '' && value !== 'unknown_unsexed';
     return value !== '';
   });

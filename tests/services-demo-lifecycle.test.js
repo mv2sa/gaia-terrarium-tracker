@@ -61,6 +61,7 @@ describe('authenticated Arcadia lifecycle service', () => {
       demoNotesDir: '/demo',
       notesDir: '/notes',
       workspaceKey: 'key:session-a',
+      expectedGeneration: null,
       scenario: deps.buildDemoFixtures.mock.results[1].value,
       maxBytes: 2000
     });

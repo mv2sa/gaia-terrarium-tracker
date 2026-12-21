@@ -199,6 +199,10 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
       reason = 'operation-in-flight';
       fieldRole = 'dialog';
       lifecycle = 'active';
+    } else if (rawReasons.includes('resident-lifecycle')) {
+      owner = 'residents';
+      reason = 'operation-in-flight';
+      fieldRole = 'dialog';
     } else if (rawReasons.includes('timelapse-render')) {
       owner = 'timelapse';
       reason = 'operation-in-flight';
@@ -248,7 +252,7 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
       reason = 'unsaved-changes';
       fieldRole = 'text';
       lifecycle = 'edit';
-    } else if (rawReasons.includes('resident-notes') || rawReasons.includes('legacy-profile') || rawReasons.includes('resident-lifecycle')) {
+    } else if (rawReasons.includes('resident-notes') || rawReasons.includes('legacy-profile')) {
       owner = 'residents';
       reason = 'unsaved-changes';
       fieldRole = 'text';

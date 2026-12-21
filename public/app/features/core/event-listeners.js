@@ -100,8 +100,14 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
   });
 
   // Browser navigation popstate listener (lines 321-399)
+  let historyMove = 0;
   window.addEventListener('popstate', async (e) => {
     const appState = ctx?.state;
+    const move = ++historyMove;
+    const destination = window.location.href;
+    const currentMove = () => move === historyMove && destination === window.location.href;
+    let reset;
+    const deferReset = commit => { reset = commit; };
     if (appState?.isInternalLightboxClose) {
       appState.isInternalLightboxClose = false;
       return;
@@ -151,7 +157,8 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
     // A timelapse draft stays mounted when leaving Settings for the same
     // enclosure. Back from a different tab can still retire that draft.
     if (nextTerrarium !== appState?.activeTerrarium && boundPorts.getActiveTabId() !== 'tab-settings' &&
-        !await boundPorts.confirmDiscardSettingsChanges({ reason: 'switch terrariums' })) {
+        !await boundPorts.confirmDiscardSettingsChanges({ reason: 'switch terrariums', deferReset })) {
+      if (!currentMove()) return;
       boundPorts.syncStateToUrl(appState?.selectedDate, boundPorts.getActiveTabId(), appState?.activeTerrarium);
       return;
     }
@@ -165,7 +172,8 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
       const leavingSettings = nextTab !== 'tab-settings' || nextTerrarium !== appState?.activeTerrarium;
       const switchingSettingsSubPage = !leavingSettings && (nextSettingsSubPage !== appState?.activeSettingsSubPage || nextSettingsSection !== appState?.activeSettingsSection);
       if (leavingSettings) {
-        const discard = await boundPorts.confirmDiscardSettingsChanges({ reason: 'navigate away', keepTimelapse: nextTerrarium === appState.activeTerrarium });
+        const discard = await boundPorts.confirmDiscardSettingsChanges({ reason: 'navigate away', keepTimelapse: nextTerrarium === appState.activeTerrarium, deferReset });
+        if (!currentMove()) return;
         if (!discard) {
           boundPorts.syncStateToUrl(appState?.selectedDate, 'tab-settings', appState?.activeTerrarium, { settingsSubPage: appState?.activeSettingsSubPage });
           return;
@@ -194,6 +202,11 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
       }
     }
 
+    if (!currentMove()) return;
+    if (reset?.() === false) {
+      boundPorts.syncStateToUrl(appState?.selectedDate, boundPorts.getActiveTabId(), appState?.activeTerrarium, { replace: true });
+      return;
+    }
     boundPorts.loadStateFromUrl();
     boundPorts.fetchConfig();
   }, listenerOpts);

@@ -26,6 +26,8 @@ describe('unload-guard', () => {
     registerUnloadGuard('test-c', () => false);
     registerUnloadGuard('throwing-guard', () => false);
     registerUnloadGuard('upload-batch', () => false);
+    registerUnloadGuard('resident-lifecycle', () => false);
+    registerUnloadGuard('unsaved-field-draft', () => false);
     vi.restoreAllMocks();
   });
 
@@ -74,6 +76,14 @@ describe('unload-guard', () => {
     expect(blockingReasons()).toContain('account-operation');
     releaseSecond();
     expect(blockingReasons()).not.toContain('account-operation');
+  });
+
+  it('prioritizes an unresolved resident operation over the underlying field draft', () => {
+    uninstall = installUnloadGuard(window);
+    registerUnloadGuard('unsaved-field-draft', () => true);
+    registerUnloadGuard('resident-lifecycle', () => true);
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(consumeLastUnloadBlock()).toMatchObject({ owner: 'residents', fieldRole: 'dialog', reason: 'operation-in-flight' });
   });
 
   it('reports an in-flight photo batch without retaining filenames or enclosure identity', () => {

@@ -303,6 +303,7 @@ describe('Legacy profile media catalogue and protected export (Evergreen EV-02 P
     expect(body).toEqual({
       terrarium_id: 'gaia',
       resident_id: 'fern',
+      expected_revision: null,
       media_ids: ['resident-reference:head'],
       sensitive_media_acknowledged: true
     });

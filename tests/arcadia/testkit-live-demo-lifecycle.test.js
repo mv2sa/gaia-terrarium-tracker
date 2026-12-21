@@ -206,6 +206,7 @@ describe('Arcadia test kit: live demo lifecycle over real HTTP', () => {
 
     const resetResponse = await request(harness.app)
       .post('/api/demo/reset')
+      .set('X-Gaia-Demo-Generation', provisionResponse.body.generation)
       .set('Cookie', session.cookie);
     expect(resetResponse.status).toBe(200);
     expect(resetResponse.body.terrariumId).toBe('demo-arcadia');
@@ -216,8 +217,18 @@ describe('Arcadia test kit: live demo lifecycle over real HTTP', () => {
       .set('Cookie', session.cookie);
     expect(configAfterReset.status).toBe(200);
 
+    for (const stale of [request(harness.app).post('/api/demo/reset'), request(harness.app).delete('/api/demo')]) {
+      const refused = await stale.set('Cookie', session.cookie).set('X-Gaia-Demo-Generation', provisionResponse.body.generation);
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('DEMO_WORKSPACE_STALE');
+    }
+    const unbound = await request(harness.app).post('/api/demo/provision').set('Cookie', session.cookie);
+    expect(unbound.status).toBe(409);
+    const retained = await request(harness.app).get('/api/demo/status').set('Cookie', session.cookie);
+    expect(retained.body.generation).toBe(resetResponse.body.generation);
     const deleteResponse = await request(harness.app)
       .delete('/api/demo')
+      .set('X-Gaia-Demo-Generation', resetResponse.body.generation)
       .set('Cookie', session.cookie);
     expect(deleteResponse.status).toBe(200);
     expect(deleteResponse.body.deleted).toBe(true);

@@ -7,7 +7,7 @@ export function recordAccessChanged(ctx) {
 }
 
 export function recordWriteReady(ctx) {
-  if (recordAccessChanged(ctx)) return false;
+  if (recordAccessChanged(ctx) || ctx.state?.demoRecoveryRequired) return false;
   if (ctx.state?.demoModeActive && !ctx.state.demoWorkspaceGeneration) {
     (ctx.actions?.showToast || ctx.deps?.showToast)?.('Reload Demo Mode to verify this workspace before saving.', 'error');
     return false;

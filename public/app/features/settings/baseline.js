@@ -464,8 +464,11 @@ export function populateBaselineForm(data, revision = loadedRevision(null, data)
   if (form && revision) {
     releaseMarkdownHold(form);
     document.getElementById('baseline-markdown-notice')?.remove();
-    loadedForms.set(form, { revision, enveloped, collapsedLighting, terrarium: appState.baselineFormTerrarium,
-      saved: data, originalLegacy: legacyScheduleSnapshot(), before: collectBaselineDraftForSave(data, { snapshot: true }) });
+    const loaded = { revision, enveloped, collapsedLighting, terrarium: appState.baselineFormTerrarium,
+      saved: data, originalLegacy: legacyScheduleSnapshot(), before: collectBaselineDraftForSave(data, { snapshot: true }) };
+    loaded.changes = () => baselineChanges(loaded, collectBaselineDraftForSave(loaded.saved)).patch;
+    loaded.temperatureValue = input => readTemperature(input, temperatureUnit());
+    loadedForms.set(form, loaded);
   } else if (form) loadedForms.delete(form);
   bindSettingsRoster(appState, revision);
   syncSmartPlugSync(activeCtx);
@@ -562,6 +565,7 @@ function labelScheduleCells(tr) {
 }
 
 function attachSchedulePreview(tr, row) {
+  if (row.id) tr.dataset.scheduleOrigin = row.id;
   tr.querySelector('button.danger').addEventListener('click', () => {
     tr.remove();
     updateSettingsDirtyIndicator();
@@ -778,7 +782,13 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
 
 export { validateBaselineFormFields, validateBaselineScheduleRows };
 
-async function submitChanges(url, loaded, patch, ctx) {
+function baselineChanges(loaded, draft) {
+  const patch = baselinePatch(loaded, draft, initialHardwareCardsDraft());
+  const issue = prepareHardwareSave(patch, loaded);
+  return { patch, issue };
+}
+
+async function submitChanges(url, loaded, patch, ctx, sameActor) {
   if (loaded.uncertain) {
     const read = await fetch(url, { cache: 'no-store' }).catch(() => null);
     const body = await read?.json().catch(() => null);
@@ -786,6 +796,9 @@ async function submitChanges(url, loaded, patch, ctx) {
     const confirmed = savedSettings(read, body, loaded, loaded.uncertain, true);
     if (confirmed && JSON.stringify(patch) === JSON.stringify(loaded.uncertain)) return confirmed;
     if (loadedRevision(read, body.data || body) !== loaded.revision) throw new Error(conflictingSave);
+  }
+  if (!sameActor() || !settingsContextIsCurrent(ctx) || !recordWriteReady(activeCtx)) {
+    throw new Error('Check your account, then review the draft and save again.');
   }
   loaded.uncertain = patch;
   const resp = await fetch(url, {
@@ -859,8 +872,7 @@ export async function saveBaseline() {
     showToast('Reload saved settings before editing.', 'error');
     return;
   }
-  const patch = baselinePatch(loaded, baselineData, initialHardwareCardsDraft());
-  const issue = prepareHardwareSave(patch, loaded);
+  const { patch, issue } = baselineChanges(loaded, baselineData);
   if (issue) {
     if (issue.field) {
       applyFieldValidity(issue.field, issue.message);
@@ -885,7 +897,7 @@ export async function saveBaseline() {
     const url = apiPathForTerrarium('/api/baseline', saveTerrarium);
     // Release before handling a refusal so its invalid field can receive focus.
     const unlock = lockBaselineForm(form);
-    const receipt = await submitChanges(url, loaded, patch, saveCtx).finally(unlock);
+    const receipt = await submitChanges(url, loaded, patch, saveCtx, sameActor).finally(unlock);
     if (!sameActor()) return;
     if (settingsContextIsCurrent(saveCtx)) {
       if (receipt.rejected) rejectBaselineSave(receipt.body);
