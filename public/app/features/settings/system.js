@@ -1,5 +1,6 @@
 /* v8 ignore start -- Settings form orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
+import { captureRegistryWrite } from '../terrarium-manager/registry.js';
 import { SINGLE_EMOJI_PATTERN, TERRARIUM_THEMES } from './constants.js';
 import { pendingConfigCheck, saveScopedConfig } from './config-reconciliation.js';
 import {
@@ -123,6 +124,8 @@ export function populateBrandingForm(t = call('getActiveTerrarium'), { force = f
 
 export async function saveTerrariumBranding(e) {
   e.preventDefault();
+  const terrarium = appState.activeTerrarium;
+  const { sameActor, ready, publish } = captureRegistryWrite(appState, () => call('replaceRemovedSelection'));
   const btnSave = e.target.querySelector('button[type="submit"]');
   const name = document.getElementById('terrarium-display-name')?.value.trim() || '';
   const icon = document.getElementById('terrarium-icon')?.value.trim() || '';
@@ -149,7 +152,7 @@ export async function saveTerrariumBranding(e) {
       cancelLabel: 'Review assignments',
       variant: 'danger'
     });
-    if (!discardSensorAssignment) return;
+    if (!discardSensorAssignment || !sameActor() || terrarium !== appState.activeTerrarium) return;
     refreshSensorAssignmentAfterSave = true;
     sensorDisableDiscardConfirmed = true;
     setSensorAssignmentControlsEnabled(false);
@@ -163,7 +166,8 @@ export async function saveTerrariumBranding(e) {
 
   let saveSucceeded = false;
   try {
-    const resp = await fetch(`/api/terrariums/${encodeURIComponent(appState.activeTerrarium)}`, {
+    if (!ready(activeCtx)) return;
+    const resp = await fetch(`/api/terrariums/${encodeURIComponent(terrarium)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, icon, theme, cameraPrefix, hasCamera, hasSensors })
@@ -175,10 +179,10 @@ export async function saveTerrariumBranding(e) {
     }
 
     const data = await resp.json();
-    appState.terrariumsRegistry = data.terrariums || [];
-    appState.defaultTerrarium = data.default_terrarium || appState.defaultTerrarium;
-    saveSucceeded = true;
+    if (!await publish(data, 'Dashboard configuration saved.') || !sameActor()) return;
     call('populateSwitcher', appState.activeTerrarium);
+    if (terrarium !== appState.activeTerrarium || !appState.terrariumsRegistry.some(row => row.id === terrarium)) return;
+    saveSucceeded = true;
     call('applyTerrariumSettings');
     if (call('getActiveTabId') === 'tab-settings' && refreshSensorAssignmentAfterSave) {
       if (isSettingsFormDirty('sensorAssignment') && !sensorDisableDiscardConfirmed) {
@@ -190,6 +194,7 @@ export async function saveTerrariumBranding(e) {
           cancelLabel: 'Keep editing assignments',
           variant: 'danger'
         });
+        if (!sameActor() || terrarium !== appState.activeTerrarium) return;
         if (refreshDirtySensors) call('loadSensorAssignment');
       } else {
         call('loadSensorAssignment');
@@ -198,7 +203,7 @@ export async function saveTerrariumBranding(e) {
     populateBrandingForm(call('getActiveTerrarium'), { force: true });
     showToast('Dashboard configuration saved!', 'success');
   } catch (err) {
-    showToast(err.message, 'error');
+    if (sameActor()) showToast(err.message, 'error');
   } finally {
     if (sensorDisableDiscardConfirmed && !saveSucceeded) {
       setSensorAssignmentControlsEnabled(true);
@@ -208,7 +213,7 @@ export async function saveTerrariumBranding(e) {
       btnSave.disabled = false;
       btnSave.textContent = 'Save Dashboard Configuration';
     }
-    if (sensorDisableDiscardConfirmed && saveSucceeded) resetSettingsDirtyTrackers(['sensorAssignment']);
+    if (sensorDisableDiscardConfirmed && saveSucceeded && sameActor() && terrarium === appState.activeTerrarium) resetSettingsDirtyTrackers(['sensorAssignment']);
   }
 }
 

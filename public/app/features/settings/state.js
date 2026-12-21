@@ -77,6 +77,17 @@ export function registerSettingsVisibilityHook(hookFn) {
   if (typeof hookFn === 'function') settingsVisibilityHooks.add(hookFn);
 }
 
+export function onSettingsSectionExit(sectionId, leave, signal) {
+  if (signal?.aborted) return;
+  const page = settingsSubPageIdForSection(sectionId);
+  const hook = event => {
+    if (event.type === 'tab-hidden' || (event.type === 'subpage-change' && event.subPageId !== page) ||
+        (event.type === 'section-collapse' && event.section.id === sectionId)) leave();
+  };
+  registerSettingsVisibilityHook(hook);
+  signal?.addEventListener('abort', () => settingsVisibilityHooks.delete(hook), { once: true });
+}
+
 export function notifySettingsTabHidden() {
   settingsVisibilityHooks.forEach(hook => hook({ type: 'tab-hidden' }));
 }

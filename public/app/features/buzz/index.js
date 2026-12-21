@@ -108,6 +108,7 @@ async function mutate(model, path, body, message) {
 
 function cancelConfirmation(model) {
   if (!model.confirming) return;
+  model.removalReview?.abort();
   model.confirming = null;
   if (get(model, 'system-dialog-title')?.textContent === 'Mute this recurring incident?') get(model, 'system-dialog-cancel')?.click();
 }
@@ -157,6 +158,34 @@ function refreshAfterAction(model) {
   return refresh(model);
 }
 
+async function confirmBrowserRemoval(model, button) {
+  if (model.confirming) return;
+  const lifetime = model.lifetime;
+  const review = new AbortController();
+  model.removalReview = model.confirming = review;
+  try {
+    const answer = model.ctx.deps.showConfirmDialog({
+      title: 'Remove all my browsers?', variant: 'danger', signal: review.signal, scrollable: true, actionReview: true, reviewLabel: 'Browser removal',
+      message: 'Closed-tab Web Push will stop on every browser linked to your account, including this one. Turn it back on separately on each browser. Incident history and open-tab alerts stay unchanged.',
+      confirmLabel: 'Remove all my browsers', cancelLabel: 'Cancel'
+    });
+    button.disabled = true;
+    if (await answer && !review.signal.aborted && current(model, lifetime)) await model.push.clearAll();
+  } catch {
+    // An unavailable confirmation cannot authorize a removal.
+  } finally {
+    if (model.removalReview === review) model.removalReview = null;
+    if (model.confirming === review) {
+      model.confirming = null;
+      renderDelivery(model);
+      if (model.doc.activeElement === model.doc.body || model.doc.activeElement?.closest('#system-dialog-modal[hidden]')) {
+        const toggle = get(model, button.id.replace(/-clear$/, '-toggle'));
+        (button.hidden ? toggle : button)?.focus();
+      }
+    }
+  }
+}
+
 function handle(model, button) {
   const action = button.dataset.buzzAction;
   const value = button.dataset.buzzValue;
@@ -169,7 +198,7 @@ function handle(model, button) {
     return;
   }
   if (action === 'retry') return refresh(model);
-  if (action === 'push-clear') return model.push?.clearAll();
+  if (action === 'push-clear') return confirmBrowserRemoval(model, button);
   const snapshot = model.snapshot;
   if (button.id === 'buzz-monitoring-toggle' && model.ctx.state.auth.role === 'owner' && (snapshot || model.error)) {
     const enable = snapshot?.monitoring === false;
@@ -269,6 +298,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   }, events);
   const suspend = () => {
     model.frozen = true;
+    cancelConfirmation(model);
     model.serial++;
     model.reading = false;
     model.alerts.reset();

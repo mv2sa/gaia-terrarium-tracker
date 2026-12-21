@@ -496,12 +496,12 @@
                 </div>
                 <div id="terrarium-remove-panel" class="danger-zone terrarium-remove-panel" hidden>
                   <h4><span class="icon ph ph-trash" aria-hidden="true"></span> Remove Terrarium</h4>
-                  <p class="section-desc section-desc-spaced">Remove this terrarium from the switcher. Keep data checked to preserve notes, photos, reports, and settings on disk.</p>
+                  <p class="section-desc section-desc-spaced" id="terrarium-removal-effect">Keep notes, photos, reports, settings and generated videos on disk. Clear the checkbox to delete them.</p>
                   <label class="form-check section-desc-spaced">
-                    <input type="checkbox" id="preserve-terrarium-data" data-draft-policy="ignore" data-draft-owner="settings" data-draft-surface="lifecycle" checked>
+                    <input type="checkbox" id="preserve-terrarium-data" aria-describedby="terrarium-removal-effect" data-draft-policy="ignore" data-draft-owner="settings" data-draft-surface="lifecycle" checked>
                     Preserve terrarium data
                   </label>
-                  <button type="button" id="btn-remove-terrarium" class="btn danger full-width">Remove Current Terrarium</button>
+                  <button type="button" id="btn-remove-terrarium" class="btn danger full-width">Remove from list</button>
                 </div>
               </div>
             </div>

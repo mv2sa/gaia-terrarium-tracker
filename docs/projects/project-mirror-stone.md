@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Hardware schedules and status have merged. Wave 3 now covers note recipients, valid dates and measurement history."
-next: "Verify and review Records, then deliver enclosure removal, timelapse, retention and Trends."
+current: "Records and history have merged. Wave 3 now covers enclosure removal, timelapse, browser notifications and archive retention."
+next: "Verify preservation, cancellation and retention warnings, then deliver Trends."
 updated: "2026-12-20"
 availability: "partial"
-availability_note: "37 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "41 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -735,6 +735,75 @@ simulated responses. The bench-only restriction remains in force.
 - Timeline uses roster metadata to recognize a resident named “Unknown resident”. Tests exercise
   the real loader with changed dates, enclosures and revisions during preparation. Weight history
   with only skipped rows reports unreadable records even when a target exists and the graph is unavailable.
+
+### W3 · Records and history merged · 2026-12-20
+
+[Records and history #100](https://github.com/mv2sa/gaia-terrarium-tracker/pull/100) merged as `4592257`
+after independent review and all 44 full CI commands (run `d640f2d1-3ceb-467d-9ff6-a4e17ceff0d1`). The squash preserved
+the verified tree. MS-63–65 and MS-88 bring the merged count to 41 of 88.
+
+### W3 · Enclosure removal, timelapse and notifications
+
+- **MS-06.** Each removal starts with preservation selected. The confirmation names the enclosure
+  and distinguishes removing it from the switcher from deleting its files. Escape, cancellation,
+  a failed request, page return and changing enclosures all restore the safe default.
+- **MS-08, MS-56.** Two synthetic selections on the same UTC day generated different, independently
+  decoded clips. The source image hashes were unchanged. A dated render refuses a file created
+  during encoding. The player confirms and verifies the selected enclosure and video version;
+  Back retires the review. Removal stays blocked through cancellation and staging cleanup. A
+  removed enclosure cannot borrow the default enclosure's video or render state.
+- **MS-57.** Editing upcoming inputs leaves progress visible. Cancellation remains pending until
+  cleanup completes. Errors identify failed cleanup. Another clip clears stale poster and resolution
+  claims. The speed buttons reflect playback, and invalid date ranges open with the field focused.
+- **MS-17.** Removing every browser from an account requires confirmation. The browser checks used
+  intercepted requests: Escape sent none, confirmation sent one, and both surfaces reflected removal.
+
+### W3 · Archive retention
+
+- **MS-61.** A synthetic delivery covering East and West followed by a West-only point identified
+  East and the missing Room Reference in the destination's coverage warning. Pinning the mixed
+  point removed the loss. Another destination's copy cannot suppress the local warning. Focus
+  revalidation retains the rule and pins for the same eligible Owner and requires a new preview.
+- Changing either the receipt schema or delivery journal would affect recovery by older releases.
+  A [bounded private index](../features/blue-whale-bw-c15a-retention-preview.md#enclosure-coverage)
+  instead binds the selection from each new plain export to its verified receipt. Unavailable,
+  encrypted and older evidence remains explicitly uncertain. The preview digest includes this
+  evidence. No new deletion rights, historical rewrite, hardware action or sensor prune was tested
+  or enabled. The retention browser checks intercepted all mutations.
+- The previous 28 visual comparisons passed in a disposable checkout. Reviewed 26 intentional
+  changes covering the shorter copy, coverage warning and confirmation. All 28 comparisons then
+  passed with reference updates disabled at 320, 390, 768 and 1280 pixels, including enlarged text.
+
+#### Removal · Independent review corrections
+
+- A successful removal with a null default could leave the removed enclosure selected. Both
+  preservation choices now select the first remaining animal enclosure, skipping reference zones.
+- Reversed responses could restore a deleted enclosure or hide a newly created one. The browser
+  test holds the first reply across a second removal and a new selection. A fresh registry read
+  keeps that selection without repeating either deletion.
+- At 240 pixels high, four confirmation dialogs showed zero pixels of their review text. Browser
+  checks at normal and doubled text now exercise the review, Cancel and Confirm with the keyboard.
+- A three-removal test reproduced an active ID left behind when a later registry read won. The
+  winning list now reconciles a removed selection with the header, picker and URL. Tests also cover
+  a valid new selection and an explicit unknown ID. All three registry write responses and new
+  archive evidence now distinguish a legacy Room Reference without changing stored rows or archives.
+
+#### Removal · Hosted review and storage decisions
+
+- The [Owner decision for #101](https://github.com/mv2sa/gaia-terrarium-tracker/pull/101#issuecomment-7895477868)
+  retains the bounded local coverage index and requires hard links for dated videos. A busy writer
+  keeps its temporary file. After interruption, new verified deliveries can record evidence again.
+  A damaged index leaves the earlier coverage unknown. Unsupported video storage reports the hard
+  link requirement and preserves existing clips.
+- Requests without the listed video version or the active render ID reproduced unconfirmed deletion
+  and cancellation. Both operations now require matching identities. A pending account check holds
+  writes. Leaving the Settings section, subpage or tab closes the review and resets preservation.
+- Confirmed changes remain distinct from list refresh failures. A failed overlapping read gets one
+  retry. If the list stays unavailable, further registry writes wait for a fresh list. Removal
+  feedback identifies the original enclosure and whether the keeper kept or deleted its files.
+- Cleanup failures stay visible after input edits and immediate cancellation. Progress announces
+  phase changes separately from frame counts. Reversed ranges mark the start field on blur and
+  clear when the keeper corrects either endpoint.
 
 ## Original audit
 

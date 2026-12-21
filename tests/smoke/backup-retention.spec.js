@@ -1,5 +1,46 @@
 const { test, expect } = require('@playwright/test');
 const { withOwner, fillCard } = require('./helpers/retention');
+const { evaluateRetentionPreview } = require('../../lib/backup-retention-preview');
+
+test('mixed enclosure coverage and rules survive review; focus requires a fresh preview', async ({ browser }) => {
+  await withOwner(browser, async (page, state) => {
+    const category = 'application_archives';
+    const points = [['mixed', 'east', 'west'], ['pin', 'west'], ['latest', 'west']].map(([point_id, ...terrarium_ids], i) => {
+      const timestamp_ms = Date.UTC(2026, 1, i + 1);
+      return { point_id, terrarium_ids, reference_ids: i === 0 ? ['upstairs'] : [], timestamp_ms, timestamp_iso: new Date(timestamp_ms).toISOString(),
+        measured_bytes: 1024, category, source_kind: 'manual_delivery' };
+    });
+    await page.route('**/api/backup/retention/preview', route => route.fulfill({ json: evaluateRetentionPreview({
+      request: route.request().postDataJSON(), scopes: [{ category, scope_id: 'dest:local', status: 'ok',
+        restore_anchors_inspected: true, points }]
+    }) }));
+    const card = page.locator('#retention-backup');
+    await card.locator('form summary').click();
+    const pins = card.locator('textarea');
+    await pins.fill('pin');
+    await fillCard(page);
+    const refresh = page.waitForResponse('**/api/experimental-features');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await refresh;
+    await expect(card.locator('.danger')).toBeDisabled();
+    await expect(pins).toHaveValue('pin');
+    await expect(card.locator('select')).toHaveValue('keep_last');
+    await expect(card.locator('[name=value]')).toHaveValue('1');
+    await expect(card.locator('[name=scope]').first()).toBeChecked();
+    await card.locator('[type=submit]').click();
+    await expect(card.locator('.retention-warning')).toContainText('east');
+    await expect(card.locator('.retention-warning')).toContainText('Room Reference without known remaining coverage here: upstairs');
+    await card.locator('.danger').click();
+    await expect(page.getByRole('dialog')).toContainText('east');
+    await expect(page.getByRole('dialog')).toContainText('Room Reference without known remaining coverage here: upstairs');
+    await page.keyboard.press('Escape');
+    await pins.fill('pin\nmixed');
+    await card.locator('[type=submit]').click();
+    await expect(card).toContainText('0 candidates');
+    await expect(card.locator('.retention-warning')).toHaveCount(0);
+    expect(state.calls).toEqual([]);
+  });
+});
 
 test('stale and partial responses require another preview; revocation removes evidence', async ({ browser }) => {
   await withOwner(browser, async (page, state) => {

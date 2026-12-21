@@ -252,7 +252,8 @@ describe('features/core/timelapse-controls', () => {
     const btn = document.getElementById('btn-generate-timelapse');
     btn.click();
 
-    expect(ports.showToast).toHaveBeenCalledWith('Start date must be on or before the end date.', 'error');
+    expect(document.querySelector('.field-error').textContent).toBe('Start date must be on or before the end date.');
+    expect(ports.showToast).toHaveBeenCalledWith('Check the highlighted range fields.', 'error');
   });
 
   it('validates start and end times', async () => {
@@ -263,7 +264,8 @@ describe('features/core/timelapse-controls', () => {
     const btn = document.getElementById('btn-generate-timelapse');
     btn.click();
 
-    expect(ports.showToast).toHaveBeenCalledWith('Start time must be on or before the end time.', 'error');
+    expect(document.querySelector('.field-error').textContent).toBe('Start time must be on or before the end time.');
+    expect(ports.showToast).toHaveBeenCalledWith('Check the highlighted range fields.', 'error');
   });
 
   it('successfully triggers render, updates status and calls checkRenderStatus', async () => {
@@ -499,6 +501,7 @@ describe('features/core/timelapse-controls', () => {
   });
 
   it('cancels generation when confirmed and handles cancellation errors', async () => {
+    ctx.state.timelapseRenderId = 'current';
     bindTimelapseControls(ctx, ports, { signal: abortController.signal });
     const cancelBtn = document.getElementById('btn-cancel-timelapse');
 
@@ -507,6 +510,7 @@ describe('features/core/timelapse-controls', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     cancelBtn.click();
+    await Promise.resolve();
     expect(fetchMock).not.toHaveBeenCalled();
 
     // Case 2: server returns error
@@ -537,7 +541,7 @@ describe('features/core/timelapse-controls', () => {
     });
     cancelBtn.click();
     await vi.waitFor(() => {
-      expect(ports.showToast).toHaveBeenCalledWith('Timelapse generation cancelled.', 'info');
+      expect(ports.showToast).toHaveBeenCalledWith('Cancellation requested. Checking progress…', 'info');
       expect(ports.checkRenderStatus).toHaveBeenCalled();
     });
   });

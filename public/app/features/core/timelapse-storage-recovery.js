@@ -37,8 +37,9 @@ function hidePanel() {
 
 // Retiring a diagnostic also suppresses later polls for the same failed attempt. Only a new attempt
 // or a new enclosure can show it again; editing must not resurrect stale advice.
-export function clearTimelapseStorageRecovery(state, { retire = true } = {}) {
+export function clearTimelapseStorageRecovery(state, { retire = true, keepCleanup = false } = {}) {
   const current = session(state);
+  if (keepCleanup && current.shown?.cleanup) return;
   current.shown = null;
   current.retired = retire;
   hidePanel();
@@ -101,19 +102,20 @@ function inputSnapshot() {
 export function showTimelapseStorageRecovery(raw, state) {
   const storage = sanitizeTimelapseStorage(raw);
   const current = session(state);
-  if (!storage || current.retired) { current.shown = null; hidePanel(); return null; }
+  const cleanup = storage?.reason === 'cleanup_pending';
+  if (!storage || (current.retired && !cleanup)) { current.shown = null; hidePanel(); return null; }
   const copy = storageCopy(storage);
   const panel = element('timelapse-storage-recovery');
   if (!panel) return copy.title;
   // Keep the native disclosure's open state and keyboard focus across identical status polls.
   const key = JSON.stringify(storage);
   const snapshot = inputSnapshot();
-  if (current.shown && current.shown.snapshot !== snapshot) {
+  if (!cleanup && current.shown && current.shown.snapshot !== snapshot) {
     clearTimelapseStorageRecovery(state);
     return null;
   }
   if (current.shown?.key === key) return copy.title;
-  current.shown = { key, snapshot };
+  current.shown = { key, snapshot, cleanup };
   panel.replaceChildren(node('p', copy.guidance));
   const metrics = node('dl', '', 'timelapse-storage-metrics');
   metric(metrics, 'Available at check', bytes(storage.availableBytes));

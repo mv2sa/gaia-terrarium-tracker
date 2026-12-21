@@ -52,8 +52,8 @@ export function createCard(host, sensor, registry) {
   card.id = id;
   add(card, 'h5', sensor ? 'Canonical sensor history' : 'Archive and raw camera retention');
   add(card, 'p', sensor
-    ? 'Preview only. Live sensor history deletion is unavailable. This check does not change sensor records.'
-    : 'Review older backup points across all configured destinations in the selected categories. Nothing is deleted automatically.',
+    ? 'Preview only. Sensor history cannot be deleted here.'
+    : 'Reviews selected categories across all destinations. Nothing is deleted automatically.',
   'retention-notice');
   const form = add(card, 'form', '');
   form.noValidate = true;
@@ -105,6 +105,22 @@ function describeRule(binding) {
   return `${p.keep_days ? `Keep ${p.keep_days} days · ` : ''}Older than ${p.resolved_cutoff_iso}`;
 }
 
+function coverageWarning(scope) {
+  if (scope.category !== archive || !scope.candidates.length) return '';
+  const missing = scope.coverage?.losing_terrarium_ids;
+  const unknown = !Array.isArray(missing) || scope.coverage.incomplete !== false;
+  const warnings = [];
+  if (Array.isArray(missing) && missing.length) {
+    warnings.push(`No retained backup here ${unknown ? 'is known to cover' : 'covers'}: ${missing.join(', ')}.`);
+  }
+  const references = scope.coverage?.losing_reference_ids;
+  if (Array.isArray(references) && references.length) {
+    warnings.push(`Room Reference without known remaining coverage here: ${references.join(', ')}.`);
+  }
+  if (unknown) warnings.push('Enclosure coverage is incomplete. Deleting these points may remove an enclosure’s last backup.');
+  return warnings.length ? `${warnings.join(' ')} Check the candidates and pin any points you need before deleting.` : '';
+}
+
 export function confirmation(binding) {
   if (binding.unmatchedPins.length) throw new Error('Unconfirmed point protection');
   const { data, request } = binding;
@@ -115,6 +131,10 @@ export function confirmation(binding) {
     sections: [
       { heading: 'Destinations', body: data.scopes.map(s => `${name(s.category)} · ${s.scope_id}`).join('\n') },
       { heading: 'Rule', body: describeRule(binding) },
+      ...data.scopes.flatMap(scope => {
+        const body = coverageWarning(scope);
+        return body ? [{ heading: `Coverage at risk · ${scope.scope_id}`, body }] : [];
+      }),
       { heading: 'Permanent change', body: `${data.totals.candidate_points} backup points · ${bytes(data.totals.reclaimable_bytes_estimate)} estimated. Live records and original camera files are not deleted.` },
       { heading: 'Protected', body: `${data.totals.protected_points} retained. Additional pins: ${request.pinned_point_ids?.join(', ') || 'none'}.` },
       { heading: 'Preview SHA-256', body: data.preview_digest }
@@ -146,6 +166,8 @@ function archives(parent, data) {
   for (const s of data.scopes) {
     const group = add(parent, 'section', '', 'retention-scope');
     add(group, 'h6', `${name(s.category)} · ${s.scope_id}`);
+    const warning = coverageWarning(s);
+    if (warning) add(group, 'p', warning, 'retention-warning');
     add(group, 'p', `${words(s.status)} · ${s.unverified_entries.length} unverified · ${bytes(s.reclaimable_bytes_estimate)} estimated`);
     if (s.fail_closed_reason) add(group, 'p', `Blocked: ${words(s.fail_closed_reason)}`, 'retention-warning');
     list(group, 'Unverified entries', s.unverified_entries, (el, entry) => {

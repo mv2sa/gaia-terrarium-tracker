@@ -1,6 +1,9 @@
 import { appState as defaultAppState } from '../../app-state.js';
 import { requirePorts } from '../../core/ports.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { applyFieldValidity } from '../../core/form-validation.js';
+import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
+import { onSettingsSectionExit } from '../settings/state.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { bindTimelapseStabilizationPreference, syncTimelapseStabilizationPreference } from './timelapse-stabilization-controls.js';
 import { setTimelapsePlayerVisible } from './timelapse-player.js';
@@ -70,6 +73,38 @@ function selectionOptions() {
 
 let currentUnloadGuard = null;
 
+const RANGE_NOTICE = 'Check the highlighted range fields.';
+
+function validateRange({ report = false, serverField, edited, blur = false } = {}) {
+  let first;
+  for (const unit of ['date', 'time']) {
+    if (edited && !edited.endsWith(`-${unit}`)) continue;
+    const start = document.getElementById(`timelapse-start-${unit}`);
+    const end = document.getElementById(`timelapse-end-${unit}`);
+    const reversed = serverField === (unit === 'date' ? 'dateOrder' : 'minuteOrder') ||
+      (start?.value && end?.value && start.value > end.value);
+    for (const field of [start, end]) {
+      if (!field) continue;
+      const key = `${field === start ? 'start' : 'end'}${unit === 'date' ? 'Date' : 'Time'}`;
+      const invalid = serverField === key || field.validity?.badInput || (unit === 'date' && field.value && !/^\d{4}-\d{2}-\d{2}$/.test(field.value));
+      const message = invalid ? `Enter a valid ${unit}.` : reversed && field === start ? `Start ${unit} must be on or before the end ${unit}.` : '';
+      if (report || blur || field.hasAttribute('aria-invalid')) applyFieldValidity(field, message);
+      if (message && !first) first = { field, message };
+    }
+  }
+  if (first && report) {
+    const range = first.field.closest('details');
+    if (range) range.open = true;
+    first.field.focus();
+  }
+  return first?.message;
+}
+
+export function canCancelRender(state) {
+  return typeof state?.timelapseRenderId === 'string' && Boolean(state.timelapseRenderId.trim()) &&
+    !state.timelapseFinishing && state.timelapseCancelling !== state.timelapseRenderId;
+}
+
 export function syncTimelapseFfmpegLink(services, state = defaultAppState) {
   const link = document.getElementById('link-ffmpeg-list');
   if (!link) return;
@@ -127,10 +162,13 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
   let pageTearingDown = false;
   let isCurrentBinding = true;
   let renderRequest = 0;
+  let cancelReview;
+  const retireCancel = () => cancelReview?.abort();
+  onSettingsSectionExit('timelapse-settings-section', retireCancel, signal);
 
   const listenerOptions = signal ? { signal } : undefined;
   bindTimelapseStabilizationPreference(ctx?.state, { signal });
-  bindTimelapseQualityCache(ctx?.state || defaultAppState, services, { signal });
+  bindTimelapseQualityCache(ctx?.state || defaultAppState, services, { signal, ctx });
 
   const guardFn = () => isCurrentBinding && Boolean(ctx?.state?.timelapseRendering);
   currentUnloadGuard = guardFn;
@@ -143,6 +181,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
   if (signal) {
     signal.addEventListener('abort', () => {
       isCurrentBinding = false;
+      retireCancel();
       pageTearingDown = false;
       if (ctx?.state) ctx.state.timelapseControlsLocked = false;
       if (currentUnloadGuard === guardFn) {
@@ -158,7 +197,6 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
   if (btnGenerateTimelapse) {
     btnGenerateTimelapse.addEventListener('click', async () => {
       if (!isCurrentScope(ctx?.state?.activeTerrarium)) return;
-      clearTimelapseStorageRecovery(ctx?.state || defaultAppState, { retire: false });
       syncTimelapseStabilizationPreference(ctx?.state);
       const currentT = services.getActiveTerrarium();
       if (currentT?.has_camera === false && !currentT?.camera_prefix) {
@@ -167,16 +205,15 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
         btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
         return;
       }
+      const rangeError = validateRange({ report: true });
+      if (rangeError) {
+        services.showToast(RANGE_NOTICE, 'error');
+        return;
+      }
       const selection = selectionOptions();
-      const { startDate, endDate, startTime, endTime } = selection;
-      if (startDate && endDate && startDate > endDate) {
-        services.showToast('Start date must be on or before the end date.', 'error');
-        return;
-      }
-      if (startTime && endTime && startTime > endTime) {
-        services.showToast('Start time must be on or before the end time.', 'error');
-        return;
-      }
+      const sameActor = captureRecordActor(ctx);
+      if (!sameActor() || !recordWriteReady(ctx)) return;
+      clearTimelapseStorageRecovery(ctx.state, { retire: false });
       const currentActiveTerrarium = ctx?.state?.activeTerrarium;
       const request = ++renderRequest;
       const commitDraft = prepareFieldDraftCommit(document.getElementById('timelapse-controls-container'), { owner: 'timelapse' });
@@ -204,7 +241,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
           })
         });
         const data = await res.json();
-        if (!isCurrentScope(currentActiveTerrarium) || request !== renderRequest) return;
+        if (!sameActor() || !isCurrentScope(currentActiveTerrarium) || request !== renderRequest) return;
 
         if (res.ok) {
           setTimelapsePlayerVisible(false);
@@ -214,7 +251,11 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
           services.showToast('Timelapse generation started!', 'info');
           services.checkRenderStatus();
         } else {
-          const message = data.storage
+          const rangeInvalid = data.code === 'TIMELAPSE_RANGE_INVALID';
+          btnGenerateTimelapse.disabled = false;
+          setTimelapseControlsLocked(false, ctx?.state);
+          const fieldError = rangeInvalid && validateRange({ report: true, serverField: data.field });
+          const message = fieldError ? RANGE_NOTICE : data.storage
             ? showTimelapseStorageRecovery(data.storage, ctx?.state || defaultAppState) || 'Timelapse storage could not be assessed. Ask the server operator to check storage.'
             : data.message || 'Failed to start rendering';
           services.showToast(message, 'error');
@@ -223,12 +264,11 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
             renderStatusEl.style.color = data.storage ? 'var(--accent-warning)' : 'var(--accent-danger)';
             renderStatusEl.textContent = message;
           }
-          btnGenerateTimelapse.disabled = false;
-          setTimelapseControlsLocked(false, ctx?.state);
+          if (data.code === 'TIMELAPSE_BUSY') services.checkRenderStatus();
           btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
         }
       } catch (err) {
-        if (!isCurrentScope(currentActiveTerrarium) || request !== renderRequest) return;
+        if (!sameActor() || !isCurrentScope(currentActiveTerrarium) || request !== renderRequest) return;
         console.error('Failed to trigger render:', err);
         services.showToast('Error starting timelapse render', 'error');
         const renderStatusEl = document.getElementById('timelapse-render-status');
@@ -275,17 +315,20 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
 
   for (const id of RENDER_INPUT_IDS) {
     const el = document.getElementById(id);
+    const rangeField = id.endsWith('-date') || id.endsWith('-time');
     const handleEdit = () => {
       if (!isCurrentScope(ctx?.state?.activeTerrarium)) return;
-      clearTimelapseStorageRecovery(ctx?.state || defaultAppState);
+      clearTimelapseStorageRecovery(ctx?.state || defaultAppState, { keepCleanup: true });
       if (ctx?.state) {
         ctx.state.timelapseEditedScope = ctx.state.activeTerrarium;
-        ctx.state.timelapseRenderRevision = (ctx.state.timelapseRenderRevision || 0) + 1;
+        ctx.state.timelapseInputRevision = (ctx.state.timelapseInputRevision || 0) + 1;
       }
+      if (rangeField) validateRange({ edited: id });
       updateFfmpegLink();
     };
     el?.addEventListener('input', handleEdit, listenerOptions);
     el?.addEventListener('change', handleEdit, listenerOptions);
+    if (rangeField) el?.addEventListener('blur', () => validateRange({ edited: id, blur: true }), listenerOptions);
   }
   // Refresh at activation too: status polls and enclosure switches can update controls without events.
   document.getElementById('link-ffmpeg-list')?.addEventListener('click', updateFfmpegLink, listenerOptions);
@@ -298,48 +341,50 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
 
   const btnCancelTimelapse = document.getElementById('btn-cancel-timelapse');
   if (btnCancelTimelapse) {
-    btnCancelTimelapse.disabled = false;
+    btnCancelTimelapse.disabled = !canCancelRender(ctx?.state);
     btnCancelTimelapse.addEventListener('click', async () => {
-      if (!isCurrentScope(ctx?.state?.activeTerrarium)) return;
+      if (!isCurrentScope(ctx?.state?.activeTerrarium) || !canCancelRender(ctx?.state) || cancelReview) return;
       const currentActiveTerrarium = ctx?.state?.activeTerrarium;
-      const confirmed = await services.showConfirmDialog({
-        title: 'Cancel generation?',
-        message: 'Cancel timelapse generation? The partial video will be discarded.',
-        confirmLabel: 'Cancel generation',
-        cancelLabel: 'Keep generating',
-        variant: 'danger',
-        icon: '⏹️'
-      });
-      if (!confirmed || !isCurrentScope(currentActiveTerrarium)) return;
-      clearTimelapseStorageRecovery(ctx?.state || defaultAppState);
+      const renderId = ctx?.state?.timelapseRenderId;
+      const sameActor = captureRecordActor(ctx);
+      const review = new AbortController();
+      cancelReview = review;
+      const current = () => !review.signal.aborted && sameActor() && isCurrentScope(currentActiveTerrarium) && renderId === ctx.state.timelapseRenderId;
+      let confirmed;
+      try {
+        confirmed = await services.showConfirmDialog({
+          title: 'Cancel generation?', scrollable: true, actionReview: true, reviewLabel: 'Video cancellation', signal: review.signal,
+          message: `Cancel timelapse generation for ${services.getTerrariumName()}? The partial video will be discarded.`,
+          confirmLabel: 'Cancel generation', cancelLabel: 'Keep generating', variant: 'danger', icon: '⏹️'
+        });
+      } catch { return; }
+      finally { cancelReview = null; }
+      if (!confirmed || !current() || !canCancelRender(ctx.state) || !recordWriteReady(ctx)) return;
+      clearTimelapseStorageRecovery(ctx.state, { retire: false });
       // Supersede a delayed start response so cancellation cannot produce a later success toast.
       ++renderRequest;
       if (ctx?.state) ctx.state.timelapseRenderRevision = (ctx.state.timelapseRenderRevision || 0) + 1;
       try {
+        ctx.state.timelapseCancelling = renderId;
         btnCancelTimelapse.disabled = true;
         const res = await fetch(services.apiPathForTerrarium('/api/timelapse/cancel', currentActiveTerrarium), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ renderId })
         });
         const data = await res.json();
-        if (!isCurrentScope(currentActiveTerrarium)) return;
-        if (res.ok) {
-          services.showToast('Timelapse generation cancelled.', 'info');
-          if (typeof services.checkRenderStatus === 'function') {
-            await services.checkRenderStatus();
-          }
-        } else {
-          services.showToast(data.message || 'Failed to cancel timelapse.', 'error');
-          await services.checkRenderStatus();
-        }
+        if (!current()) return;
+        if (res.ok) services.showToast(data.message || 'Cancellation requested. Checking progress…', 'info');
+        else services.showToast(data.message || 'Failed to cancel timelapse.', 'error');
+        await services.checkRenderStatus();
       } catch (err) {
-        if (!isCurrentScope(currentActiveTerrarium)) return;
+        if (!current()) return;
         console.error('Failed to cancel timelapse:', err);
         services.showToast('Error cancelling timelapse.', 'error');
         await services.checkRenderStatus();
       } finally {
-        // Release this button even when the response belongs to an old enclosure/binding.
-        btnCancelTimelapse.disabled = false;
+        if (ctx.state.timelapseCancelling === renderId) ctx.state.timelapseCancelling = null;
+        if (isCurrentBinding && currentUnloadGuard === guardFn) btnCancelTimelapse.disabled = !canCancelRender(ctx.state);
       }
     }, listenerOptions);
   }
@@ -352,6 +397,14 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
     }, listenerOptions);
   }
 
+  const timelapsePlayer = document.getElementById('timelapse-player');
+  function syncSpeed() {
+    document.querySelectorAll('.timelapse-speed-btn').forEach(btn => {
+      const pressed = Number(btn.dataset.speed) === timelapsePlayer?.playbackRate;
+      btn.classList.toggle('active', pressed);
+      btn.setAttribute('aria-pressed', String(pressed));
+    });
+  }
   document.querySelectorAll('.timelapse-speed-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const speed = Number(btn.dataset.speed || 1);
@@ -359,16 +412,16 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
       if (player && Number.isFinite(speed) && speed > 0) {
         player.playbackRate = speed;
       }
-      document.querySelectorAll('.timelapse-speed-btn').forEach(speedBtn => {
-        speedBtn.classList.toggle('active', speedBtn === btn);
-      });
+      syncSpeed();
     }, listenerOptions);
   });
 
-  const timelapsePlayer = document.getElementById('timelapse-player');
   if (timelapsePlayer) {
+    syncSpeed();
+    timelapsePlayer.addEventListener('ratechange', syncSpeed, listenerOptions);
+    timelapsePlayer.addEventListener('loadedmetadata', syncSpeed, listenerOptions);
     if (typeof window !== 'undefined') {
-      window.addEventListener('pagehide', () => { pageTearingDown = true; clearTimelapseStorageRecovery(ctx?.state || defaultAppState); }, listenerOptions);
+      window.addEventListener('pagehide', () => { pageTearingDown = true; retireCancel(); clearTimelapseStorageRecovery(ctx?.state || defaultAppState); }, listenerOptions);
       window.addEventListener('pageshow', () => { pageTearingDown = false; }, listenerOptions);
     }
     timelapsePlayer.addEventListener('error', () => {

@@ -1,3 +1,5 @@
+import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
+
 const CLEAR_PATH = '/api/timelapse/quality-cache';
 const CLEAR_FAILED = 'The quality cache could not be cleared. Try again.';
 
@@ -31,7 +33,7 @@ export function syncTimelapseQualityCache(state) {
   if (currentBinding?.state === state) currentBinding.sync();
 }
 
-export function bindTimelapseQualityCache(state, services, { signal } = {}) {
+export function bindTimelapseQualityCache(state, services, { signal, ctx = { state } } = {}) {
   currentBinding?.retire();
   const panel = document.getElementById('timelapse-quality-cache');
   const button = document.getElementById('btn-clear-timelapse-quality-cache');
@@ -74,7 +76,8 @@ export function bindTimelapseQualityCache(state, services, { signal } = {}) {
     if (!scope || button.disabled || button.getAttribute('aria-disabled') === 'true') return;
     const { id, name } = scope;
     const epoch = state.evidenceEpoch;
-    const isCurrent = () => isBound() && epoch === state.evidenceEpoch && cameraScope(state)?.id === id;
+    const sameActor = captureRecordActor(ctx);
+    const isCurrent = () => isBound() && sameActor() && epoch === state.evidenceEpoch && cameraScope(state)?.id === id;
 
     pendingScopes.add(id);
     sync();
@@ -86,7 +89,7 @@ export function bindTimelapseQualityCache(state, services, { signal } = {}) {
         variant: 'danger',
         icon: 'database'
       });
-      if (!confirmed || !isCurrent() || renderInProgress(state)) return;
+      if (!confirmed || !isCurrent() || renderInProgress(state) || !recordWriteReady(ctx)) return;
       status.textContent = 'Clearing saved photo quality checks…';
       const message = await clearQualityCache(services, id);
       if (isCurrent()) status.textContent = message;

@@ -282,7 +282,7 @@ it('locks all render inputs and marks panel busy when setTimelapseControlsLocked
 
 it('cancels timelapse generation via confirm dialog when cancel button is clicked', async () => {
   const confirmMock = vi.fn(async () => true);
-  const { deps } = mountTimelapse('all', { ports: { showConfirmDialog: confirmMock } });
+  const { deps } = mountTimelapse('all', { ports: { showConfirmDialog: confirmMock }, state: { timelapseRenderId: 'current-job' } });
   const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ message: 'Timelapse generation cancelled.' }) }));
   vi.stubGlobal('fetch', fetchMock);
 
@@ -300,6 +300,7 @@ it('cancels timelapse generation via confirm dialog when cancel button is clicke
   const [url, options] = fetchMock.mock.calls[0];
   expect(url).toContain('/api/timelapse/cancel');
   expect(options.method).toBe('POST');
+  expect(JSON.parse(options.body)).toEqual({ renderId: 'current-job' });
   await vi.waitFor(() => {
     expect(deps.showToast).toHaveBeenCalledWith('Timelapse generation cancelled.', 'info');
   });

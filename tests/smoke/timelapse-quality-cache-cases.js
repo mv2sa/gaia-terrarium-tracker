@@ -34,7 +34,7 @@ function registerTimelapseQualityCacheCases() {
       const clear = panel.getByRole('button', { name: 'Clear quality cache' });
       const mode = page.locator('#timelapse-mode');
       await expect(clear).toBeVisible();
-      await expect(clear).toHaveAccessibleDescription('After clearing, the next quality-filtered request re-evaluates photos. Original photos and saved videos stay unchanged.');
+      await expect(clear).toHaveAccessibleDescription('Photos and videos stay intact. The next filtered request rechecks quality.');
       await expect(page.locator('#timelapse-settings-section .btn.primary')).toHaveText('Generate Timelapse Video');
       await expect.poll(async () => (await auditRuntimeGuards(page)).hasUnsavedDrafts).toBe(false);
       const capture = state => page.screenshot({ path: info.outputPath(`quality-cache-${name}-${state}.png`), animations: 'disabled', fullPage: state === 'configuration' });

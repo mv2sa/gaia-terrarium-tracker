@@ -288,7 +288,10 @@ test('an opted-in running Chromium tab displays a new opening through the native
   await deliverySwitch.click();
   await expect(deliverySwitch).toBeChecked();
   await expect(page.locator('#buzz-delivery-state')).toHaveText('On');
-  await expect.poll(f.reads).toBeGreaterThan(initialReads);
+  // Two grant checks precede the first poll. Publish the new incident only
+  // after the post-consent baseline has reached the tab.
+  await expect.poll(f.reads).toBeGreaterThanOrEqual(initialReads + 3);
+  await page.waitForLoadState('networkidle');
   Object.assign(f.snapshot, { episodes: [{ ...active, openedAt: at + 1000 }], checkedAt: at + 1000 });
   await page.clock.fastForward(15000);
   const notices = () => page.evaluate(async () => {
@@ -418,7 +421,7 @@ test('renders server history-delivery and fixed camera incidents cleanly across 
 
 test('Keeper manages personal alerts outside Owner setup with persistent live regions', async ({ page }, info) => {
   const f = await install(page, true, 'keeper');
-  f.pushSubs.push('https://web.push.apple.com/retired-device');
+  f.pushSubs.push('https://web.push.apple.com/retired-device', 'https://web.push.apple.com/second-device');
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/?tab=tab-settings&settings=residents-care');
   const personal = page.locator('#buzz-personal-controls');
@@ -434,8 +437,22 @@ test('Keeper manages personal alerts outside Owner setup with persistent live re
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(clear).toBeVisible();
   await capture(info, personal, 'buzz-keeper-settings-mobile');
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await clear.press('Enter');
+  const review = page.locator('#system-dialog-modal');
+  await expect(review).toContainText('every browser');
+  await expect(review.locator('#system-dialog-confirm')).toBeInViewport();
+  expect(await review.evaluate(el => el.scrollWidth <= innerWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(clear).toBeFocused();
+  expect(f.writes).toEqual([]);
+  expect(f.pushSubs).toHaveLength(2);
   await clear.click();
+  await review.locator('#system-dialog-confirm').click();
   await expect(clear).toBeHidden();
+  await expect(page.locator('#buzz-push-clear')).toHaveJSProperty('hidden', true);
+  expect(f.pushSubs).toEqual([]);
   expect(f.writes).toEqual([{ path: '/api/buzz/push/subscriptions', body: null }]);
 });
 

@@ -341,6 +341,37 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
     expect(isSettingsFormDirty('sensorAssignment')).toBe(true);
   });
 
+  it('a delayed dashboard save cannot restore a removed enclosure or overwrite new branding edits', async () => {
+    await boot('?tab=tab-settings&terrarium=east');
+    const { appState } = await import('../../public/app/app-state.js');
+    const east = { id: 'east', name: 'East' }, west = { id: 'west', name: 'West' };
+    Object.assign(appState, { activeTerrarium: 'east', defaultTerrarium: 'east', terrariumsRegistry: [east, west] });
+    document.body.innerHTML += `<form id="terrarium-branding-form">
+      <input id="terrarium-display-name" value="East garden"><input id="terrarium-icon" value="">
+      <input id="terrarium-camera-prefix" value=""><select id="terrarium-theme"><option>tropical</option></select>
+      <input type="checkbox" id="edit-terrarium-camera"><input type="checkbox" id="edit-terrarium-sensors" checked>
+      <button type="submit">Save Dashboard Configuration</button></form>`;
+    const pending = Promise.withResolvers();
+    const fetch = lastLoadedFetchMock.mockClear().mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ terrariums: [west], default_terrarium: null }) });
+    const original = appState.experimentalFeatures;
+    appState.experimentalFeatures = { recordCheckRequired: true, recordProbe: {} };
+    await saveTerrariumBranding({ preventDefault: vi.fn(), target: document.getElementById('terrarium-branding-form') });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(document.getElementById('terrarium-display-name').disabled).toBe(false);
+    appState.experimentalFeatures = original;
+    const save = saveTerrariumBranding({ preventDefault: vi.fn(), target: document.getElementById('terrarium-branding-form') });
+    expect(fetch.mock.calls[0][1].method).toBe('PATCH');
+    Object.assign(appState, { activeTerrarium: 'west', defaultTerrarium: 'west', terrariumsRegistry: [west] });
+    document.getElementById('terrarium-display-name').value = 'West unsaved';
+    pending.resolve({ ok: true, json: async () => ({ terrariums: [east, west], default_terrarium: 'east' }) });
+    await save;
+    expect(fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['PATCH', 'GET']);
+    expect(appState.terrariumsRegistry).toEqual([west]);
+    expect(appState.activeTerrarium).toBe('west');
+    expect(document.getElementById('terrarium-display-name').value).toBe('West unsaved');
+  });
+
   it('disables dashboard configuration controls while saving', async () => {
     const app = await boot('?date=2026-01-01&tab=tab-settings&terrarium=gaia&settings=setup-hardware');
     document.body.innerHTML += `

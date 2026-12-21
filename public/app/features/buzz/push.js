@@ -331,7 +331,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     } catch (err) {
       if (ticket === generation) {
         if (err?.code === 'BUZZ_PUSH_LIMIT') {
-          error = 'Push subscription limit reached. Remove an unused browser before enabling closed-tab push here.';
+          error = 'Push subscription limit reached. Turn off push on another browser, or remove all your browsers here.';
         } else {
           error = current.on
             ? 'Gaia could not disable closed-tab Web Push on this browser. Try again.'

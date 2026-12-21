@@ -219,9 +219,17 @@ describe('app-control-binding composition root contract', () => {
   it('keeps role fetched first during initializeAppShell before bindAppControls runs', async () => {
     const order = [];
 
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: () => Promise.resolve({ terrariums: ['gaia'], role: 'owner' })
+    vi.stubGlobal('fetch', vi.fn(async input => {
+      const path = new URL(input, window.location.origin).pathname;
+      const reply = value => ({ ok: true, json: async () => value });
+      if (path === '/api/auth/status') {
+        order.push('account');
+        return reply({ enabled: false, configured: false, authenticated: false, user: null });
+      }
+      if (path === '/api/terrariums') return reply({ scope: 'real', default_terrarium: null, needs_setup: false,
+        terrariums: [{ id: 'garden', name: 'Garden', role: 'animal' }] });
+      if (path === '/api/experimental-features') return reply({ features: { keeper_ai: false, blue_whale: false } });
+      return reply({});
     }));
 
     vi.spyOn(settingsModule, 'bindSettingsControls').mockImplementation(() => {
@@ -231,6 +239,8 @@ describe('app-control-binding composition root contract', () => {
     await initializeAppShell({ signal: testController.signal });
 
     expect(order).toContain('bindControls');
+    expect(order[0]).toBe('account');
+    expect(appContext.state.defaultTerrarium).toBe('garden');
   });
 
   it('binds twice on real full public/index.html body fixture producing one reload toast and one modal open', async () => {

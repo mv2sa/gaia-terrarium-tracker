@@ -47,6 +47,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each(['changed', 'checking'])('keeps the quality cache when the account is %s during confirmation', async state => {
+  bind();
+  button().click();
+  expect(ports.showConfirmDialog).toHaveBeenCalledOnce();
+  if (state === 'checking') ctx.state.experimentalFeatures = { recordCheckRequired: true };
+  else ctx.state.auth = { userId: 'new-account' };
+  await vi.waitFor(() => expect(button().getAttribute('aria-disabled')).toBe('false'));
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it.each(['daily-best', 'all'])('keeps clear secondary and available in %s without changing selection or playback', async mode => {
   const el = id => document.getElementById(id);
   el('timelapse-mode').value = mode;

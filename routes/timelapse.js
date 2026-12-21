@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { createHash } = require('node:crypto');
 const {
   buildDemoRenderState,
   resolveDemoTimelapseClipStats,
@@ -13,6 +14,7 @@ const {
   projectCoverage, videoArtifactIdentity
 } = require('../lib/timelapse-stabilization-status');
 const { encodeTimelapseVideo, expectedEncodedFrames } = require('../lib/timelapse-encoder');
+const { generatedTimelapseFilename } = require('../lib/timelapse-video-artifacts');
 const { normalizeRange, TIMELAPSE_RANGE_INVALID } = require('../lib/timelapse-coverage');
 const { sanitizeStorageDiagnostic, createStorageError, formatStorageFailure } = require('../lib/timelapse-storage-budget');
 
@@ -45,6 +47,8 @@ const TIMELAPSE_SAFE_ERROR_CODES = new Set([
   'TIMELAPSE_NO_MATCHING_FRAMES',
   'TIMELAPSE_RANGE_INVALID',
   'TIMELAPSE_ENCODE_VERIFICATION',
+  'TIMELAPSE_DATED_COLLISION',
+  'TIMELAPSE_DATED_LINK_FAILED',
   'TIMELAPSE_QUALITY_BUSY',
   'TIMELAPSE_QUALITY_CACHE_UNAVAILABLE',
   'TIMELAPSE_STAGING_LIMIT',
@@ -70,6 +74,10 @@ function formatTimelapseRenderError(err) {
     return 'No camera photos were found matching the selected dates, times, and quality settings.';
   }
   if (err.code === 'TIMELAPSE_RANGE_INVALID') return rangeInvalidBody(err).error;
+  if (err.code === 'TIMELAPSE_DATED_COLLISION') return 'A video with this name already exists. It was kept. Generate again to use a new name.';
+  if (err.code === 'TIMELAPSE_DATED_LINK_FAILED') {
+    return 'Could not save the dated video. Existing videos were kept. Ask the server operator to check write access and support for hard links on video storage.';
+  }
   if (err.code === 'TIMELAPSE_ENCODE_VERIFICATION') {
     return 'Video encoding did not complete. Existing videos were left unchanged.';
   }
@@ -175,6 +183,7 @@ async function cleanupRenderExecution({
   }
   if (terrariumControllers.get(terrariumId) === controller) {
     terrariumControllers.delete(terrariumId);
+    renderState.renderActive = false;
   }
   controllers.delete(controller);
 }
@@ -186,6 +195,7 @@ function clearCoverage(renderState) {
 
 function finalizeRenderSuccess({
   tempOutputPath,
+  dated,
   outputPath,
   videoUrl,
   posterUrl,
@@ -197,9 +207,22 @@ function finalizeRenderSuccess({
   coverage,
   encodedFrameCount
 }) {
-  try { fs.renameSync(tempOutputPath, outputPath); }
-  catch (error) { throw storageWriteFailure(error, 'output'); }
+  // A hard link publishes the complete file atomically and refuses an existing name.
+  // Unlink before recording ctime. Scratch cleanup retries a failed unlink.
+  try {
+    if (dated) fs.linkSync(tempOutputPath, outputPath);
+    else fs.renameSync(tempOutputPath, outputPath);
+  } catch (error) {
+    const failure = storageWriteFailure(error, 'output');
+    if (!dated || failure.storage) throw failure;
+    throw Object.assign(new Error('Dated video publication failed.'), {
+      code: error.code === 'EEXIST' ? 'TIMELAPSE_DATED_COLLISION' : 'TIMELAPSE_DATED_LINK_FAILED'
+    });
+  }
   renderState.renderPublished = true;
+  if (dated) {
+    try { fs.unlinkSync(tempOutputPath); } catch { /* retried in cleanupRenderExecution */ }
+  }
   logger.log('[Timelapse Render] Background render completed successfully.');
   renderState.status = 'idle';
   renderState.phase = null;
@@ -299,6 +322,34 @@ function createTimelapseRouter(deps) {
   const pendingScratchCleanup = new Map();
   const controllers = new Set();
   const terrariumControllers = new Map();
+  let renderSequence = 0;
+
+  // Middleware may have scoped a request before an enclosure was removed.
+  // Recheck the canonical ID synchronously: the legacy media helpers resolve
+  // absent IDs to the default enclosure. Demo clips never enter this path.
+  function scopeAvailable(req, res) {
+    if (!deps.loadRegistry) return true;
+    try {
+      const registry = deps.loadRegistry({ strict: true });
+      const id = req.tPaths.terrariumId;
+      if (id && registry.terrariums.some(entry => entry.id === id)) return true;
+      res.status(404).json({ code: 'TERRARIUM_NOT_FOUND', message: 'Enclosure no longer available. Reload the enclosure list.' });
+    } catch {
+      res.status(503).json({ code: 'REGISTRY_UNAVAILABLE', message: 'Could not verify the enclosure. Try again.' });
+    }
+    return false;
+  }
+
+  // Compare the same on-disk identity used by coverage, without exposing
+  // host paths or device details. Only accepts names from the scoped listing.
+  function artifactVersion(id, video) {
+    const file = getTerrariumTimelapseVideoPath(id, video.filename);
+    try {
+      const stat = fs.statSync(file);
+      if (stat.mtimeMs !== video.mtimeMs || stat.size !== video.size) return null;
+      return createHash('sha256').update(videoArtifactIdentity(file, stat)).digest('hex');
+    } catch { return null; }
+  }
   runtimeLifecycle?.registerCancellation('timelapse-renders', () => {
     for (const controller of controllers) controller.abort();
   });
@@ -315,6 +366,7 @@ function createTimelapseRouter(deps) {
       return res.status(400).json({ code: 'TIMELAPSE_QUALITY_SCOPE_INVALID' });
     }
     if (req.tPaths.demo === true || isDemoTerrariumId(requested)) return res.status(409).json({ code: 'TIMELAPSE_QUALITY_CACHE_CONFLICT' });
+    if (!scopeAvailable(req, res)) return;
     const state = getRenderState(requested);
     if (state.status === 'rendering' || terrariumControllers.has(requested) || qualityDownloads.has(requested)) {
       return res.status(409).json({ code: 'TIMELAPSE_QUALITY_CACHE_CONFLICT' });
@@ -430,6 +482,7 @@ function createTimelapseRouter(deps) {
     if (req.tPaths.demo === true || isDemoTerrariumId(req.tPaths.terrariumId)) {
       return res.status(409).json({ error: 'Raw frame export is unavailable for demo clips.' });
     }
+    if (!scopeAvailable(req, res)) return;
     const controller = new AbortController();
     controllers.add(controller);
     const abort = () => controller.abort();
@@ -490,6 +543,7 @@ function createTimelapseRouter(deps) {
         videoStats: stats
       });
     }
+    if (!scopeAvailable(req, res)) return;
     const renderState = getRenderState(req.tPaths.terrariumId);
     const latestVideo = renderState.status === 'rendering'
       ? null
@@ -532,6 +586,7 @@ function createTimelapseRouter(deps) {
     // The frame identity and the cached descriptor are server-internal; only the resolved
     // posterUrl below reaches the client.
     const publicRenderState = { ...renderState };
+    delete publicRenderState.renderActive;
     delete publicRenderState.posterFrame;
     delete publicRenderState.posterThumbnail;
     delete publicRenderState.stabilizationVideoIdentity;
@@ -542,16 +597,24 @@ function createTimelapseRouter(deps) {
       ? sanitizeStorageDiagnostic(renderState.storage) : null;
     publicRenderState.stabilization = projectStabilization(renderState, videoPath, exists, stats);
     publicRenderState.coverage = projectCoverage(renderState, videoPath, exists, stats);
+    const matched = stats && renderState.coverageVideoIdentity === videoArtifactIdentity(videoPath, stats);
+    const active = terrariumControllers.get(req.tPaths.terrariumId);
+    const cancelling = active?.signal.aborted;
+    const finishing = active && renderState.status !== 'rendering';
+    const showPoster = matched || (renderState.status === 'rendering' && !cancelling);
     res.json({
       ...publicRenderState,
-      posterUrl: renderState.posterThumbnail?.url || renderState.posterUrl,
+      posterUrl: showPoster ? renderState.posterThumbnail?.url || renderState.posterUrl : null,
+      videoDownscaleHd: matched ? renderState.downscaleHd : null,
       videoUrl: latestVideo?.videoUrl || renderState.videoUrl,
       outputPath: latestVideo?.outputPath || renderState.outputPath,
       videoExists: exists,
       videoStats: stats ? { mtime: stats.mtime, size: stats.size } : null,
       pct: Number.isFinite(renderState.pct) ? renderState.pct : 0,
-      action: renderState.action || null,
-      elapsedMs: renderState.startTime ? Date.now() - renderState.startTime : null
+      action: renderState.status === 'error' ? null : renderState.action || null,
+      elapsedMs: renderState.startTime ? Date.now() - renderState.startTime : null,
+      ...(finishing || cancelling ? { status: 'rendering', phase: cancelling ? 'cancelling' : 'cleanup',
+        action: cancelling ? 'Cancelling generation…' : 'Finishing cleanup…' } : {})
     });
   });
 
@@ -569,7 +632,10 @@ function createTimelapseRouter(deps) {
         }]
       });
     }
-    const videos = listGeneratedTimelapseVideos(req.tPaths.terrariumId);
+    if (!scopeAvailable(req, res)) return;
+    const videos = listGeneratedTimelapseVideos(req.tPaths.terrariumId).map(video => ({
+      ...video, version: artifactVersion(req.tPaths.terrariumId, video)
+    }));
     res.json({ videos });
   });
 
@@ -580,16 +646,32 @@ function createTimelapseRouter(deps) {
     if (req.tPaths.demo === true || isDemoTerrariumId(req.tPaths.terrariumId)) {
       return res.status(409).json({ error: 'Demo timelapse videos cannot be deleted.' });
     }
+    if (!scopeAvailable(req, res)) return;
     const filename = req.params.filename;
+    if (terrariumControllers.has(req.tPaths.terrariumId)) {
+      return res.status(409).json({ error: 'Wait for this render to finish before deleting a saved video.' });
+    }
     try {
       if (!deleteGeneratedTimelapseVideo) {
         return res.status(500).json({ error: 'Timelapse video deletion is not configured.' });
+      }
+      if (!generatedTimelapseFilename(filename)) return res.status(400).json({ error: 'Invalid timelapse video filename.' });
+      const version = req.body?.version;
+      if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version)) {
+        return res.status(409).json({ error: 'Refresh the video list and select the video again before deleting.' });
+      }
+      const video = listGeneratedTimelapseVideos(req.tPaths.terrariumId).find(v => v.filename === filename);
+      if (!video) return res.status(404).json({ error: 'Timelapse video not found. Refresh the video list.' });
+      if (artifactVersion(req.tPaths.terrariumId, video) !== version) {
+        return res.status(409).json({ error: 'The saved video changed. Select it again before deleting.' });
       }
       const result = deleteGeneratedTimelapseVideo(req.tPaths.terrariumId, filename);
       const renderState = getRenderState(req.tPaths.terrariumId);
       if (renderState.outputPath && path.basename(renderState.outputPath) === filename) {
         renderState.videoUrl = null;
         renderState.outputPath = null;
+        renderState.posterUrl = renderState.posterFrame = renderState.posterThumbnail = null;
+        renderState.quality = null;
         renderState.stabilization = null;
         renderState.stabilizationVideoIdentity = null;
         clearCoverage(renderState);
@@ -609,6 +691,7 @@ function createTimelapseRouter(deps) {
 
   router.post('/api/timelapse/render', async (req, res, next) => {
     let controller;
+    let renderState;
     let jobStarted = false;
     try {
     const parsedStabilize = parseStabilizeOption(req.body);
@@ -641,13 +724,16 @@ function createTimelapseRouter(deps) {
       if (err.code === TIMELAPSE_RANGE_INVALID) return res.status(400).json(rangeInvalidBody(err));
       throw err;
     }
-    const renderState = getRenderState(req.tPaths.terrariumId);
+    if (!scopeAvailable(req, res)) return;
+    renderState = getRenderState(req.tPaths.terrariumId);
     if (renderState.status === 'rendering' || terrariumControllers.has(req.tPaths.terrariumId)) {
-      return res.status(409).json({ message: 'Timelapse generation is already in progress.' });
+      return res.status(409).json({ code: 'TIMELAPSE_BUSY', message: 'Timelapse generation is already in progress.' });
     }
     controller = new AbortController();
     controllers.add(controller);
     terrariumControllers.set(req.tPaths.terrariumId, controller);
+    renderState.renderActive = true;
+    renderState.renderId = `${Date.now()}-${++renderSequence}`;
     renderState.renderPublished = false;
     renderState.storage = null;
     for (const pending of [pendingScratchCleanup, pendingStagingCleanup]) {
@@ -658,11 +744,17 @@ function createTimelapseRouter(deps) {
         pending.delete(req.tPaths.terrariumId);
       } catch (_) {
         renderState.storage = createStorageError({ target: 'scratch', stage: 'cleanup', reason: 'cleanup_pending' }).storage;
+        renderState.status = 'error';
+        renderState.errorCode = 'TIMELAPSE_CLEANUP_PENDING';
+        renderState.error = formatStorageFailure(renderState.storage);
         return res.status(503).json({ message: 'Timelapse staging cleanup is pending. Free space and retry.', storage: renderState.storage });
       }
     }
 
-    controller.signal.throwIfAborted();
+    if (controller.signal.aborted) {
+      handleRenderFailure(null, { controller, renderState, logger });
+      return res.status(409).json({ message: renderState.action });
+    }
 
     const { output, downscaleHd } = req.body || {};
     const selectOutput = output === 'dated' ? 'dated' : 'overwrite';
@@ -670,7 +762,11 @@ function createTimelapseRouter(deps) {
 
     let videoFilename = 'timelapse.mp4';
     if (selectOutput === 'dated') {
-      videoFilename = `timelapse_${dateFactory().toISOString().split('T')[0]}.mp4`;
+      const day = dateFactory().toISOString().slice(0, 10);
+      videoFilename = `timelapse_${day}.mp4`;
+      if (fs.existsSync(getTerrariumTimelapseVideoPath(req.tPaths.terrariumId, videoFilename))) {
+        videoFilename = `timelapse_${day}_${renderState.renderId}.mp4`;
+      }
     }
 
     const outputPath = getTerrariumTimelapseVideoPath(req.tPaths.terrariumId, videoFilename);
@@ -793,6 +889,7 @@ function createTimelapseRouter(deps) {
 
         finalizeRenderSuccess({
           tempOutputPath,
+          dated: selectOutput === 'dated',
           outputPath,
           videoUrl,
           posterUrl,
@@ -804,7 +901,7 @@ function createTimelapseRouter(deps) {
           coverage: renderState.coverage,
           encodedFrameCount
         });
-        tempOutputPath = null;
+        if (selectOutput !== 'dated') tempOutputPath = null;
       } catch (err) {
         if (err.cleanup) cleanupFrames = err.cleanup;
         handleRenderFailure(err, { controller, renderState, logger });
@@ -829,6 +926,7 @@ function createTimelapseRouter(deps) {
     if (runtimeLifecycle) runtimeLifecycle.run('timelapse-render', render).catch(() => {
       if (terrariumControllers.get(req.tPaths.terrariumId) === controller) {
         terrariumControllers.delete(req.tPaths.terrariumId);
+        renderState.renderActive = false;
       }
       controllers.delete(controller);
       renderState.status = 'error';
@@ -843,7 +941,10 @@ function createTimelapseRouter(deps) {
       next(error);
     } finally {
       if (controller && !jobStarted) {
-        if (terrariumControllers.get(req.tPaths.terrariumId) === controller) terrariumControllers.delete(req.tPaths.terrariumId);
+        if (terrariumControllers.get(req.tPaths.terrariumId) === controller) {
+          terrariumControllers.delete(req.tPaths.terrariumId);
+          renderState.renderActive = false;
+        }
         controllers.delete(controller);
       }
     }
@@ -854,25 +955,19 @@ function createTimelapseRouter(deps) {
     if (isDemoTerrariumId(terrariumId)) {
       return res.json({ message: 'Timelapse generation cancelled.' });
     }
+    if (!scopeAvailable(req, res)) return;
     const controller = terrariumControllers.get(terrariumId);
     if (!controller) {
       return res.json({ message: 'No timelapse generation in progress.' });
     }
     const renderState = getRenderState(terrariumId);
+    if (typeof req.body?.renderId !== 'string' || !req.body.renderId.trim() || req.body.renderId !== renderState.renderId) {
+      return res.status(409).json({ message: 'Check the current generation progress before cancelling.' });
+    }
     if (renderState.renderPublished) return res.json({ message: 'Timelapse generation is already complete.' });
     controller.abort();
-    renderState.storage = null;
-    renderState.status = 'idle';
-    renderState.phase = null;
-    renderState.pct = 0;
-    renderState.startTime = null;
-    renderState.action = 'Generation cancelled.';
-    renderState.error = null;
-    renderState.errorCode = null;
-    renderState.stabilization = null;
-    renderState.stabilizationVideoIdentity = null;
     clearCoverage(renderState);
-    res.json({ message: 'Timelapse generation cancelled.' });
+    res.json({ message: 'Cancelling generation…' });
   });
 
   return router;

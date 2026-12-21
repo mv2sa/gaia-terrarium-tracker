@@ -59,6 +59,7 @@ export function createInitialAppState({ now = () => new Date() } = {}) {
     activeTerrarium: null,
     activeTerrariumTheme: 'tropical',
     terrariumsRegistry: [],
+    registryRefreshRequired: false,
     registryReadinessKnown: false,
     registryNeedsSetup: null,
     registryReadinessScope: null,

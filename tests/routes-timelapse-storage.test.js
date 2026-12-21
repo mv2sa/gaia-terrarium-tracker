@@ -122,7 +122,7 @@ test('new attempts and cancellation clear diagnostics without changing the previ
   await client.post('/api/timelapse/render').send({});
   expect(state.storage).toBeNull();
   state.storage = diagnostic();
-  await client.post('/api/timelapse/cancel').send({});
+  await client.post('/api/timelapse/cancel').send({ renderId: state.renderId }).expect(200);
   child.emit('close', 1); await tick();
   expect(state.storage).toBeNull();
   expect(state.status).toBe('idle');

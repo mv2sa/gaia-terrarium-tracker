@@ -326,6 +326,7 @@ function showSystemDialog({
   message = '',
   sections = [],
   scrollable = false,
+  actionReview = false,
   reviewLabel = 'Dialog details',
   icon = '⚠️',
   confirmLabel = 'Continue',
@@ -345,6 +346,7 @@ function showSystemDialog({
   const cancelBtn = modal.querySelector('#system-dialog-cancel');
   const card = modal.querySelector('.system-dialog-card');
 
+  card.classList.toggle('action-review', actionReview);
   titleEl.textContent = title;
   renderSystemDialogMessage(messageEl, message, sections);
   configureSystemDialogReview(messageEl, scrollable, reviewLabel);

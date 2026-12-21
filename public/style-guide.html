@@ -689,7 +689,7 @@
       <h2>Timelapse stabilization</h2>
       <p class="section-desc">An enclosure-local preference for the next render, not a result. Visible in Daily Best and All Photos; original photos stay untouched.</p>
       <label class="timelapse-toggle-row">
-        <span class="timelapse-toggle-copy"><strong id="sg-stabilize-label">Stabilize timelapse</strong><small id="sg-stabilize-help">Align small framing shifts. Uses original framing when alignment is unavailable.</small></span>
+        <span class="timelapse-toggle-copy"><strong id="sg-stabilize-label">Stabilize timelapse</strong><small id="sg-stabilize-help">Uses original framing if alignment fails.</small></span>
         <span class="switch-control"><input type="checkbox" id="sg-timelapse-stabilize" class="switch-input" role="switch" checked aria-labelledby="sg-stabilize-label" aria-describedby="sg-stabilize-help"><span class="switch-state" aria-hidden="true"></span></span>
       </label>
       <label class="timelapse-toggle-row">
@@ -697,7 +697,7 @@
         <span class="switch-control"><input type="checkbox" class="switch-input" role="switch" checked disabled aria-disabled="true" aria-labelledby="sg-stabilize-locked-label"><span class="switch-state" aria-hidden="true"></span></span>
       </label>
       <details open><summary>Render result examples</summary><p>Stabilization off</p><p>Aligning frames…</p><p>Stabilized · 29 frames aligned · 96% image retained</p><p>Original framing used · alignment unavailable. Alignment would crop too much of the image.</p><p>Stabilization result unavailable</p></details>
-      <p class="section-desc">The file list uses original photos. Stabilization applies only to generated videos.</p>
+      <p class="section-desc">Only videos are stabilized. File lists use original photos.</p>
     </section>
     <section class="style-guide-section glass-card" aria-label="Independent caretaker-note error"><h2>Independent caretaker-note error</h2><div class="caretaker-note-status"><p role="alert">The caretaker note could not be loaded. Camera frames and your draft remain available.</p><button type="button" class="btn secondary small">Retry caretaker note</button></div></section>
     <section class="style-guide-section glass-card" aria-label="Resident care fields"><h2>Resident care fields</h2><div class="resident-card"><div class="form-group"><label for="sg-diet">Diet (one item per line)</label><textarea id="sg-diet" rows="3">Staple food&#10;Occasional treat&#10;Supplement schedule</textarea></div><fieldset class="resident-care-overrides"><legend>Individual care overrides</legend><div class="form-group"><label for="sg-health-notes">Health or veterinary notes</label><textarea id="sg-health-notes" rows="2" placeholder="Add keeper or veterinary notes"></textarea></div><div class="form-group"><label for="sg-handling-notes">Handling notes</label><textarea id="sg-handling-notes" rows="2" placeholder="Add handling notes"></textarea></div></fieldset></div></section>
@@ -1044,7 +1044,7 @@ Keep uncertain or conflicting evidence visible.</div>
       <div class="timelapse-quality-cache-row">
         <div class="timelapse-quality-cache-copy">
           <strong id="sg-timelapse-quality-cache-title">Photo quality cache</strong>
-          <p id="sg-timelapse-quality-cache-help">After clearing, the next quality-filtered request re-evaluates photos. Original photos and saved videos stay unchanged.</p>
+          <p id="sg-timelapse-quality-cache-help">Photos and videos stay intact. The next filtered request rechecks quality.</p>
         </div>
         <button type="button" class="btn secondary" aria-describedby="sg-timelapse-quality-cache-help">Clear quality cache</button>
       </div>

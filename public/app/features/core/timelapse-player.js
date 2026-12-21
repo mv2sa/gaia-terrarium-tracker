@@ -26,7 +26,14 @@ export function init(ctx) {
 }
 
 function setTimelapsePlayerVisible(visible) {
-  if (!visible) { reloadGeneration++; playbackBuffer?.cancel(); }
+  if (!visible) {
+    reloadGeneration++;
+    playbackBuffer?.cancel();
+    linkWatchTimelapse?.removeAttribute('href');
+    linkDownloadTimelapse?.removeAttribute('href');
+    linkDownloadTimelapse?.removeAttribute('download');
+    if (timelapsePlayerMeta) timelapsePlayerMeta.textContent = '';
+  }
   if (!timelapsePlayerCard) return;
   timelapsePlayerCard.hidden = !visible;
   if (!visible && timelapsePlayer) {
@@ -112,7 +119,8 @@ function updateTimelapsePlayer(videoUrl, videoStats, downscaleHd = false, poster
   }
 
   if (timelapsePlayerMeta) {
-    timelapsePlayerMeta.textContent = timelapse.buildTimelapsePlayerMetaText(videoStats, downscaleHd);
+    timelapsePlayerMeta.textContent = downscaleHd === null
+      ? 'Saved video · resolution unavailable.' : timelapse.buildTimelapsePlayerMetaText(videoStats, downscaleHd);
   }
   const title = document.getElementById('timelapse-player-title');
   if (title) title.textContent = 'Latest Timelapse';
