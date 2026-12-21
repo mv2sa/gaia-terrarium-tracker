@@ -192,13 +192,26 @@ function syncReportsScopeToUrl(scopeId) {
 }
 
 // Fleet monitoring is available even when Reports has an empty or reference-only enclosure selection.
-export async function openMonitoringReports() {
+export async function openMonitoringReports({ prepareOnly = false } = {}) {
   const currentTab = getActiveTabId();
   if (currentTab === 'tab-reports') return true;
-  if (currentTab === 'tab-settings' && !await call('confirmDiscardSettingsChanges', { reason: 'switch tabs' })) return false;
-  switchTab('tab-reports');
-  syncStateToUrl(state().selectedDate, 'tab-reports', state().activeTerrarium);
-  return getActiveTabId() === 'tab-reports';
+  const ctx = activeCtx;
+  const enclosure = state().activeTerrarium;
+  const epoch = state().evidenceEpoch;
+  let reset;
+  const options = { reason: 'switch tabs' };
+  if (prepareOnly) options.deferReset = discard => { reset = discard; };
+  if (currentTab === 'tab-settings' && !await call('confirmDiscardSettingsChanges', options)) return false;
+  // Notification callers revalidate the latest click before committing both
+  // effects synchronously. Ordinary Reports callers still receive a boolean.
+  const commit = () => {
+    if (ctx !== activeCtx || getActiveTabId() !== currentTab || state().activeTerrarium !== enclosure || state().evidenceEpoch !== epoch) return false;
+    if (reset?.() === false) return false;
+    switchTab('tab-reports');
+    syncStateToUrl(state().selectedDate, 'tab-reports', state().activeTerrarium);
+    return getActiveTabId() === 'tab-reports';
+  };
+  return prepareOnly ? commit : commit();
 }
 
 async function openReports(scopeId) {

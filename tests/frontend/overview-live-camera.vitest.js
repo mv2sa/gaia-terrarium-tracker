@@ -80,6 +80,7 @@ let originalCreate;
 let originalRevoke;
 
 beforeEach(() => {
+  vi.stubGlobal('Image', class { async decode() {} });
   originalCreate = URL.createObjectURL;
   originalRevoke = URL.revokeObjectURL;
   URL.createObjectURL = vi.fn(() => 'blob:frame');
@@ -166,8 +167,11 @@ describe('overview live camera — no autoplay', () => {
     const demoRole = liveFixture({ role: 'demo' });
     expect(overviewCard(demoRole, cameraItem(), 'UTC')).not.toContain('overview-live-bar');
 
-    const demoTerrarium = liveFixture();
-    expect(overviewCard(demoTerrarium, cameraItem('demo-arcadia'), 'UTC')).not.toContain('overview-live-bar');
+    expect(overviewCard(demoMode, cameraItem('demo-arcadia'), 'UTC')).not.toContain('overview-live-bar');
+  });
+
+  it('offers live controls for configured real enclosures regardless of their ID prefix', () => {
+    expect(overviewCard(liveFixture(), cameraItem('demo-arcadia'), 'UTC')).toContain('overview-live-bar');
   });
 });
 

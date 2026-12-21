@@ -85,6 +85,16 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/sensors/history?range=1d&terrarium=gaia', undefined);
   });
 
+  it('uses the camera path as the target even while another demo-prefixed enclosure is selected', async () => {
+    const { fetchMock } = await loadApp('?terrarium=demo-garden');
+    for (const url of ['/api/cameras/demo-garden/config', '/api/cameras/other/live?frame=1', '/api/cameras/other/test']) {
+      await window.fetch(url);
+      expect(fetchMock).toHaveBeenLastCalledWith(url, undefined);
+    }
+    await window.fetch('/api/sensors/history');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/sensors/history?terrarium=demo-garden', undefined);
+  });
+
   it('keeps every shared incident operation installation-wide with a selected enclosure', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
     for (const [suffix, method] of [

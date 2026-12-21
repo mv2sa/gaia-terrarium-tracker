@@ -56,7 +56,7 @@ beforeEach(() => {
   ctx = evidenceFixture(); items = [meanItem()]; nextCursor = null;
   summaryRead = url => response(summary(items.find(item => item.terrarium.id === new URL(url, 'http://local').searchParams.get('terrarium'))));
   ctx.deps.fetch.mockImplementation(url => url.startsWith('/api/overview/sensor-summary?') ? summaryRead(url)
-    : response({ scope: 'real', items, timezone: 'UTC', next_cursor: nextCursor }));
+    : response({ scope: ctx.state.demoModeActive ? 'demo' : 'real', items, timezone: 'UTC', next_cursor: nextCursor }));
 });
 afterEach(() => { invalidateEvidenceViews(ctx); stopOverviewLivePoll(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -97,6 +97,18 @@ describe('deferred historical selected-probe means', () => {
     expect(slots()[0].querySelector('[data-overview-detail="humidity"]').open).toBe(true);
     expect(slots()[0].querySelector('[data-overview-detail="temperature"]').open).toBe(false);
     expect(document.activeElement.parentElement.dataset.overviewDetail).toBe(outerOpen ? 'humidity' : 'history');
+  });
+
+  it.each(['history', 'all-probes', 'targets'])('keeps focus on a visible %s summary without reopening a changed selection', async key => {
+    items[0].sensors.probes = [{ label: 'Shelter' }];
+    await loadOverview(ctx); await frames();
+    const control = () => document.querySelector(`[data-overview-detail="${key}"] > summary`);
+    control().parentElement.open = true;
+    control().focus();
+    items[0].sensors.overview.summary_key = NEXT_KEY;
+    await loadOverview(ctx, { background: true }); await frames();
+    expect(document.activeElement === control()).toBe(true);
+    expect(document.querySelector('details[data-overview-detail][open]')).toBeNull();
   });
 
   it.each(['scope', 'epoch', 'date', 'selection'])('starts outer and inner disclosures closed on changed %s', async change => {
@@ -274,6 +286,27 @@ describe('deferred historical selected-probe means', () => {
     expect(slots()[0].querySelector('[data-summary-announcement]').textContent).toContain('unavailable');
     await loadOverview(ctx, { background: true }); await frames();
     expect(slots()[0].querySelector('[data-summary-announcement]').textContent).toBe('');
+  });
+
+  it.each([true, false])('hiding a published fleet cancels active and queued summaries (background: %s)', async background => {
+    items = Array.from({ length: 6 }, (_, i) => meanItem(`garden-${i}`));
+    const held = deferred();
+    summaryRead = () => ({ ok: true, json: () => held.promise });
+    await loadOverview(ctx, { background });
+    await frames();
+    expect(reads()).toHaveLength(3);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    held.resolve(summary(items[0]));
+    await frames();
+    expect(reads()).toHaveLength(3);
+    expect(reads().every(([, options]) => options.signal.aborted)).toBe(true);
+    expect(slots().every(slot => slot.getAttribute('aria-busy') === 'false')).toBe(true);
+    hidden.mockReturnValue(false);
+    summaryRead = url => response(summary(items.find(item => url.includes(item.terrarium.id))));
+    await loadOverview(ctx, { background: true });
+    await frames();
+    expect(slots().every(slot => slot.dataset.summaryState === 'partial')).toBe(true);
   });
 
   it('bounds actual in-flight bodies to three and terminates pending UI at the absolute deadline', async () => {
@@ -457,6 +490,32 @@ describe('deferred historical selected-probe means', () => {
     const finished = slots()[0]; ctx.state.overviewView.cursor = 'last'; items = [];
     await loadOverview(ctx, { append: true }); await frames();
     expect(reads()).toHaveLength(3); expect(slots()[0]).toBe(finished);
+  });
+
+  it('cancels retained summaries on hide while Load more is still reading its page', async () => {
+    items = Array.from({ length: 6 }, (_, i) => meanItem(`garden-${i}`));
+    nextCursor = 'next';
+    await loadOverview(ctx);
+    const held = deferred();
+    const more = deferred();
+    ctx.deps.fetch.mockImplementation(url => url.startsWith('/api/overview/sensor-summary?') ? held.promise : more.promise);
+    const appended = loadOverview(ctx, { append: true });
+    await frames();
+    expect(reads()).toHaveLength(3);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    held.resolve(response(summary(items[0])));
+    await frames();
+    expect(reads()).toHaveLength(3);
+    expect(reads().every(([, options]) => options.signal.aborted)).toBe(true);
+    expect(ctx.state.overviewView.busy).toBe(true);
+    hidden.mockReturnValue(false);
+    ctx.deps.fetch.mockImplementation(url => response(summary(meanItem(new URL(url, 'http://local').searchParams.get('terrarium')))));
+    more.resolve(response({ scope: 'real', timezone: 'UTC', items: [meanItem('last')], next_cursor: null }));
+    await appended;
+    await frames();
+    expect(slots()).toHaveLength(7);
+    expect(slots().every(slot => slot.dataset.summaryState === 'partial')).toBe(true);
   });
 
   it('also resumes retained pending slots when the appended fleet page fails', async () => {

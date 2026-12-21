@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Removal, timelapse and retention have merged. Wave 3 now covers Trends intervals, target scores and comparison recovery."
-next: "Verify Trends with both approved Arcadia references, then start Wave 4 navigation, Overview, accounts and shared styles."
+current: "Wave 3 is complete. Wave 4 covers Overview refresh, live camera status and opening alerts during an account recheck."
+next: "Verify Overview and alert recovery, then integrate the account, draft and shared control changes."
 updated: "2026-12-21"
 availability: "partial"
-availability_note: "47 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "53 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -881,6 +881,57 @@ Demo readings as restored history, and the temperature summary keeps decimal pre
 retained 68 usable rows and the same gaps. The previous mobile reference differed by 9,368 pixels.
 The desktop reference still passed within tolerance but showed the old wording and smaller control.
 The other six Arcadia reference files and all comparison tolerances remain unchanged.
+
+### W4 · Overview and alerts
+
+- [Trends #102](https://github.com/mv2sa/gaia-terrarium-tracker/pull/102) completed Wave 3. All
+  four Wave 3 changes passed the full 44-command gate on their merged trees.
+- MS-54: A 30-enclosure fixture retained the last card, its expanded details and focus when the
+  second page failed. Refresh follows new cursors to the loaded depth. Hiding the page cancels
+  the background read. A late timer cannot replace a newer poll. The live count follows displayed
+  frames, and a confirmed configuration change permits another attempt.
+- MS-55: Synthetic notifications arrived both before and after focus. A same-account recheck
+  retained the pending navigation while hiding incident details. Tests cover denial, changed
+  account, unavailable receipts and recovery from a transient read failure. Opening the inbox
+  issued no review write. Device and operating-system notification qualification remains separate.
+- Independent review exposed a second set of timing cases. Tests now cover a truncated frame,
+  a delayed decode after Stop, hidden summary reads, an account change with the camera editor
+  open, and return from a permission prompt while verification is pending. A stale action cannot
+  save a draft or open an incident for a different account.
+- The [Owner's refresh decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7904776194)
+  keeps a complete grid during refresh. A slow page can delay earlier readings. Repeated failures
+  retain timestamps with a warning and Retry. Tests cover eight four-second pages, a stalled page,
+  a changed reading with focus on Trends, and a camera save acknowledged after switching enclosures.
+- Notification navigation waits for initial routing. Two clicks during a Settings confirmation
+  share the prompt while incident checks continue. An unrelated Fleet Review response previously
+  dropped a waiting click. Browser tests now verify that the same-account check opens the inbox,
+  denial keeps it closed and only the original review action writes to the server.
+- Follow-up tests cover an added schedule row after a discard prompt, reopening Settings with
+  an uncertain camera revision, and keyboard focus on
+  All probes and History summary after a selection change. The changed selection starts closed.
+
+- The [Owner's cancellation decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7920844280)
+  keeps the existing subscription controller. A held enrollment request now aborts when
+  verification starts, independently of the inbox click. The previous release and the corrected
+  caller both cancel one request and roll back only a newly created endpoint. Tests also cover
+  expired clicks after failed startup and explicit camera testing after an interrupted pin change.
+
+### W4 · Web Push work separated from Overview
+
+- The [Owner's scope decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7918944072)
+  moved enrollment and deferred cleanup into a separate change. PR #104 keeps the existing
+  subscription controller. The following tests describe the earlier prototype. A mixed-version
+  replay showed that an older tab can take over the same endpoint without updating the marker.
+  The separate change must cover that transfer and recovery when browser storage is unavailable.
+- Two Chromium tabs exercised the same synthetic push address. After the second account opted
+  in, denial in the first tab left the successor's subscription intact. The tests also cover
+  unavailable browser storage, a lost transfer reply, a failed removal followed by retry and a
+  status read held across a fresh account check. No real push service received a request.
+- At the [fourth review checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7907840214),
+  the Owner kept the work together and returned #104 to Draft. The two-tab test reproduced a
+  refused transfer that prevented cleanup. Tests also reproduced a verified replacement losing
+  its delivery timestamp. The correction distinguishes a confirmed refusal from a lost reply and
+  updates delivery status only when cleanup actually removes the current subscription.
 
 ## Original audit
 

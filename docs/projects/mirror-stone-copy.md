@@ -78,6 +78,12 @@ measured controls stayed within the viewport horizontally at 320px and 390px, wi
 | TB-10–11 | Keep exclusions for heater cycles and faulty readings. Describe simultaneous differences **between probes** because sensor labels alone cannot establish height. |
 | MS-13, MS-52–53 | One recovery action for a shared outage. A missing comparison gets its own notice. Keep the actual history source, count of comparable buckets and range limit visible. |
 
+### W4 · Overview
+
+| IDs | Decision and proof |
+| --- | --- |
+| TB-06–07 | Removed the introductory sentence from Overview. The unavailable message identifies a selected probe by name when known and says that no historical reading is shown. `overview-live-monitor-mode.spec.js` checks both variants at phone width and text wrapping at 200%. |
+
 ## Where shortening helps
 
 | Task at 390 × 844 | Words before control: current → trial | Control position: current → trial | Decision |

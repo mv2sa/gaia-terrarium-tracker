@@ -180,6 +180,35 @@ describe('compact progressive Overview details', () => {
     expect(document.activeElement.getAttribute('aria-label')).toBe('Enclosure live frame');
   });
 
+  it('preserves the same card action while replacing its selected reading and summary', async () => {
+    await loadOverview(ctx); await frames();
+    const action = '[data-scoped-view="tab-trends"]';
+    document.querySelector(action).focus();
+    item.sensors.overview.summary_key = 'b'.repeat(64);
+    await loadOverview(ctx, { background: true });
+    expect(document.activeElement).toBe(document.querySelector(action));
+    expect(history().open).toBe(false);
+    expect(slot().querySelector('dd').textContent).toBe('Loading…');
+  });
+
+  it('restores a troubleshooting action only if it is still visible', () => {
+    const root = document.createElement('article');
+    document.body.append(root);
+    const button = document.createElement('button');
+    button.dataset.overviewLiveTroubleshoot = '';
+    root.append(button);
+    button.focus();
+    const restore = preserveDetails(root);
+    const next = button.cloneNode();
+    root.replaceChildren(next);
+    restore(root);
+    expect(document.activeElement).toBe(next);
+    next.blur();
+    next.hidden = true;
+    restore(root);
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('leaves unrelated and removed actions unfocused rather than reviving stale card focus', () => {
     const root = document.createElement('section'); document.body.append(root);
     root.innerHTML = '<button data-scoped-view="tab-trends">Trends</button><button>Unrelated</button>';

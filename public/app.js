@@ -83,7 +83,7 @@ import {
   recheckRecordAccount,
   syncExperimentalIdentity
 } from './app/features/experimental-features.js';
-import { bindBuzz, syncBuzz } from './app/features/buzz/index.js';
+import { bindBuzz, refreshBuzzAfterReview } from './app/features/buzz/index.js';
 import {
   bindFleetReview,
   refreshFleetReview as refreshFleetReviewFeature,
@@ -540,11 +540,7 @@ function createFleetReviewPorts() {
       activateSettingsSubPage('environmental-setup', { sectionId: 'settings-environment-targets', focusPanel: true, syncUrl: true });
       return true;
     },
-    onBuzzReviewed: () => {
-      void syncBuzz(appContext);
-      const retryBtn = document.getElementById('buzz-retry');
-      if (retryBtn && !retryBtn.disabled) retryBtn.click();
-    }
+    onBuzzReviewed: () => { void refreshBuzzAfterReview(appContext); }
   };
 }
 

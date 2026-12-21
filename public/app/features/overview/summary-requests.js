@@ -204,11 +204,19 @@ export function settleOverviewSummaryRefresh(ctx, root) {
 }
 
 function pump(ctx) {
+  if (ctx.deps.document.hidden) return;
   const lane = laneFor(ctx);
   while (lane.active.size < CONCURRENCY && lane.queue.length) {
     const job = lane.queue.shift();
     if (job.current()) void job.run();
     else job.cancel();
+  }
+}
+
+export function cancelOverviewSummaries(ctx, page) {
+  const lane = laneFor(ctx);
+  for (const job of [...lane.queue, ...lane.active]) {
+    if (job.page === page) job.cancel();
   }
 }
 
@@ -221,7 +229,7 @@ export function deferOverviewSummaries(ctx, page, timezone) {
   const first = win.requestAnimationFrame(() => {
     second = win.requestAnimationFrame(() => {
       page.signal.removeEventListener('abort', cancel);
-      if (!page.current() || page.signal.aborted) return;
+      if (!page.current() || page.signal.aborted || ctx.deps.document.hidden) return;
       const root = ctx.deps.document.getElementById('overview-grid');
       for (const slot of root?.querySelectorAll('[data-overview-summary]') || []) enqueue(ctx, page, slot, timezone);
       pump(ctx);
@@ -233,7 +241,7 @@ export function retryOverviewSummary(ctx, button) {
   if (button.getAttribute('aria-disabled') === 'true') return;
   const slot = button.closest('[data-overview-summary]'), lane = laneFor(ctx);
   const page = ctx.state.overviewSummaryPage;
-  if (!slot || !page?.current() || page.signal.aborted || !slot.isConnected || lane.jobs.has(slot)) return;
+  if (!slot || !page?.current() || page.signal.aborted || ctx.deps.document.hidden || !slot.isConnected || lane.jobs.has(slot)) return;
   enqueue(ctx, page, slot, page.view.overviewTimezone, true);
   pump(ctx);
 }

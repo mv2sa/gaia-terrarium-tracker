@@ -20,7 +20,7 @@ function browser(workerOwnsDelivery) {
   const fresh = vi.fn(async () => active);
   const make = () => {
     const scope = { account: accountId, access: true };
-    const alerts = createBrowserAlerts({ win, fresh, workerOwnsDelivery, account: () => scope.account,
+    const alerts = createBrowserAlerts({ win, fresh, workerOwnsDelivery, account: () => scope.account, admission: () => scope.admission,
       authorized: id => scope.access && id === scope.account, repaint: vi.fn() });
     return { alerts, scope };
   };
@@ -30,6 +30,34 @@ function browser(workerOwnsDelivery) {
 afterEach(() => { localStorage.clear(); vi.useRealTimers(); });
 
 describe('browser notification consent and display', () => {
+  it.each(['stalled', 'repeated', 'authorized', 'revoked'])('MS-55 admission: %s recheck during final grant verification', async result => {
+    vi.useFakeTimers();
+    const f = browser(), check = defer();
+    f.fresh.mockResolvedValueOnce(active).mockImplementationOnce(async () => {
+      f.scope.access = false;
+      f.scope.admission = check.promise;
+      return active;
+    });
+    if (result === 'repeated') f.fresh.mockImplementationOnce(async () => {
+      f.scope.admission = Promise.resolve();
+      return active;
+    });
+    const enabling = f.alerts.toggle();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.fresh).toHaveBeenCalledTimes(2);
+    expect(localStorage.length).toBe(0);
+    if (result === 'stalled') await vi.advanceTimersByTimeAsync(30001);
+    f.scope.access = result !== 'revoked';
+    check.resolve();
+    await enabling;
+    expect(f.fresh).toHaveBeenCalledTimes(['authorized', 'repeated'].includes(result) ? 3 : 2);
+    expect(f.alerts.status().on).toBe(result === 'authorized');
+    expect(f.win.Notification.requestPermission).toHaveBeenCalledOnce();
+    expect(f.register).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0); // jsdom dispatches storage events asynchronously.
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each(['cancel', 'revoke', 'tab'])('rechecks consent after worker ownership lookup: %s', async mode => {
     const f = browser(async () => {
       if (mode === 'cancel') f.alerts.cancelDelivery();

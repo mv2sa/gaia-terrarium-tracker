@@ -586,7 +586,7 @@
       <div class="tab-contents">
         <div class="tab-pane active" id="tab-overview">
           <header class="evidence-view-heading">
-            <div><p class="evidence-eyebrow">All enclosures</p><h2 id="tab-overview-heading" tabindex="-1">Overview</h2><p>Latest sources, side by side. Open an enclosure’s history for a closer look.</p></div>
+            <div><p class="evidence-eyebrow">All enclosures</p><h2 id="tab-overview-heading" tabindex="-1">Overview</h2></div>
             <div class="evidence-view-actions">
               <button type="button" id="fleet-review-overview-cue" class="btn tertiary small fleet-review-overview-cue" data-fleet-review-open hidden></button>
               <button type="button" class="btn secondary" data-overview-refresh hidden>Retry</button>
@@ -598,6 +598,10 @@
             <button type="button" id="btn-overview-monitor-toggle" class="btn secondary small" aria-pressed="false" aria-label="Pause live monitor mode">Pause</button>
           </div>
           <p id="overview-status" class="visually-hidden" role="status" aria-live="polite"></p>
+          <div id="overview-camera-check" class="evidence-view-status" hidden>
+            <span id="overview-camera-check-status" role="status"></span>
+            <button type="button" class="btn secondary small" id="btn-overview-camera-recheck" hidden>Recheck account</button>
+          </div>
           <section id="buzz-overview" class="glass-card buzz-entry buzz-overview-banner" aria-label="Monitoring summary on Overview" hidden>
             <div class="buzz-overview-lead">
               <span class="buzz-overview-badge" aria-hidden="true"><span id="buzz-overview-icon" class="icon ph ph-warning" aria-hidden="true"></span></span>

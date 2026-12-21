@@ -4,6 +4,7 @@ import {
   experimentalRecoveryAuthorityVerified, experimentalLocalOwner, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer
 } from '../core/experimental-access.js';
 import { syncBuzz } from './buzz/index.js';
+import { syncLiveCameraAccess } from './overview/live-camera.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 import { syncHardwareCardsSurface } from './settings/hardware-cards.js';
 
@@ -74,7 +75,7 @@ function renderSurfaces(ctx, work) {
   if (card) card.hidden = !owner && !(s.scopeChanged && ctx.state.auth?.role === 'owner' && !ctx.state.demoModeActive);
   syncHardwareCardsSurface(ctx);
   syncSmartPlugSync(ctx);
-  syncBuzz(ctx);
+  syncBuzz(ctx, { checking: Boolean(s.needsRefresh || (s.request && !s.request.feature)) });
   const backupRecovery = owner && !backup ? backupRecoveryMessage(ctx, work.blue_whale) : '';
   paintSurface(node(ctx, 'data-protection-section'), owner, backup, backupRecovery);
   paintSurface(node(ctx, 'keeper-ai-settings-section'), owner, keeper, work.keeper_ai?.settings
@@ -191,6 +192,12 @@ async function probeIdentity(ctx, fetchImpl, signal) {
 }
 
 function closeKeeperScope(ctx) {
+  ctx.state.changedLiveCameras?.clear();
+  syncLiveCameraAccess(ctx);
+  ctx.deps?.stopLiveCameraFeeds?.();
+  ctx.actions?.resetCameraLiveConfig?.();
+  ctx.actions?.resetLiveMonitorModeSetting?.({ accessLost: true });
+  if (state(ctx).scopeChanged) ctx.deps?.stopOverviewLivePoll?.();
   ctx.actions?.invalidateEvidenceViews?.({ accessLost: state(ctx).scopeChanged === true });
   ctx.actions?.invalidateKeeperCare?.();
   ctx.actions?.invalidateKeeperReview?.({ reason: 'auth', refresh: false });
@@ -211,7 +218,11 @@ function checkRecordIdentity(ctx) {
   if (!s?.bound || s.suspended || s.scopeChanged || doc(ctx)?.visibilityState === 'hidden') return Promise.resolve(false);
   if (s.recordProbe) return s.recordProbe.result;
   const probe = { controller: new AbortController() };
+  // A camera test begun before a fresh foreground check cannot authorize a
+  // follow-up write, even if the same account has already been verified again.
+  s.recordCheckGeneration = (s.recordCheckGeneration || 0) + 1;
   s.recordProbe = probe;
+  syncLiveCameraAccess(ctx);
   const timer = setTimeout(() => probe.controller.abort(), 30000);
   const current = () => s.recordProbe === probe && s.bound && !s.suspended && !s.scopeChanged &&
     !probe.controller.signal.aborted && doc(ctx)?.visibilityState !== 'hidden' && s.identity === experimentalIdentityKey(ctx);
@@ -225,11 +236,20 @@ function checkRecordIdentity(ctx) {
       render(ctx);
       return false;
     }
+    const returning = s.recordCheckRequired;
     s.recordCheckRequired = false;
+    // Only this probe can release the foreground hold. The camera listener may
+    // already have run, or an earlier return may have been superseded.
+    if (returning && !ctx.state.demoModeActive && node(ctx, 'tab-overview')?.classList.contains('active')) {
+      void ctx.deps?.startLiveMonitorMode?.();
+    }
     return true;
   }).catch(() => false).finally(() => {
     clearTimeout(timer);
-    if (s.recordProbe === probe) s.recordProbe = null;
+    if (s.recordProbe === probe) {
+      s.recordProbe = null;
+      syncLiveCameraAccess(ctx);
+    }
   });
   return probe.result;
 }
@@ -406,6 +426,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
       s.authorityVerified = false;
       detachRead(s);
       if (s.request?.feature) s.needsRefresh = true;
+      syncBuzz(ctx, { checking: true });
       return;
     }
     if (returning) return;
@@ -419,6 +440,9 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
     void requestDecision(ctx);
   };
   ctx.deps?.window?.addEventListener('focus', refresh, options);
+  node(ctx, 'btn-overview-camera-recheck')?.addEventListener('click', () => {
+    if (s.recordCheckRequired && !s.recordProbe) refresh();
+  }, options);
   ctx.deps?.window?.addEventListener('pagehide', event => {
     if (!event.persisted || s.suspended) return;
     s.identityGeneration++;

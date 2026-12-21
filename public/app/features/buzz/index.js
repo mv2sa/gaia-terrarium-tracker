@@ -1,21 +1,57 @@
-import { experimentalFeatureEnabled } from '../../core/experimental-access.js';
+import { experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey } from '../../core/experimental-access.js';
+import { APP_SHELL_READY_EVENT, isAppShellReady } from '../../core/loading-splash.js';
 import { requestBuzz, requestBuzzPush } from './api.js';
 import { createBrowserAlerts, notificationReceipt } from './notifications.js';
 import { createPushController } from './push.js';
 import { condition } from './presentation.js';
-import { get, renderBuzz, renderDelivery } from './render.js';
+import { get, rememberIncidentFocus, renderBuzz, renderDelivery, restoreIncidentFocus } from './render.js';
 
 const bindings = new WeakMap();
 const INTERVAL = 15000;
+const OPEN_LIFETIME = 60000;
+
+function signedIn(ctx) {
+  const { auth } = ctx.state;
+  return auth?.enabled === true && auth.authenticated === true && typeof auth.userId === 'string'
+    && auth.userId.trim() && experimentalIdentityEligible(ctx);
+}
 
 function accountFor(ctx) {
-  const auth = ctx.state.auth;
-  return auth?.enabled && auth.authenticated && ['owner', 'keeper'].includes(auth.role) && auth.userId
-    && experimentalFeatureEnabled(ctx, 'monitoring_incidents') ? auth.userId : null;
+  return experimentalFeatureEnabled(ctx, 'monitoring_incidents') ? ctx.state.auth.userId : null;
+}
+
+function queueOpen(model, id, inbox = false) {
+  if (!inbox && (typeof id !== 'string' || !id || id.length > 256)) return false;
+  model.pendingOpen = { id: inbox ? null : id, at: Date.now(), identity: experimentalIdentityKey(model.ctx) };
+  return true;
+}
+
+function freshOpen(click) {
+  const age = Date.now() - click.at;
+  return age >= 0 && age < OPEN_LIFETIME;
+}
+
+function validOpen(model, click, snapshot) {
+  if (click.identity !== model.identity || !freshOpen(click)) return false;
+  return click.id === null || (notificationReceipt(model.win, model.account, click.id)
+    && snapshot.episodes.some(ep => ep.id === click.id));
 }
 
 function current(model, lifetime) {
-  return model.lifetime === lifetime && !lifetime.signal.aborted && !model.blocked && model.account === accountFor(model.ctx);
+  return model.lifetime === lifetime && !lifetime.signal.aborted && !model.blocked && !model.checking
+    && model.identity === experimentalIdentityKey(model.ctx) && model.account === accountFor(model.ctx);
+}
+
+// Rechecking closes the surface immediately, without cancelling already admitted
+// work or throwing away a same-account alert baseline or notification click.
+function paint(model) {
+  renderBuzz(model.checking ? { ...model, account: null, snapshot: null, feedback: '' } : model);
+}
+
+function finishCheck(model) {
+  model.finishCheck?.();
+  model.finishCheck = null;
+  model.checking = null;
 }
 
 function unavailable(model, error = {}) {
@@ -24,7 +60,9 @@ function unavailable(model, error = {}) {
   model.error = 'Monitoring status unavailable. Retry to check the installation.';
   if (error.status === 401 || error.status === 403 || error.code === 'BUZZ_DISABLED') {
     model.pendingOpen = null;
-    model.push?.reset();
+    model.navigation = null;
+    model.incidentFocus = null;
+    model.resetPush();
     model.blocked = true;
     model.inbox = false;
     model.win.clearInterval(model.timer);
@@ -34,6 +72,11 @@ function unavailable(model, error = {}) {
 
 async function refresh(model) {
   if (model.frozen || !model.account || model.busy || model.reading || !current(model, model.lifetime)) return;
+  if (model.starting && model.pendingOpen) {
+    if (freshOpen(model.pendingOpen)) return;
+    model.pendingOpen = null;
+    model.navigation = null;
+  }
   const lifetime = model.lifetime;
   const serial = ++model.serial;
   const click = model.pendingOpen;
@@ -46,18 +89,16 @@ async function refresh(model) {
     model.error = '';
     model.pauseFeedback = '';
     renderBuzz(model);
+    restoreIncidentFocus(model);
     void model.alerts.observe(snapshot, observation);
     if (click && click === model.pendingOpen) {
-      model.pendingOpen = null;
-      const { id } = click;
-      if (id === null || (notificationReceipt(model.win, model.account, id) && snapshot.episodes.some(ep => ep.id === id))) {
-        void openInbox(model, id);
-      }
+      click.verified = true;
+      advanceNavigation(model);
     }
   } catch (error) {
     if (current(model, lifetime) && serial === model.serial) {
       unavailable(model, error);
-      renderBuzz(model);
+      paint(model);
     }
   } finally { if (serial === model.serial) model.reading = false; }
 }
@@ -99,7 +140,7 @@ async function mutate(model, path, body, message) {
   } finally {
     if (model.lifetime === lifetime && !lifetime.signal.aborted) {
       model.busy = false;
-      renderBuzz(model);
+      paint(model);
       if (model.snapshot && !model.frozen && serial === model.serial && !model.pendingOpen) void model.alerts.observe(model.snapshot, observation);
       else void refresh(model);
     }
@@ -107,34 +148,79 @@ async function mutate(model, path, body, message) {
 }
 
 function cancelConfirmation(model) {
-  if (!model.confirming) return;
-  model.removalReview?.abort();
+  model.confirming?.abort();
   model.confirming = null;
-  if (get(model, 'system-dialog-title')?.textContent === 'Mute this recurring incident?') get(model, 'system-dialog-cancel')?.click();
 }
 
 async function mute(model, episode) {
   if (model.confirming || episode.retiredAt) return;
   const lifetime = model.lifetime;
-  model.confirming = episode;
+  const review = model.confirming = new AbortController();
   let accepted;
   try {
-    accepted = await model.ctx.deps.showConfirmDialog({ title: 'Mute this recurring incident?',
+    accepted = await model.ctx.deps.showConfirmDialog({ title: 'Mute this recurring incident?', signal: review.signal,
       message: `${condition(episode.kind)} · ${episode.source}. This removes matching incidents from everyone’s attention queue and browser alerts on this Gaia installation until an Owner unmutes this condition. Gaia will keep recording the incident history.`,
       confirmLabel: 'Mute for everyone', cancelLabel: 'Cancel' });
   } catch { accepted = false; }
-  finally { if (model.confirming === episode) model.confirming = null; }
-  if (accepted && current(model, lifetime) && model.ctx.state.auth.role === 'owner'
+  finally { if (model.confirming === review) model.confirming = null; }
+  if (accepted && !review.signal.aborted && current(model, lifetime) && model.ctx.state.auth.role === 'owner'
     && model.snapshot?.episodes.some(ep => ep.id === episode.id && ep.rule === episode.rule && !ep.retiredAt)) {
     await mutate(model, 'mute', { id: episode.id }, 'Condition muted for everyone. Its history remains available.');
   }
 }
 
-async function openInbox(model, id) {
+// All clicks in the same visit share an outstanding discard confirmation.
+// Its result can arrive before the newest click's read or a foreground check.
+async function prepareNavigation(model, navigation) {
+  let result;
+  try { result = await model.openReports({ prepareOnly: true }); }
+  catch { result = false; }
+  if (model.navigation !== navigation) return;
+  if (!result || !model.pendingOpen) {
+    model.navigation = null;
+    model.pendingOpen = null;
+    return;
+  }
+  navigation.commit = typeof result === 'function' ? result : () => true;
+  advanceNavigation(model);
+}
+
+function advanceNavigation(model) {
+  const click = model.pendingOpen;
+  const lifetime = model.lifetime;
+  if (!click || !model.snapshot || !click.verified || model.frozen || model.busy || !current(model, lifetime)) return;
+  const reports = get(model, 'tab-reports');
+  if (!validOpen(model, click, model.snapshot)) {
+    model.pendingOpen = null;
+    if (model.navigation?.commit) model.navigation = null;
+    return;
+  }
+  if (!model.navigation && !reports.classList.contains('active')) {
+    model.navigation = {};
+    void prepareNavigation(model, model.navigation);
+    return;
+  }
+  if (model.navigation) {
+    const { commit } = model.navigation;
+    if (!commit) return;
+    model.navigation = null;
+    if (!commit()) { model.pendingOpen = null; return; }
+  }
+  if (click !== model.pendingOpen || !current(model, lifetime) || model.frozen || !reports.classList.contains('active')
+    || !model.snapshot || !validOpen(model, click, model.snapshot)) return;
+  showInbox(model, click.id);
+}
+
+async function openInbox(model) {
   const lifetime = model.lifetime;
   if (!current(model, lifetime)) return;
-  if (!get(model, 'tab-reports').classList.contains('active') && !await model.openReports()) return;
-  if (!current(model, lifetime)) return;
+  const opened = get(model, 'tab-reports').classList.contains('active') || await model.openReports();
+  if (opened && current(model, lifetime) && !model.frozen) showInbox(model);
+}
+
+function showInbox(model, id) {
+  model.navigation = null;
+  model.pendingOpen = null;
   model.inbox = true;
   model.feedback = '';
   model.showDetail = Boolean(id);
@@ -158,11 +244,17 @@ function refreshAfterAction(model) {
   return refresh(model);
 }
 
+// Fleet Review can finish during an account check. Only the account check can
+// admit or dismiss a queued notification; it already refreshes on success.
+export function refreshBuzzAfterReview(ctx) {
+  const model = bindings.get(ctx);
+  if (model?.account && current(model, model.lifetime)) return refreshAfterAction(model);
+}
+
 async function confirmBrowserRemoval(model, button) {
   if (model.confirming) return;
   const lifetime = model.lifetime;
-  const review = new AbortController();
-  model.removalReview = model.confirming = review;
+  const review = model.confirming = new AbortController();
   try {
     const answer = model.ctx.deps.showConfirmDialog({
       title: 'Remove all my browsers?', variant: 'danger', signal: review.signal, scrollable: true, actionReview: true, reviewLabel: 'Browser removal',
@@ -174,7 +266,6 @@ async function confirmBrowserRemoval(model, button) {
   } catch {
     // An unavailable confirmation cannot authorize a removal.
   } finally {
-    if (model.removalReview === review) model.removalReview = null;
     if (model.confirming === review) {
       model.confirming = null;
       renderDelivery(model);
@@ -192,6 +283,7 @@ function handle(model, button) {
   if (!model.account || !current(model, model.lifetime)) return;
   if (action === 'open' || button.id === 'buzz-open-inbox') return openInbox(model);
   if (action === 'close') {
+    model.pendingOpen = null;
     model.inbox = false; model.showDetail = false;
     renderBuzz(model);
     get(model, 'buzz-reports').querySelector('button').focus();
@@ -232,22 +324,60 @@ function handle(model, button) {
   if (action === 'unmute' && rule) return mutate(model, 'unmute', { rule: rule.rule }, 'Condition unmuted for everyone.');
 }
 
-export function syncBuzz(ctx) {
+export function syncBuzz(ctx, { checking = false } = {}) {
   const model = bindings.get(ctx);
   if (!model) return;
+  const identity = experimentalIdentityKey(ctx);
   const next = accountFor(ctx);
-  if (next === model.account) return;
-  if (model.lifetime) model.pendingOpen = null;
+  const decision = ctx.state.experimentalFeatures;
+  const same = identity === model.identity && !decision?.scopeChanged;
+  if (same && model.account && !model.blocked) {
+    if (!next && checking) {
+      if (!model.checking) {
+        // Open-tab alert consent can span a whole verification read. Keep the
+        // settled promise as its token. Reset Web Push as on any access loss.
+        model.admission = model.checking = new Promise(resolve => { model.finishCheck = resolve; });
+        model.resetPush();
+        rememberIncidentFocus(model);
+        cancelConfirmation(model);
+        model.snapshot = null;
+        model.serial++;
+        model.reading = false;
+        paint(model);
+      }
+      return;
+    }
+    if (next === model.account) {
+      if (!model.checking) return;
+      finishCheck(model);
+      void model.push.sync();
+      return refresh(model);
+    }
+  }
+  if (!model.account && !next) {
+    // Binding can land before or inside the initial GET. Once settled,
+    // an omitted optional flag is a denial too.
+    const reading = !decision || checking || (decision.request && !decision.request.feature);
+    model.awaitingAdmission = reading && signedIn(ctx) && (!decision || (!decision.suspended && decision.identity === identity));
+    if (!model.awaitingAdmission || (model.identity && !same)) model.pendingOpen = null;
+    model.identity = identity;
+    if (model.account === undefined) renderBuzz(model);
+    model.account = null;
+    return;
+  }
+  if (model.account) model.pendingOpen = null;
+  model.navigation = null;
+  model.incidentFocus = null;
+  model.awaitingAdmission = false;
   model.lifetime?.abort();
+  finishCheck(model);
   cancelConfirmation(model);
   model.alerts.reset();
-  model.push?.reset();
+  model.resetPush();
   model.win.clearInterval(model.timer);
-  if (ctx.state.auth?.userId !== model.lastAccount || ctx.state.experimentalFeatures?.features?.monitoring_incidents === false) {
-    model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;
-  }
+  model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;
+  model.identity = identity;
   model.account = next;
-  model.lastAccount = ctx.state.auth?.userId;
   Object.assign(model, { snapshot: null, error: '', feedback: '', pauseFeedback: '', busy: false, reading: false, blocked: false });
   model.serial++;
   renderBuzz(model);
@@ -271,16 +401,34 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   const authorized = id => Boolean(id && id === model.account && current(model, model.lifetime) && !model.frozen);
   model.alerts = createBrowserAlerts({ win, account: () => model.account, repaint: () => renderDelivery(model),
     authorized: id => authorized(id) && !model.busy,
+    admission: () => model.admission,
     workerOwnsDelivery: (openedAt, poll) => model.push.workerOwnsDelivery(openedAt, poll),
     fresh: () => requestBuzz(model) });
+  // A queued inbox click can survive a same-account check. Push requests must
+  // still abort immediately so the existing controller can roll back a new endpoint.
+  const pushRequests = { ctx, win, lifetime: new AbortController(), get account() { return model.account; } };
+  model.resetPush = () => {
+    pushRequests.lifetime.abort();
+    pushRequests.lifetime = new AbortController();
+    model.push.reset();
+  };
   model.push = createPushController({
     win,
     account: () => model.account,
     authorized,
-    requestPush: (path, options) => requestBuzzPush(model, path, options),
+    requestPush: (path, options) => requestBuzzPush(pushRequests, path, options),
     repaint: () => renderDelivery(model)
   });
   const events = signal ? { signal } : undefined;
+  const clearFocus = () => { model.incidentFocus = null; };
+  doc.addEventListener('focusin', clearFocus, events);
+  doc.addEventListener('pointerdown', clearFocus, events);
+  doc.addEventListener('input', event => {
+    if (model.navigation && event.target.closest?.('#tab-settings')) {
+      model.navigation = null;
+      model.pendingOpen = null;
+    }
+  }, events);
   doc.addEventListener('click', event => {
     const button = event.target.closest?.('button[data-buzz-action], #buzz-open-inbox, #buzz-monitoring-toggle');
     if (button && !button.disabled) void handle(model, button);
@@ -317,10 +465,10 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   doc.addEventListener('resume', resume, events);
   const requested = new URLSearchParams(win.location.hash.slice(1));
   if (requested.has('buzz')) {
-    if (requested.get('buzz')) model.pendingOpen = { id: requested.get('buzz') };
+    queueOpen(model, requested.get('buzz'));
     win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
   } else if (requested.has('buzz-inbox')) {
-    model.pendingOpen = { id: null };
+    queueOpen(model, null, true);
     win.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
   }
   win.navigator.serviceWorker?.addEventListener('message', event => {
@@ -330,30 +478,47 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
       void refresh(model);
       return;
     }
-    if (type !== 'gaia-buzz-open' || !model.account || !current(model, model.lifetime)) return;
-    if (typeof event.data.id === 'string' && event.data.id) {
-      model.pendingOpen = { id: event.data.id };
-    } else if (event.data.source === 'push') {
-      model.pendingOpen = { id: null };
-    } else return;
-    void refreshAfterAction(model);
+    if (type !== 'gaia-buzz-open' || model.blocked || model.identity !== experimentalIdentityKey(ctx)
+      || ctx.state.experimentalFeatures?.scopeChanged || ctx.state.experimentalFeatures?.suspended) return;
+    if (!model.awaitingAdmission && !model.checking && (!model.account || !current(model, model.lifetime))) return;
+    const inbox = event.data.source === 'push' && event.data.id === undefined;
+    if (queueOpen(model, event.data.id, inbox)) void refreshAfterAction(model);
   }, events);
+  // Only the shell event proves initial routing is complete. The splash can
+  // reveal the page on timeout, or keep it hidden briefly after real startup.
+  if (get(model, 'app-loading-splash') && !isAppShellReady()) {
+    model.starting = true;
+    const reveal = () => {
+      if (win.getComputedStyle(get(model, 'tab-reports')).visibility === 'hidden') return;
+      model.reveal?.disconnect();
+      model.starting = false;
+      if (model.pendingOpen) void refresh(model);
+    };
+    win.addEventListener(APP_SHELL_READY_EVENT, () => {
+      model.reveal = new win.MutationObserver(reveal);
+      model.reveal.observe(doc.body, { attributes: true, attributeFilter: ['class'] });
+      reveal();
+    }, { signal, once: true });
+  }
   const observer = new win.MutationObserver(() => {
     if (model.inbox && !get(model, 'tab-reports').classList.contains('active')) {
       model.inbox = false; model.showDetail = false;
-      renderBuzz(model);
+      paint(model);
     }
   });
   observer.observe(get(model, 'tab-reports'), { attributes: true, attributeFilter: ['class'] });
   signal?.addEventListener('abort', () => {
     model.lifetime?.abort();
+    model.navigation = null;
+    finishCheck(model);
     cancelConfirmation(model);
     model.alerts.reset();
-    model.push?.reset();
+    model.resetPush();
     model.account = null;
     model.snapshot = null;
     model.feedback = '';
     win.clearInterval(model.timer);
+    model.reveal?.disconnect();
     observer.disconnect();
     bindings.delete(ctx);
     renderBuzz(model);

@@ -5,7 +5,7 @@ import { bindEvidenceMedia, factualTime, mediaMarkup, sourceLabel } from '../evi
 import { evidenceLoading, evidenceStatus, settleChecklist } from '../evidence/view-state.js';
 import { temperature, sensorReadings } from './readings.js';
 import { startOverviewLivePoll, stopOverviewLivePoll } from './live-poll.js';
-import { deferOverviewSummaries, retryOverviewSummary, markOverviewSummariesRefreshing, settleOverviewSummaryRefresh, hasCommittedOverviewSummary } from './summary-requests.js';
+import { cancelOverviewSummaries, deferOverviewSummaries, retryOverviewSummary, markOverviewSummariesRefreshing, settleOverviewSummaryRefresh, hasCommittedOverviewSummary } from './summary-requests.js';
 import { captureOverviewCards, overviewContext, restoreOverviewCards } from './render-state.js';
 import { settleOverviewPreviews } from '../evidence/preview-loading.js';
 import {
@@ -14,7 +14,6 @@ import {
   overviewLiveControlsMarkup,
   overviewLivePlayMarkup,
   overviewLiveStatusMarkup,
-  pauseLiveMonitorMode,
   scheduleMonitorFromGrid,
   setOverviewLoaded,
   startLiveMonitorMode,
@@ -140,21 +139,57 @@ export function bindOverview(ctx) {
   });
 }
 
+// Refresh the same depth using a new chain of opaque cursors. Publish only after the
+// whole chain succeeds, so a failed later page cannot mix snapshots or lose its cards.
+async function readFleet(ctx, page, deadline, depth) {
+  const fleet = { items: [], pages: 0 };
+  const seen = new Set();
+  let cursor = page.append ? page.view.cursor : null;
+  do {
+    const query = new URLSearchParams({ limit: '24' });
+    if (cursor) query.set('cursor', cursor);
+    seen.add(cursor);
+    const response = await deadline.wait(ctx.deps.fetch(`/api/overview?${query}`, { signal: page.signal }));
+    if (deadline.expired() || !page.current()) return null;
+    if (response.status === 409) throw Object.assign(new Error('This overview has expired. Refresh to check the fleet again.'), { expired: true });
+    if (!response.ok) throw new Error('Enclosures could not be checked. Retry to check their sources.');
+    const data = await deadline.wait(response.json());
+    if (deadline.expired() || !page.current()) return null;
+    cursor = data?.next_cursor ?? null;
+    if (!Array.isArray(data?.items) || data.items.some(item => !item?.terrarium?.id)
+      || (cursor !== null && (typeof cursor !== 'string' || !cursor || seen.has(cursor)))
+      || (data.scope === 'demo') !== Boolean(ctx.state.demoModeActive)
+      || (fleet.pages && (data.scope !== fleet.scope || data.timezone !== fleet.timezone))) {
+      throw new Error('The overview response could not be read. Retry to check again.');
+    }
+    fleet.scope = data.scope;
+    fleet.timezone = data.timezone;
+    fleet.items.push(...data.items);
+    fleet.pages++;
+  } while (cursor && fleet.pages < depth);
+  fleet.cursor = cursor;
+  return fleet;
+}
+
 export async function loadOverview(ctx, { append = false, background = false } = {}) {
   const doc = ctx.deps.document;
   const root = doc.getElementById('overview-grid');
-  if (!root) return;
+  if (!root || ctx.state.experimentalFeatures?.scopeChanged) return;
   const existing = pageState(ctx, 'overviewView');
+  if (background && existing.busy && !ctx.state.overviewSummaryPage?.background) return;
   if (append && (existing.busy || !existing.cursor)) return;
   const context = overviewContext(ctx);
   const retainCards = root.dataset.overviewContext === context && root.dataset.overviewGeneration === String(existing.generation) && !!root.querySelector('[data-enclosure]');
+  if (append && !retainCards) return;
   // A same-domain successor takes responsibility for reacquiring pending history. The old page
   // must not briefly present its cancellation as terminal source failure while we repaint.
   if (retainCards && ctx.state.overviewSummaryPage?.current()) ctx.state.overviewSummaryPage.reacquiring = true;
-  const page = beginPage(ctx, 'overviewView', append);
+  const depth = retainCards && !append ? existing.loadedPages || 1 : 1;
+  const page = beginPage(ctx, 'overviewView', append || retainCards);
   if (retainCards) root.dataset.overviewGeneration = String(page.view.generation);
   page.append = append;
-  const { view, current, signal } = page;
+  page.background = background;
+  const { view, current } = page;
   ctx.state.overviewSummaryPage = page;
   // beginPage aborts previous work even on append. Resume every unfinished retained card,
   // independently of whether the next fleet page succeeds.
@@ -175,49 +210,83 @@ export async function loadOverview(ctx, { append = false, background = false } =
     if (more) more.hidden = true;
   }
   if (!append && retainCards) markOverviewSummariesRefreshing(ctx, root);
-  const query = new URLSearchParams({ limit: '24' });
-  if (append) query.set('cursor', view.cursor);
-  const deadline = pageDeadline(page, root, Date.now(), () => {
-    if (!append && !background) {
-      stopLiveCameraFeeds();
-      pauseLiveMonitorMode();
-    }
-    if (retainCards) {
-      root.dataset.overviewGeneration = String(view.generation);
-      settleOverviewSummaryRefresh(ctx, root);
-    }
-    if (!background) {
-      evidenceStatus(doc, 'overview', 'Enclosures could not finish loading. Please retry.', true);
-      if (!append && !retainCards) {
-        root.replaceChildren();
-        syncLiveCameraCards(ctx);
-      }
-    }
+  const restoreRetained = () => {
+    if (!retainCards) return;
+    root.dataset.overviewGeneration = String(view.generation);
+    settleOverviewSummaryRefresh(ctx, root);
+  };
+  const finishLoading = () => {
     if (refresh) refresh.removeAttribute('aria-disabled');
     if (more) more.setAttribute('aria-disabled', String(!view.cursor));
     settleChecklist(ctx);
-  });
-  try {
-    const response = await deadline.wait(ctx.deps.fetch(`/api/overview?${query}`, { signal }));
-    if (deadline.expired()) return;
-    if (!current()) return;
-    if (response.status === 409) {
+  };
+  function reportFailure(message) {
+    if (retainCards && !append) {
+      // A failed read cannot establish that a retained probe is still live.
+      // Preserve values, timestamps, and any independently running camera.
+      for (const label of root.querySelectorAll('[data-previous-reading]')) {
+        label.textContent = label.dataset.previousReading;
+      }
       view.cursor = null;
-      if (doc.activeElement === more) { refresh.hidden = false; refresh.focus({ preventScroll: true }); }
-      if (more) more.hidden = true;
+      message = 'Overview could not refresh. Showing previous readings. Retry to check for updates.';
     }
-    if (!response.ok) throw new Error(response.status === 409 ? 'This overview has expired. Refresh to check the fleet again.' : 'Enclosures could not be checked. Retry to check their sources.');
-    const data = await deadline.wait(response.json());
+    evidenceStatus(doc, 'overview', message, true);
+    if (!view.cursor && more) {
+      if (doc.activeElement === more) refresh?.focus({ preventScroll: true });
+      more.hidden = true;
+    }
+    if (!append && !retainCards) {
+      root.replaceChildren();
+      syncLiveCameraCards(ctx);
+    }
+  }
+  // Cursor reads are sequential. Allow five extra seconds per loaded page,
+  // with a two-minute upper bound even for a very deep grid.
+  const budgetMs = Math.min(120000, 30000 + 5000 * (depth - 1));
+  const deadline = pageDeadline(page, root, Date.now(), () => {
+    if (!append && !background) {
+      stopLiveCameraFeeds();
+      setOverviewLoaded(false, ctx);
+    }
+    restoreRetained();
+    reportFailure('Enclosures could not finish loading. Please retry.');
+    finishLoading();
+  }, budgetMs);
+  const hide = () => {
+    if (!doc.hidden || !current()) return;
+    if (!view.busy) {
+      // Deferred summary reads outlive the fleet request and its deadline.
+      view.controller.abort();
+      settleOverviewSummaryRefresh(ctx, root);
+      return;
+    }
+    if (!background) {
+      // A pending Load more owns both the foreground fleet request and the
+      // previous cards' deferred summaries. Only the former can finish hidden.
+      if (append) cancelOverviewSummaries(ctx, page);
+      return;
+    }
+    view.cancelRequest?.();
+    restoreRetained();
+    finishLoading();
+  };
+  doc.addEventListener('visibilitychange', hide, { signal: page.signal });
+  try {
+    const data = await readFleet(ctx, page, deadline, depth);
+    if (!data || !current()) return;
     // Display units are keeper preferences. Wait for an already pending config read,
     // without making a per-enclosure request or changing fleet scope.
     if (ctx.state.configSettledPromise) await deadline.wait(ctx.state.configSettledPromise);
     if (deadline.expired()) return;
     if (!current()) return;
-    if (!Array.isArray(data.items) || data.items.some(item => !item.terrarium?.id)) throw new Error('The overview response could not be read. Retry to check again.');
-    const added = appendUnique(view, data.items);
+    const next = { items: append ? [...view.items] : [] };
+    const added = appendUnique(next, data.items);
+    const markup = added.map(item => overviewCard(ctx, item, data.timezone)).join('');
     const retained = !append && retainCards ? captureOverviewCards(root, slot => hasCommittedOverviewSummary(ctx, slot)) : new Map();
     if (!append) root.replaceChildren();
-    root.insertAdjacentHTML('beforeend', added.map(item => overviewCard(ctx, item, data.timezone)).join(''));
+    root.insertAdjacentHTML('beforeend', markup);
+    view.items = next.items;
+    view.loadedPages = (append ? view.loadedPages || 1 : 0) + data.pages;
     root.dataset.overviewContext = context;
     root.dataset.overviewGeneration = String(view.generation);
     settleOverviewPreviews(root);
@@ -225,7 +294,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
     deferOverviewSummaries(ctx, page, data.timezone);
     if (!view.items.length) root.innerHTML = ctx.deps.renderEmptyState({ icon: '🏡', title: 'No enclosures to show', message: 'Add an enclosure in Settings to begin. Reference zones are shown in Trends, not in this overview.' });
     // The grid is now the settled Overview: monitor mode may reveal its banner and start tiles.
-    if (!append && !background) setOverviewLoaded(true, ctx);
+    if (!append) setOverviewLoaded(true, ctx);
     // Re-apply any active live views to the freshly rendered cards before paint, so a background
     // refresh cannot leave a detached <img> polling or flash the saved snapshot over a live frame.
     syncLiveCameraCards(ctx);
@@ -234,45 +303,39 @@ export async function loadOverview(ctx, { append = false, background = false } =
     if (!append) ctx.deps.syncFleetReviewOverviewCue?.({ refresh: !background });
     // Monitor mode: start any newly rendered eligible tiles (e.g. after Load more).
     scheduleMonitorFromGrid(ctx);
-    view.cursor = data.next_cursor || null;
+    view.cursor = data.cursor;
     if (more) {
       more.hidden = !view.cursor && doc.activeElement !== more;
       more.textContent = view.cursor ? 'Load more enclosures' : 'All enclosures loaded';
     }
 
-    const sensorSnapshot = computeSensorsSnapshot(data.items);
+    const sensorSnapshot = computeSensorsSnapshot(view.items);
     if (ctx.state.lastOverviewSensorsSnapshot !== undefined && ctx.state.lastOverviewSensorsSnapshot !== sensorSnapshot) {
       announceOverviewChange(doc);
     }
     ctx.state.lastOverviewSensorsSnapshot = sensorSnapshot;
 
-    if (!background) {
+    if (!background || doc.getElementById('overview-status')?.getAttribute('role') === 'alert') {
       evidenceStatus(doc, 'overview', 'Enclosures loaded.');
     }
   } catch (error) {
     if (!current()) return;
+    if (append && error.expired) view.cursor = null;
     if (!append && !background) {
       // Recorded cards can remain useful after a foreground failure, but a failed view must
       // not keep live requests running or let monitor callbacks restart them automatically.
       stopLiveCameraFeeds();
-      pauseLiveMonitorMode();
+      setOverviewLoaded(false, ctx);
     }
     // An ordinary append failure does not cancel the independently resumed summary jobs/frames.
     if (retainCards && !append) settleOverviewSummaryRefresh(ctx, root);
-    if (!background) {
-      evidenceStatus(doc, 'overview', error.message, true);
-      if (!append && !retainCards) {
-        root.replaceChildren();
-        syncLiveCameraCards(ctx);
-      }
-    }
+    reportFailure(error.message);
   } finally {
     deadline.finish();
     if (current()) {
       view.busy = false;
-      settleChecklist(ctx);
-      if (refresh) refresh.removeAttribute('aria-disabled');
-      if (more) more.setAttribute('aria-disabled', String(!view.cursor));
+      finishLoading();
+      hide();
     }
   }
 }

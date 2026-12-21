@@ -110,8 +110,12 @@ describe('live camera settings card — load and role gating', () => {
     expect(fetchMock.mock.calls[0]).toEqual(['/api/cameras/another/config']);
     ctx.state.activeTerrarium = 'custom-enclosure';
     await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('recovery is incomplete'));
     expect($('live-camera-form').hidden).toBe(true);
-    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-form').hidden).toBe(false));
     for (const [, options] of fetchMock.mock.calls.slice(1)) {
       expect(options.headers['X-Camera-Recover']).toBe('uncertain');
     }
@@ -155,8 +159,12 @@ describe('live camera settings card — load and role gating', () => {
     await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('changed'));
     expect(deleteCalls(fetchMock)[0][1].headers['X-Camera-Revision']).toBe('saved');
     await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('Missing camera revision'));
     expect($('live-camera-form').hidden).toBe(true);
-    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-form').hidden).toBe(false));
     $('btn-live-camera-remove').click();
     await vi.waitFor(() => expect(deleteCalls(fetchMock)).toHaveLength(2));
     expect(deleteCalls(fetchMock)[1][1].headers['X-Camera-Revision']).toBe('recovered');
@@ -179,6 +187,9 @@ describe('live camera settings card — load and role gating', () => {
     submit();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('Still offline'));
     submit();
     expect(fetchMock).toHaveBeenCalledTimes(3);
     $('btn-live-camera-retry').click();
@@ -337,14 +348,15 @@ describe('live camera settings card — load and role gating', () => {
     expect($('live-camera-live-controls').hidden).toBe(true);
   });
 
-  it('treats a demo-* terrarium id as demo scope even without the demo flag', async () => {
-    const fetchMock = vi.fn();
+  it('loads a registered demo-prefixed enclosure in the real workspace', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(UNCONFIGURED));
     boot({ state: { activeTerrarium: 'demo-arcadia' }, fetchImpl: fetchMock });
 
-    await loadCameraLiveConfig();
+    expect(await loadCameraLiveConfig()).toBe(true);
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect($('live-camera-live-controls').hidden).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith('/api/cameras/demo-arcadia/config');
+    expect($('live-camera-live-controls').hidden).toBe(false);
+    expect($('live-camera-demo-unavailable').hidden).toBe(true);
   });
 
   it('shows an inline error with a retry action when the config cannot load', async () => {
@@ -601,7 +613,10 @@ describe('live camera settings card — write-only password', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage blocked'); });
     $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
     await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('outcome is unknown'));
-    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-form').hidden).toBe(false));
     expect(fetchMock.mock.calls[2][1].headers['X-Camera-Recover']).toBe('initial');
     expect(putCalls(fetchMock)).toHaveLength(1);
   });

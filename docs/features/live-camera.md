@@ -119,7 +119,8 @@ failure returns 502 and requires recovery. Older writes and reads overtaken by a
 return `409 CAMERA_CONFIG_CONFLICT`.
 
 Before a write, Settings remembers just its revision in tab session storage (memory if blocked).
-After an uncertain outcome, Retry sends a GET with `X-Camera-Recover` set to that revision.
+After an uncertain outcome, reopening Settings keeps the editor locked. Only **Retry** with
+verified account access sends a GET with `X-Camera-Recover` set to that revision.
 This retires the matching revision before reading, fencing late requests without invalidating
 a newer commit. A commit in progress returns 409; editing resumes only with a fresh snapshot
 and a different revision. Recovery never replays the mutation. Revisions belong to the single
@@ -138,6 +139,21 @@ the Keeper-managed `PATCH /api/terrariums/:id` whitelists its fields and ignores
 
 ## 4. Overview interaction contract
 
+- Camera requests use the enclosure named in the URL path. The active picker cannot add another
+  enclosure to a card's request. A real registered ID may start with `demo-`; live controls depend
+  on the workspace and role. Demo sessions never start a live feed.
+- The monitor count includes only tiles showing a decoded live frame. An undecodable image uses
+  the same bounded retry and saved preview as an invalid response. Leaving the tab or losing focus
+  stops the feeds. Returning waits for the account check and reads monitor mode again before any
+  automatic start. A confirmed camera correction allows a fresh attempt on return to Overview.
+- A pending or failed account check blocks new camera and monitor changes. Verification never
+  resubmits a draft or resumes certificate approval. If the old certificate pin was already
+  cleared, live view stays off. After verification, choose **Test connection** to finish.
+  A recovery read that retires a revision also
+  waits for verification and a separate retry. **Recheck account** on Overview checks access again.
+  Manual playback still needs **Play**. A different account, sign-out or workspace
+  change closes both editors and clears the previous values. Clearing an unsaved credential edit
+  returns keyboard focus to **Change credentials**.
 - **Off by default, never autoplay.** Each camera-enclosure card opens on its existing saved
   snapshot and makes **zero** requests to the live endpoint until the keeper activates that card's
   real **Play** button centered over the idle preview. Tests assert zero requests before activation; no

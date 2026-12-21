@@ -56,6 +56,295 @@ async function installFixture(page, { enabled }) {
   return { errors, liveRequests };
 }
 
+async function visibility(page, hidden) {
+  await page.evaluate(value => {
+    Object.defineProperties(document, {
+      hidden: { configurable: true, value },
+      visibilityState: { configurable: true, value: value ? 'hidden' : 'visible' }
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
+test('MS-54 refreshes all 30 loaded enclosures atomically and keeps the later feed and focus', async ({ page }) => {
+  const f = await installFixture(page, { enabled: true });
+  await page.clock.install();
+  let version = 0, fail = false;
+  const cursors = [];
+  await page.route(url => url.pathname === '/api/overview', route => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.has('terrarium')).toBe(false);
+    expect(query.get('limit')).toBe('24');
+    const cursor = query.get('cursor');
+    cursors.push(cursor);
+    if (cursor && fail) return route.fulfill({ json: { items: null } });
+    const fleet = overviewPayload(30);
+    fleet.items = cursor ? fleet.items.slice(24) : fleet.items.slice(0, 24);
+    fleet.next_cursor = cursor ? null : `opaque+/${version}`;
+    for (const { terrarium } of fleet.items) {
+      terrarium.name += ` · ${version}`;
+      terrarium.has_live_camera = terrarium.id === 'monitor-29';
+    }
+    fleet.items[0].sensors.probes = [{ label: 'Canopy', temperature_c: 23, observed_at: stamp, freshness: 'fresh', live_basis: 'live' }];
+    return route.fulfill({ json: fleet });
+  });
+  await page.goto('/?tab=tab-overview');
+  const cards = page.locator('#overview-grid .overview-card');
+  const last = page.locator('[data-enclosure="monitor-29"]');
+  const more = page.locator('[data-overview-more]');
+  await expect(cards).toHaveCount(24);
+  await more.click();
+  await expect(cards).toHaveCount(30);
+  await expect(last.locator('[data-overview-live-badge]')).toBeVisible();
+  await last.locator('summary').click();
+  const link = last.locator('[data-scoped-view="tab-trends"]');
+  await link.focus();
+  for (version of [1, 2, 3, 4]) {
+    fail = version === 2 || version === 3;
+    await page.clock.fastForward(60001);
+    await expect.poll(() => cursors.at(-1)).toBe(`opaque+/${version}`);
+    await expect(page.locator('[data-overview-refresh]')).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(cards).toHaveCount(30);
+    const shown = fail ? 1 : version;
+    await expect(cards.first().locator('h3')).toContainText(`· ${shown}`);
+    await expect(cards.first().locator('.overview-probe p')).toContainText(fail ? 'Last probe reading' : 'Live probe');
+    await expect(page.locator('#overview-status')).toHaveAttribute('role', fail ? 'alert' : 'status');
+    await expect(page.locator('[data-overview-refresh]')).toBeVisible({ visible: fail });
+    await expect(last.locator('h3')).toContainText(`· ${shown}`);
+    await expect(last.locator('details')).toHaveAttribute('open', '');
+    await expect(link).toBeFocused();
+    await expect(last.locator('[data-overview-live-badge]')).toBeVisible();
+    expect(f.liveRequests.every(url => url.includes('/monitor-29/live'))).toBe(true);
+  }
+  expect(f.errors).toEqual([]);
+});
+
+test('MS-54 counts displayed frames, retires hidden reads and resumes only eligible cameras', async ({ page }) => {
+  await installFixture(page, { enabled: true });
+  await page.clock.install();
+  let configured = true;
+  const held = Promise.withResolvers(), started = Promise.withResolvers();
+  let hold = false, checks = 0, frames = 0;
+  await page.route(url => url.pathname === '/api/overview', async route => {
+    checks++;
+    const fleet = overviewPayload(1);
+    fleet.items[0].terrarium.has_live_camera = configured;
+    if (hold) { started.resolve(); await held.promise; }
+    await route.fulfill({ json: fleet });
+  });
+  const first = Promise.withResolvers();
+  await page.route('**/api/cameras/*/live?*', async route => {
+    if (++frames === 1) await first.promise;
+    await route.fulfill({ contentType: 'image/jpeg', body: liveFrame });
+  });
+  await page.goto('/?tab=tab-overview');
+  const bar = page.locator('#overview-monitor-text');
+  await expect.poll(() => frames).toBe(1);
+  expect(await bar.innerText()).not.toMatch(/\b1 live\b/);
+  first.resolve();
+  await expect(bar).toHaveText('Live monitor mode · 1 live');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect(page.locator('[data-overview-live-badge]')).toBeHidden();
+  expect(await bar.innerText()).not.toMatch(/\b1 live\b/);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('[data-overview-live-badge]')).toBeVisible();
+  hold = true;
+  await page.clock.fastForward(60001);
+  await started.promise;
+  await visibility(page, true);
+  await expect(page.locator('[data-overview-refresh]')).not.toHaveAttribute('aria-disabled', 'true');
+  hold = false;
+  const before = checks;
+  const suspended = frames;
+  await page.clock.fastForward(120001);
+  expect(checks).toBe(before);
+  expect(frames).toBe(suspended);
+  await visibility(page, false);
+  await expect(page.locator('[data-overview-live-badge]')).toBeVisible();
+  held.resolve();
+  await page.clock.fastForward(60001);
+  await expect.poll(() => checks).toBe(before + 2);
+  configured = false;
+  await expect(page.locator('[data-overview-refresh]')).not.toHaveAttribute('aria-disabled', 'true');
+  await page.clock.fastForward(60001);
+  await expect(page.locator('[data-overview-live]')).toHaveCount(0);
+  await expect(bar).toContainText('no enclosure has a live camera');
+  const retired = frames;
+  await page.clock.fastForward(15000);
+  expect(frames).toBe(retired);
+});
+
+test('MS-54 restores camera troubleshooting and retries the corrected camera after a saved change', async ({ page }) => {
+  await installFixture(page, { enabled: true });
+  let attempts = 0;
+  const writes = [];
+  await page.route(url => url.pathname === '/api/overview', route => route.fulfill({ json: overviewPayload(1) }));
+  await page.route('**/api/cameras/*/live?*', route => {
+    attempts++;
+    return writes.length ? route.fulfill({ contentType: 'image/jpeg', body: liveFrame })
+      : route.fulfill({ status: 409, json: { code: 'CAMERA_AUTH_REJECTED' } });
+  });
+  await page.route('**/api/cameras/*/config*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    expect(url.pathname).toBe('/api/cameras/monitor-0/config');
+    expect(url.searchParams.has('terrarium')).toBe(false);
+    if (request.method() === 'PUT') {
+      writes.push({ revision: request.headers()['x-camera-revision'], username: request.postDataJSON().username });
+    }
+    return route.fulfill({ headers: { 'X-Camera-Revision': `fixture-${writes.length}` }, json: {
+      configured: true, host: '192.168.1.45', port: 443, hasPassword: true, username: writes.length ? 'replacement' : 'example',
+      pinnedFingerprint: 'a'.repeat(64), snapshotQuality: '720p'
+    } });
+  });
+  await page.goto('/?tab=tab-overview');
+  const troubleshoot = page.locator('[data-overview-live-troubleshoot]');
+  await expect(troubleshoot).toBeVisible();
+  await visibility(page, true);
+  await visibility(page, false);
+  await expect(page.locator('[data-overview-refresh]')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(troubleshoot).toBeVisible();
+  expect(attempts).toBe(1);
+  await page.locator('[data-overview-live-settings]').click();
+  const change = page.locator('#btn-live-camera-credentials-change');
+  await change.click();
+  await page.locator('#live-camera-password').fill('synthetic-draft');
+  await page.locator('#btn-live-camera-password-clear').press('Enter');
+  await expect(change).toBeFocused();
+  await expect(page.locator('#live-camera-password')).toHaveValue('');
+  expect(writes).toEqual([]);
+  await change.click();
+  await page.locator('#live-camera-username').fill('replacement');
+  await page.locator('#live-camera-password').fill('synthetic-new');
+  await page.locator('#btn-live-camera-save').click();
+  await expect(page.locator('#live-camera-saved-username')).toHaveText('replacement');
+  await page.locator('.tab-btn[data-tab="tab-overview"]').click();
+  await expect(page.locator('[data-overview-live-badge]')).toBeVisible();
+  await expect(troubleshoot).toBeHidden();
+  expect(attempts).toBe(2);
+  expect(writes).toEqual([{ revision: 'fixture-0', username: 'replacement' }]);
+});
+
+test('MS-54 and TB-06–07 keep real demo-prefixed cameras eligible and identify unavailable readings', async ({ page }) => {
+  await installFixture(page, { enabled: false });
+  const fleet = overviewPayload(2);
+  const id = 'demo-real-enclosure';
+  fleet.items[0].terrarium.id = id;
+  fleet.items[0].sensors.overview = { mode: 'named', status: 'unavailable' };
+  fleet.items[1].sensors.overview = { mode: 'named', status: 'missing', selected_probe: { label: 'Canopy' } };
+  await page.route(url => url.pathname === '/api/terrariums', route => route.fulfill({
+    json: { scope: 'real', default_terrarium: id, terrariums: fleet.items.map(item => item.terrarium) }
+  }));
+  await page.route(url => url.pathname === '/api/overview', route => route.fulfill({ json: { ...fleet, scope: 'real' } }));
+  await page.route('**/api/cameras/*/config*', route => route.fulfill({
+    headers: { 'X-Camera-Revision': 'fixture' }, json: { configured: false }
+  }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?tab=tab-overview');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(page.locator('#overview-grid .overview-card')).toHaveCount(2);
+  await expect(page.locator('#tab-overview')).not.toContainText('Latest sources, side by side');
+  const missing = page.locator('.overview-sensors .evidence-missing');
+  await expect(missing.first()).toHaveText('Selected reading unavailable. No historical reading shown.');
+  await expect(missing.last()).toContainText('Selected probe Canopy unavailable.');
+  await expect(page.locator(`[data-enclosure="${id}"] [data-overview-live]`)).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  expect(await missing.first().evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+  await expect(page.locator('#live-camera-form')).not.toHaveAttribute('hidden', '');
+  await expect(page.locator('#live-monitor-mode-toggle')).toBeEnabled();
+});
+
+test('MS-54 failed foreground retry keeps recorded cards, stops streams and recovers on success', async ({ page }) => {
+  const f = await installFixture(page, { enabled: true });
+  let failed = false;
+  await page.route(url => url.pathname === '/api/overview', route => {
+    const fleet = overviewPayload(1);
+    fleet.items[0].sensors.status = 'unavailable';
+    return route.fulfill({ json: failed ? { items: null } : fleet });
+  });
+  await page.goto('/?tab=tab-overview');
+  const badge = page.locator('[data-overview-live-badge]');
+  await expect(badge).toBeVisible();
+  failed = true;
+  await page.locator('[data-overview-source-retry]').click();
+  await expect(page.locator('#overview-status')).toHaveAttribute('role', 'alert');
+  await expect(page.locator('#overview-grid h3')).toHaveText('Monitor enclosure 0');
+  await expect(badge).toBeHidden();
+  await expect(page.locator('[data-overview-snapshot-frame]')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForLoadState('networkidle');
+  await expect(badge).toBeHidden();
+  failed = false;
+  await page.locator('[data-overview-refresh]').press('Enter');
+  await expect(page.locator('#tab-overview-heading')).toBeFocused();
+  await expect(badge).toBeVisible();
+  await expect(page.locator('#overview-monitor-text')).toHaveText('Live monitor mode · 1 live');
+  expect(f.errors).toEqual([]);
+});
+
+test('MS-54 trusts Demo scope even with an ordinary ID and refuses real fleet data', async ({ page }) => {
+  const f = await installFixture(page, { enabled: true });
+  const fleet = overviewPayload(1);
+  const id = fleet.items[0].terrarium.id;
+  const cameraCalls = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/cameras/') || path === '/api/live-monitor-mode') cameraCalls.push(path);
+  });
+  await page.route(url => url.pathname === '/api/auth/status', route => route.fulfill({
+    json: { enabled: true, authenticated: true, user: { id: 'synthetic-owner', role: 'owner' } }
+  }));
+  await page.route(url => url.pathname === '/api/demo/status', route => route.fulfill({
+    json: { provisioned: true, generation: 'synthetic', terrariumId: id }
+  }));
+  await page.route(url => url.pathname === '/api/terrariums', route => route.fulfill({
+    json: { scope: 'demo', default_terrarium: id, terrariums: [fleet.items[0].terrarium] }
+  }));
+  let scope = 'real';
+  await page.route(url => url.pathname === '/api/overview', route => route.fulfill({ json: { ...fleet, scope } }));
+  await page.goto('/?tab=tab-overview');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(page.locator('#overview-status')).toHaveAttribute('role', 'alert');
+  await expect(page.locator('#overview-grid .overview-card')).toHaveCount(0);
+  scope = 'demo';
+  await page.locator('[data-overview-refresh]').click();
+  await expect(page.locator('#overview-grid .overview-card')).toHaveCount(1);
+  await expect(page.locator('[data-overview-live]')).toHaveCount(0);
+  await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+  await expect(page.locator('#live-camera-live-controls')).toBeHidden();
+  await expect(page.locator('#live-monitor-mode-form')).toBeHidden();
+  expect(cameraCalls).toEqual([]);
+  expect(f.errors).toEqual([]);
+});
+
+test('MS-54 a truncated image never counts as a live camera and stops after bounded retries', async ({ page }) => {
+  await installFixture(page, { enabled: true });
+  await page.clock.install();
+  await page.route(url => url.pathname === '/api/overview', route => route.fulfill({ json: overviewPayload(1) }));
+  let attempts = 0;
+  await page.route('**/api/cameras/*/live?*', route => {
+    attempts++;
+    return route.fulfill({ contentType: 'image/jpeg', body: Buffer.from([0xff, 0xd8, 0xff]) });
+  });
+  await page.goto('/?tab=tab-overview');
+  const badge = page.locator('[data-overview-live-badge]');
+  const status = page.locator('[data-overview-live-status]');
+  await expect(status).toContainText('unexpected response');
+  await expect(badge).toBeHidden();
+  for (const count of [2, 3]) {
+    await page.clock.fastForward(5001);
+    await expect.poll(() => attempts).toBe(count);
+    await expect(page.locator('#overview-monitor-text')).not.toContainText('1 live');
+  }
+  await expect(page.locator('[data-overview-live-troubleshoot]')).toBeVisible();
+  await expect(page.locator('[data-overview-snapshot-frame]')).toBeVisible();
+  await page.clock.fastForward(16000);
+  expect(attempts).toBe(3);
+  await expect(badge).toBeHidden();
+});
+
 test('Overview live monitor mode starts the wall without a click', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const fixture = await installFixture(page, { enabled: true });

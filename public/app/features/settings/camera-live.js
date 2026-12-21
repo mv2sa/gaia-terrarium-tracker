@@ -24,6 +24,7 @@ import {
   trimAsciiWhitespace
 } from '../../core/form-validation.js';
 import { markSettingsFormClean, registerDirtySnapshotProvider } from './state.js';
+import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 import {
   acceptSnapshot, cameraRevision, recoveryRevision, revisionHeader, trackCameraWrite, waitForCameraWrite
 } from './camera-revision.js';
@@ -136,12 +137,11 @@ function currentRoleName() {
 }
 
 function ownerAllowed() {
-  return OWNER_ROLES.has(currentRoleName());
+  return OWNER_ROLES.has(currentRoleName()) && !state().experimentalFeatures?.scopeChanged;
 }
 
 function inDemoScope() {
-  const current = state();
-  return current.demoModeActive === true || String(current.activeTerrarium || '').startsWith('demo-');
+  return state().demoModeActive === true;
 }
 
 function fieldValue(id) {
@@ -244,6 +244,7 @@ function revealCredentials() {
 function cancelCredentialsEdit() {
   panel.credentialsEditing = false;
   renderCredentialsState();
+  elements().credentialsChange?.focus();
 }
 
 // ── Validation (mirrors the server rules in routes/camera-live.js) ─────────────────────
@@ -429,14 +430,24 @@ async function readJson(response) {
 function cameraOperation() {
   const terrarium = state().activeTerrarium;
   const generation = loadGeneration;
+  const check = state().experimentalFeatures?.recordCheckGeneration;
   const isCurrent = () => Boolean(terrarium) && panel.terrarium === terrarium && panel.generation === generation &&
-    terrarium === state().activeTerrarium && generation === loadGeneration && ownerAllowed() && !inDemoScope();
-  return { terrarium, isCurrent };
+    terrarium === state().activeTerrarium && generation === loadGeneration && ownerAllowed() && !inDemoScope() && panel.sameActor();
+  const canContinue = (interrupted = 'The account check interrupted this action. Review the settings and try again.') => {
+    if (!isCurrent()) return false;
+    const gate = state().experimentalFeatures;
+    if (!gate?.recordCheckRequired && check === gate?.recordCheckGeneration) return true;
+    setStatus(interrupted);
+    return false;
+  };
+  return { terrarium, isCurrent, canContinue };
 }
 
 // A reload invalidates presentation, but cannot cancel a write already sent to the server.
 async function writeConfig(terrarium, options) {
   const { isCurrent } = cameraOperation();
+  const ctx = activeCtx;
+  const sameActor = panel.sameActor;
   const { response, data } = await trackCameraWrite(terrarium, panel.revision, async () => {
     let response, data;
     try {
@@ -446,7 +457,11 @@ async function writeConfig(terrarium, options) {
       if (response.status === 409) throw new Error('Stale camera settings');
       // A gateway can fail while the upstream request is still in flight.
       if (response.status >= 500) throw new Error('Camera write was not confirmed');
-      if (response.ok && isCurrent()) panel.revision = cameraRevision(response);
+      if (response.ok && ctx === activeCtx && sameActor() && ownerAllowed() && !inDemoScope()) {
+        const revision = cameraRevision(response);
+        if (isCurrent()) panel.revision = revision;
+        (state().changedLiveCameras ||= new Set()).add(terrarium);
+      }
       return { response, data };
     } catch (error) {
       // Transport failure does not mean the server rolled back. Only a fresh
@@ -484,7 +499,7 @@ async function postTest(terrarium, body) {
 
 async function saveCameraConfig() {
   const { terrarium, isCurrent } = cameraOperation();
-  if (!isCurrent()) return;
+  if (!isCurrent() || !recordWriteReady(activeCtx)) return;
   const validation = validateCameraForm({ includeCredentials: true });
   if (!validation.ok) {
     showToast(validation.message, 'error');
@@ -568,8 +583,8 @@ async function verifyConnection(terrarium, fingerprint, draft, isCurrent) {
 }
 
 async function testConnection() {
-  const { terrarium, isCurrent } = cameraOperation();
-  if (!isCurrent()) return;
+  const { terrarium, isCurrent, canContinue } = cameraOperation();
+  if (!isCurrent() || !recordWriteReady(activeCtx)) return;
   const pinTrusted = Boolean(panel.pinnedFingerprint);
   // The first-time TLS-only probe sends no credential bytes, so only the destination is required
   // for it; credentials are validated before the pin is persisted.
@@ -600,6 +615,7 @@ async function testConnection() {
     // Trust on first use: the probe above sent no credentials. Pin the discovered certificate in
     // the background, then continue straight to verification with credentials.
     if (data && data.requiresPinApproval === true) {
+      if (!canContinue()) return;
       const fingerprint = typeof data.fingerprint === 'string' ? data.fingerprint : '';
       if (!fingerprint) {
         setStatus('⚠️ The camera did not return a certificate to pin. Try again.');
@@ -621,6 +637,7 @@ async function testConnection() {
         setStatus('⚠️ The camera address changed. Save it, then Test connection again to pin the certificate.');
         return;
       }
+      if (!canContinue()) return;
       setStatus('Certificate pinned. Verifying the connection…');
       await verifyConnection(terrarium, fingerprint, draft, isCurrent);
       return;
@@ -646,8 +663,8 @@ async function testConnection() {
 }
 
 async function reapproveCertificate() {
-  const { terrarium, isCurrent } = cameraOperation();
-  if (!isCurrent()) return;
+  const { terrarium, isCurrent, canContinue } = cameraOperation();
+  if (!isCurrent() || !recordWriteReady(activeCtx)) return;
   const validation = validateCameraForm({ includeCredentials: true });
   if (!validation.ok) {
     showToast(validation.message, 'error');
@@ -681,22 +698,27 @@ async function reapproveCertificate() {
   }
   setBusy(false);
   // The stale pin is cleared; Test connection now runs discovery and pins the new certificate.
-  await testConnection();
+  if (canContinue('The old certificate pin was cleared. After account verification, run Test connection to restore live view.')) {
+    await testConnection();
+  }
 }
 
 async function removeCameraConfig() {
-  const { terrarium, isCurrent } = cameraOperation();
-  if (!isCurrent()) return;
+  const { terrarium, isCurrent, canContinue } = cameraOperation();
+  if (!isCurrent() || !recordWriteReady(activeCtx)) return;
   const name = call('getTerrariumName') || terrarium;
+  const review = panel.removal = new AbortController();
   const confirmed = await call('showConfirmDialog', {
     title: 'Remove live camera configuration?',
+    signal: review.signal,
     message: `This removes the saved host, username, password, and approved certificate for ${name}. Saved camera files, timelapse, and timeline history are not affected.`,
     icon: '⚠️',
     confirmLabel: 'Remove camera',
     cancelLabel: 'Keep camera',
     variant: 'danger'
   });
-  if (!confirmed || !isCurrent()) return;
+  if (panel.removal === review) panel.removal = null;
+  if (!confirmed || review.signal.aborted || !canContinue()) return;
   setBusy(true, 'remove');
   try {
     await writeConfig(terrarium, { method: 'DELETE' });
@@ -716,6 +738,7 @@ async function removeCameraConfig() {
 // ── Load / reset ───────────────────────────────────────────────────────────────────────
 
 export function resetCameraLiveConfig() {
+  panel.removal?.abort();
   panel = createPanelState();
   loadGeneration += 1;
   setBusy(false);
@@ -723,27 +746,45 @@ export function resetCameraLiveConfig() {
   if (!el.section) return;
   el.section.hidden = true;
   clearStatus();
-  if (el.form) el.form.hidden = true;
+  if (el.form) {
+    el.form.hidden = true;
+    el.form.reset();
+    for (const id of CREDENTIAL_FIELD_IDS) {
+      const field = doc().getElementById(id);
+      if (!field) continue;
+      field.value = '';
+      clearFieldValidity(field);
+    }
+    if (el.savedUsername) el.savedUsername.textContent = '';
+    if (el.credentialsSaved) el.credentialsSaved.hidden = true;
+    markSettingsFormClean('liveCamera');
+  }
   if (el.error) el.error.hidden = true;
   if (el.errorDetail) el.errorDetail.textContent = '';
   if (el.loading) { el.loading.hidden = false; el.loading.textContent = 'Loading live camera settings…'; }
 }
 
-export async function loadCameraLiveConfig() {
+export function loadCameraLiveConfig() {
+  return loadCameraSettings(false);
+}
+
+async function loadCameraSettings(retry) {
   const el = elements();
   if (!el.section) return false;
   const generation = ++loadGeneration;
   setBusy(false);
   if (!ownerAllowed()) {
-    el.section.hidden = true;
+    resetCameraLiveConfig();
     return false;
   }
-  el.section.hidden = false;
   if (inDemoScope()) {
+    resetCameraLiveConfig();
+    el.section.hidden = false;
     if (el.demoNote) el.demoNote.hidden = false;
     if (el.controls) el.controls.hidden = true;
     return false;
   }
+  el.section.hidden = false;
   if (el.demoNote) el.demoNote.hidden = true;
   if (el.controls) el.controls.hidden = false;
 
@@ -752,7 +793,8 @@ export async function loadCameraLiveConfig() {
     showLoadError('Choose an enclosure to configure its live camera.');
     return false;
   }
-  const isCurrent = () => generation === loadGeneration
+  const sameActor = captureRecordActor(activeCtx);
+  const isCurrent = () => generation === loadGeneration && sameActor()
     && terrarium === state().activeTerrarium
     && ownerAllowed()
     && !inDemoScope();
@@ -761,6 +803,13 @@ export async function loadCameraLiveConfig() {
     if (recoveryRevision(terrarium)) await waitForCameraWrite(terrarium);
     if (!isCurrent()) return false;
     const recovering = recoveryRevision(terrarium);
+    // Recovery retires a revision on the server. Leave the marker in place
+    // until the Owner explicitly retries with verified account authority.
+    if (recovering && (!retry || !recordWriteReady(activeCtx))) {
+      showLoadError(retry ? 'Verify your account first, then retry to reload the saved camera settings.'
+        : 'The camera update outcome is unknown. Retry to check the saved settings before editing.');
+      return false;
+    }
     const url = `/api/cameras/${encodeURIComponent(terrarium)}/config`;
     const response = recovering
       ? await call('fetch', url, { headers: { 'X-Camera-Recover': recovering } })
@@ -772,6 +821,7 @@ export async function loadCameraLiveConfig() {
     panel.revision = acceptSnapshot(terrarium, response, recovering);
     panel.terrarium = terrarium;
     panel.generation = generation;
+    panel.sameActor = sameActor;
     renderConfig(data, { markClean: true });
     return true;
   } catch (err) {
@@ -793,5 +843,5 @@ export function setupCameraLiveControls() {
   // Clear abandons an in-progress credential edit and never deletes the stored secret; deleting the
   // stored credential remains the confirmed Remove action.
   el.passwordClear?.addEventListener('click', cancelCredentialsEdit);
-  el.retry?.addEventListener('click', loadCameraLiveConfig);
+  el.retry?.addEventListener('click', () => loadCameraSettings(true));
 }

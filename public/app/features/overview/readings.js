@@ -1,4 +1,4 @@
-import { escapeHtml as e } from '../../domain/html-escape.js';
+import { escapeAttr, escapeHtml as e } from '../../domain/html-escape.js';
 import { factualTime, sourceLabel, probeStatusText } from '../evidence/media.js';
 import { summaryShell } from './summary-markup.js';
 
@@ -13,7 +13,9 @@ function probeMarkup(ctx, probe, timezone, liveBasis) {
   const statusMeta = basis
     ? probeStatusText(measured ? probe.observed_at : null, basis, timezone)
     : `${factualTime(probe.observed_at, probe.timestamp_basis, timezone)} · ${sourceLabel(probe.freshness)}`;
-  return `<li class="overview-probe"><strong>${e(probe.label || probe.recorded_label || 'Unnamed probe')}</strong><span class="evidence-meta">${e(probe.purpose || 'Purpose not recorded')}</span><dl class="overview-readings"><div><dt>Temperature</dt><dd>${e(temperature(ctx, probe.temperature_c))}</dd></div><div><dt>Humidity</dt><dd>${Number.isFinite(probe.humidity_pct) ? `${e(String(Math.round(probe.humidity_pct)))}%` : 'Not recorded'}</dd></div></dl><p class="evidence-meta">${e(statusMeta)}</p></li>`;
+  const retained = basis === 'live' || basis === 'cycling'
+    ? ` data-previous-reading="${escapeAttr(probeStatusText(probe.observed_at, 'logged', timezone))}"` : '';
+  return `<li class="overview-probe"><strong>${e(probe.label || probe.recorded_label || 'Unnamed probe')}</strong><span class="evidence-meta">${e(probe.purpose || 'Purpose not recorded')}</span><dl class="overview-readings"><div><dt>Temperature</dt><dd>${e(temperature(ctx, probe.temperature_c))}</dd></div><div><dt>Humidity</dt><dd>${Number.isFinite(probe.humidity_pct) ? `${e(String(Math.round(probe.humidity_pct)))}%` : 'Not recorded'}</dd></div></dl><p class="evidence-meta"${retained}>${e(statusMeta)}</p></li>`;
 }
 export function sensorReadings(ctx, sensors, timezone) {
   const probes = Array.isArray(sensors.probes) ? sensors.probes : [];
@@ -28,7 +30,14 @@ export function sensorReadings(ctx, sensors, timezone) {
   let primary;
   if (mean) {
     primary = summaryShell(selection, sensors, timezone);
-  } else primary = matched ? `<ul class="overview-probes">${probeMarkup(ctx, selected, timezone, liveBasis)}</ul>` : `<p class="evidence-missing">${pair ? `Selected probe ${e(pair.label)} unavailable.` : legacy ? 'No latest probe readings available.' : 'No selected probe reading available.'} ${e(sourceLabel(selection?.status || sensors.status))}. Historical data has not been substituted.</p>`;
+  } else if (matched) {
+    primary = `<ul class="overview-probes">${probeMarkup(ctx, selected, timezone, liveBasis)}</ul>`;
+  } else if (legacy) {
+    primary = `<p class="evidence-missing">No latest probe readings available. ${e(sourceLabel(sensors.status))}. Historical data has not been substituted.</p>`;
+  } else {
+    const label = pair?.label ? `Selected probe ${e(pair.label)}` : 'Selected reading';
+    primary = `<p class="evidence-missing">${label} unavailable. No historical reading shown.</p>`;
+  }
   const others = legacy ? probes.slice(1) : probes;
   return primary + (others.length ? `<details class="overview-probe-disclosure" data-overview-detail="all-probes"><summary>${legacy ? `${others.length} more named ${others.length === 1 ? 'probe' : 'probes'}` : `All probes (${others.length})`}</summary><ul class="overview-probes">${others.map(probe => probeMarkup(ctx, probe, timezone, liveBasis)).join('')}</ul></details>` : '');
 }

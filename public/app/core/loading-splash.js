@@ -2,6 +2,12 @@ const APP_SHELL_READY_EVENT = 'terrarium-app-shell-ready';
 const APP_SHELL_FAILED_EVENT = 'terrarium-app-shell-failed';
 let handoffState = 'pending';
 
+export { APP_SHELL_READY_EVENT };
+
+export function isAppShellReady() {
+  return handoffState === 'ready';
+}
+
 function dispatchShellEvent(name, detail = {}) {
   window.dispatchEvent(new CustomEvent(name, { detail }));
 }

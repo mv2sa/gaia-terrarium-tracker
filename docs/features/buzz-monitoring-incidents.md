@@ -239,9 +239,31 @@ shares its outstanding push-status read across polls. Openings in the same poll 
 three seconds in total for ownership verification, including lock acquisition. A late status
 response can update the controls but cannot replay a claimed alert. The worker
 displays only the generic preview. Gaia rechecks live authentication on notification click
-before opening the inbox. Qualify mobile
+before opening the inbox. A click can arrive before or after the tab gains focus. During a
+same-account recheck, the inbox stays hidden and open confirmations close. A notification can
+wait up to a minute for initial access or a returning account. For open-tab alerts, the permission
+prompt can finish on either side of focus. Gaia can repeat a verification read once without
+repeating the prompt. An episode link
+also requires the account's local notification receipt and a match in the refreshed incidents.
+An account switch, denied access or disabled monitoring feature clears the pending request.
+Opening the inbox or episode never marks an incident reviewed. Qualify mobile
 support separately, including Home Screen requirements on iOS. [Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API) ·
 [WebKit platform guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+Opening an alert waits for initial routing to finish, even if the loading screen has timed out.
+If startup never completes, the pending click expires after one minute. Incident polling can
+then resume without opening that alert. An account check cancels outstanding Web Push requests
+immediately while retaining a same-account inbox click. An interrupted opt-in rolls back only a
+newly created browser subscription. A reused subscription stays in place.
+While a Settings discard prompt is open, monitoring continues. A newer alert shares that prompt.
+Only the latest verified, unexpired request can discard the edits and open the inbox. A new
+edit, including adding a schedule row, or a pending settings write cancels that approval. If the
+account check temporarily hides an incident, its action regains focus only when it still exists
+and the keeper has not moved elsewhere.
+
+Fleet Review can finish marking a different incident reviewed while a notification waits for
+verification. Its receipt refreshes the inbox only when access is current. During a check, the
+account result decides whether to open the requested inbox or discard the click.
 
 ## Qualification and later signals
 

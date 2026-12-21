@@ -9,7 +9,7 @@ function focusKey(element) {
   if (element.tagName === 'SUMMARY') return ['detail', element.parentElement.dataset.overviewDetail];
   if (element.matches('[data-overview-live-frame] .evidence-image-button')) return ['live-image', ''];
   const attributes = ['data-summary-retry', 'data-scoped-view', 'data-evidence-original',
-    'data-overview-source-retry', 'data-overview-live', 'data-overview-live-settings'];
+    'data-overview-source-retry', 'data-overview-live', 'data-overview-live-settings', 'data-overview-live-troubleshoot'];
   const attribute = attributes.find(name => element.hasAttribute(name));
   return attribute ? [attribute, attribute === 'data-evidence-original' ? '' : element.getAttribute(attribute)] : null;
 }
@@ -35,10 +35,13 @@ export function preserveDetails(root) {
     .map(detail => [detail.dataset.overviewDetail, detail.open]));
   const active = root.ownerDocument.activeElement;
   const key = root.contains(active) ? focusKey(active) : null;
-  return replacement => {
-    for (const detail of replacement.querySelectorAll('details[data-overview-detail]')) {
-      detail.open = open.get(detail.dataset.overviewDetail) || false;
+  return (replacement, sameReading = true) => {
+    if (sameReading) {
+      for (const detail of replacement.querySelectorAll('details[data-overview-detail]')) {
+        detail.open = open.get(detail.dataset.overviewDetail) || false;
+      }
     }
+    if (!sameReading && key?.[0] === 'data-summary-retry') return;
     const focus = findFocus(replacement, key);
     if (focus && focusIsVisible(focus)) focus.focus({ preventScroll: true });
   };
@@ -57,7 +60,11 @@ export function restoreOverviewCards(root, retained) {
   for (const card of root.querySelectorAll('[data-enclosure]')) {
     const previous = retained.get(card.dataset.enclosure);
     const slot = card.querySelector('[data-overview-summary]');
-    if (!previous || previous.selection !== slot?.dataset.summaryKey || (!slot && previous.readingKey !== card.dataset.readingKey)) continue;
+    if (!previous) continue;
+    if (previous.selection !== slot?.dataset.summaryKey || (!slot && previous.readingKey !== card.dataset.readingKey)) {
+      previous.restore(card, false);
+      continue;
+    }
     card.dataset.overviewRetained = 'true';
     if (slot && previous.summary) {
       // Keep the actual historical result, but latest-source/check provenance belongs to this card.
