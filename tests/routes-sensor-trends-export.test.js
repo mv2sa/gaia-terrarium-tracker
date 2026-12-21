@@ -252,8 +252,7 @@ describe('v2 period isolation', () => {
       const { body } = await requestWindow(async () => [reading], { range, comparison }).expect(200);
       const prior = body.comparison;
       expect(prior.buckets).toHaveLength(body.buckets.length);
-      const dates = period => period.window.intersecting_dates;
-      const offset = (period, bucket) => dates(period).indexOf(bucket.local_date);
+      const offset = (period, bucket) => Date.parse(bucket.local_date) - Date.parse(period.window.intersecting_dates[0]);
       for (const [i, bucket] of prior.buckets.entries()) {
         expect(offset(prior, bucket)).toBe(offset(body, body.buckets[i]));
         expect(bucket.starts_at).toBe(i === 0 ? prior.window.start_at : prior.buckets[i - 1].ends_at);
@@ -271,16 +270,43 @@ describe('v2 period isolation', () => {
     expect(body.comparison.buckets[1]).toMatchObject({ local_date: '2025-12-13', temp_c: 21 });
   });
 
-  test('a skipped civil day leaves the main period intact when the two calendars cannot align', async () => {
+  function requestApia(range, date, comparison, rows) {
     const service = createSensorsService({ fs, path, notesDir: trackTempDir(path.join(os.tmpdir(), 'trend-skipped-')),
       terrariumIdPattern: /^[\w-]+$/, trendWindowResolver: createTrendWindowResolver({ timezone: 'Pacific/Apia' }),
-      trendFetchPiHistoryRange: async () => [{ ...reading, timestamp: '2012-01-02T02:00:00Z' }] });
+      trendFetchPiHistoryRange: async () => rows });
     const { agent } = mount({ compile: service.compileSensorTrendWindow });
-    const chart = await agent.get('/api/sensor-trends').query({ ...query, date: '2012-01-06', range: '7d',
-      comparison: 'previous_week', format: 'v2' }).expect(200);
-    expect(chart.body.buckets).toHaveLength(7);
-    expect(chart.body.buckets.some(row => row.temp_c === 25.25)).toBe(true);
-    expect(chart.body.comparison.metadata).toMatchObject({ available: false, reason: 'comparison_unavailable' });
+    return agent.get('/api/sensor-trends').query({ ...query, date, range, comparison, format: 'v2' }).expect(200);
+  }
+
+  test.each(['90d', '1y'])('%s shifts January 1 to December 25 across Apia’s skipped date', async range => {
+    const rows = ['2011-12-24T22:00:00Z', '2011-12-25T22:00:00Z'].map((timestamp, i) =>
+      ({ timestamp, probes: { Upper: { temp_c: 20 + 2 * i } } }));
+    const { body } = await requestApia(range, '2012-01-10', 'previous_week', rows);
+    const prior = body.comparison;
+    expect(prior.window.intersecting_dates).toHaveLength(body.window.intersecting_dates.length);
+    const index = body.buckets.findIndex(bucket => bucket.local_date === '2012-01-01');
+    expect(prior.buckets[index - 1]).toMatchObject({ temp_c: 20, ends_at: '2011-12-25T10:00:00.000Z' });
+    expect(prior.buckets[index]).toMatchObject({ local_date: '2011-12-25', temp_c: 22 });
+  });
+
+  test('a skipped day inside a week does not remove a comparison with valid boundaries', async () => {
+    const { body } = await requestApia('90d', '2012-01-10', 'previous_month', []);
+    expect(body.window.intersecting_dates).toHaveLength(89);
+    expect(body.comparison.window.intersecting_dates).toHaveLength(90);
+    const index = body.buckets.findIndex(bucket => bucket.local_date === '2012-01-01');
+    expect(body.comparison.buckets[index].local_date).toBe('2011-12-02');
+  });
+
+  test.each([
+    ['7d', '2012-01-06', 'previous_week', 7],
+    ['7d', '2012-01-02', 'previous_week', 6],
+    ['30d', '2012-01-10', 'previous_week', 29],
+    ['90d', '2012-02-28', 'previous_month', 14]
+  ])('%s ending %s preserves the main period when a comparison boundary is missing', async (range, date, shift, count) => {
+    const { body } = await requestApia(range, date, shift, [{ ...reading, timestamp: '2012-01-02T02:00:00Z' }]);
+    expect(body.buckets).toHaveLength(count);
+    expect(body.buckets.some(row => row.temp_c === 25.25)).toBe(true);
+    expect(body.comparison.metadata).toMatchObject({ available: false, reason: 'comparison_unavailable' });
   });
 
   test('prior only: no replacement of missing primary measurements', async () => {

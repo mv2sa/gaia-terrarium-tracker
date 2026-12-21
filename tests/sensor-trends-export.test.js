@@ -40,6 +40,10 @@ function rows(body) {
 test('CSV preserves probe identity, genuine zeroes, gaps and repeated hours in canonical order', () => {
   const before = structuredClone(payload);
   const { body } = render('csv');
+  const columns = body.split('\r\n')[0].split(',');
+  expect(columns).toHaveLength(43);
+  expect(columns.slice(38)).toEqual(['fault_values_dropped', 'ambient_source', 'ambient_cache_partial',
+    'ambient_cache_days', 'ambient_cache_expected_days']);
   expect(body.endsWith('\r\n')).toBe(true);
   expect(render('csv').body).toBe(body);
   expect(payload).toEqual(before);

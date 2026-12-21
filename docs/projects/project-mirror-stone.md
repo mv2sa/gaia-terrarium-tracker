@@ -862,6 +862,16 @@ the verified tree. MS-06, MS-08, MS-17, MS-56, MS-57 and MS-61 bring the merged 
 - Browser tests cover a focused Series switch through refresh success, failure and a deliberate
   move elsewhere. The shared chart state handling keeps the main script within its original budget.
 
+#### Trends · Skipped dates and export compatibility
+
+- In Pacific/Apia, two 90-day windows each contained 89 dates. Pairing by position shifted
+  January 1, 2012 to December 24, 2011 for a previous-week comparison. Matching boundaries by
+  civil-day offset puts the December 24 and 25 readings in separate intervals. Tests cover daily,
+  weekly and monthly comparisons, including a missing boundary that leaves the main plot intact.
+- The [Owner's CSV decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/102#issuecomment-7901664370)
+  retains the original 39 columns in order and adds four Room Reference fields at the end.
+  The [download guide](../features/trends-export.md) records the impact on fixed-width imports.
+
 ### W3 · Arcadia Trends reference decision · 2026-12-20
 
 The Owner reviewed and authorized only the desktop (1440 × 1000) and mobile (390 × 844) Trends

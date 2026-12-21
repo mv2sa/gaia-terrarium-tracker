@@ -9,8 +9,9 @@ reading can appear, but the window does not move.
 **Compatibility:** Sensor API v2 and download v1 retain their version numbers. A longer window can
 contain intervals with no readings, and means can have more than two decimal places. Count samples
 using `samples` on enclosure rows. Use `is_gap` for a missing CSV measurement pair and JSON `null`
-for individual missing values. Round only for display. CSV readers should look up fields by header;
-the Room Reference fields follow the existing columns.
+for individual missing values. Round only for display. CSV now has 43 columns. The first 39 keep
+their positions, followed by four Room Reference fields. Readers that require exactly 39 columns
+should accept the extra fields or look up columns by header.
 
 ## Request
 

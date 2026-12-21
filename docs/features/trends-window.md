@@ -42,8 +42,9 @@ single-band chart rule. Fleet Review checks only the configured period when its 
 
 Weekly and monthly comparison intervals use the same offsets in civil days from the start of
 the comparison window as their primary intervals. For example, a Sunday boundary shifts to
-Saturday when comparing with the previous day. A skipped civil date that prevents alignment
-makes the comparison unavailable. Tooltips show the actual start and exclusive end of each
+Saturday when comparing with the previous day. A skipped civil date inside a week or month
+does not move a later boundary. If a required boundary falls on a skipped date, only the
+comparison becomes unavailable. Tooltips show the actual start and exclusive end of each
 aggregate in installation time, including clipped intervals.
 
 For temperature and humidity, Trends allows `1e-9` at inclusive range boundaries to account for
