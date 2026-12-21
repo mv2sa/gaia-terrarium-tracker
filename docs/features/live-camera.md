@@ -119,7 +119,8 @@ failure returns 502 and requires recovery. Older writes and reads overtaken by a
 return `409 CAMERA_CONFIG_CONFLICT`.
 
 Before a write, Settings remembers just its revision in tab session storage (memory if blocked).
-After an uncertain outcome, Retry sends a GET with `X-Camera-Recover` set to that revision.
+After an uncertain outcome, reopening Settings keeps the editor locked. Only **Retry** with
+verified account access sends a GET with `X-Camera-Recover` set to that revision.
 This retires the matching revision before reading, fencing late requests without invalidating
 a newer commit. A commit in progress returns 409; editing resumes only with a fresh snapshot
 and a different revision. Recovery never replays the mutation. Revisions belong to the single

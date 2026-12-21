@@ -252,7 +252,8 @@ support separately, including Home Screen requirements on iOS. [Notifications AP
 
 Opening an alert waits for initial routing to finish, even if the loading screen has timed out.
 While a Settings discard prompt is open, monitoring continues. A newer alert shares that prompt.
-Only the latest verified, unexpired request can discard the edits and open the inbox. If the
+Only the latest verified, unexpired request can discard the edits and open the inbox. A new
+edit, including adding a schedule row, or a pending settings write cancels that approval. If the
 account check temporarily hides an incident, its action regains focus only when it still exists
 and the keeper has not moved elsewhere.
 
@@ -260,6 +261,8 @@ An account check can also overlap a completed push change. Gaia reconciles the r
 the existing browser lock. A changed account, disabled feature or different application key
 retires a newly created browser subscription. A reused endpoint stays intact. If verification
 is temporarily unavailable, the controls wait for a status check without repeating the change.
+The tab remembers an unresolved new subscription until access and the application key are
+verified. A later denial retires only the matching endpoint.
 
 ## Qualification and later signals
 

@@ -338,7 +338,12 @@ export function syncBuzz(ctx, { checking = false } = {}) {
       return refresh(model);
     }
   }
+  const disabled = decision?.authorityVerified && !decision.request && !decision.errors?.keeper_ai
+    && !decision.errors?.monitoring_incidents && decision.features?.monitoring_incidents !== true;
   if (!model.account && !next) {
+    // An earlier transient failure can leave a new browser endpoint awaiting
+    // a decision even though the inbox is already closed.
+    if (!same || disabled) model.push?.reset();
     // Binding can land before or inside the initial GET. Once settled,
     // an omitted optional flag is a denial too.
     const reading = !decision || checking || (decision.request && !decision.request.feature);
@@ -357,8 +362,6 @@ export function syncBuzz(ctx, { checking = false } = {}) {
   finishCheck(model);
   cancelConfirmation(model);
   model.alerts.reset();
-  const disabled = decision?.authorityVerified && !decision.request && !decision.errors?.keeper_ai
-    && !decision.errors?.monitoring_incidents && decision.features?.monitoring_incidents !== true;
   model.push?.reset({ revoked: !same || Boolean(disabled) });
   model.win.clearInterval(model.timer);
   model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;

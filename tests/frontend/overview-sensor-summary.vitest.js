@@ -99,6 +99,18 @@ describe('deferred historical selected-probe means', () => {
     expect(document.activeElement.parentElement.dataset.overviewDetail).toBe(outerOpen ? 'humidity' : 'history');
   });
 
+  it.each(['history', 'all-probes', 'targets'])('keeps focus on a visible %s summary without reopening a changed selection', async key => {
+    items[0].sensors.probes = [{ label: 'Shelter' }];
+    await loadOverview(ctx); await frames();
+    const control = () => document.querySelector(`[data-overview-detail="${key}"] > summary`);
+    control().parentElement.open = true;
+    control().focus();
+    items[0].sensors.overview.summary_key = NEXT_KEY;
+    await loadOverview(ctx, { background: true }); await frames();
+    expect(document.activeElement === control()).toBe(true);
+    expect(document.querySelector('details[data-overview-detail][open]')).toBeNull();
+  });
+
   it.each(['scope', 'epoch', 'date', 'selection'])('starts outer and inner disclosures closed on changed %s', async change => {
     await loadOverview(ctx); await frames();
     for (const detail of document.querySelectorAll('details[data-overview-detail]')) detail.open = true;

@@ -41,7 +41,7 @@ export function preserveDetails(root) {
         detail.open = open.get(detail.dataset.overviewDetail) || false;
       }
     }
-    if (!sameReading && (key?.[0] === 'data-summary-retry' || (key?.[0] === 'detail' && key[1] !== 'targets'))) return;
+    if (!sameReading && key?.[0] === 'data-summary-retry') return;
     const focus = findFocus(replacement, key);
     if (focus && focusIsVisible(focus)) focus.focus({ preventScroll: true });
   };

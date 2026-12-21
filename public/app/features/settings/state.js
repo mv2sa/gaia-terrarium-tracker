@@ -206,6 +206,16 @@ export function settingsBlockDetails(keys = Object.keys(SETTINGS_DIRTY_CONTAINER
     fieldRole: sensor ? 'probe' : 'settings-form', lifecycle: 'edit', names };
 }
 
+// A notification may finish its account check after the keeper answers the
+// prompt. Compare the actual drafts, including row operations without input events.
+function deferredDiscard(keys) {
+  const generation = appState.settingsFormGeneration;
+  const drafts = () => keys.filter(isSettingsFormDirty).map(key => [key, currentDirtySnapshot(key)]);
+  const shown = dirtyTracking.canonicalize(drafts());
+  return () => generation === appState.settingsFormGeneration && !hasPendingSettingsWrite()
+    && dirtyTracking.snapshotsEqual(shown, drafts());
+}
+
 export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true, deferReset } = {}) {
   const keys = Array.isArray(dirtyKeys) && dirtyKeys.length ? dirtyKeys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS);
   if (keys.includes('enclosureBaseline') && baselineUpdatePending()) {
@@ -213,7 +223,11 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
     return false;
   }
   const activeDirtyKeys = keys.filter(isSettingsFormDirty);
-  if (!activeDirtyKeys.length) return true;
+  const valid = deferReset && deferredDiscard(keys);
+  if (!activeDirtyKeys.length) {
+    if (deferReset) deferReset(valid);
+    return true;
+  }
   if (appState.settingsDiscardConfirmInFlight) return false;
 
   recordLastBlock({
@@ -236,7 +250,11 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
       variant: 'danger'
     });
     if (discard && resetOnConfirm) {
-      if (deferReset) deferReset(() => resetSettingsDirtyTrackers(keys));
+      if (deferReset) deferReset(() => {
+        if (!valid()) return false;
+        resetSettingsDirtyTrackers(keys);
+        return true;
+      });
       else resetSettingsDirtyTrackers(keys);
     }
     return discard;

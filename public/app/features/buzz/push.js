@@ -58,9 +58,15 @@ export function createPushController({ win, account, authorized, requestPush, re
   let unconfirmed = false;
 
   function reset({ revoked = true } = {}) {
-    if (enrollment) enrollment.revoked = revoked;
-    enrollment = null;
-    unconfirmed = false;
+    const attempt = enrollment;
+    if (attempt) attempt.revoked = revoked;
+    // Active writes still own the lock and handle their own rollback. After a
+    // transient failure, retain only the new endpoint until access is settled.
+    if (revoked && attempt?.unresolved) {
+      void withSubscriptionLock(() => retire(attempt)).catch(() => {});
+    }
+    if (revoked || !attempt?.sub || attempt.reusable) enrollment = null;
+    unconfirmed = Boolean(enrollment);
     generation += 1;
     pending = false;
     error = '';
@@ -141,6 +147,11 @@ export function createPushController({ win, account, authorized, requestPush, re
     return locks?.request ? locks.request(SUBSCRIPTION_LOCK, work) : work();
   }
 
+  async function retire(attempt) {
+    const current = await existingBrowserSubscription(win);
+    if (current?.endpoint === attempt.sub.endpoint) await current.unsubscribe();
+  }
+
   // Only account-scoped server removals can proceed without the browser lock.
   // A rejection after entry may be a failed write; never dispatch it twice.
   async function withRevocationLock(remove) {
@@ -187,16 +198,29 @@ export function createPushController({ win, account, authorized, requestPush, re
         if (!current()) return;
         const sub = supportsWebPush(win) ? await existingBrowserSubscription(win) : null;
         if (!current()) return;
-        const hash = await localEndpointHash(data, sub);
+        let hash = await localEndpointHash(data, sub);
         if (!current()) return;
+        const attempt = enrollment;
+        if (attempt?.unresolved) {
+          enrollment = null;
+          if ((attempt.id !== id || attempt.key !== data.publicKey) && sub?.endpoint === attempt.sub.endpoint) {
+            await sub.unsubscribe();
+            if (!current()) return;
+            hash = null;
+          }
+        }
         serverStatus = data;
         unconfirmed = false;
         verificationFailed = false;
         localSubscribed = Boolean(hash);
         if (localSubscribed) return data.endpointCreatedAt?.[hash];
       });
-    } catch {
+    } catch (err) {
       if (!current() || pending) return;
+      if (enrollment?.unresolved && (err.status === 401 || err.status === 403 || err.code === 'BUZZ_DISABLED')) {
+        reset();
+        return;
+      }
       verificationFailed = true;
       localSubscribed = false;
     } finally {
@@ -326,12 +350,14 @@ export function createPushController({ win, account, authorized, requestPush, re
       serverStatus = data;
       verificationFailed = false;
       localSubscribed = subscribed;
+      if (attempt) enrollment = null;
       // Publish before a queued resume read can enter the lock.
       pending = false;
     } catch (error) {
       denied = attempt?.revoked ?? (error.status === 401 || error.status === 403 || error.code === 'BUZZ_DISABLED');
     } finally {
       if (ticket === generation && pending) unconfirmed = true;
+      if (attempt && enrollment === attempt && !denied && !attempt.reusable) attempt.unresolved = true;
       if (denied && attempt && !attempt.reusable) await attempt.sub.unsubscribe().catch(() => {});
     }
   }
@@ -357,6 +383,7 @@ export function createPushController({ win, account, authorized, requestPush, re
           ...(reusable ? { reuse: true } : {}) }
       });
     } catch (saveError) {
+      if (!reusable && attempt.sub && attempt.revoked === false) attempt.unresolved = true;
       if (!reusable && attempt.revoked !== false) await sub?.unsubscribe?.().catch(() => {});
       throw saveError;
     }
@@ -402,7 +429,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       }
     } finally {
       if (ticket === generation) {
-        enrollment = null;
+        if (!enrollment?.unresolved) enrollment = null;
         pending = false;
         repaint();
       }

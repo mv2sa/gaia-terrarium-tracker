@@ -112,6 +112,25 @@ it.each([true, false])('distinguishes definitive revocation from transient autho
   f.once();
 });
 
+it.each(['denied', 'changed account', 'rotated key', 'refused read'])('retires only unresolved new enrollments after a failed status read: %s', async outcome => {
+  const f = await pendingMutation('new');
+  f.requestPush.mockRejectedValueOnce(new Error('temporary'));
+  f.settle();
+  f.receipt.resolve();
+  await f.work;
+  expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
+  if (outcome === 'changed account') f.state.id = 'new account';
+  if (outcome === 'rotated key') f.state.key = 'BAUG';
+  if (outcome === 'refused read') f.requestPush.mockRejectedValueOnce(Object.assign(new Error(), { status: 403 }));
+  if (outcome === 'denied') f.controller.reset();
+  else await f.controller.sync();
+  await new Promise(setImmediate);
+  expect(f.fresh.unsubscribe).toHaveBeenCalledOnce();
+  expect(f.controller.status().on).toBe(false);
+  expect(f.old.unsubscribe).not.toHaveBeenCalled();
+  f.once();
+});
+
 it('preserves a valid opt-in when the reconciliation read fails and blocks another gesture until retry', async () => {
   const f = await pendingMutation('new');
   f.requestPush.mockRejectedValueOnce(new Error('temporary'));

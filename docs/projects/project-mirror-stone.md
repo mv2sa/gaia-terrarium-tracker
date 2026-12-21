@@ -905,6 +905,9 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
 - Notification navigation waits for initial routing. Two clicks during a Settings confirmation
   share the prompt while incident checks continue. A test holds the final push response across
   an account check and distinguishes a revoked account from a temporary verification failure.
+- Follow-up tests cover a transient check followed by denial, an added schedule row after a
+  discard prompt, reopening Settings with an uncertain camera revision, and keyboard focus on
+  All probes and History summary after a selection change. The changed selection starts closed.
 
 ## Original audit
 

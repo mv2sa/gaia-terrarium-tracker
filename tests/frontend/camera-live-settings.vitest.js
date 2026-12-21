@@ -110,8 +110,12 @@ describe('live camera settings card — load and role gating', () => {
     expect(fetchMock.mock.calls[0]).toEqual(['/api/cameras/another/config']);
     ctx.state.activeTerrarium = 'custom-enclosure';
     await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('recovery is incomplete'));
     expect($('live-camera-form').hidden).toBe(true);
-    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-form').hidden).toBe(false));
     for (const [, options] of fetchMock.mock.calls.slice(1)) {
       expect(options.headers['X-Camera-Recover']).toBe('uncertain');
     }
@@ -155,8 +159,12 @@ describe('live camera settings card — load and role gating', () => {
     await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('changed'));
     expect(deleteCalls(fetchMock)[0][1].headers['X-Camera-Revision']).toBe('saved');
     await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('Missing camera revision'));
     expect($('live-camera-form').hidden).toBe(true);
-    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-form').hidden).toBe(false));
     $('btn-live-camera-remove').click();
     await vi.waitFor(() => expect(deleteCalls(fetchMock)).toHaveLength(2));
     expect(deleteCalls(fetchMock)[1][1].headers['X-Camera-Revision']).toBe('recovered');
@@ -179,6 +187,9 @@ describe('live camera settings card — load and role gating', () => {
     submit();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('Still offline'));
     submit();
     expect(fetchMock).toHaveBeenCalledTimes(3);
     $('btn-live-camera-retry').click();
@@ -602,7 +613,10 @@ describe('live camera settings card — write-only password', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage blocked'); });
     $('live-camera-form').dispatchEvent(new Event('submit', { cancelable: true }));
     await vi.waitFor(() => expect($('live-camera-error-detail').textContent).toContain('outcome is unknown'));
-    await expect(loadCameraLiveConfig()).resolves.toBe(true);
+    await expect(loadCameraLiveConfig()).resolves.toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    $('btn-live-camera-retry').click();
+    await vi.waitFor(() => expect($('live-camera-form').hidden).toBe(false));
     expect(fetchMock.mock.calls[2][1].headers['X-Camera-Recover']).toBe('initial');
     expect(putCalls(fetchMock)).toHaveLength(1);
   });

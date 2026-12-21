@@ -762,7 +762,11 @@ export function resetCameraLiveConfig() {
   if (el.loading) { el.loading.hidden = false; el.loading.textContent = 'Loading live camera settings…'; }
 }
 
-export async function loadCameraLiveConfig() {
+export function loadCameraLiveConfig() {
+  return loadCameraSettings(false);
+}
+
+async function loadCameraSettings(retry) {
   const el = elements();
   if (!el.section) return false;
   const generation = ++loadGeneration;
@@ -799,8 +803,9 @@ export async function loadCameraLiveConfig() {
     const recovering = recoveryRevision(terrarium);
     // Recovery retires a revision on the server. Leave the marker in place
     // until the Owner explicitly retries with verified account authority.
-    if (recovering && !recordWriteReady(activeCtx)) {
-      showLoadError('Verify your account first, then retry to reload the saved camera settings.');
+    if (recovering && (!retry || !recordWriteReady(activeCtx))) {
+      showLoadError(retry ? 'Verify your account first, then retry to reload the saved camera settings.'
+        : 'The camera update outcome is unknown. Retry to check the saved settings before editing.');
       return false;
     }
     const url = `/api/cameras/${encodeURIComponent(terrarium)}/config`;
@@ -836,5 +841,5 @@ export function setupCameraLiveControls() {
   // Clear abandons an in-progress credential edit and never deletes the stored secret; deleting the
   // stored credential remains the confirmed Remove action.
   el.passwordClear?.addEventListener('click', cancelCredentialsEdit);
-  el.retry?.addEventListener('click', loadCameraLiveConfig);
+  el.retry?.addEventListener('click', () => loadCameraSettings(true));
 }
