@@ -408,6 +408,26 @@ describe('trends chart-state coverage', () => {
       expect(document.activeElement).toBe(document.getElementById('trend-comparison-select'));
     });
 
+    it.each(['summary', 'button', 'input', 'missing'])('restores the %s Series control only after the latest refresh settles', kind => {
+      const ctx = createCtx();
+      const slot = getChartCard(document, 'sensorTemp').querySelector('[data-chart-slot="series-controls"]');
+      const markup = '<details class="chart-series-controls" open><summary>Series</summary><input data-series-key="probe"><button>Hide all</button></details>';
+      slot.innerHTML = markup;
+      const previous = slot.querySelector(kind === 'missing' ? 'input' : kind);
+      previous.focus();
+      const first = captureTrendRequestToken(ctx);
+      enterTrendsLoading(ctx, first);
+      previous.blur();
+      const latest = captureTrendRequestToken(ctx);
+      enterTrendsLoading(ctx, latest);
+      slot.innerHTML = kind === 'missing' ? markup.replace('probe', 'other') : markup;
+      revealDomainPopulated(ctx, first, 'sensor', { populatedKeys: ['sensorTemp'] });
+      expect(document.activeElement).toBe(document.body);
+      revealDomainPopulated(ctx, latest, 'sensor', { populatedKeys: ['sensorTemp'] });
+      expect(document.activeElement).toBe(slot.querySelector(kind === 'missing' ? 'summary' : kind));
+      expect(ctx.state._trendFocusRestore).toBeNull();
+    });
+
     it('clears pending focus restore if activeElement is already another valid element', () => {
       const ctx = createCtx();
       const token = captureTrendRequestToken(ctx);

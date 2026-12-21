@@ -113,6 +113,30 @@ it.each([true, false])('attributes a restored reference only when a comparison d
   expect(document.getElementById('sensor-trends-meta').textContent).toContain('server authority');
 });
 
+it.each(['current', 'prior', 'unavailable'])('isolates %s room coverage from the enclosure and the other period', async mode => {
+  ctx.state.activeTrendComparison = 'previous_day';
+  const current = payload();
+  const room = { source_policy: 'pi_sensor_history', ambient_source: 'restored_sensor_cache', ambient_available: true,
+    ambient_cache_partial: true, ambient_cache_days: 1, ambient_cache_expected_days: 7 };
+  current.buckets[0].window_offset_ms = 0;
+  if (mode === 'current') Object.assign(current.metadata, room);
+  current.comparison = { window: { key: 'previous_day' },
+    buckets: [{ window_offset_ms: 0, temp_c: 22, ambient_temp_delta_c: 1, ambient_humidity_delta_pct: 2 }],
+    metadata: mode === 'prior' ? room : { ambient_available: mode !== 'unavailable' } };
+  const pending = start(current);
+  charts.forEach(paint); await pending;
+  const delta = document.getElementById('sensor-delta-card');
+  const note = document.getElementById('sensor-trends-state').textContent;
+  const partial = mode !== 'unavailable';
+  expect(delta.dataset.chartOutcome).toBe(partial ? 'partial' : 'populated');
+  expect(delta.querySelector('[data-chart-slot="notes"]').textContent.includes('1 of 7')).toBe(partial);
+  expect(note).toContain(mode === 'current' ? 'Room Reference' : 'Comparison Room Reference');
+  expect(note).toContain(partial ? '1 of 7' : 'unavailable');
+  expect(charts[3].data.datasets.some(ds => ds.comparison)).toBe(partial);
+  expect(charts[0].data.datasets.some(ds => ds.comparison)).toBe(true);
+  for (const key of keys.slice(0, 3)) expect(document.querySelector(`[data-chart-key="${key}"]`).dataset.chartOutcome).toBe('populated');
+});
+
 it('discloses partial restored-cache coverage on every affected card', async () => {
   const pending = start(payload({ metadata: { ambient_available: true, cache_partial: true, cache_days: 18, cache_expected_days: 30 } }));
   charts.forEach(paint); await pending;

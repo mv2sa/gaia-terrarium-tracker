@@ -202,30 +202,85 @@ describe('v2 period isolation', () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  test('chart, comparison and download use the registered offline reference alongside live enclosure data', async () => {
+  test.each(['disabled', 'failed', 'damaged', 'failed-damaged', 'empty', 'live'])('chart, comparison and downloads use the correct registered reference (%s)', async mode => {
     const notesDir = trackTempDir(path.join(os.tmpdir(), 'trend-room-'));
     const sensors = path.join(notesDir, 'room', 'sensors');
     fs.mkdirSync(sensors, { recursive: true });
     const readings = [reading, { ...reading, timestamp: '2026-03-03T01:00:00Z' }];
     for (const { timestamp } of readings) {
       const row = { timestamp, probes: { Air: { temp_c: 21 } } };
-      fs.writeFileSync(path.join(sensors, `${resolver.civilDate(Date.parse(timestamp))}-sensors.jsonl`), JSON.stringify(row) + '\n');
+      const extra = mode.endsWith('damaged') ? 'invalid line\n' : '';
+      fs.writeFileSync(path.join(sensors, `${resolver.civilDate(Date.parse(timestamp))}-sensors.jsonl`), JSON.stringify(row) + '\n' + extra);
     }
-    const read = jest.fn(async id => id === query.terrarium ? readings : []);
+    const read = jest.fn(async id => {
+      if (id === query.terrarium) return readings;
+      if (mode.startsWith('failed')) throw new Error('offline');
+      if (mode === 'live') return readings.map(({ timestamp }) => ({ timestamp, probes: { Air: { temp_c: 23 } } }));
+      return [];
+    });
     const service = createSensorsService({ fs, path, notesDir, terrariumIdPattern: /^[\w-]+$/,
       trendWindowResolver: resolver, trendFetchPiHistoryRange: read });
-    const resolveReferenceContext = jest.fn(() => ({ referenceZone: { id: 'room', role: 'reference', has_sensors: false } }));
+    const enabled = !['disabled', 'damaged'].includes(mode);
+    const resolveReferenceContext = jest.fn(() => ({ referenceZone: { id: 'room', role: 'reference', has_sensors: enabled } }));
     const { agent } = mount({ compile: service.compileSensorTrendWindow, resolveReferenceContext });
     const params = { ...query, range: '7d', date: '2026-03-11' };
     const chart = await agent.get('/api/sensor-trends').query({ ...params, format: 'v2', comparison: 'previous_week' }).expect(200);
     const download = await agent.get(endpoint).query(params).expect(200);
+    const csv = await agent.get(endpoint).query({ ...params, format: 'csv' }).expect(200);
+    const restored = ['disabled', 'failed'].includes(mode);
+    const expected = restored ? 4.25 : mode === 'live' ? 2.25 : null;
     for (const period of [chart.body, chart.body.comparison, download.body.telemetry]) {
-      expect(period.metadata).toMatchObject({ source_policy: 'pi_sensor_history', ambient_available: true,
-        ambient_source: 'restored_sensor_cache', cache_partial: false });
-      expect(period.buckets[4]).toMatchObject({ temp_c: 25.25, ambient_temp_delta_c: 4.25 });
+      expect(period.metadata).toMatchObject({ source_policy: 'pi_sensor_history', ambient_available: expected !== null, cache_partial: false });
+      expect(period.metadata.ambient_cache_partial).toBe(restored);
+      expect(period.metadata.ambient_cache_days).toBe(restored ? 1 : undefined);
+      expect(period.metadata.ambient_cache_expected_days).toBe(restored ? 7 : undefined);
+      expect(period.metadata.ambient_source).toBe(restored ? 'restored_sensor_cache' : mode === 'live' ? 'pi_sensor_history' : 'unavailable');
+      expect(period.buckets[4]).toMatchObject({ temp_c: 25.25, ambient_temp_delta_c: expected });
     }
-    expect(resolveReferenceContext).toHaveBeenCalledTimes(2);
-    expect(read.mock.calls.map(([id]) => id)).toEqual(Array(3).fill(query.terrarium));
+    const [header, ...lines] = csv.text.trimEnd().split('\r\n');
+    const fields = lines[8].split(',').map(value => value.replace(/^"|"$/g, ''));
+    const result = Object.fromEntries(header.split(',').map((key, index) => [key, fields[index]]));
+    expect(result).toMatchObject({ temp_c: '25.25', ambient_temp_delta_c: String(expected ?? ''),
+      ambient_source: chart.body.metadata.ambient_source, ambient_cache_partial: String(restored),
+      ambient_cache_days: restored ? '1' : '', ambient_cache_expected_days: restored ? '7' : '' });
+    expect(resolveReferenceContext).toHaveBeenCalledTimes(3);
+    expect(read.mock.calls.map(([id]) => id)).toEqual(Array(4).fill(enabled ? [query.terrarium, 'room'] : [query.terrarium]).flat());
+  });
+
+  test.each([['90d', 'previous_day'], ['90d', 'previous_month'], ['1y', 'previous_week'], ['1y', 'previous_year']])(
+    '%s averages use the primary civil boundaries shifted to %s', async (range, comparison) => {
+      const { body } = await requestWindow(async () => [reading], { range, comparison }).expect(200);
+      const prior = body.comparison;
+      expect(prior.buckets).toHaveLength(body.buckets.length);
+      const dates = period => period.window.intersecting_dates;
+      const offset = (period, bucket) => dates(period).indexOf(bucket.local_date);
+      for (const [i, bucket] of prior.buckets.entries()) {
+        expect(offset(prior, bucket)).toBe(offset(body, body.buckets[i]));
+        expect(bucket.starts_at).toBe(i === 0 ? prior.window.start_at : prior.buckets[i - 1].ends_at);
+        expect(bucket.starts_at).not.toBe(body.buckets[i].starts_at);
+      }
+      expect(prior.buckets.at(-1).ends_at).toBe(prior.window.end_at);
+    }
+  );
+
+  test('a weekly comparison moves the measurements as well as its labels', async () => {
+    const rows = ['2025-12-13T12:00:00Z', '2025-12-14T12:00:00Z', '2025-12-20T12:00:00Z'].map((timestamp, i) =>
+      ({ timestamp, probes: { Upper: { temp_c: 20 + 2 * i } } }));
+    const { body } = await requestWindow(async () => rows, { range: '90d', comparison: 'previous_day' }).expect(200);
+    expect(body.buckets[1]).toMatchObject({ local_date: '2025-12-14', temp_c: 23 });
+    expect(body.comparison.buckets[1]).toMatchObject({ local_date: '2025-12-13', temp_c: 21 });
+  });
+
+  test('a skipped civil day leaves the main period intact when the two calendars cannot align', async () => {
+    const service = createSensorsService({ fs, path, notesDir: trackTempDir(path.join(os.tmpdir(), 'trend-skipped-')),
+      terrariumIdPattern: /^[\w-]+$/, trendWindowResolver: createTrendWindowResolver({ timezone: 'Pacific/Apia' }),
+      trendFetchPiHistoryRange: async () => [{ ...reading, timestamp: '2012-01-02T02:00:00Z' }] });
+    const { agent } = mount({ compile: service.compileSensorTrendWindow });
+    const chart = await agent.get('/api/sensor-trends').query({ ...query, date: '2012-01-06', range: '7d',
+      comparison: 'previous_week', format: 'v2' }).expect(200);
+    expect(chart.body.buckets).toHaveLength(7);
+    expect(chart.body.buckets.some(row => row.temp_c === 25.25)).toBe(true);
+    expect(chart.body.comparison.metadata).toMatchObject({ available: false, reason: 'comparison_unavailable' });
   });
 
   test('prior only: no replacement of missing primary measurements', async () => {

@@ -236,18 +236,27 @@ function cacheCoverage(metadata) {
   return `${source} covers ${metadata.cache_days ?? '?'} of ${metadata.cache_expected_days ?? '?'} days in this range`;
 }
 
+function roomCoverage(metadata, prefix = '') {
+  if (!metadata?.ambient_available || !metadata.ambient_cache_partial) return '';
+  return `${prefix}Room Reference uses restored history for ${metadata.ambient_cache_days} of ${metadata.ambient_cache_expected_days} days. Room differences are partial.`;
+}
+
 function comparisonNote(ctx, charts, data) {
   if (!ctx.state.activeTrendComparison || ctx.state.activeTrendComparison === 'none') return '';
   if (!Object.values(charts).some(chart => chart?.data.datasets.some(dataset => dataset.comparison))) {
     return 'Comparison unavailable for this period.';
   }
   const prior = sourceMetadata(data.comparison?.metadata);
-  if (prior.cache_partial) return `Comparison partial: ${cacheCoverage(prior)}.`;
-  if (prior.source_policy === 'restored_sensor_cache') return 'Comparison uses restored history.';
-  if (restoredRoomReference(prior) && charts.sensorDelta?.data.datasets.some(dataset => dataset.comparison)) {
-    return 'Comparison Room Reference uses restored history.';
+  const notes = [];
+  if (prior.cache_partial) notes.push(`Comparison partial: ${cacheCoverage(prior)}.`);
+  else if (prior.source_policy === 'restored_sensor_cache') notes.push('Comparison uses restored history.');
+  if (charts.sensorDelta?.data.datasets.some(dataset => dataset.comparison)) {
+    if (prior.ambient_cache_partial) notes.push(roomCoverage(prior, 'Comparison '));
+    else if (restoredRoomReference(prior)) notes.push('Comparison Room Reference uses restored history.');
+  } else if (charts.sensorDelta && prior.ambient_available === false) {
+    notes.push('Comparison Room Reference unavailable.');
   }
-  return '';
+  return notes.join(' ');
 }
 
 function restoredRoomReference(metadata) {
@@ -262,6 +271,7 @@ function renderSensorStateNotes(ctx, state, metadata, comparison) {
   }
   if (metadata.cache_partial) notes.push(`Instrumentation gap: ${cacheCoverage(metadata)}. Averages are partial.`);
   if (metadata.ambient_available === false) notes.push('Room Reference delta unavailable for this period.');
+  else if (metadata.ambient_cache_partial) notes.push(`Instrumentation gap: ${roomCoverage(metadata)}`);
   else if (restoredRoomReference(metadata)) notes.push('Room Reference uses restored history.');
   if (comparison) notes.push(comparison);
   const envEvents = ctx?.state?.currentEnvironmentEvents;
@@ -316,7 +326,7 @@ function classifySensorCards(buckets, metadata, probeSeries) {
   return { hasTemp, hasHumidity, hasGradient, hasDelta, plottableKeys, emptyKeys, unavailableKeys };
 }
 
-function collectSensorCardNotes({ envDegraded, baselineAvailable, metadata, hasTemp, hasHumidity, hasGradient, hasDelta }) {
+function collectSensorCardNotes({ envDegraded, baselineAvailable, metadata, priorRoom, hasTemp, hasHumidity, hasGradient, hasDelta }) {
   const tempNotes = [];
   const humNotes = [];
   const gradNotes = [];
@@ -342,6 +352,9 @@ function collectSensorCardNotes({ envDegraded, baselineAvailable, metadata, hasT
     deltaNotes.push(cacheNote);
   }
 
+  for (const detail of [roomCoverage(metadata), roomCoverage(priorRoom, 'Comparison ')]) {
+    if (detail) deltaNotes.push({ title: 'Instrumentation gap', detail });
+  }
   const partialKeys = [];
   if (hasTemp && tempNotes.length) partialKeys.push('sensorTemp');
   if (hasHumidity && humNotes.length) partialKeys.push('sensorHumidity');
@@ -426,7 +439,7 @@ function publishSensorDrafts(ctx, {
   for (const key of failed) setCardUnavailable(doc(ctx), key, { title: 'Chart unavailable', detail: 'This chart could not be displayed.' });
   if (failed.length) showRecovery(ctx, 'Some charts are unavailable.', 'Reload the app to try again.', 'reload');
   Object.assign(ctx.state.trendCharts, draftCharts);
-  const partial = failed.length || metadata.cache_partial || !baselineAvailable || ctx.state.currentEnvironmentEvents?.unavailable;
+  const partial = failed.length || metadata.cache_partial || deltaNotes.length || !baselineAvailable || ctx.state.currentEnvironmentEvents?.unavailable;
   return [partial ? 'Sensor telemetry partially loaded.' : 'Sensor telemetry loaded.',
     comparison, failed.length ? 'Reload the app to retry unavailable charts.' : ''].filter(Boolean).join(' ');
 }
@@ -690,6 +703,7 @@ function prepareSensorTrendDomain(ctx, data, comparison, token, { baseline, base
   const chartConfig = prepareSensorChartConfig(ctx, {
     token,
     buckets,
+    sensorComparison,
     baseline,
     baselineAvailable,
     overlayPrefs,
@@ -770,6 +784,7 @@ function renderSensorTrendCharts(ctx, data, baseline = {}, comparison = null, op
   const envEvents = ctx.state.currentEnvironmentEvents;
   const envDegraded = envEvents?.unavailable === true || Boolean(envEvents?.error);
   const cardNotes = collectSensorCardNotes({
+    priorRoom: created.draftCharts.sensorDelta?.data.datasets.some(ds => ds.comparison) ? domain.sensorComparison?.metadata : null,
     envDegraded, baselineAvailable: baselineContext.baselineAvailable, metadata, hasTemp: cards.hasTemp, hasHumidity: cards.hasHumidity, hasGradient: cards.hasGradient, hasDelta: cards.hasDelta
   });
   cardNotes.partialKeys = cardNotes.partialKeys.filter(key => created.draftCharts[key]);

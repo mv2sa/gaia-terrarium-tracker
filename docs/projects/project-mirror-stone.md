@@ -848,6 +848,20 @@ the verified tree. MS-06, MS-08, MS-17, MS-56, MS-57 and MS-61 bring the merged 
   now tolerate numerical noise while preserving measured differences of 0.00001. The corrected
   build measured 1,296,100 bytes for the main script.
 
+#### Trends · Hosted review and compatibility decision
+
+- The [Owner decision for #102](https://github.com/mv2sa/gaia-terrarium-tracker/pull/102#issuecomment-7899547491)
+  keeps the existing versions for empty calendar intervals and unrounded measurements. The
+  [download contract](../features/trends-export.md) documents the effect on existing readers.
+- The previous day's weekly comparison could repeat the current week. Tests now exercise shifted
+  boundaries, the actual readings aggregated into each interval, clipped tooltip dates and a
+  skipped civil day. A missing comparison leaves the current readings available.
+- A synthetic reference with one day of readings in seven exposes its own coverage for both periods.
+  A failed live reference can use its registered cache. A successful empty response or a damaged
+  cache leaves the room differences unavailable across charts, CSV and JSON.
+- Browser tests cover a focused Series switch through refresh success, failure and a deliberate
+  move elsewhere. The shared chart state handling keeps the main script within its original budget.
+
 ### W3 · Arcadia Trends reference decision · 2026-12-20
 
 The Owner reviewed and authorized only the desktop (1440 × 1000) and mobile (390 × 844) Trends

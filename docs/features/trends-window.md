@@ -40,6 +40,12 @@ humidity fields inherit an older single range. A cleared field stays empty acros
 report downloads, climate drift and Fleet Review. With one complete target, Trends keeps its
 single-band chart rule. Fleet Review checks only the configured period when its schedule is known.
 
+Weekly and monthly comparison intervals use the same offsets in civil days from the start of
+the comparison window as their primary intervals. For example, a Sunday boundary shifts to
+Saturday when comparing with the previous day. A skipped civil date that prevents alignment
+makes the comparison unavailable. Tooltips show the actual start and exclusive end of each
+aggregate in installation time, including clipped intervals.
+
 For temperature and humidity, Trends allows `1e-9` at inclusive range boundaries to account for
 floating-point arithmetic. Differences smaller than this display as zero in summaries. A difference
 of `0.00001` remains visible. Display formatting never changes the measurements in downloads.
@@ -53,10 +59,18 @@ its own retained history. An absent or unreadable registration leaves the room c
 Demo requests never read the live registry for a reference. Coverage fields for an unused cache are
 omitted from live Trends results. The shared history reader retains its inventory fields for Reports.
 
+If a registered Room Reference fails to respond while the enclosure is live, Trends may use the
+reference's own readable cache. A successful empty response stays empty. A damaged reference cache
+cannot supply room differences. Partial reference coverage is shown on the room plot and attributed
+to its period, independently of the enclosure's coverage. The same rules apply to downloads.
+
 A shared outage has one recovery action. A failed chart leaves the other plots available. Selecting
 `2y` explains the one-year limit, clears stale evidence and disables download until a supported
 range loads. Leaving Trends cancels pending work. Clock labels follow the selected clock format;
 touch users can dismiss a tooltip without switching views.
+After a refresh, keyboard focus returns to the matching series switch, summary or group button.
+If a switch disappears, focus returns to the Series summary. If the plot disappears, focus returns
+to the active range. Moving focus to another control during the refresh takes precedence.
 
 The [CSV and JSON downloads](trends-export.md) reuse the primary window and its original anchor.
 Overview and Reports retain their separate calculation contracts. An explicitly selected date

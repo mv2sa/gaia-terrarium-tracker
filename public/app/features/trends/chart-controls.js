@@ -90,6 +90,13 @@ function legendItemsForChart(chart) {
   }));
 }
 
+export function seriesFocusTarget(controls, tagName, key) {
+  if (!controls) return null;
+  if (tagName === 'BUTTON') return controls.querySelector('button');
+  return (key && [...controls.querySelectorAll('input[data-series-key]')].find(input => input.dataset.seriesKey === key))
+    || controls.querySelector('summary');
+}
+
 function attachSeriesControls(ctx, chartKey, chart) {
   if (!chart || !chart.canvas) return;
   const card = chart.canvas.closest('.trend-chart-card');
@@ -98,18 +105,7 @@ function attachSeriesControls(ctx, chartKey, chart) {
   const existingControls = card.querySelector('.chart-series-controls');
   const wasOpen = existingControls ? existingControls.open : false;
   const activeEl = doc(ctx).activeElement;
-  let focusedSeriesKey = null;
-  let wasSummaryFocused = false;
-  let wasToggleAllFocused = false;
-  if (existingControls && existingControls.contains(activeEl)) {
-    if (activeEl.tagName === 'SUMMARY') {
-      wasSummaryFocused = true;
-    } else if (activeEl.dataset?.seriesKey) {
-      focusedSeriesKey = activeEl.dataset.seriesKey;
-    } else if (activeEl.matches?.('button')) {
-      wasToggleAllFocused = true;
-    }
-  }
+  const restore = existingControls?.contains(activeEl) && !card.closest('[aria-busy="true"]');
 
   const controls = doc(ctx).createElement('details');
   controls.className = 'chart-series-controls';
@@ -188,19 +184,7 @@ function attachSeriesControls(ctx, chartKey, chart) {
     else card.insertBefore(controls, card.firstChild);
   }
 
-  if (focusedSeriesKey) {
-    const inputToFocus = [...controls.querySelectorAll('input[data-series-key]')]
-      .find(input => input.dataset.seriesKey === focusedSeriesKey);
-    if (inputToFocus) {
-      inputToFocus.focus({ preventScroll: true });
-    } else {
-      controls.querySelector('summary')?.focus({ preventScroll: true });
-    }
-  } else if (wasSummaryFocused) {
-    controls.querySelector('summary')?.focus({ preventScroll: true });
-  } else if (wasToggleAllFocused) {
-    toggleAll.focus({ preventScroll: true });
-  }
+  if (restore) seriesFocusTarget(controls, activeEl.tagName, activeEl.dataset.seriesKey)?.focus({ preventScroll: true });
 
   chart.update();
 }

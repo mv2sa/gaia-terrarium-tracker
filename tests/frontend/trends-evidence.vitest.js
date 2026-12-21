@@ -93,6 +93,25 @@ it('applies distinct night and day targets to the same local buckets as the band
   expect(text()).toContain('100% of 1 humidity bucket in range');
 });
 
+it.each([['90d', '2026-03-05', '2026-03-08T08:00:00Z', '2026-03-08'],
+  ['1y', '2026-03-05', '2026-04-01T07:00:00Z', '2026-04-01']])('shows both actual boundaries of a clipped %s average', (range, start, ends_at, end) => {
+  ctx.state.activeTrendRange = range;
+  const rows = [{ local_date: start, starts_at: '2026-03-05T08:00:00Z', ends_at, window_offset_index: 0 }];
+  const sensorComparison = { buckets: [{ starts_at: '2026-02-26T08:00:00Z', ends_at: '2026-03-01T08:00:00Z', window_offset_index: 0 }] };
+  const { tooltipOptions } = prepareSensorChartConfig(ctx, { buckets: rows, baseline: {},
+    overlayPrefs: {}, sensorComparison, window: { range, timezone: 'America/Los_Angeles' } });
+  const title = tooltipOptions.callbacks.title([{ dataIndex: 0 }]);
+  expect(title).toContain(start);
+  expect(title).toContain(end);
+  expect(title).toContain('exclusive');
+  expect(title).toContain('America/Los_Angeles');
+  expect(title).toMatch(/12:00 AM|00:00/);
+  expect(title).not.toContain('Comparison');
+  const both = tooltipOptions.callbacks.title([{ dataIndex: 0, dataset: { comparison: true } }]);
+  expect(both).toContain('Comparison: 2026-02-26');
+  expect(both).toContain('2026-03-01');
+});
+
 it('keeps the unit snapshot and current evidence when comparison identity fails', async () => {
   const window = { id: 'primary', anchor_at: '2026-06-19T12:00:00Z', comparison: { key: 'previous_week', id: 'expected' } };
   ctx.state.activeTrendComparison = 'previous_week';

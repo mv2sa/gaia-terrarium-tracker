@@ -105,6 +105,34 @@ test('refresh covers stale plots without collapsing their geometry and retains f
     delay.release(); await settled(page);
   } finally { delay.release(); await cleanup(); }
 });
+for (const outcome of ['success', 'failure', 'focus moved']) {
+  test(`a focused Series switch survives a refresh without stealing focus: ${outcome}`, async ({}, info) => {
+    const { page, cleanup } = await createSmokePage(test, info);
+    const delay = gate();
+    try {
+      await routeStandardTrends(page);
+      await page.goto('/?tab=tab-trends', { waitUntil: 'domcontentloaded' });
+      await settled(page);
+      const card = page.locator('[data-chart-key="sensorTemp"]');
+      await card.locator('.chart-series-controls summary').click();
+      const series = card.locator('input[data-series-key="temp:warm"]');
+      await series.focus();
+      await expect(series).toBeFocused();
+      await page.route('**/api/sensor-trends?*', async route => {
+        await delay.promise;
+        return outcome === 'failure' ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: createSensorPayload(createDeterministicWindow('7d')) });
+      });
+      const chip = page.locator('[data-trend-range="7d"]');
+      await chip.evaluate(el => el.click());
+      await expect(page.locator('#sensor-trends-card')).toHaveAttribute('aria-busy', 'true');
+      const comparison = page.locator('#trend-comparison-select');
+      if (outcome === 'focus moved') await comparison.focus();
+      delay.release(); await settled(page);
+      await expect(outcome === 'success' ? series : outcome === 'failure' ? chip : comparison).toBeFocused();
+    } finally { delay.release(); await cleanup(); }
+  });
+}
+
 test('a stale delayed response cannot replace a newer range', async ({}, info) => {
   const { page, cleanup } = await createSmokePage(test, info); await routeStandardTrends(page);
   const delay = gate(); let requested = false; let staleRouteSettled = false;

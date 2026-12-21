@@ -184,7 +184,7 @@ function buildSensorDeltaChart(ctx, { runner, Chart, canvas, labels, buckets, se
     { label: `Temp delta vs room ${tempUnit}`, seriesKey: 'ambient:temp_delta', data: buckets.map(bucket => convertDeltaC(ctx, bucket.ambient_temp_delta_c, token)), borderColor: colors.ambientDelta, backgroundColor: colors.ambientDeltaFill, fill: true, tension: 0.2, borderWidth: 2, yAxisID: 'y', spanGaps: false },
     { label: 'Humidity delta vs room %RH', seriesKey: 'ambient:humidity_delta', data: buckets.map(bucket => bucket.ambient_humidity_delta_pct), borderColor: colors.humidity, backgroundColor: colors.humidityFill, tension: 0.2, borderWidth: 2, yAxisID: 'y1', spanGaps: false }
   ];
-  sensorDeltaDatasets.push(
+  if (sensorComparison?.metadata?.ambient_available !== false) sensorDeltaDatasets.push(
     ...comparisonSeriesForBuckets(buckets, sensorComparison, `Temp delta vs room ${tempUnit}`, bucket => convertDeltaC(ctx, bucket.ambient_temp_delta_c, token), colors.comparison, { yAxisID: 'y', parentSeriesKey: 'ambient:temp_delta' }),
     ...comparisonSeriesForBuckets(buckets, sensorComparison, 'Humidity delta vs room %RH', bucket => bucket.ambient_humidity_delta_pct, colors.comparison, { yAxisID: 'y1', parentSeriesKey: 'ambient:humidity_delta' })
   );
@@ -341,7 +341,18 @@ function renderSensorInsights(ctx, data, targets, scheduleEvents, baseline = {},
   `).join('') + timingSummaryHtml;
 }
 
-function prepareSensorChartConfig(ctx, { token, buckets, baseline, baselineAvailable, overlayPrefs, tempUnit, window }) {
+function intervalTitle(bucket, timezone) {
+  // Calendar boundaries can have different UTC offsets within one interval.
+  const format = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const boundary = instant => {
+    const parts = Object.fromEntries(format.formatToParts(new Date(instant)).map(({ type, value }) => [type, value]));
+    return `${parts.year}-${parts.month}-${parts.day} ${localClock(`${parts.hour}:${parts.minute}`, clockFormat())}`;
+  };
+  return `${boundary(bucket.starts_at)}\nto ${boundary(bucket.ends_at)} (exclusive)\n${timezone}`;
+}
+
+function prepareSensorChartConfig(ctx, { token, buckets, sensorComparison, baseline, baselineAvailable, overlayPrefs, tempUnit, window }) {
   const targets = baselineAvailable ? environmentTargets.normalizeEnvironmentTargets(baseline) : environmentTargets.normalizeEnvironmentTargets({});
   const scheduleEvents = overlayPrefs.schedules ? buildScheduleOverlayEventsFromPayload(ctx.state.currentEnvironmentEvents, {
     activeTrendRange: ctx.state.activeTrendRange,
@@ -355,7 +366,16 @@ function prepareSensorChartConfig(ctx, { token, buckets, baseline, baselineAvail
   const timezone = window?.timezone || '';
   const colors = chartPalette(ctx);
   const tooltipOptions = trendTooltipOptions(colors, fontOptions, {
-    titleCallback: items => trendTooltipTitle(buckets[items[0]?.dataIndex], timezone)
+    titleCallback: items => {
+      const index = items[0]?.dataIndex;
+      const bucket = buckets[index];
+      if (!['90d', '1y'].includes(window?.range) || !timezone || !bucket?.starts_at || !bucket.ends_at) {
+        return trendTooltipTitle(bucket, timezone);
+      }
+      const title = intervalTitle(bucket, timezone);
+      const prior = items.some(item => item.dataset?.comparison) && trendComparison.comparisonBucketForCurrentBucket(sensorComparison, bucket);
+      return prior?.starts_at && prior.ends_at ? `${title}\nComparison: ${intervalTitle(prior, timezone)}` : title;
+    }
   });
   return { targets, scheduleEvents, tempTargetBand, humidityTargetBand, tooltipOptions, colors };
 }

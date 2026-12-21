@@ -58,9 +58,9 @@ test.each(['=', '+', '-', '@', '\t', '\r', '\n', '  =', '\u0001@'])('escapes eve
   const fields = { id: text, mode: text, timezone: text, anchor_at: text, start_at: text, end_at: text };
   const bucket = { label: text, starts_at: text, ends_at: text, local_date: text, local_time: text, utc_offset: text, probes: {} };
   const data = { ...payload, aggregation: text, range: text, window: { ...window, ...fields }, buckets: [bucket],
-    probe_series: [{ series_id: text, name: text, purpose: text, recorded_label: text }], metadata: { source_policy: text } };
+    probe_series: [{ series_id: text, name: text, purpose: text, recorded_label: text }], metadata: { source_policy: text, ambient_source: text } };
   const { body } = formatSensorTrendsExport({ format: 'csv', terrariumId: text, temperatureUnit: text, payload: data });
-  expect(body.split(`"'${prefix}Ω,""label""\r\nline"`).length - 1).toBe(38);
+  expect(body.split(`"'${prefix}Ω,""label""\r\nline"`).length - 1).toBe(40);
   expect(JSON.parse(render('json', data).body).telemetry.probe_series[0].name).toBe(text);
 });
 
