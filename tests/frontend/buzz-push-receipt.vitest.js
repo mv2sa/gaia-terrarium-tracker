@@ -90,13 +90,21 @@ async function uncertainEnrollment() {
   return f;
 }
 
-it.each(['success', 'lost receipt'])('protects same-endpoint adoption by another tab after %s', async outcome => {
+it.each([
+  ['success'], ['lost receipt'], ['unknown server outcome', 503, 'BUZZ_UNAVAILABLE'],
+  ['unrecognized conflict', 409, 'BUZZ_CONFLICT'], ['ambiguous account switch', 403],
+  ['mismatched response', 503, 'BUZZ_PUSH_LIMIT'], ['browser limit', 409, 'BUZZ_PUSH_LIMIT', true],
+  ['permission refused', 403, 'BUZZ_FORBIDDEN', true], ['invalid request', 400, 'BUZZ_INVALID', true],
+  ['monitoring disabled', 404, 'BUZZ_DISABLED', true]
+])('settles same-endpoint adoption by another tab after %s', async (outcome, status, code, refused = false) => {
   const f = await uncertainEnrollment();
+  const prior = localStorage.getItem('gaia.buzz.enrollment');
   const empty = { publicKey: key, subscriptionCount: 0, endpointHashes: [] };
   const saved = { publicKey: key, subscriptionCount: 1, endpointHashes: [digest(f.fresh.endpoint)] };
   const post = vi.fn(async path => {
     if (!path) return empty;
     if (outcome === 'lost receipt') throw new Error('reply lost after transfer');
+    if (status) throw Object.assign(new Error('enrollment failed'), { status, code });
     return saved;
   });
   const other = createPushController({ win: f.win, requestPush: post, account: () => 'next', authorized: () => true, repaint: vi.fn() });
@@ -108,10 +116,34 @@ it.each(['success', 'lost receipt'])('protects same-endpoint adoption by another
   f.controller.reset();
   await new Promise(setImmediate);
   await f.controller.sync();
-  expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
+  expect(f.fresh.unsubscribe).toHaveBeenCalledTimes(Number(refused));
+  expect(localStorage.getItem('gaia.buzz.enrollment') === prior).toBe(refused);
   expect(f.manager.subscribe).toHaveBeenCalledOnce();
   expect(localStorage.length).toBe(1);
   expect(localStorage.getItem(localStorage.key(0))).toMatch(/^[a-f0-9-]{36}$/);
+  f.once(1);
+});
+
+it.each(['same endpoint', 'different endpoint'])('keeps the verified replacement and its delivery timestamp after key rotation: %s', async mode => {
+  const f = await uncertainEnrollment();
+  const replacement = { ...f.fresh, endpoint: mode === 'same endpoint' ? f.fresh.endpoint : 'https://push.invalid/replacement',
+    options: { applicationServerKey: base64UrlToUint8Array('BAUG').buffer }, unsubscribe: vi.fn(async () => true) };
+  replacement.toJSON = () => ({ ...f.fresh.toJSON(), endpoint: replacement.endpoint });
+  f.manager.getSubscription = async () => replacement;
+  const hash = digest(replacement.endpoint);
+  const saved = { publicKey: 'BAUG', subscriptionCount: 1, endpointHashes: [hash], endpointCreatedAt: { [hash]: 42 } };
+  const post = vi.fn(async path => path ? saved : { publicKey: 'BAUG', subscriptionCount: 0, endpointHashes: [] });
+  const other = createPushController({ win: f.win, requestPush: post, account: () => f.state.id, authorized: () => true, repaint: vi.fn() });
+  await other.sync();
+  await other.toggle();
+  expect(other.status().on).toBe(true);
+  expect(post.mock.calls.filter(([path]) => path === '/subscribe')).toHaveLength(1);
+  f.requestPush.mockResolvedValue(saved);
+  expect(await f.controller.sync()).toBe(42);
+  expect(f.controller.status()).toMatchObject({ on: true, disabled: false });
+  expect(await f.controller.workerOwnsDelivery(43)).toBe(true);
+  expect(replacement.unsubscribe).not.toHaveBeenCalled();
+  expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
   f.once(1);
 });
 

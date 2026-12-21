@@ -270,9 +270,12 @@ Before sending an enrollment request, including reuse, Gaia writes one random id
 `gaia.buzz.enrollment` in browser storage under the subscription lock. It contains no account,
 address or key. A different tab can take over the same endpoint. Its enrollment replaces the
 identifier before sending because a lost reply can still mean the transfer succeeded. If the
-browser prevents this check, Gaia stops enrollment. Status and account-wide removal still work.
+server explicitly refuses reuse before writing, Gaia restores the previous identifier while
+holding the lock. If the browser prevents the ownership check, Gaia stops enrollment. Status
+and account-wide removal still work.
 After denial, the original tab removes a new subscription only while the browser endpoint and
-identifier both match. A failed removal stays pending in that tab for the next check. Closing
+identifier both match. A verified replacement keeps its active status and delivery timestamp.
+A failed removal stays pending in that tab for the next check. Closing
 the tab ends this in-memory retry. No enrollment request is replayed.
 
 ## Qualification and later signals

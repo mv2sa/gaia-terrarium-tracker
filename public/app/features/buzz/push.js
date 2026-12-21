@@ -9,11 +9,27 @@ const OWNERSHIP_WAIT_MS = 3000;
 // The one shared value contains no account, endpoint or subscription data.
 function claimEnrollment(win) {
   try {
+    const previous = win.localStorage.getItem(ENROLLMENT_KEY);
     const token = win.crypto.randomUUID();
     win.localStorage.setItem(ENROLLMENT_KEY, token);
-    if (token && win.localStorage.getItem(ENROLLMENT_KEY) === token) return token;
+    if (token && win.localStorage.getItem(ENROLLMENT_KEY) === token) return { token, previous };
   } catch { /* No shared ownership proof. */ }
   throw Object.assign(new Error('Browser storage unavailable'), { code: 'BUZZ_STORAGE' });
+}
+
+// Only these route responses prove that enrollment did not change the binding.
+// A lost response, a storage failure on the server or a local account mismatch
+// can follow a committed transfer. Leave the new marker in place in those cases.
+const REFUSED_ENROLLMENT = { BUZZ_INVALID: 400, BUZZ_FORBIDDEN: 403, BUZZ_DISABLED: 404,
+  BUZZ_PUSH_LIMIT: 409, BUZZ_PUSH_EXPIRED: 409 };
+
+function restoreRefusedClaim(win, claim, error) {
+  if (!Object.hasOwn(REFUSED_ENROLLMENT, error?.code) || REFUSED_ENROLLMENT[error.code] !== error.status) return;
+  try {
+    if (win.localStorage.getItem(ENROLLMENT_KEY) !== claim.token) return;
+    if (claim.previous === null) win.localStorage.removeItem(ENROLLMENT_KEY);
+    else win.localStorage.setItem(ENROLLMENT_KEY, claim.previous);
+  } catch { /* Never unsubscribe a shared endpoint on uncertain ownership. */ }
 }
 
 function pushUnavailableReason(win) {
@@ -165,16 +181,21 @@ export function createPushController({ win, account, authorized, requestPush, re
   // settles the obligation. Unknown ownership and failed removals stay pending.
   async function retireLocked(sub) {
     const attempt = retirement;
-    if (!attempt) return true;
+    if (!attempt) return { removed: false };
     if (!win.navigator.locks?.request) return false;
     const current = sub === undefined ? await existingBrowserSubscription(win) : sub;
     if (current !== null && !current?.endpoint) return false;
+    let removed = false;
     if (current?.endpoint === attempt.sub.endpoint) {
       const token = win.localStorage.getItem(ENROLLMENT_KEY);
-      if (!token || (token === attempt.token && !await current.unsubscribe())) return false;
+      if (!token) return false;
+      if (token === attempt.token) {
+        if (!await current.unsubscribe()) return false;
+        removed = true;
+      }
     }
     if (retirement === attempt) retirement = null;
-    return !retirement;
+    return !retirement && { removed };
   }
 
   async function retryRetirement() {
@@ -245,8 +266,9 @@ export function createPushController({ win, account, authorized, requestPush, re
           enrollment = null;
           if (attempt.id !== id || attempt.key !== data.publicKey) {
             retirement = attempt;
-            if (!await retireLocked(sub) || !current()) return;
-            hash = null;
+            const outcome = await retireLocked(sub);
+            if (!outcome || !current()) return;
+            if (outcome.removed) hash = null;
           }
         }
         serverStatus = data;
@@ -411,7 +433,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       if (!reusable) await sub?.unsubscribe?.().catch(() => {});
       throw new Error('Invalid browser push subscription');
     }
-    let saved, decision;
+    let saved, decision, claim;
     try {
       if (!await readmit() || !stillValid()) {
         if (!reusable) await sub.unsubscribe().catch(() => {});
@@ -420,13 +442,15 @@ export function createPushController({ win, account, authorized, requestPush, re
       decision = admission?.();
       attempt.sub = sub;
       attempt.reusable = reusable;
-      attempt.token = claimEnrollment(win);
+      claim = claimEnrollment(win);
+      attempt.token = claim.token;
       saved = await requestPush('/subscribe', {
         method: 'POST',
         body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
           ...(reusable ? { reuse: true } : {}) }
       });
     } catch (saveError) {
+      if (reusable && claim) restoreRefusedClaim(win, claim, saveError);
       if (!reusable && attempt.sub && attempt.revoked === false) attempt.unresolved = true;
       if (!reusable && attempt.revoked !== false) {
         if (attempt.sub) await rollbackNew(attempt);

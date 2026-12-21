@@ -65,6 +65,7 @@ async function install(page, started = false, role = 'owner', userId = accountId
       if (url.pathname === '/api/buzz/push/subscribe' && req.method() === 'POST') {
         const body = req.postDataJSON();
         writes.push({ path: url.pathname, body });
+        if (push.limit) return route.fulfill({ status: 409, json: { code: 'BUZZ_PUSH_LIMIT' } });
         if (!pushSubs.includes(body.endpoint)) pushSubs.push(body.endpoint);
         await push.beforeReceipt?.();
       } else if (url.pathname === '/api/buzz/push/unsubscribe' && req.method() === 'POST') {
@@ -739,7 +740,7 @@ async function mockPushManager(page, existing = false) {
   }, existing);
 }
 
-test('MS-55 a later denial cannot retire the identical endpoint adopted in a second tab', async ({ page, context }) => {
+async function exerciseTransfer(page, context, refused) {
   await context.grantPermissions(['notifications']);
   await mockPushManager(page);
   const first = await install(page, true);
@@ -766,9 +767,13 @@ test('MS-55 a later denial cannot retire the identical endpoint adopted in a sec
   try {
     await mockPushManager(successor, true);
     const next = await install(successor, true, 'owner', 'successor');
+    next.push.limit = refused;
     await successor.goto(new URL(start, page.url()).href);
     await successor.locator(toggle).click();
-    await expect(successor.locator(toggle)).toBeChecked();
+    await expect(successor.locator(toggle)).toBeEnabled();
+    await expect(successor.locator(toggle)).toBeChecked({ checked: !refused });
+    await expect(successor.locator('#buzz-settings-push-help')).toHaveText(refused
+      ? 'Push subscription limit reached. Turn off push on another browser, or remove all your browsers here.' : '');
     expect(next.writes).toEqual([{ path: '/api/buzz/push/subscribe', body: expect.objectContaining({
       reuse: true, endpoint: first.writes[0].body.endpoint }) }]);
     await page.route(url => url.pathname === '/api/experimental-features', route =>
@@ -776,11 +781,17 @@ test('MS-55 a later denial cannot retire the identical endpoint adopted in a sec
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(page.locator('#experimental-monitoring-incidents-status')).toHaveAttribute('data-state', 'off');
     const retired = await page.evaluate(() => navigator.locks.request('gaia.buzz.subscription', () => window.syntheticRetirements));
-    expect(retired).toBe(0);
+    expect(retired).toBe(Number(refused));
+    expect(await successor.evaluate(() => window.syntheticRetirements)).toBe(0);
     expect(first.writes).toHaveLength(1);
     expect([...first.errors, ...next.errors]).toEqual([]);
   } finally { await successor.close(); }
-});
+}
+
+for (const refused of [false, true]) {
+  test(`MS-55 a later denial respects a second tab's ${refused ? 'refused' : 'successful'} transfer of the identical endpoint`,
+    async ({ page, context }) => exerciseTransfer(page, context, refused));
+}
 
 test('Settings and Reports expose closed-tab Web Push opt-in, unsubscribe, and responsive 320px/200% layout', async ({ page, context }, info) => {
   await context.grantPermissions(['notifications']);

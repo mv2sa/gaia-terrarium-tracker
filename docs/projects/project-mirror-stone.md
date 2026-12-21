@@ -912,6 +912,11 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   in, denial in the first tab left the successor's subscription intact. The tests also cover
   unavailable browser storage, a lost transfer reply, a failed removal followed by retry and a
   status read held across a fresh account check. No real push service received a request.
+- At the [fourth review checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7907840214),
+  the Owner kept the work together and returned #104 to Draft. The two-tab test reproduced a
+  refused transfer that prevented cleanup. Tests also reproduced a verified replacement losing
+  its delivery timestamp. The correction distinguishes a confirmed refusal from a lost reply and
+  updates delivery status only when cleanup actually removes the current subscription.
 
 ## Original audit
 
