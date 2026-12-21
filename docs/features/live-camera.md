@@ -147,7 +147,9 @@ the Keeper-managed `PATCH /api/terrariums/:id` whitelists its fields and ignores
   stops the feeds. Returning waits for the account check and reads monitor mode again before any
   automatic start. A confirmed camera correction allows a fresh attempt on return to Overview.
 - A pending or failed account check blocks new camera and monitor changes. Verification never
-  resubmits a draft or resumes certificate approval. A recovery read that retires a revision also
+  resubmits a draft or resumes certificate approval. If the old certificate pin was already
+  cleared, live view stays off. After verification, choose **Test connection** to finish.
+  A recovery read that retires a revision also
   waits for verification and a separate retry. **Recheck account** on Overview checks access again.
   Manual playback still needs **Play**. A different account, sign-out or workspace
   change closes both editors and clears the previous values. Clearing an unsaved credential edit

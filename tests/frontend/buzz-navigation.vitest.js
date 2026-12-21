@@ -88,6 +88,21 @@ it('does not start routing on the ten-second splash failsafe before real startup
   expect(document.activeElement).toBe(byId('buzz-heading'));
 });
 
+it('resumes polling after an expired click even if shell startup never completes', async () => {
+  const f = await setup({ boot: true });
+  byId('app-loading-splash').dataset.state = 'failed';
+  document.body.classList.add('app-shell-ready');
+  await vi.advanceTimersByTimeAsync(59999);
+  expect(f.reads).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(15001);
+  expect(f.reads).toHaveBeenCalledTimes(2);
+  window.dispatchEvent(new Event(APP_SHELL_READY_EVENT));
+  await tick();
+  expect(f.dialog).not.toHaveBeenCalled();
+  expect(f.openReports).not.toHaveBeenCalled();
+  expect(byId('buzz-inbox').hidden).toBe(true);
+});
+
 it('polls and observes new open-tab alerts while a single discard prompt is held', async () => {
   const f = await setup();
   f.click();

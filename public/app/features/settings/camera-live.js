@@ -433,11 +433,11 @@ function cameraOperation() {
   const check = state().experimentalFeatures?.recordCheckGeneration;
   const isCurrent = () => Boolean(terrarium) && panel.terrarium === terrarium && panel.generation === generation &&
     terrarium === state().activeTerrarium && generation === loadGeneration && ownerAllowed() && !inDemoScope() && panel.sameActor();
-  const canContinue = () => {
+  const canContinue = (interrupted = 'The account check interrupted this action. Review the settings and try again.') => {
     if (!isCurrent()) return false;
     const gate = state().experimentalFeatures;
     if (!gate?.recordCheckRequired && check === gate?.recordCheckGeneration) return true;
-    setStatus('The account check interrupted this action. Review the settings and try again.');
+    setStatus(interrupted);
     return false;
   };
   return { terrarium, isCurrent, canContinue };
@@ -698,7 +698,9 @@ async function reapproveCertificate() {
   }
   setBusy(false);
   // The stale pin is cleared; Test connection now runs discovery and pins the new certificate.
-  if (canContinue()) await testConnection();
+  if (canContinue('The old certificate pin was cleared. After account verification, run Test connection to restore live view.')) {
+    await testConnection();
+  }
 }
 
 async function removeCameraConfig() {

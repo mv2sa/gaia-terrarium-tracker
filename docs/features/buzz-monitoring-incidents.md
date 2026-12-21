@@ -251,6 +251,10 @@ support separately, including Home Screen requirements on iOS. [Notifications AP
 [WebKit platform guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 
 Opening an alert waits for initial routing to finish, even if the loading screen has timed out.
+If startup never completes, the pending click expires after one minute. Incident polling can
+then resume without opening that alert. An account check cancels outstanding Web Push requests
+immediately while retaining a same-account inbox click. An interrupted opt-in rolls back only a
+newly created browser subscription. A reused subscription stays in place.
 While a Settings discard prompt is open, monitoring continues. A newer alert shares that prompt.
 Only the latest verified, unexpired request can discard the edits and open the inbox. A new
 edit, including adding a schedule row, or a pending settings write cancels that approval. If the

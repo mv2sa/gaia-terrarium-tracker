@@ -165,6 +165,31 @@ it('does not let a different cached Owner submit either active draft', async () 
   expect(requests).toEqual([]);
 });
 
+it.each(['pending', 'finished'])('explains how to finish certificate approval after a %s account check', async phase => {
+  const cleared = Promise.withResolvers(), check = Promise.withResolvers();
+  ctx.deps.fetch.mockResolvedValueOnce(reply({ ...configured, pinnedFingerprint: 'a'.repeat(64) }));
+  await loadCameraLiveConfig();
+  probe.mockResolvedValueOnce({ ok: false, status: 502, json: async () => ({ code: 'CAMERA_CERTIFICATE_CHANGED' }) });
+  $('btn-live-camera-test').click();
+  await vi.waitFor(() => expect($('live-camera-status-actions').hidden).toBe(false));
+  ctx.deps.fetch.mockReturnValueOnce(cleared.promise);
+  $('btn-live-camera-reapprove').click();
+  await vi.waitFor(() => expect(sessionStorage.getItem('camera.pending.fern')).toBe('fixture'));
+  identity.mockReturnValueOnce(check.promise);
+  window.dispatchEvent(new Event('focus'));
+  if (phase === 'finished') {
+    check.resolve(reply(account));
+    await vi.waitFor(() => { if (appState.experimentalFeatures.recordCheckRequired) throw new Error('Identity pending'); });
+  }
+  cleared.resolve(reply(configured));
+  await vi.waitFor(() => expect($('btn-live-camera-test').disabled).toBe(false));
+  check.resolve(reply(account));
+  await vi.waitFor(() => expect(appState.experimentalFeatures.recordCheckRequired).toBe(false));
+  expect($('live-camera-status').textContent).toMatch(/cleared.*Test connection/);
+  expect(probe).toHaveBeenCalledOnce();
+  expect(ctx.deps.fetch.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1);
+});
+
 it.each(['pending', 'finished'])('stops automatic camera persistence if a foreground check is %s', async phase => {
   const held = Promise.withResolvers();
   const pending = Promise.withResolvers();

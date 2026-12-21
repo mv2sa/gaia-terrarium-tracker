@@ -910,6 +910,12 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   an uncertain camera revision, and keyboard focus on
   All probes and History summary after a selection change. The changed selection starts closed.
 
+- The [Owner's cancellation decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7920844280)
+  keeps the existing subscription controller. A held enrollment request now aborts when
+  verification starts, independently of the inbox click. The previous release and the corrected
+  caller both cancel one request and roll back only a newly created endpoint. Tests also cover
+  expired clicks after failed startup and explicit camera testing after an interrupted pin change.
+
 ### W4 · Web Push work separated from Overview
 
 - The [Owner's scope decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7918944072)

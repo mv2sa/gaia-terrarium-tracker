@@ -183,6 +183,33 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 }
 
 describe('push recovery and shared browser handoff', () => {
+  it.each([false, true])('cancels a held enrollment when access is rechecked (reused: %s)', async reused => {
+    const browser = installPushBrowser({ existingSub: reused ? makeSubscription() : null });
+    const f = makeIntegratedFixture();
+    const sent = Promise.withResolvers(), release = Promise.withResolvers();
+    const fetch = f.fetchMock.getMockImplementation();
+    f.fetchMock.mockImplementation(async (url, options) => {
+      const response = await fetch(url, options);
+      if (url.endsWith('/subscribe')) {
+        sent.resolve(options.signal);
+        await release.promise;
+      }
+      return response;
+    });
+    await f.bind();
+    await vi.waitFor(() => expect(byId('buzz-push-toggle').disabled).toBe(false));
+    byId('buzz-push-toggle').click();
+    const signal = await sent.promise;
+    const sub = await browser.pushManager.getSubscription();
+    f.ctx.state.experimentalFeatures.authorityVerified = false;
+    await syncBuzz(f.ctx, { checking: true });
+    release.resolve();
+    await new Promise(setImmediate);
+    expect(signal.aborted).toBe(true);
+    expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(!reused));
+    expect(f.fetchMock.mock.calls.filter(([url]) => url.endsWith('/subscribe'))).toHaveLength(1);
+  });
+
   it.each(['disabled', 'Demo', 'different user', 'stale actor', 'expired'])(
     'MS-55 admission: discard an initial worker click after %s', async reason => {
       const { serviceWorker } = installPushBrowser();

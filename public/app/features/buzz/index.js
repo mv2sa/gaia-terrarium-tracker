@@ -26,9 +26,13 @@ function queueOpen(model, id, inbox = false) {
   return true;
 }
 
-function validOpen(model, click, snapshot) {
+function freshOpen(click) {
   const age = Date.now() - click.at;
-  if (click.identity !== model.identity || age < 0 || age >= OPEN_LIFETIME) return false;
+  return age >= 0 && age < OPEN_LIFETIME;
+}
+
+function validOpen(model, click, snapshot) {
+  if (click.identity !== model.identity || !freshOpen(click)) return false;
   return click.id === null || (notificationReceipt(model.win, model.account, click.id)
     && snapshot.episodes.some(ep => ep.id === click.id));
 }
@@ -58,7 +62,7 @@ function unavailable(model, error = {}) {
     model.pendingOpen = null;
     model.navigation = null;
     model.incidentFocus = null;
-    model.push?.reset();
+    model.resetPush();
     model.blocked = true;
     model.inbox = false;
     model.win.clearInterval(model.timer);
@@ -68,7 +72,11 @@ function unavailable(model, error = {}) {
 
 async function refresh(model) {
   if (model.frozen || !model.account || model.busy || model.reading || !current(model, model.lifetime)) return;
-  if (model.starting && model.pendingOpen) return;
+  if (model.starting && model.pendingOpen) {
+    if (freshOpen(model.pendingOpen)) return;
+    model.pendingOpen = null;
+    model.navigation = null;
+  }
   const lifetime = model.lifetime;
   const serial = ++model.serial;
   const click = model.pendingOpen;
@@ -329,7 +337,7 @@ export function syncBuzz(ctx, { checking = false } = {}) {
         // Open-tab alert consent can span a whole verification read. Keep the
         // settled promise as its token. Reset Web Push as on any access loss.
         model.admission = model.checking = new Promise(resolve => { model.finishCheck = resolve; });
-        model.push.reset();
+        model.resetPush();
         rememberIncidentFocus(model);
         cancelConfirmation(model);
         model.snapshot = null;
@@ -365,7 +373,7 @@ export function syncBuzz(ctx, { checking = false } = {}) {
   finishCheck(model);
   cancelConfirmation(model);
   model.alerts.reset();
-  model.push?.reset();
+  model.resetPush();
   model.win.clearInterval(model.timer);
   model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;
   model.identity = identity;
@@ -396,11 +404,19 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     admission: () => model.admission,
     workerOwnsDelivery: (openedAt, poll) => model.push.workerOwnsDelivery(openedAt, poll),
     fresh: () => requestBuzz(model) });
+  // A queued inbox click can survive a same-account check. Push requests must
+  // still abort immediately so the existing controller can roll back a new endpoint.
+  const pushRequests = { ctx, win, lifetime: new AbortController(), get account() { return model.account; } };
+  model.resetPush = () => {
+    pushRequests.lifetime.abort();
+    pushRequests.lifetime = new AbortController();
+    model.push.reset();
+  };
   model.push = createPushController({
     win,
     account: () => model.account,
     authorized,
-    requestPush: (path, options) => requestBuzzPush(model, path, options),
+    requestPush: (path, options) => requestBuzzPush(pushRequests, path, options),
     repaint: () => renderDelivery(model)
   });
   const events = signal ? { signal } : undefined;
@@ -497,7 +513,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     finishCheck(model);
     cancelConfirmation(model);
     model.alerts.reset();
-    model.push?.reset();
+    model.resetPush();
     model.account = null;
     model.snapshot = null;
     model.feedback = '';
