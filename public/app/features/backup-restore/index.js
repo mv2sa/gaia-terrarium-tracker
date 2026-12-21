@@ -382,6 +382,7 @@ export async function refreshDemoModeRibbon(authStatus = null) {
     if (!current()) return;
     if (auth.enabled !== true || auth.authenticated !== true) {
       setDemoLauncherAvailability(false);
+      state().inactiveDemoGeneration = null;
       state().demoTerrariumId = null;
       invalidateDemoTransitionState();
       setDemoModeRibbon(false);
@@ -393,12 +394,14 @@ export async function refreshDemoModeRibbon(authStatus = null) {
     const data = await resp.json();
     if (!current()) return;
     const active = data.provisioned === true && data.expired !== true && data.oversized !== true;
+    state().inactiveDemoGeneration = data.provisioned === true && !active ? data.generation : null;
     state().demoTerrariumId = active ? data.terrariumId : null;
     if (!active) invalidateDemoTransitionState();
     setDemoModeRibbon(active, true, data.generation);
   } catch (_) {
     if (!current()) return;
     setDemoLauncherAvailability(false);
+    state().inactiveDemoGeneration = null;
     state().demoTerrariumId = null;
     invalidateDemoTransitionState();
     setDemoModeRibbon(false, false);
@@ -458,7 +461,7 @@ async function changeWorkspace(reason, change) {
   } catch (error) {
     if (source === state() && (error.holdWorkspace || (!current() && !source.terrariumsRegistry?.length))) {
       held.length = 0;
-      holdWorkspaceForReload(doc(), source);
+      holdWorkspaceForReload(doc(), source, current, fetch);
     }
     throw error;
   } finally {
@@ -469,6 +472,7 @@ async function changeWorkspace(reason, change) {
 
 async function enterDemoSandbox(current = () => true) {
   const data = await changeDemoSession(state(), 'provision', current, fetch);
+  state().inactiveDemoGeneration = null;
   state().demoTerrariumId = data.terrariumId;
   setDemoModeRibbon(true, true, data.generation);
   invalidateDemoTransitionState();

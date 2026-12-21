@@ -32,7 +32,7 @@ async function openResidentArchive(page, id) {
   await page.locator('#lifecycle-archive-reason').selectOption('other');
 }
 
-test('canceling an active Settings reload keeps resident edits even when the baseline cannot be read', async ({ smokeServer }, info) => {
+test('retapping active Settings and cancelling an exit keep resident edits without reloading', async ({ smokeServer }, info) => {
   const { original, baseline } = seedMatchingResidents(smokeServer.notesDir);
   const { page, cleanup } = await createSmokePage(test, info, { reducedMotion: 'reduce' });
   try {
@@ -43,6 +43,10 @@ test('canceling an active Settings reload keeps resident edits even when the bas
     let reads = 0;
     await page.route('**/api/baseline?**', route => { reads++; return route.abort(); });
     await page.locator('.tab-btn[data-tab="tab-settings"]').click();
+    await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    await expect(name).toHaveValue('Kept name');
+    expect(reads).toBe(0);
+    await page.locator('.tab-btn[data-tab="tab-timeline"]').click();
     await expect(page.locator('#system-dialog-modal')).toContainText('Discard unsaved Settings changes?');
     await page.locator('#system-dialog-cancel').click();
     await expect(name).toHaveValue('Kept name');

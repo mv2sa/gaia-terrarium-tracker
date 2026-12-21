@@ -979,6 +979,14 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   A replacement timer with the same visible values still counts as an edit. Switching display
   units alone leaves temperature targets out of an inventory save. The first native check also
   identified two stale inventory counts: the new browser suite is the 58th active smoke spec.
+- The [rollout decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/105#issuecomment-7926948514)
+  requires a save-first window before any future upgrade. Keepers need time to save drafts and
+  resolve pending work in every tab. No rollout is authorized by this milestone.
+- The second review tested timeouts before a late commit, expired Demo workspaces before cleanup,
+  and Dashboard updates that must preserve other fields under the registry lock. The second native
+  run also exposed a hidden care-profile recovery action, an archived Notes button partly outside
+  the viewport at 320px and doubled text, and two old section-switch prompt expectations. All five
+  failing browser cases were reproduced and passed after correction, with no change to thresholds.
 
 ## Original audit
 

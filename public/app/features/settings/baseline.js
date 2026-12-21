@@ -7,6 +7,7 @@ import { baselinePatch, loadedRevision, hasCollapsedLighting, rememberScheduleRo
 import { classifyResidentContext, residentContextErrorCopy } from '../../domain/resident-context.js';
 import { bindSettingsRoster } from '../residents/roster-scope.js';
 import { captureRecordActor, recordAccessChanged, recordWriteReady } from '../evidence/record-actor.js';
+import { blockingReasons } from '../../core/unload-guard.js';
 import { invalidateLifecycleDialog } from '../residents/lifecycle-dialogs.js';
 import {
   applyFieldValidity
@@ -169,6 +170,7 @@ export async function loadBaseline({ requireRevision = false } = {}) {
   const sameActor = captureRecordActor(activeCtx);
   const ctx = captureSettingsContext(['terrarium']);
   const terrariumId = ctx.terrarium;
+  if (appState.baselineFormTerrarium === terrariumId && blockingReasons().includes('resident-lifecycle')) return;
   if (hasPendingSettingsWrite(terrariumId)) return;
   if (appState.baselineFormTerrarium === terrariumId && isSettingsFormDirty('enclosureBaseline')) {
     const previousRead = baselineRead;

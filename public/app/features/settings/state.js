@@ -189,7 +189,7 @@ function editedSections() {
     const patch = loaded.changes();
     // Preserve attribution for incomplete rows that validation will stop before
     // submission. Complete rows use the same identity-aware projection as Save.
-    const incomplete = form.querySelector('.schedule-table :invalid');
+    const incomplete = [...form.querySelectorAll('.schedule-table input[required]')].some(field => !field.value.trim());
     return SETTINGS_SUBPAGES.filter(page => saveSections[page.id]?.some(key => Object.hasOwn(patch, key)) ||
       (page.id === 'environmental-setup' && incomplete)).map(page => page.label);
   }
@@ -443,11 +443,17 @@ function syncBaselineVisibility() {
   const rosterOnly = !ready && appState.activeSettingsSubPage === 'residents-care' &&
     Boolean(status.dataset.baseline && form.querySelector('#resident-roster .error-state'));
   const profiles = document.getElementById('settings-care-profiles-section');
+  const cards = document.getElementById('care-profiles');
+  const profileRecovery = !ready && !rosterOnly && !error && appState.activeSettingsSubPage === 'residents-care' &&
+    cards?.dataset.reloadRequired === 'true' && cards.dataset.terrarium === id && appState.currentBaseline &&
+    loadedBaselineForms.get(form)?.terrarium === id && baselineDisplayReady();
+  const roster = document.getElementById('settings-residents-section');
+  if (roster) roster.hidden = Boolean(profileRecovery);
   const actions = document.getElementById('baseline-save-actions');
   if (profiles) profiles.hidden = rosterOnly;
   if (actions) actions.hidden = !visible || !ready;
-  form.hidden = !visible || (!ready && !rosterOnly);
-  status.hidden = !visible || !!ready || !!markdown || rosterOnly;
+  form.hidden = !visible || (!ready && !rosterOnly && !profileRecovery);
+  status.hidden = !visible || !!ready || !!markdown || rosterOnly || Boolean(profileRecovery);
   if (!status.hidden) {
     const message = error || `Loading settings for ${call('getTerrariumName')}…`;
     const text = status.querySelector('p');

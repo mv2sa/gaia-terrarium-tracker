@@ -153,16 +153,26 @@ changes. Starting another check never repeats the requested change.
 Owners wait for a verified temperature unit before editing any part of the shared form. Retry
 restores those sections together. A switch of display units alone never changes a saved target.
 
+Before a rollout that introduces these version checks, coordinate a save-first window. Notify
+keepers, give them time to save drafts and resolve pending operations in every open tab, and
+ask them to reload after the upgrade. Older tabs cannot supply the reviewed versions.
+
 Demo changes wait for active backup and recovery work. Reset and Exit send the reviewed
 `X-Gaia-Demo-Generation`. The server compares it under the workspace lock. A request without a
-generation cannot replace or remove an existing workspace. If a reply is lost or incomplete,
-the old editors remain blocked and Reload workspace restarts account, Demo and registry checks.
-A refusal can return to the existing drafts only after those reads confirm the original scope.
+generation cannot replace or remove an existing workspace. A fresh status read supplies the
+generation for replacing an expired or oversized Demo before cleanup. Missing replies, timeouts
+and incomplete acknowledgements keep old editors blocked. Reload workspace restarts account,
+Demo and registry checks. Only a confirmed refusal and matching fresh reads can reopen the old
+editors. A keeper can review day-note text for manual copying after a fresh check confirms the
+original workspace. The text is read-only and clears on loss of focus. Check any unconfirmed
+note before entering it again.
 
 Discard only the named edits. Moving between Settings sections, including the protected export
 link to Residents & Care, keeps the shared editor. Adding or deleting a timer or a care profile
-updates the list beside Save. If a previous Dashboard save finishes after returning to the
-enclosure, refresh unchanged fields and keep the newer edits. Switching enclosures also asks
+updates the list beside Save, even when a panel is hidden. If a previous Dashboard save finishes
+after returning to the enclosure, refresh unchanged fields and keep newer edits. Dashboard PATCH
+requests include only edited fields. The registry preserves omitted values at commit, so a late
+rename survives a subsequent theme change. Switching enclosures also asks
 before dropping a timelapse draft, including a dated output choice or a custom date range.
 
 Keep unfinished day notes and exact retry details with their account, workspace, enclosure and

@@ -59,7 +59,19 @@ describe('EX03 registry publication and demo projection edge cases', () => {
   test('update of unknown scope or missing name never publishes', () => {
     expect(service.updateTerrarium('unknown', { name: 'New' }).status).toBe(404);
     expect(service.updateTerrarium('first', { name: 4 }).status).toBe(400);
+    expect(service.updateTerrarium('first', {}).status).toBe(400);
     expect(registry.terrariums[0].name).toBe('first');
+  });
+  test('a theme change preserves a delayed rename even if it commits after the initial registry read', () => {
+    deps.terrariumThemes.add('wetlands');
+    const apply = deps.mutateRegistryDurablySync;
+    deps.mutateRegistryDurablySync = mutator => {
+      registry = { ...registry, terrariums: [{ ...animal('first'), name: 'Confirmed rename', has_camera: true }, animal('second')] };
+      return apply(mutator);
+    };
+    const result = createTerrariumsService(deps).updateTerrarium('first', { theme: 'wetlands' });
+    expect(result.body.terrariums[0]).toMatchObject({ name: 'Confirmed rename', theme: 'wetlands', has_camera: true });
+    expect(registry.terrariums[0].name).toBe('Confirmed rename');
   });
   test('malformed registry collection projected by injected adapter cannot bypass commit membership check', () => {
     deps.getRegistryTerrariums = value => Array.isArray(value.terrariums) ? value.terrariums : [animal('first')];

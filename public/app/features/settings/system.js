@@ -140,17 +140,27 @@ export function populateBrandingForm(t = call('getActiveTerrarium'), { force = f
 
 const brandingWrites = new Map();
 
-// A return visit can have its own edits by the time the old PATCH settles.
-// Rebase those edits on the confirmed registry before another full-form save.
-function reconcileBrandingReturn(editor, saved) {
+const brandingKeys = {
+  'terrarium-display-name': 'name', 'terrarium-icon': 'icon', 'terrarium-theme': 'theme',
+  'terrarium-camera-prefix': 'cameraPrefix', 'edit-terrarium-camera': 'hasCamera', 'edit-terrarium-sensors': 'hasSensors'
+};
+
+function brandingEdits(editor) {
   const clean = getCleanSettingsSnapshot('dashboardConfig');
-  if (!clean || !editor.isConnected) return;
-  const changes = snapshotFormFields(editor).flatMap(field => {
+  if (!clean || !editor.isConnected) return [];
+  return snapshotFormFields(editor).flatMap(field => {
     const before = clean.find(item => item.key === field.key);
     const input = editor.elements.namedItem(field.key);
     const property = 'checked' in field ? 'checked' : 'value';
-    return input && before && before[property] !== field[property] ? [{ input, property, value: input[property] }] : [];
+    return input && before && Object.hasOwn(brandingKeys, field.key) && before[property] !== field[property]
+      ? [{ input, property, value: input[property], key: brandingKeys[field.key], submitted: field[property] }] : [];
   });
+}
+
+// A registry read can precede a late commit. Rebase edits for display, then
+// send only those fields on the next save so other changes stay intact.
+function reconcileBrandingReturn(editor, saved) {
+  const changes = brandingEdits(editor);
   populateBrandingForm(saved, { force: true });
   for (const { input, property, value } of changes) input[property] = value;
   updateSettingsDirtyIndicator();
@@ -186,23 +196,21 @@ export async function saveTerrariumBranding(e) {
   const { sameActor, ready, publish } = captureRegistryWrite(appState, () => call('replaceRemovedSelection'));
   const current = () => sameActor() && terrarium === appState.activeTerrarium && epoch === appState.evidenceEpoch && editor.isConnected;
   const btnSave = e.target.querySelector('button[type="submit"]');
-  const name = document.getElementById('terrarium-display-name')?.value.trim() || '';
-  const icon = document.getElementById('terrarium-icon')?.value.trim() || '';
-  const theme = document.getElementById('terrarium-theme')?.value || 'tropical';
-  const cameraPrefix = document.getElementById('terrarium-camera-prefix')?.value.trim() || '';
-
   const validation = validateBrandingForm({ focus: true });
   if (!validation.ok) {
     showToast(validation.message, 'error');
     return;
   }
 
-  const hasCamera = !!document.getElementById('edit-terrarium-camera')?.checked;
-  const hasSensors = !!document.getElementById('edit-terrarium-sensors')?.checked;
+  const patch = Object.fromEntries(brandingEdits(editor).map(({ key, submitted }) => [key, submitted]));
+  if (!Object.keys(patch).length) {
+    showToast('No dashboard changes to save.', 'info');
+    return;
+  }
   const sensorAssignmentDirty = isSettingsFormDirty('sensorAssignment');
   let refreshSensorAssignmentAfterSave = !sensorAssignmentDirty;
   let sensorDisableDiscardConfirmed = false;
-  if (sensorAssignmentDirty && !hasSensors) {
+  if (sensorAssignmentDirty && patch.hasSensors === false) {
     const discardSensorAssignment = await call('showConfirmDialog', {
       title: 'Disable sensors with unsaved assignments?',
       message: 'You have unsaved Sensor Assignment changes. Disable sensors and discard those unsaved probe edits?',
@@ -234,7 +242,7 @@ export async function saveTerrariumBranding(e) {
     const resp = await fetch(`/api/terrariums/${encodeURIComponent(terrarium)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, icon, theme, cameraPrefix, hasCamera, hasSensors })
+      body: JSON.stringify(patch)
     });
 
     if (!resp.ok) {

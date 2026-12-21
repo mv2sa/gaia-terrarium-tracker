@@ -69,7 +69,7 @@ test('Demo failures keep private drafts; trusted selection wins on Back and exit
   await page.route('**/api/demo/status', route => route.fulfill({ json: { provisioned: active, terrariumId: active ? demo : null, generation: active ? 'synthetic-one' : null } }));
   await go(page, environment);
   await page.route('**/api/demo/provision', route => {
-    if (++provision === 1) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+    if (++provision === 1) return route.fulfill({ status: 401, json: { code: 'DEMO_AUTH_REQUIRED', error: 'Unavailable' } });
     active = true;
     return route.fulfill({ json: { terrariumId: demo, generation: 'synthetic-one' } });
   });
@@ -220,6 +220,16 @@ test('the shared save names only changed sections and leaves an independent dash
   expect(saved(first).soil.leaf_litter).toBe('Oak');
   await expect(page.locator('#terrarium-display-name')).toHaveValue('Local only');
   await expect(actions).not.toContainText('Inventory');
+});
+
+test('normalizing a bad history date still completes the current tab move', async ({ page }) => {
+  await go(page, environment);
+  await page.evaluate(() => {
+    history.pushState({}, '', '/?tab=tab-timeline&date=bad&terrarium=smoke-enclosure');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page.locator('#tab-timeline')).toHaveClass(/active/);
+  await expect(page).toHaveURL(/date=2026-05-01/);
 });
 
 test('history consent belongs to the destination that opened the prompt', async ({ page }) => {
@@ -622,6 +632,10 @@ test('a previous unload warning excludes typed values after returning from a con
 });
 
 test('a sensor-disable confirmation cannot authorize a PATCH after the original editor is replaced', async ({ page }) => {
+  const registryFile = path.join(getSmokeNotesDir(), 'terrariums.json');
+  const registry = JSON.parse(fs.readFileSync(registryFile, 'utf8'));
+  registry.terrariums.find(row => row.id === first).has_sensors = true;
+  fs.writeFileSync(registryFile, JSON.stringify(registry));
   const map = [{ node_id: 'synthetic', node_version: 'a'.repeat(64), unresolved_operation: null,
     probes: [{ channel: 0, terrarium: first, label: 'Upper' }, { channel: 1, terrarium: 'ambient', label: 'heater' }] }];
   await page.route('**/api/sensors/map*', route => route.fulfill({ json: map, headers: { 'X-Sensor-Logical-Series': 'unavailable' } }));
@@ -631,6 +645,7 @@ test('a sensor-disable confirmation cannot authorize a PATCH after the original 
   await page.locator('#sensor-assignment-section .settings-section-toggle').click();
   await page.locator('[data-assignment-field="channel"]').first().selectOption('3');
   await expect(page.locator('#settings-dirty-status')).toContainText('Sensor Assignment');
+  await page.locator('#edit-terrarium-sensors').uncheck();
   await page.locator('#terrarium-branding-form button[type=submit]').click();
   await expect(page.locator('#system-dialog-modal')).toContainText('Disable sensors');
   // Model a forced registry transition while the asynchronous decision is open.
@@ -786,6 +801,40 @@ test('a discarded temperature draft reloads after returning through a cached enc
   await expect(page.locator('#baseline-load-status')).toBeHidden();
 });
 
+test('a recovery read before a late rename cannot turn a theme edit into a rename', async ({ page, request }) => {
+  await go(page, dashboard);
+  const path = `/api/terrariums/${first}`;
+  const name = page.locator('#terrarium-display-name');
+  const save = page.locator('#terrarium-branding-form button[type=submit]');
+  const waiting = Promise.withResolvers(), timeout = Promise.withResolvers(), writes = [];
+  await page.route(`**${path}`, async route => {
+    writes.push(route.request().postDataJSON());
+    if (writes.length > 1) return route.continue();
+    waiting.resolve();
+    await timeout.promise;
+    return route.fulfill({ status: 504, json: {} });
+  });
+  await name.fill('Late name');
+  await save.click();
+  await waiting.promise;
+  await change(page, 'second');
+  await expect(name).toHaveValue('Second');
+  await change(page, first);
+  await expect(name).toHaveValue('Smoke Enclosure');
+  await page.locator('#terrarium-theme').selectOption('wetlands');
+  const read = page.waitForResponse('**/api/terrariums');
+  timeout.resolve();
+  expect((await read).ok()).toBe(true);
+  await expect(page.locator('#toast-container')).toContainText('Dashboard save interrupted');
+  expect(writes).toEqual([{ name: 'Late name' }]);
+  expect((await request.patch(path, { data: writes[0] })).ok()).toBe(true);
+  const done = page.waitForResponse(`**${path}`);
+  await save.click();
+  const result = await (await done).json();
+  expect(writes[1]).toEqual({ theme: 'wetlands' });
+  expect(result.terrariums.find(t => t.id === first)).toMatchObject({ name: 'Late name', theme: 'wetlands' });
+});
+
 for (const reply of ['delayed', 'lost']) test(`a ${reply} rename and a newer theme edit both survive the next save`, async ({ page }) => {
   await go(page, dashboard);
   const name = page.locator('#terrarium-display-name');
@@ -825,7 +874,7 @@ for (const reply of ['delayed', 'lost']) test(`a ${reply} rename and a newer the
   await save.click();
   const result = await (await done).json();
   expect(writes).toHaveLength(2);
-  expect(writes[1]).toMatchObject({ name: 'Submitted', theme: 'wetlands' });
+  expect(writes[1]).toEqual({ theme: 'wetlands' });
   expect(result.terrariums.find(t => t.id === first)).toMatchObject({ name: 'Submitted', theme: 'wetlands' });
 });
 
@@ -861,6 +910,12 @@ test('Back keeps the exact resident creation request during submission and a los
   } finally { held.resolve(); }
   await expect(page.locator('#resident-lifecycle-modal-error')).toContainText('Retry');
   await expect(submit).toBeFocused();
+  await page.evaluate(() => {
+    history.pushState({}, '', '/?tab=tab-timeline&terrarium=second');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/tab=tab-settings/);
+  await expect(submit).toHaveText('Retry same change');
   await page.keyboard.press('Tab');
   await expect(page.locator('#resident-lifecycle-modal-close')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
@@ -1023,6 +1078,9 @@ test('adding and removing rows updates the summary immediately for all schedules
     if (!await add.isVisible()) await page.locator('.settings-section').filter({ has: add }).locator('.settings-section-toggle').click();
     await add.click();
     await expect(summary).toHaveText('Changes: Environmental Setup, Bioactive Inventory');
+    await chip(page, 'bioactive-inventory').click();
+    await expect(summary).toHaveText('Changes: Environmental Setup, Bioactive Inventory');
+    await chip(page, 'environmental-setup').click();
     await page.locator(`#table-${table} tbody .danger`).last().click();
     await expect(summary).toHaveText('Changes: Bioactive Inventory');
   }

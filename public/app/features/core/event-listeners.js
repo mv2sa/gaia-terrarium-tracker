@@ -104,8 +104,6 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
   window.addEventListener('popstate', async (e) => {
     const appState = ctx?.state;
     const move = ++historyMove;
-    const destination = window.location.href;
-    const currentMove = () => move === historyMove && destination === window.location.href;
     let reset;
     const deferReset = commit => { reset = commit; };
     if (appState?.isInternalLightboxClose) {
@@ -143,6 +141,8 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
     }
 
     const nextDate = readHeaderDate(ctx);
+    const destination = window.location.href;
+    const currentMove = () => move === historyMove && destination === window.location.href;
     if (appState?.demoTransition) {
       boundPorts.syncStateToUrl(appState.selectedDate, boundPorts.getActiveTabId(), appState.activeTerrarium);
       return;

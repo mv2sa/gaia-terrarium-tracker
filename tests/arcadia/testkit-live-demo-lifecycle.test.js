@@ -361,6 +361,18 @@ describe('Arcadia test kit: real demo workspace lifecycle (library-level, sessio
     fs.rmSync(notesDir, { recursive: true, force: true });
   });
 
+  test('recovers an expired unswept workspace once and refuses its generation after a replacement', async () => {
+    const input = { demoNotesDir, notesDir, workspaceKey: deriveWorkspaceKey('expired-session') };
+    const old = await provisionSessionWorkspace({ ...input, expectedGeneration: null });
+    const expired = sessionWorkspaceStatus({ ...input, idleTtlMs: 1, now: new Date(Date.now() + 60000) });
+    expect(expired).toMatchObject({ expired: true, generation: old.generation });
+    const replacement = await provisionSessionWorkspace({ ...input, expectedGeneration: expired.generation });
+    expect(replacement.generation).not.toBe(expired.generation);
+    await expect(provisionSessionWorkspace({ ...input, expectedGeneration: expired.generation }))
+      .rejects.toMatchObject({ code: 'DEMO_WORKSPACE_STALE' });
+    expect(sessionWorkspaceStatus(input).generation).toBe(replacement.generation);
+  });
+
   test('provisions, reports status, resets, and deletes within budget, never touching the real notes dir', async () => {
     const workspaceKey = deriveWorkspaceKey('lifecycle-session');
     const beforeRealNotes = fs.readdirSync(notesDir).sort();

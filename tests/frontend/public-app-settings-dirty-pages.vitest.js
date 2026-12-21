@@ -328,6 +328,10 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       <div id="sensor-assignment-body"><input id="sensor-label" value="Top"></div>
       <div id="sensor-assignment-actions"></div>
     `;
+    const prefix = document.getElementById('terrarium-camera-prefix');
+    prefix.value = '';
+    markSettingsFormClean('dashboardConfig');
+    prefix.value = 'Cloud Forest 4k';
     markSettingsFormClean('sensorAssignment');
     document.getElementById('sensor-label').value = 'Upper Top';
     expect(isSettingsFormDirty('sensorAssignment')).toBe(true);
@@ -343,7 +347,7 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
 
     await saveTerrariumBranding({ preventDefault: vi.fn(), target: document.getElementById('terrarium-branding-form') });
 
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).cameraPrefix).toBe('Cloud Forest 4k');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ cameraPrefix: 'Cloud Forest 4k' });
     expect(document.getElementById('sensor-label').value).toBe('Upper Top');
     expect(isSettingsFormDirty('sensorAssignment')).toBe(true);
   });
@@ -358,6 +362,9 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       <input id="terrarium-camera-prefix" value=""><select id="terrarium-theme"><option>tropical</option></select>
       <input type="checkbox" id="edit-terrarium-camera"><input type="checkbox" id="edit-terrarium-sensors" checked>
       <button type="submit">Save Dashboard Configuration</button></form>`;
+    document.getElementById('terrarium-display-name').value = 'East';
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('terrarium-display-name').value = 'East garden';
     const pending = Promise.withResolvers();
     const fetch = lastLoadedFetchMock.mockClear().mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ terrariums: [west], default_terrarium: null }) });
@@ -395,6 +402,8 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       <div id="sensor-assignment-body"></div>
       <div id="sensor-assignment-actions"></div>
     `;
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('terrarium-display-name').value = 'Edited enclosure';
     let resolvePatch;
     const fetchMock = lastLoadedFetchMock;
     fetchMock.mockClear();
@@ -435,6 +444,8 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       <div id="sensor-assignment-body"><input id="sensor-label" value="Top"></div>
       <div id="sensor-assignment-actions"></div>
     `;
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('terrarium-display-name').value = 'Edited enclosure';
     markSettingsFormClean('sensorAssignment');
     let resolvePatch;
     const fetchMock = lastLoadedFetchMock;
@@ -478,6 +489,9 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       </form>
       <div class="settings-section glass-card" id="sensor-assignment-section"><h3>Sensor Assignment</h3><div id="sensor-assignment-body"><input id="sensor-label" value="Top"></div><div id="sensor-assignment-actions"></div></div>
     `;
+    document.getElementById('edit-terrarium-sensors').checked = true;
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('edit-terrarium-sensors').checked = false;
     markSettingsFormClean('sensorAssignment');
     document.getElementById('sensor-label').value = 'Upper Top';
     const fetchMock = lastLoadedFetchMock;
@@ -522,6 +536,9 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       </form>
       <div class="settings-section glass-card" id="sensor-assignment-section"><h3>Sensor Assignment</h3><div id="sensor-assignment-body"><input id="sensor-label" value="Top"></div><div id="sensor-assignment-actions"><button id="btn-save-sensor-map">Save</button></div></div>
     `;
+    document.getElementById('edit-terrarium-sensors').checked = true;
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('edit-terrarium-sensors').checked = false;
     markSettingsFormClean('sensorAssignment');
     document.getElementById('sensor-label').value = 'Upper Top';
     let resolvePatch;

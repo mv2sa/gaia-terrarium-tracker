@@ -345,6 +345,7 @@
   width: 100%;
   min-width: var(--touch-target-min);
   margin-block: 0;
+  scroll-margin-block: var(--space-2);
   white-space: normal;
 }
 
