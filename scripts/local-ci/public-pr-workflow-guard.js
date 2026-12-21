@@ -4,7 +4,7 @@ const { PUBLIC_PR_FEEDBACK_COMMANDS } = require('./command-manifest');
 
 const PINNED_CHECKOUT_ACTION = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
 const PINNED_SETUP_NODE_ACTION = 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce';
-const PINNED_GOVERNANCE_SHA = '60694ba3695f8ea2e4d42c754958802ef7abdad2';
+const PINNED_GOVERNANCE_SHA = '9fae7d113a04c174d9ba171c3c4ab247601b0e0c';
 const PUBLIC_PR_WORKFLOW_NAME = 'public-pr.yml';
 const PR_INTAKE_WORKFLOW_NAME = 'pr-intake.yml';
 const ISSUE_TRIAGE_WORKFLOW_NAME = 'issue-triage.yml';
@@ -37,7 +37,7 @@ const PR_INTAKE_SCHEMA = {
   name: 'PR intake',
   on: {
     pull_request_target: {
-      types: ['opened', 'reopened', 'synchronize', 'ready_for_review', 'converted_to_draft', 'edited', 'labeled', 'unlabeled']
+      types: ['opened', 'reopened', 'synchronize', 'ready_for_review', 'converted_to_draft', 'edited', 'labeled', 'unlabeled', 'closed']
     },
     workflow_dispatch: {
       inputs: {
@@ -56,7 +56,10 @@ const PR_INTAKE_SCHEMA = {
       'pr-number': "${{ fromJSON(format('{0}', github.event.pull_request.number || inputs.pr-number)) }}",
       'invalidate-approval': "${{ inputs.invalidate-approval == true || inputs.invalidate-approval == 'true' }}",
       'allowed-media-prefixes': 'docs/assets/product/,public/demo/arcadia/,tests/visual/,tests/arcadia-browser/,tests/evergreen-browser/,tests/smoke/,vision/fixtures/,vision/tests/fixtures/',
-      'extra-size-excludes': 'public/index.html,public/index.css,public/vendor/'
+      'extra-size-excludes': 'public/index.html,public/index.css,public/vendor/',
+      'enable-provenance-gate': true,
+      'provenance-enforcement': 'advisory',
+      'provenance-scope': 'maintainers'
     },
     permissions: { contents: 'read', 'pull-requests': 'write', issues: 'write', statuses: 'write' }
   } }
