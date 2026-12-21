@@ -34,6 +34,17 @@ Use synthetic data only: never include real photos, animal-care records, backups
      Do not commit review screenshots, recordings, or logs to the branch.
      Delete or write "N/A" when there is no visual change. -->
 
+## Provenance
+
+<!-- Maintainers: record actual development and local internal-review provenance for this HEAD (external contributors: optional).
+     Generate with `toolkit provenance collect --format markdown` (or `--manual-only` / `--missing-telemetry <reason>` per `mv2sa/.github/PROVENANCE.md`).
+     Never include secrets, local paths, session IDs, prompts, or raw transcripts. -->
+
+- **Authorship / telemetry:**
+- **Development:**
+- **Internal review:**
+- **Coarse tokens:**
+
 <!-- Optional sections — uncomment if relevant:
 ## Size exception (only if over 4,000 lines)
 
