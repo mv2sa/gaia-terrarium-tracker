@@ -1,4 +1,4 @@
-import { SCOPE, activeRegistration } from './notifications.js';
+import { SCOPE, activeRegistration, readForConsent } from './notifications.js';
 
 const SUBSCRIPTION_LOCK = 'gaia.buzz.subscription';
 const OWNERSHIP_WAIT_MS = 3000;
@@ -46,7 +46,7 @@ async function existingBrowserSubscription(win) {
   return registration.pushManager.getSubscription();
 }
 
-export function createPushController({ win, account, authorized, requestPush, repaint }) {
+export function createPushController({ win, account, authorized, requestPush, repaint, admission }) {
   let generation = 0;
   let pending = false;
   let error = '';
@@ -217,68 +217,85 @@ export function createPushController({ win, account, authorized, requestPush, re
     // Request notification permission directly in the click gesture before any async fetch.
     const permission = await win.Notification.requestPermission();
     const stillValid = () => authorized(id) && ticket === generation && win.Notification.permission === 'granted';
-    if (permission !== 'granted' || !stillValid()) return;
+    if (permission !== 'granted' || ticket !== generation) return;
     // A subscription is origin-wide. Hold the lock through persistence and any rollback,
     // so a second account cannot adopt an endpoint that is about to be removed.
     await win.navigator.locks.request(SUBSCRIPTION_LOCK, () => saveSubscription(stillValid));
   }
 
   async function saveSubscription(stillValid) {
-    if (!stillValid()) return;
-    const meta = await requestPush('');
-    if (!stillValid() || !meta?.publicKey) return;
-    const registration = await activeRegistration(win);
-    if (!stillValid() || typeof registration?.pushManager?.subscribe !== 'function') {
-      throw new Error('Push manager unavailable');
+    let registration;
+    const verified = await readForConsent(win, admission, stillValid, async () => {
+      const decision = admission?.();
+      const meta = await requestPush('');
+      if (!meta?.publicKey || !stillValid() || decision !== admission?.()) return;
+      registration ??= await activeRegistration(win);
+      if (!stillValid()) return;
+      const manager = registration.pushManager;
+      if (typeof manager?.subscribe !== 'function') throw new Error('Push manager unavailable');
+      const existing = await manager.getSubscription?.();
+      const hash = existing?.endpoint && meta.expiredEndpointHashes?.length
+        ? await sha256Hex(win, new URL(existing.endpoint).href) : null;
+      return { meta, existing, hash, decision };
+    });
+    if (!verified || !stillValid()) return;
+    const { meta, existing, hash } = verified;
+    // Browser subscription and replacement can outlast a foreground account
+    // check. Revalidate the account and application key inside the same lock;
+    // never repeat the permission request, browser creation or server write.
+    let accepted = verified.decision;
+    async function readmit() {
+      if (accepted === admission?.() && stillValid()) return true;
+      const current = await readForConsent(win, admission, stillValid, async () => {
+        const decision = admission?.();
+        const status = await requestPush('');
+        return { decision, key: status?.publicKey };
+      });
+      if (!current || !stillValid() || current.decision !== admission?.() || current.key !== meta.publicKey) return false;
+      accepted = current.decision;
+      return true;
     }
-    const existing = typeof registration.pushManager.getSubscription === 'function'
-      ? await registration.pushManager.getSubscription()
-      : null;
-    if (!stillValid()) return;
     const existingKey = existing?.options?.applicationServerKey
       ? uint8ArrayToBase64Url(new Uint8Array(existing.options.applicationServerKey))
       : null;
-    const expired = meta.expiredEndpointHashes;
-    const hash = existing?.endpoint && expired?.length ? await sha256Hex(win, new URL(existing.endpoint).href) : null;
-    if (!stillValid()) return;
-    const reusable = existingKey === meta.publicKey && !expired?.includes(hash);
+    const reusable = existingKey === meta.publicKey && !meta.expiredEndpointHashes?.includes(hash);
     if (existing && !reusable && typeof existing.unsubscribe === 'function') {
       await existing.unsubscribe();
-      if (!stillValid()) return;
+      if (!await readmit() || !stillValid()) return;
     }
     const create = () => registration.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: base64UrlToUint8Array(meta.publicKey)
     });
     try {
-      await persistSubscription(reusable ? existing : await create(), reusable, stillValid);
+      await persistSubscription(reusable ? existing : await create(), reusable, stillValid, readmit);
     } catch (error) {
       // A successfully pruned endpoint no longer appears in account status.
       // Only a definitive expired/unbound response permits replacing a matching key.
-      if (!reusable || error?.code !== 'BUZZ_PUSH_EXPIRED' || !stillValid()) throw error;
+      if (!reusable || error?.code !== 'BUZZ_PUSH_EXPIRED' || !await readmit() || !stillValid()) throw error;
       await existing.unsubscribe();
-      if (!stillValid()) return;
+      if (!await readmit() || !stillValid()) return;
       const replacement = await create();
       if (replacement?.endpoint === existing.endpoint) {
         await replacement.unsubscribe();
         throw error;
       }
-      await persistSubscription(replacement, false, stillValid);
+      await persistSubscription(replacement, false, stillValid, readmit);
     }
   }
 
-  async function persistSubscription(sub, reusable, stillValid) {
+  async function persistSubscription(sub, reusable, stillValid, readmit) {
     const json = sub?.toJSON?.();
     if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) {
       if (!reusable) await sub?.unsubscribe?.().catch(() => {});
       throw new Error('Invalid browser push subscription');
     }
-    if (!stillValid()) {
-      if (!reusable) await sub?.unsubscribe?.().catch(() => {});
-      return;
-    }
     let saved;
     try {
+      if (!await readmit() || !stillValid()) {
+        if (!reusable) await sub.unsubscribe().catch(() => {});
+        return;
+      }
       saved = await requestPush('/subscribe', {
         method: 'POST',
         body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },

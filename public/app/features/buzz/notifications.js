@@ -58,7 +58,24 @@ function eligible(snapshot, episode) {
     && !episode.historyOnly && !episode.grouped && !snapshot.mutes.some(mute => mute.rule === episode.rule);
 }
 
-export function createBrowserAlerts({ win, account, authorized, fresh, repaint, workerOwnsDelivery }) {
+// Only repeat the account read, never the prompt, registration or subscription
+// write. Give a focus check one retry and bound the wait if the tab stays hidden.
+export async function readForConsent(win, admission, current, read) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const decision = admission?.();
+    if (decision && !current()) {
+      let timer;
+      const timeout = new Promise(resolve => { timer = win.setTimeout(resolve, 30000); });
+      try { await Promise.race([decision, timeout]); }
+      finally { win.clearTimeout(timer); }
+    }
+    if (!current()) return;
+    const result = await read();
+    if (decision === admission?.()) return current() ? result : undefined;
+  }
+}
+
+export function createBrowserAlerts({ win, account, authorized, fresh, repaint, workerOwnsDelivery, admission }) {
   let baseline;
   let generation = 0;
   let error = '';
@@ -102,10 +119,10 @@ export function createBrowserAlerts({ win, account, authorized, fresh, repaint, 
         // Request directly from the button gesture, before any asynchronous registration or network read.
         const permission = await win.Notification.requestPermission();
         const current = () => authorized(id) && ticket === generation && win.Notification.permission === 'granted';
-        const verified = async () => current() && (await fresh())?.accountId === id && current();
-        if (permission !== 'granted' || !await verified()) return;
+        const verified = async () => (await readForConsent(win, admission, current, fresh))?.accountId === id;
+        if (permission !== 'granted' || !await verified() || !current()) return;
         await activeRegistration(win);
-        if (!await verified()) return;
+        if (!await verified() || !current()) return;
         win.localStorage.setItem(key(id, 'grant'), JSON.stringify(win.crypto.randomUUID()));
       }
     } catch { if (ticket === generation) error = 'Gaia could not enable notifications on this browser. Check site permissions and try again.'; }

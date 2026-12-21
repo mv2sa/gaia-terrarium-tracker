@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Removal, timelapse and retention have merged. Wave 3 now covers Trends intervals, target scores and comparison recovery."
-next: "Verify Trends with both approved Arcadia references, then start Wave 4 navigation, Overview, accounts and shared styles."
+current: "Wave 3 is complete. Wave 4 covers Overview refresh, live camera status and opening alerts during an account recheck."
+next: "Verify Overview and alert recovery, then integrate the account, draft and shared control changes."
 updated: "2026-12-21"
 availability: "partial"
-availability_note: "47 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "53 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -881,6 +881,23 @@ Demo readings as restored history, and the temperature summary keeps decimal pre
 retained 68 usable rows and the same gaps. The previous mobile reference differed by 9,368 pixels.
 The desktop reference still passed within tolerance but showed the old wording and smaller control.
 The other six Arcadia reference files and all comparison tolerances remain unchanged.
+
+### W4 · Overview and alerts
+
+- [Trends #102](https://github.com/mv2sa/gaia-terrarium-tracker/pull/102) completed Wave 3. All
+  four Wave 3 changes passed the full 44-command gate on their merged trees.
+- MS-54: A 30-enclosure fixture retained the last card, its expanded details and focus when the
+  second page failed. Refresh follows new cursors to the loaded depth. Hiding the page cancels
+  the background read. A late timer cannot replace a newer poll. The live count follows displayed
+  frames, and a confirmed configuration change permits another attempt.
+- MS-55: Synthetic notifications arrived both before and after focus. A same-account recheck
+  retained the pending navigation while hiding incident details. Tests cover denial, changed
+  account, unavailable receipts and recovery from a transient read failure. Opening the inbox
+  issued no review write. Device and operating-system notification qualification remains separate.
+- Independent review exposed a second set of timing cases. Tests now cover a truncated frame,
+  a delayed decode after Stop, hidden summary reads, an account change with the camera editor
+  open, and return from a permission prompt while verification is pending. A stale action cannot
+  save a draft or open an incident for a different account.
 
 ## Original audit
 

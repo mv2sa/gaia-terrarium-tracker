@@ -155,6 +155,18 @@ describe('fleet overview', () => {
     expect(card.querySelector('img')).toBeNull();
   });
 
+  it.each(['real', 'installation', undefined])('requires a Demo fleet before displaying %s data in Demo', async scope => {
+    const ctx = evidenceFixture();
+    ctx.state.demoModeActive = true;
+    ctx.deps.fetch.mockResolvedValueOnce(response({ ...page([enclosure('private')]), scope }))
+      .mockResolvedValueOnce(response({ ...page([enclosure('sample')]), scope: 'demo' }));
+    await loadOverview(ctx);
+    expect(document.getElementById('overview-status').getAttribute('role')).toBe('alert');
+    expect(document.querySelector('[data-enclosure="private"]')).toBeNull();
+    await loadOverview(ctx);
+    expect(document.querySelector('[data-enclosure="sample"]')).not.toBeNull();
+  });
+
   it('waits for display preferences but cannot publish the old fleet after scope changes during that wait', async () => {
     const ctx = evidenceFixture();
     const config = deferred();

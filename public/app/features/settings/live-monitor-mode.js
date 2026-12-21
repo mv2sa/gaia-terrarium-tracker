@@ -5,6 +5,7 @@
 // is Owner-only, and a non-Owner or Demo session never renders or saves the control.
 import { appState } from '../../app-state.js';
 import { isSettingsFormDirty, markSettingsFormClean } from './state.js';
+import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 
 let activeCtx = null;
 const formStates = new WeakMap();
@@ -27,11 +28,11 @@ const OWNER_ROLES = new Set(['owner', 'admin']);
 
 function ownerAllowed() {
   const role = call('currentRole');
-  return OWNER_ROLES.has(typeof role === 'string' && role ? role : 'owner');
+  return OWNER_ROLES.has(typeof role === 'string' && role ? role : 'owner') && !appState.experimentalFeatures?.scopeChanged;
 }
 
 function inDemoScope() {
-  return appState.demoModeActive === true || String(appState.activeTerrarium || '').startsWith('demo-');
+  return appState.demoModeActive === true;
 }
 
 function elements() {
@@ -67,17 +68,23 @@ function updateAvailability(form, state) {
 
 function requestIsCurrent(ctx, form, state, requestId) {
   return activeCtx === ctx && elements().form === form && state.requestId === requestId &&
-    ownerAllowed() && !inDemoScope();
+    ownerAllowed() && !inDemoScope() && state.sameActor();
 }
 
 // Settings owns the snapshot registry. Dropping this form's snapshot must also revoke its
 // editing authority; the unchanged DOM is not a new saved baseline, even after confirmed discard.
-export function resetLiveMonitorModeSetting() {
-  const { form } = elements();
+export function resetLiveMonitorModeSetting({ accessLost = false } = {}) {
+  const { form, toggle } = elements();
   if (!form) return;
   const state = formState(form);
   state.requestId += 1;
   state.ready = false;
+  state.sameActor = null;
+  if (accessLost) {
+    form.hidden = true;
+    if (toggle) toggle.checked = false;
+    markSettingsFormClean('liveMonitorMode');
+  }
   updateAvailability(form, state);
   setStatus('Reopen Settings to load live monitor mode before editing.');
 }
@@ -88,9 +95,7 @@ export async function loadLiveMonitorModeSetting() {
   if (!form || !toggle) return false;
   const state = formState(form);
   if (!ownerAllowed() || inDemoScope()) {
-    state.requestId += 1;
-    form.hidden = true;
-    updateAvailability(form, state);
+    resetLiveMonitorModeSetting({ accessLost: true });
     return false;
   }
   form.hidden = false;
@@ -102,6 +107,7 @@ export async function loadLiveMonitorModeSetting() {
   }
   const ctx = activeCtx;
   const requestId = ++state.requestId;
+  state.sameActor = captureRecordActor(ctx);
   state.ready = false;
   updateAvailability(form, state);
   setStatus('Loading live monitor mode…');
@@ -136,7 +142,7 @@ export async function saveLiveMonitorModeSetting(event) {
   const { form, toggle } = elements();
   if (!form || !toggle || !ownerAllowed() || inDemoScope()) return;
   const state = formState(form);
-  if (!state.ready || state.saving) return;
+  if (!state.ready || state.saving || !state.sameActor() || !recordWriteReady(activeCtx)) return;
   const ctx = activeCtx;
   const requestId = ++state.requestId;
   const enabled = toggle.checked === true;
@@ -168,7 +174,7 @@ export async function saveLiveMonitorModeSetting(event) {
       updateAvailability(form, state);
       // A reset during a write fences its response. Resume the canonical read skipped by the
       // switch/reentry loader only after that write (including its response body) has settled.
-      if (!state.ready && call('getActiveTabId') === 'tab-settings') loadLiveMonitorModeSetting();
+      if (!state.ready && !form.hidden && call('getActiveTabId') === 'tab-settings') loadLiveMonitorModeSetting();
     }
   }
 }

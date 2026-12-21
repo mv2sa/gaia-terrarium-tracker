@@ -138,6 +138,17 @@ the Keeper-managed `PATCH /api/terrariums/:id` whitelists its fields and ignores
 
 ## 4. Overview interaction contract
 
+- Camera requests use the enclosure named in the URL path. The active picker cannot add another
+  enclosure to a card's request. A real registered ID may start with `demo-`; live controls depend
+  on the workspace and role. Demo sessions never start a live feed.
+- The monitor count includes only tiles showing a decoded live frame. An undecodable image uses
+  the same bounded retry and saved preview as an invalid response. Leaving the tab or losing focus
+  stops the feeds. Returning waits for the account check and reads monitor mode again before any
+  automatic start. A confirmed camera correction allows a fresh attempt on return to Overview.
+- A pending or failed account check blocks new camera and monitor changes. Verification never
+  resubmits a draft or resumes certificate approval. A different account, sign-out or workspace
+  change closes both editors and clears the previous values. Clearing an unsaved credential edit
+  returns keyboard focus to **Change credentials**.
 - **Off by default, never autoplay.** Each camera-enclosure card opens on its existing saved
   snapshot and makes **zero** requests to the live endpoint until the keeper activates that card's
   real **Play** button centered over the idle preview. Tests assert zero requests before activation; no

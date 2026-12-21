@@ -239,7 +239,14 @@ shares its outstanding push-status read across polls. Openings in the same poll 
 three seconds in total for ownership verification, including lock acquisition. A late status
 response can update the controls but cannot replay a claimed alert. The worker
 displays only the generic preview. Gaia rechecks live authentication on notification click
-before opening the inbox. Qualify mobile
+before opening the inbox. A click can arrive before or after the tab gains focus. During a
+same-account recheck, the inbox stays hidden and open confirmations close. A notification can
+wait up to a minute for initial access or a returning account. A permission prompt can finish
+on either side of focus; Gaia can repeat a verification read once without repeating a prompt
+or subscription write. An episode link
+also requires the account's local notification receipt and a match in the refreshed incidents.
+An account switch, denied access or disabled monitoring feature clears the pending request.
+Opening the inbox or episode never marks an incident reviewed. Qualify mobile
 support separately, including Home Screen requirements on iOS. [Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API) ·
 [WebKit platform guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 

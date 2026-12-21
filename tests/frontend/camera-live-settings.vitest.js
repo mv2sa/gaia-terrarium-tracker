@@ -337,14 +337,15 @@ describe('live camera settings card — load and role gating', () => {
     expect($('live-camera-live-controls').hidden).toBe(true);
   });
 
-  it('treats a demo-* terrarium id as demo scope even without the demo flag', async () => {
-    const fetchMock = vi.fn();
+  it('loads a registered demo-prefixed enclosure in the real workspace', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(UNCONFIGURED));
     boot({ state: { activeTerrarium: 'demo-arcadia' }, fetchImpl: fetchMock });
 
-    await loadCameraLiveConfig();
+    expect(await loadCameraLiveConfig()).toBe(true);
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect($('live-camera-live-controls').hidden).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith('/api/cameras/demo-arcadia/config');
+    expect($('live-camera-live-controls').hidden).toBe(false);
+    expect($('live-camera-demo-unavailable').hidden).toBe(true);
   });
 
   it('shows an inline error with a retry action when the config cannot load', async () => {

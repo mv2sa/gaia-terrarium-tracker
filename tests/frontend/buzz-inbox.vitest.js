@@ -689,11 +689,19 @@ it('discards a queued push click when the account changes during suspension', as
   expect(f.openReports).not.toHaveBeenCalled();
 });
 
-it('resolves a cold notification click only after account verification and preserves other URL parameters', async () => {
+it.each([true, false])('resolves a cold notification click after account verification and preserves URL parameters (pending: %s)', async pending => {
   const f = fixture();
+  const decision = f.ctx.state.experimentalFeatures;
+  if (pending) delete f.ctx.state.experimentalFeatures;
   window.history.replaceState(null, '', '/?tab=tab-reports#buzz=p1');
   localStorage.setItem('gaia.buzz.synthetic%20owner.receipts', JSON.stringify([{ id: 'p1', at: Date.now() }]));
   await f.bind();
+  expect(f.fetch.mock.calls.length > 0).toBe(!pending);
+  expect(f.openReports).toHaveBeenCalledTimes(Number(!pending));
+  if (pending) {
+    f.ctx.state.experimentalFeatures = decision;
+    await syncBuzz(f.ctx);
+  }
   await vi.waitFor(() => expect(byId('buzz-inbox').hidden).toBe(false));
   expect(window.location.hash).toBe('');
   expect(window.location.search).toBe('?tab=tab-reports');

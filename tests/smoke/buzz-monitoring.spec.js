@@ -12,7 +12,8 @@ test.use({
     // Chromium's singleton socket must fit in a Unix socket path even in a deeply nested gate checkout.
     const socketDir = await mkdtemp('/tmp/gaia-buzz-');
     try {
-      await use({ ...launchOptions, env: { ...(launchOptions.env ?? process.env), TMPDIR: socketDir } });
+      await use({ ...launchOptions, args: [...(launchOptions.args || []), '--disable-features=NativeNotifications'],
+        env: { ...(launchOptions.env ?? process.env), TMPDIR: socketDir, DBUS_SESSION_BUS_ADDRESS: 'disabled:' } });
     } finally {
       await rm(socketDir, { recursive: true });
     }
@@ -47,8 +48,8 @@ async function install(page, started = false, role = 'owner') {
       flag = enabled;
       if (!enabled) snapshot.monitoring = false;
     }
-    return route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false, smart_plug_sync: false,
-      monitoring_incidents: flag } } });
+    return route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false,
+      ...(flag ? { monitoring_incidents: true } : {}) } } });
   });
   const writes = [];
   const pushSubs = [];
@@ -106,6 +107,233 @@ async function capture(info, locator, name) {
   await locator.screenshot({ path, animations: 'disabled' });
   await info.attach(name, { path, contentType: 'image/png' });
 }
+
+async function notificationReturn(page, order, target) {
+  await page.evaluate(({ order, target }) => {
+    const click = () => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', {
+      origin: location.origin, data: { type: 'gaia-buzz-open', ...target }
+    }));
+    if (order === 'message first') click();
+    window.dispatchEvent(new Event('focus'));
+    if (order === 'focus first') click();
+  }, { order, target });
+}
+
+for (const order of ['focus first', 'message first']) {
+  for (const target of [{ source: 'push' }, { id: active.id }]) {
+    test(`MS-55 ${order}: ${target.id ? 'episode' : 'inbox'} waits for fresh access and never reviews`, async ({ page }) => {
+      const f = await install(page, true, 'keeper');
+      f.snapshot.episodes = [structuredClone(active)];
+      await page.goto('/?tab=tab-overview');
+      await expect(page.locator('#buzz-overview')).toBeVisible();
+      await page.evaluate(({ accountId, id }) => {
+        localStorage.setItem(`gaia.buzz.${accountId}.receipts`, JSON.stringify([{ id, at: Date.now() }]));
+      }, { accountId, id: active.id });
+      const gate = Promise.withResolvers(), entered = Promise.withResolvers();
+      await page.route(url => url.pathname === '/api/experimental-features', async route => {
+        entered.resolve();
+        await gate.promise;
+        await route.fallback();
+      });
+      const reads = f.reads();
+      await notificationReturn(page, order, target);
+      await entered.promise;
+      await expect(page.locator('#buzz-overview')).toBeHidden();
+      await expect(page.locator('#buzz-inbox')).toBeHidden();
+      await expect(page.locator('#buzz-detail')).toBeEmpty();
+      await expect(page.locator('#tab-overview')).toBeVisible();
+      const beforeRelease = f.reads();
+      gate.resolve();
+      await expect.poll(f.reads).toBeGreaterThan(Math.max(reads, beforeRelease));
+      await expect(page.locator('#buzz-inbox')).toBeVisible();
+      await expect(page.locator(target.id ? '#buzz-detail-heading' : '#buzz-heading')).toBeFocused();
+      await expect(page.locator('#buzz-detail')).toContainText('Mark reviewed');
+      expect(f.writes).toEqual([]);
+      expect(f.errors).toEqual([]);
+    });
+  }
+}
+
+for (const denial of ['feature off', 'account changed', 'Demo', 'denied', 'missing receipt']) {
+  test(`MS-55 drops notification intent on ${denial}`, async ({ page }) => {
+    const f = await install(page, true);
+    f.snapshot.episodes = [structuredClone(active)];
+    await page.goto('/?tab=tab-overview');
+    await expect(page.locator('#buzz-overview')).toBeVisible();
+    if (denial === 'feature off') await page.route(url => url.pathname === '/api/experimental-features',
+      route => route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false } } }), { times: 1 });
+    if (denial === 'account changed') await page.route(url => url.pathname === '/api/auth/status',
+      route => route.fulfill({ json: { enabled: true, authenticated: true, user: { id: 'other-owner', role: 'owner' } } }));
+    if (denial === 'Demo') await page.route(url => url.pathname === '/api/demo/status',
+      route => route.fulfill({ json: { provisioned: true, generation: 'other-workspace', terrariumId: 'example-treebark' } }));
+    if (denial === 'denied') await page.route(url => url.pathname === '/api/buzz',
+      route => route.fulfill({ status: 403, json: {} }), { times: 1 });
+    const reads = f.reads();
+    const changedScope = denial === 'account changed' || denial === 'Demo';
+    const expectedState = changedScope ? 'blocked' : denial === 'feature off' ? 'off' : 'on';
+    const incidentResponse = expectedState === 'on'
+      ? page.waitForResponse(response => new URL(response.url()).pathname === '/api/buzz'
+        && response.status() === (denial === 'denied' ? 403 : 200)) : null;
+    await notificationReturn(page, 'focus first', denial === 'missing receipt' ? { id: active.id } : { source: 'push' });
+    const status = page.locator('#experimental-monitoring-incidents-status');
+    await incidentResponse;
+    await expect(status).toHaveAttribute('data-state', expectedState);
+    await expect(page.locator('#buzz-inbox')).toBeHidden();
+    if (changedScope) {
+      await expect(page.locator('#buzz-detail')).toBeEmpty();
+      expect(f.reads()).toBe(reads);
+    } else {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(page.locator('#buzz-overview')).toBeVisible();
+    }
+    await expect(page.locator('#tab-overview')).toBeVisible();
+    await expect(page.locator('#buzz-inbox')).toBeHidden();
+    expect(f.writes).toEqual([]);
+  });
+}
+
+test('MS-55 admission: a disabled cold open cannot replay on later enable', async ({ page }) => {
+  const f = await install(page);
+  await page.goto('/?tab=tab-settings&settings=setup-hardware#buzz-inbox');
+  await expect(page.locator('#experimental-monitoring-incidents-status')).toHaveAttribute('data-state', 'off');
+  expect(new URL(page.url()).hash).toBe('');
+  expect(f.reads()).toBe(0);
+  await page.getByRole('switch', { name: 'Monitoring incidents', exact: true }).click();
+  await expect(page.locator('#buzz-monitoring-toggle')).toHaveText('Start monitoring');
+  await expect(page.locator('#tab-settings')).toBeVisible();
+  await expect(page.locator('#buzz-inbox')).toBeHidden();
+  expect(f.writes).toEqual([]);
+});
+
+for (const target of ['push', 'episode', 'missing receipt']) {
+  test(`MS-55 admission: ${target} during initial feature read`, async ({ page }) => {
+    const f = await install(page, true);
+    f.snapshot.episodes = [structuredClone(active)];
+    const gate = Promise.withResolvers(), entered = Promise.withResolvers();
+    await page.route(url => url.pathname === '/api/experimental-features', async route => {
+      entered.resolve();
+      await gate.promise;
+      await route.fallback();
+    });
+    await page.goto('/?tab=tab-overview', { waitUntil: 'domcontentloaded' });
+    await entered.promise;
+    await page.evaluate(({ target, accountId, id }) => {
+      if (target === 'episode') localStorage.setItem(`gaia.buzz.${accountId}.receipts`, JSON.stringify([{ id, at: Date.now() }]));
+      const data = target === 'push' ? { source: 'push' } : { id };
+      navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { origin: location.origin, data: { type: 'gaia-buzz-open', ...data } }));
+    }, { target, accountId, id: active.id });
+    expect(f.reads()).toBe(0);
+    await expect(page.locator('#buzz-inbox')).toBeHidden();
+    gate.resolve();
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect.poll(f.reads).toBeGreaterThan(0);
+    if (target === 'missing receipt') {
+      await expect(page.locator('#buzz-overview')).toBeVisible();
+      await expect(page.locator('#buzz-inbox')).toBeHidden();
+    } else {
+      await expect(page.locator('#buzz-inbox')).toBeVisible();
+      await expect(page.locator(target === 'episode' ? '#buzz-detail-heading' : '#buzz-heading')).toBeFocused();
+    }
+    expect(f.writes).toEqual([]);
+  });
+}
+
+for (const kind of ['mute', 'remove browsers']) {
+  test(`MS-55 admission: focus cancels ${kind} while preserving an inbox click`, async ({ page }) => {
+    const f = await install(page, true);
+    f.snapshot.episodes = [structuredClone(active)];
+    f.pushSubs.push('https://example.invalid/synthetic');
+    await page.goto('/?tab=tab-reports');
+    await page.locator('#buzz-reports').getByRole('button', { name: /View incidents/ }).click();
+    if (kind === 'mute') await page.locator('#buzz-detail').getByRole('button', { name: 'Mute repeats…' }).click();
+    else {
+      await page.locator('#buzz-delivery > summary').click();
+      await page.locator('#buzz-push-clear').click();
+    }
+    const dialog = page.locator('#system-dialog-modal');
+    await expect(dialog).toBeVisible();
+    const gate = Promise.withResolvers();
+    await page.route(url => url.pathname === '/api/experimental-features', async route => {
+      await gate.promise;
+      await route.fallback();
+    });
+    await notificationReturn(page, 'focus first', { source: 'push' });
+    await expect(page.locator('#buzz-inbox')).toBeHidden();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#system-dialog-message')).toBeEmpty();
+    gate.resolve();
+    await expect(page.locator('#buzz-heading')).toBeFocused();
+    expect(f.writes).toEqual([]);
+  });
+}
+
+test('MS-55 permission return waits for recheck and later focus preserves the alert baseline', async ({ page }) => {
+  const f = await install(page, true);
+  await page.clock.install({ time: new Date(at) });
+  await page.addInitScript(() => {
+    window.syntheticAlerts = [];
+    const notification = {
+      permission: 'default',
+      requestPermission: async () => {
+        window.dispatchEvent(new Event('focus'));
+        notification.permission = 'granted';
+        return 'granted';
+      }
+    };
+    Object.defineProperty(window, 'Notification', { configurable: true, value: notification });
+    navigator.serviceWorker.register = async () => ({
+      active: {}, showNotification: async (title, options) => window.syntheticAlerts.push({ title, body: options.body })
+    });
+  });
+  await page.goto('/?tab=tab-reports');
+  await page.locator('#buzz-reports').getByRole('button', { name: /View incidents/ }).click();
+  await page.locator('#buzz-delivery > summary').click();
+  const gate = Promise.withResolvers(), entered = Promise.withResolvers();
+  await page.route(url => url.pathname === '/api/experimental-features', async route => {
+    entered.resolve();
+    await gate.promise;
+    await route.fallback();
+  });
+  await page.locator('#buzz-delivery-toggle').click();
+  await entered.promise;
+  await expect(page.locator('#buzz-inbox')).toBeHidden();
+  expect(await page.evaluate(id => localStorage.getItem(`gaia.buzz.${id}.grant`), accountId)).toBeNull();
+  gate.resolve();
+  await expect(page.locator('#buzz-delivery-toggle')).toBeChecked();
+  await page.waitForLoadState('networkidle');
+  Object.assign(f.snapshot, { episodes: [{ ...active, openedAt: at + 1000 }], checkedAt: at + 1000 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => page.evaluate(() => window.syntheticAlerts)).toEqual([
+    { title: 'Gaia · Monitoring incident', body: 'A monitoring source needs review. Open Gaia for details.' }
+  ]);
+  await page.clock.fastForward(15000);
+  await page.waitForLoadState('networkidle');
+  expect(await page.evaluate(() => window.syntheticAlerts)).toHaveLength(1);
+  expect(f.writes).toEqual([]);
+});
+
+test('MS-55 a failed incident read waits for a successful poll without reopening after Back', async ({ page }) => {
+  const f = await install(page, true);
+  f.snapshot.episodes = [structuredClone(active)];
+  await page.clock.install();
+  await page.goto('/?tab=tab-overview');
+  await expect(page.locator('#buzz-overview')).toBeVisible();
+  await page.route(url => url.pathname === '/api/buzz',
+    route => route.fulfill({ json: { accountId, episodes: null } }), { times: 1 });
+  await notificationReturn(page, 'focus first', { source: 'push' });
+  await expect(page.locator('#buzz-monitoring-status')).toContainText('Monitoring status unavailable');
+  await expect(page.locator('#tab-overview')).toBeVisible();
+  await expect(page.locator('#buzz-detail')).toBeEmpty();
+  await page.clock.fastForward(15000);
+  const inbox = page.locator('#buzz-inbox');
+  await expect(inbox).toBeVisible();
+  await inbox.getByRole('button', { name: 'Back to Reports' }).click();
+  const reads = f.reads();
+  await page.clock.fastForward(15000);
+  await expect.poll(f.reads).toBeGreaterThan(reads);
+  await expect(inbox).toBeHidden();
+  expect(f.writes).toEqual([]);
+});
 
 test('Owner starts Buzz and reviews and mutes from the responsive shared queue', async ({ page }, info) => {
   const f = await install(page);

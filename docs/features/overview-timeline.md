@@ -66,7 +66,12 @@ no capture time, even if the feed has one. A finite zero or either metric alone 
   hidden (`document.visibilityState !== 'visible'`) and resumes on foreground return, and does not
   poll while the user is idle per `idle-return.js`. Responses reuse the generation guard to reject
   stale renders. Updates are announced via `aria-live="polite"` only when status or values change,
-  without stealing focus. Demo data never contacts the real Pi and is never labeled as live.
+  without stealing focus. A refresh reads as many pages as the keeper has loaded, following fresh
+  cursors from the first page. Hidden pages cancel both active and queued historical summary reads,
+  including reads started after the grid appeared. The new cards replace the old set together. A failed later page
+  leaves the last complete set visible. Matching cards retain focus and open disclosures.
+  A Demo workspace requires every page to identify itself as Demo. Demo data never contacts
+  the real Pi and is never labeled as live.
 
 ## Explicitly scoped timeline
 

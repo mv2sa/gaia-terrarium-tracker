@@ -50,7 +50,9 @@ let overviewLoaded = false;
 let monitorQueue = [];
 let monitorInFlight = 0;
 let monitorStaggerTimer = null;
-let monitorFetchPromise = null;
+let monitorRead = null;
+let blurred = false;
+let needsMonitorRead = false;
 const monitorStopped = new Set();
 const monitorFailed = new Set();
 // Per-tile fallback that must outlive its session: a fatal failure deletes the `sessions` entry, but
@@ -69,8 +71,8 @@ function isOwner(ctx = activeCtx) {
 }
 
 // Demo/Arcadia never offers a real live feed (docs/features/live-camera.md, `demo` state).
-function isDemoScope(ctx, id) {
-  if (String(id || '').startsWith('demo-')) return true;
+function isDemoScope(ctx) {
+  if (ctx?.state?.experimentalFeatures?.scopeChanged) return true;
   if (ctx?.state?.demoModeActive === true) return true;
   return (typeof ctx?.deps?.currentRole === 'function' ? ctx.deps.currentRole() : 'owner') === 'demo';
 }
@@ -81,7 +83,14 @@ export function liveCameraEnabled(ctx, item = {}) {
   // it keeper-safely as `has_live_camera` (never host/credentials); the registry's FTP `has_camera`
   // flag is a separate file-ingestion capability and must not gate live view. An enclosure without a
   // stored live config is simply not offered the control.
-  return enclosure.has_live_camera === true && Boolean(enclosure.id) && !isDemoScope(ctx, enclosure.id);
+  return enclosure.has_live_camera === true && Boolean(enclosure.id) && !isDemoScope(ctx);
+}
+
+function canStream(ctx) {
+  const doc = docOf(ctx);
+  return !blurred && !ctx.state.experimentalFeatures?.recordCheckRequired
+    && !isDemoScope(ctx) && !doc?.hidden && doc?.visibilityState !== 'hidden'
+    && !doc?.body.classList.contains('modal-open') && doc?.getElementById('tab-overview')?.classList.contains('active');
 }
 
 function nowClockText() {
@@ -161,8 +170,7 @@ function findCard(ctx, id) {
   return null;
 }
 
-function parts(ctx, id) {
-  const card = findCard(ctx, id);
+function parts(ctx, id, card = findCard(ctx, id)) {
   if (!card) return null;
   const camera = card.querySelector('[data-overview-camera]') || card;
   return {
@@ -184,16 +192,12 @@ function parts(ctx, id) {
   };
 }
 
-function renderSession(ctx, session) {
-  const el = parts(ctx, session.id);
+function renderSession(ctx, session, card) {
+  const el = parts(ctx, session.id, card);
   if (!el) return;
   const showing = Boolean(session.showingLive && session.objectUrl);
-  // A fired session reads its own state; a fallback left behind by a stopped one (fatal failure) is
-  // only consulted for an inactive tile, so it never resurrects a live tile's controls.
-  const fallback = fallbacks.get(session.id);
-  const settingsVisible = session.settingsVisible
-    || (!session.active && fallback?.settingsVisible === true);
-  const focusedToggle = docOf(ctx)?.activeElement === el.toggle;
+  const settingsVisible = session.settingsVisible && isOwner(ctx);
+  const focused = docOf(ctx)?.activeElement;
 
   if (el.liveFrame) el.liveFrame.hidden = !showing;
   if (el.snapshot) el.snapshot.hidden = showing;
@@ -216,7 +220,7 @@ function renderSession(ctx, session) {
     el.toggle.hidden = monitorEnabled && !session.active;
   }
   if (el.bar) el.bar.hidden = !session.active && !settingsVisible;
-  if (focusedToggle) {
+  if (focused === el.toggle || (focused === el.imageButton && !showing)) {
     const focusTarget = el.toggle.hidden ? el.snapshot?.querySelector('button') || el.camera : el.toggle;
     focusTarget?.focus({ preventScroll: true });
   }
@@ -227,12 +231,15 @@ function renderSession(ctx, session) {
   // The Owner's Settings action only appears when the meta (badge/time) is already cleared, and the
   // action row never wraps, so revealing it cannot reflow the row or the card.
   if (el.settings) el.settings.hidden = !settingsVisible;
-  const errorCode = session.errorCode || (!session.active ? fallback?.errorCode : '') || '';
+  const errorCode = session.errorCode || '';
   if (el.troubleshoot) {
     const showTroubleshoot = Boolean(!session.active && errorCode);
     el.troubleshoot.hidden = !showTroubleshoot;
     el.troubleshoot.dataset.terrarium = session.id;
     el.troubleshoot.dataset.triggerCode = errorCode;
+  }
+  if ((focused === el.troubleshoot || focused === el.settings) && focused.hidden) {
+    (el.toggle.hidden ? el.camera : el.toggle).focus({ preventScroll: true });
   }
 
   if (showing && el.image) {
@@ -254,11 +261,19 @@ function renderSession(ctx, session) {
 
 // Re-apply live session state after the Overview grid re-renders (background refresh, pagination).
 export function syncLiveCameraCards(ctx = activeCtx) {
-  if (!ctx || !sessions.size) return;
+  if (!ctx) return;
+  const eligible = new Set(eligibleMonitorIds(docOf(ctx)));
+  monitorQueue = monitorQueue.filter(id => eligible.has(id));
+  for (const id of ctx.state.changedLiveCameras || []) {
+    monitorFailed.delete(id);
+    fallbacks.delete(id);
+  }
+  ctx.state.changedLiveCameras?.clear();
   for (const session of [...sessions.values()]) {
-    if (!findCard(ctx, session.id)) stopSession(ctx, session.id, {});
+    if (!eligible.has(session.id) || !canStream(ctx)) stopSession(ctx, session.id, {});
     else renderSession(ctx, session);
   }
+  applyMonitorTileState(ctx);
 }
 
 // ── Session lifecycle ──────────────────────────────────────────────────────────────────
@@ -266,8 +281,6 @@ export function syncLiveCameraCards(ctx = activeCtx) {
 function stopSession(ctx, id, { statusText = '', settingsVisible = false, errorCode = '' } = {}) {
   const session = sessions.get(id);
   if (!session) return;
-  // Free the monitor ramp slot if this session never settled its first frame.
-  settleMonitorSlot(ctx, session);
   session.active = false;
   const win = winOf(ctx);
   if (session.timer && win) win.clearTimeout(session.timer);
@@ -290,13 +303,22 @@ function stopSession(ctx, id, { statusText = '', settingsVisible = false, errorC
     fallbacks.delete(id);
   }
   renderSession(ctx, session);
+  if (session.initialPending) settleMonitorSlot(ctx, session);
+  else if (monitorEnabled) updateOverviewMonitorBar(ctx);
 }
 
 export function stopLiveCameraFeeds() {
   const ctx = activeCtx;
+  const left = !docOf(ctx)?.getElementById('tab-overview')?.classList.contains('active') || isDemoScope(ctx);
+  if (left || blurred) {
+    needsMonitorRead = true;
+    monitorRead?.controller.abort();
+    monitorRead = null;
+  }
+  if (left) overviewLoaded = false;
   resetMonitorSchedule(ctx);
-  if (!sessions.size) return;
   for (const id of [...sessions.keys()]) stopSession(ctx, id, {});
+  updateOverviewMonitorBar(ctx);
 }
 
 function stopLiveCameraFeed(id) {
@@ -320,8 +342,7 @@ function schedule(ctx, session) {
     session.timer = null;
     if (!session.active) return;
     if (!findCard(ctx, session.id)) { stopSession(ctx, session.id, {}); return; }
-    const doc = docOf(ctx);
-    if (!doc || doc.hidden) { stopSession(ctx, session.id, {}); return; }
+    if (!canStream(ctx)) { stopSession(ctx, session.id, {}); return; }
     if (isIdle(ctx)) { stopSession(ctx, session.id, { statusText: IDLE_COPY, settingsVisible: false }); return; }
     fetchFrame(ctx, session);
   }, intervalMs);
@@ -337,6 +358,7 @@ function handleFailure(ctx, session, code) {
     session.statusText = liveFailureCopy(code);
     session.settingsVisible = false;
     renderSession(ctx, session);
+    if (monitorEnabled) updateOverviewMonitorBar(ctx);
     schedule(ctx, session);
     return;
   }
@@ -348,6 +370,21 @@ function handleFailure(ctx, session, code) {
     settingsVisible: FIXABLE_CODES.has(code) && isOwner(ctx),
     errorCode: code || 'CAMERA_UNREACHABLE'
   });
+}
+
+async function decodeFrame(url, signal) {
+  const image = new Image();
+  const cancel = () => { image.src = ''; };
+  signal?.addEventListener('abort', cancel, { once: true });
+  try {
+    image.src = url;
+    await image.decode();
+    return !signal?.aborted;
+  } catch {
+    return false;
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+  }
 }
 
 async function fetchFrame(ctx, session) {
@@ -367,6 +404,7 @@ async function fetchFrame(ctx, session) {
       timedOut = true;
       try { controller.abort(); } catch (_) {}
     }, timeoutMs);
+    controller.signal.addEventListener('abort', () => win.clearTimeout(frameTimeoutTimer), { once: true });
   }
   try {
     const response = await ctx.deps.fetch(url, {
@@ -386,6 +424,16 @@ async function fetchFrame(ctx, session) {
     if (!session.active) return;
     if (!findCard(ctx, session.id)) { stopSession(ctx, session.id, {}); return; }
     const objectUrl = createObjectUrl(blob);
+    // Keep the old frame until the browser has decoded the replacement. The
+    // camera proxy can reject a bad header but cannot verify the entire JPEG.
+    const decoded = objectUrl && !timedOut && await decodeFrame(objectUrl, controller?.signal);
+    if (!decoded || !session.active || !canStream(ctx) || !findCard(ctx, session.id)) {
+      revokeObjectUrl(objectUrl);
+      if (!session.active) return;
+      if (!canStream(ctx) || !findCard(ctx, session.id)) stopSession(ctx, session.id, {});
+      else handleFailure(ctx, session, timedOut ? 'CAMERA_TIMEOUT' : 'CAMERA_RESPONSE_INVALID');
+      return;
+    }
     // Hand the new frame to the <img> before releasing the previous object URL. Revoking first can
     // blank a tile between polls (the wall screenshots showed black tiles): the browser may still be
     // painting the old blob URL when it is revoked. `renderSession` below sets the new `src`; only
@@ -393,13 +441,15 @@ async function fetchFrame(ctx, session) {
     const previousUrl = session.objectUrl;
     session.objectUrl = objectUrl;
     session.frameUrl = url;
-    session.showingLive = Boolean(objectUrl);
+    const wasLive = session.showingLive;
+    session.showingLive = true;
     session.failures = 0;
     session.timeText = `Updated ${nowClockText()}`;
     session.statusText = '';
     session.settingsVisible = false;
     fallbacks.delete(session.id);
     renderSession(ctx, session);
+    if (monitorEnabled && wasLive !== session.showingLive) updateOverviewMonitorBar(ctx);
     if (previousUrl) revokeObjectUrl(previousUrl);
     schedule(ctx, session);
   } catch (error) {
@@ -418,8 +468,9 @@ async function fetchFrame(ctx, session) {
 }
 
 function startSession(ctx, id, { monitor = false } = {}) {
-  if (sessions.has(id) || isDemoScope(ctx, id)) return null;
+  if (sessions.has(id) || !canStream(ctx)) return null;
   const card = findCard(ctx, id);
+  if (!card?.querySelector('[data-overview-live]')) return null;
   const title = card?.querySelector('.overview-card-heading h3')?.textContent || id;
   const session = {
     id,
@@ -472,7 +523,7 @@ function eligibleMonitorIds(doc) {
 
 function countMonitorSessions() {
   let count = 0;
-  for (const session of sessions.values()) if (session.monitor && session.active) count += 1;
+  for (const session of sessions.values()) if (session.active && session.showingLive && session.objectUrl) count += 1;
   return count;
 }
 
@@ -495,30 +546,9 @@ function applyMonitorTileState(ctx = activeCtx) {
   for (const card of doc.querySelectorAll('#overview-grid .overview-card[data-enclosure]')) {
     const id = card.dataset.enclosure;
     const toggle = card.querySelector('[data-overview-live]');
-    const bar = card.querySelector('[data-overview-live-bar]');
-    const settings = card.querySelector('[data-overview-live-settings]');
-    const status = card.querySelector('[data-overview-live-status]');
-    if (!toggle && !bar) continue;
-    const session = sessions.get(id);
-    const fallback = fallbacks.get(id);
-    const live = Boolean(session?.active);
-    const settingsVisible = Boolean(session?.settingsVisible)
-      || (!session && fallback?.settingsVisible === true);
-    const hide = monitorEnabled && !live;
-    if (toggle) {
-      const focused = doc.activeElement === toggle;
-      toggle.hidden = hide;
-      if (hide && focused) (card.querySelector('[data-overview-snapshot-frame] button') || card.querySelector('[data-overview-camera]'))?.focus({ preventScroll: true });
-    }
-    if (bar) bar.hidden = !live && !settingsVisible;
-    if (settings) settings.hidden = !settingsVisible;
-    // A fallback outlived its session: re-assert its honest status so a grid re-render or a monitor
-    // re-sync never drops the reason the tile is not live.
-    if (!session && status) {
-      const statusText = fallback?.statusText || '';
-      status.textContent = statusText;
-      status.hidden = !statusText;
-    }
+    if (!toggle || sessions.has(id)) continue;
+    const title = card.querySelector('.overview-card-heading h3')?.textContent || id;
+    renderSession(ctx, { id, title, active: false, ...fallbacks.get(id) }, card);
   }
 }
 
@@ -534,7 +564,6 @@ export function setOverviewLoaded(loaded, ctx = activeCtx) {
 // plainly instead of implying a live wall exists, and the Pause control is hidden because there is
 // nothing running to pause.
 function updateOverviewMonitorBar(ctx = activeCtx) {
-  applyMonitorTileState(ctx);
   const { bar, text, toggle } = monitorBar(ctx);
   if (!bar) return;
   const active = monitorEnabled && overviewLoaded && !isDemoScope(ctx);
@@ -583,18 +612,18 @@ function settleMonitorSlot(ctx, session) {
 }
 
 function pumpMonitorQueue(ctx) {
-  if (!monitorEnabled || monitorPaused || isDemoScope(ctx)) return;
-  const doc = docOf(ctx);
-  if (!doc || doc.hidden) return;
+  if (!monitorEnabled || monitorPaused || monitorRead || needsMonitorRead || !overviewLoaded || !canStream(ctx) || isIdle(ctx)) return;
   if (monitorStaggerTimer) return;
   if (monitorInFlight >= monitorMaxConcurrent(ctx)) return;
   const id = monitorQueue.shift();
   if (id === undefined) { updateOverviewMonitorBar(ctx); return; }
   if (sessions.has(id) || monitorStopped.has(id) || monitorFailed.has(id)) { pumpMonitorQueue(ctx); return; }
-  // The guards above (not paused/hidden/demo, not already a session, not stopped or failed) mean
-  // startSession always creates a monitor session here; its first frame releases the slot.
   monitorInFlight += 1;
-  startSession(ctx, id, { monitor: true });
+  if (!startSession(ctx, id, { monitor: true })) {
+    monitorInFlight--;
+    pumpMonitorQueue(ctx);
+    return;
+  }
   const win = winOf(ctx);
   const stagger = monitorStaggerMs(ctx);
   if (win && stagger > 0) {
@@ -610,36 +639,48 @@ function pumpMonitorQueue(ctx) {
 export function scheduleMonitorFromGrid(ctx = activeCtx) {
   if (!ctx) return;
   updateOverviewMonitorBar(ctx);
-  if (!monitorEnabled || monitorPaused) return;
-  if (isDemoScope(ctx)) return;
+  if (!monitorEnabled || monitorPaused || monitorRead || needsMonitorRead || !overviewLoaded || !canStream(ctx) || isIdle(ctx)) return;
   const doc = docOf(ctx);
-  if (!doc || doc.hidden) return;
   for (const id of eligibleMonitorIds(doc)) {
     if (sessions.has(id) || monitorStopped.has(id) || monitorFailed.has(id)) continue;
     if (!monitorQueue.includes(id)) monitorQueue.push(id);
   }
   pumpMonitorQueue(ctx);
+  updateOverviewMonitorBar(ctx);
 }
 
 // Overview activation: read the install setting (Keeper-readable) and start the wall if enabled.
 export async function startLiveMonitorMode(ctx = activeCtx) {
-  if (!ctx) return false;
+  if (!ctx || ctx.state.experimentalFeatures?.recordCheckRequired) return false;
   activeCtx = ctx;
   if (isDemoScope(ctx)) {
-    monitorEnabled = false;
-    updateOverviewMonitorBar(ctx);
+    syncLiveMonitorMode(false);
     return false;
   }
-  if (monitorFetchPromise) return monitorFetchPromise;
-  monitorFetchPromise = (async () => {
+  const generation = ctx.state.experimentalFeatures?.recordCheckGeneration;
+  if (monitorRead?.ctx === ctx && monitorRead.generation === generation) return monitorRead.promise;
+  monitorRead?.controller.abort();
+  const read = { ctx, generation, controller: new AbortController() };
+  monitorRead = read;
+  read.promise = (async () => {
+    let enabled = false;
     try {
-      const response = await ctx.deps.fetch('/api/live-monitor-mode');
+      const response = await ctx.deps.fetch('/api/live-monitor-mode', { signal: read.controller.signal });
       const data = response && response.ok ? await response.json().catch(() => ({})) : {};
-      monitorEnabled = data?.enabled === true;
-    } catch (_) {
-      monitorEnabled = false;
+      enabled = data?.enabled === true;
+    } catch (_) { /* Leave auto-start off. */ }
+    if (monitorRead !== read) return false;
+    monitorRead = null;
+    if (ctx.state.experimentalFeatures?.recordCheckRequired || generation !== ctx.state.experimentalFeatures?.recordCheckGeneration) {
+      needsMonitorRead = true;
+      return false;
     }
-    monitorFetchPromise = null;
+    needsMonitorRead = false;
+    if (isDemoScope(ctx)) enabled = false;
+    if (enabled !== monitorEnabled) {
+      syncLiveMonitorMode(enabled);
+      return monitorEnabled;
+    }
     // A same-setting Overview activation only starts tiles the keeper has not stopped by hand and
     // that have not failed: those stay stopped until monitor mode is toggled or resumed, matching
     // the contract. A fresh page load resets this module state naturally.
@@ -647,7 +688,7 @@ export async function startLiveMonitorMode(ctx = activeCtx) {
     if (monitorEnabled && !monitorPaused) scheduleMonitorFromGrid(ctx);
     return monitorEnabled;
   })();
-  return monitorFetchPromise;
+  return read.promise;
 }
 
 function stopMonitorSessions(ctx = activeCtx) {
@@ -668,6 +709,7 @@ export function resumeLiveMonitorMode() {
   monitorStopped.clear();
   monitorFailed.clear();
   fallbacks.clear();
+  applyMonitorTileState();
   scheduleMonitorFromGrid(activeCtx);
   updateOverviewMonitorBar(activeCtx);
 }
@@ -676,10 +718,14 @@ export function resumeLiveMonitorMode() {
 // leaves any manually opened live view running.
 export function syncLiveMonitorMode(enabled) {
   const ctx = activeCtx;
+  monitorRead?.controller.abort();
+  monitorRead = null;
+  needsMonitorRead = false;
   monitorEnabled = enabled === true;
   monitorStopped.clear();
   monitorFailed.clear();
   fallbacks.clear();
+  applyMonitorTileState(ctx);
   if (monitorEnabled) {
     monitorPaused = false;
     scheduleMonitorFromGrid(ctx);
@@ -691,9 +737,21 @@ export function syncLiveMonitorMode(enabled) {
   updateOverviewMonitorBar(ctx);
 }
 
+// In the app, the account check explicitly calls startLiveMonitorMode after
+// verification. Only standalone views without that listener read it here.
+function resumeMonitor() {
+  const ctx = activeCtx;
+  if (!ctx || docOf(ctx).hidden || (!blurred && !needsMonitorRead)) return;
+  blurred = false;
+  if (!ctx.state.experimentalFeatures?.bound && docOf(ctx).getElementById('tab-overview')?.classList.contains('active')) {
+    void startLiveMonitorMode(ctx);
+  }
+}
+
 // ── Wiring ─────────────────────────────────────────────────────────────────────────────
 
 export function bindLiveCamera(ctx, root) {
+  if (activeCtx !== ctx) blurred = false;
   activeCtx = ctx;
   if (!root || root.dataset.liveCameraBound === 'true') return;
   root.dataset.liveCameraBound = 'true';
@@ -733,7 +791,7 @@ export function bindLiveCamera(ctx, root) {
       if (typeof ctx.deps.switchActiveTerrarium !== 'function') return;
       if (!await ctx.deps.switchActiveTerrarium(id)) return;
       ctx.deps.switchTab?.('tab-settings');
-      ctx.deps.activateSettingsSubPage?.('setup-hardware', { syncUrl: true });
+      ctx.deps.activateSettingsSubPage?.('setup-hardware', { sectionId: 'live-camera-section', focusPanel: true, syncUrl: true });
       return;
     }
     const troubleshoot = event.target.closest('[data-overview-live-troubleshoot]');
@@ -755,13 +813,12 @@ export function bindLiveCamera(ctx, root) {
   globalsBound = true;
   const doc = docOf(ctx);
   const win = winOf(ctx);
-  if (doc) {
-    doc.addEventListener('visibilitychange', () => {
-      if (doc.hidden) stopLiveCameraFeeds();
-    });
-  }
-  win?.addEventListener('blur', () => stopLiveCameraFeeds());
-  win?.addEventListener('pagehide', () => stopLiveCameraFeeds());
+  const leave = () => { blurred = true; stopLiveCameraFeeds(); };
+  doc?.addEventListener('visibilitychange', () => { if (doc.hidden) leave(); else void resumeMonitor(); });
+  win?.addEventListener('blur', leave);
+  win?.addEventListener('pagehide', leave);
+  win?.addEventListener('focus', resumeMonitor);
+  win?.addEventListener('pageshow', resumeMonitor);
   if (doc?.body && typeof MutationObserver !== 'undefined') {
     lastModalOpen = doc.body.classList.contains('modal-open');
     new MutationObserver(() => {

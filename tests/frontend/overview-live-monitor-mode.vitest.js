@@ -10,6 +10,7 @@ import {
   syncLiveMonitorMode
 } from '../../public/app/features/overview/live-camera.js';
 import { stopOverviewLivePoll } from '../../public/app/features/overview/live-poll.js';
+import { initializeExperimentalFeatures } from '../../public/app/features/experimental-features.js';
 import { evidenceFixture, enclosure, response, stamp } from './evidence-fixture.js';
 
 const page = items => ({ scope: 'installation', checked_at: stamp, timezone: 'UTC', items, next_cursor: null });
@@ -81,6 +82,7 @@ let originalCreate;
 let originalRevoke;
 
 beforeEach(() => {
+  vi.stubGlobal('Image', class { async decode() {} });
   originalCreate = URL.createObjectURL;
   originalRevoke = URL.revokeObjectURL;
   URL.createObjectURL = vi.fn(() => 'blob:frame');
@@ -106,6 +108,122 @@ async function boot(fixture) {
 }
 
 describe('live monitor mode — autostart', () => {
+  it.each(['focus', 'pageshow', 'visibilitychange'])('waits for fresh account and monitor decisions on %s', async event => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0')] });
+    const ctx = fixture.ctx;
+    const controller = new AbortController();
+    ctx.state.auth = { enabled: true, authenticated: true, userId: 'one', role: 'owner' };
+    const identity = response({ enabled: true, authenticated: true, user: { id: 'one', role: 'owner' } });
+    const auth = vi.fn(async () => identity);
+    const original = ctx.deps.fetch;
+    const mode = vi.fn(async () => response({ enabled: true }));
+    ctx.deps.window = window;
+    ctx.deps.startLiveMonitorMode = () => startLiveMonitorMode(ctx);
+    ctx.deps.fetch = (url, opts) => {
+      if (url === '/api/auth/status') return auth();
+      if (url === '/api/demo/status') return Promise.resolve(response({ provisioned: false }));
+      if (url === '/api/experimental-features') return Promise.resolve(response({ features: { keeper_ai: false, blue_whale: false } }));
+      return url === '/api/live-monitor-mode' ? mode() : original(url, opts);
+    };
+    await boot(fixture);
+    // Native dispatch can run a microtask checkpoint between the camera and
+    // account listeners. Exercise that ordering with both real callbacks.
+    const listen = window.addEventListener.bind(window);
+    vi.spyOn(window, 'addEventListener').mockImplementation((type, handler, options) => {
+      listen(type, type === 'focus' ? e => queueMicrotask(() => handler(e)) : handler, options);
+    });
+    await initializeExperimentalFeatures(ctx, { signal: controller.signal });
+    const account = Promise.withResolvers();
+    const setting = Promise.withResolvers();
+    try {
+      await vi.waitFor(() => expect(fixture.liveCalls()).toBe(1));
+      fixture.releaseAll();
+      await vi.waitFor(() => expect($('#overview-monitor-text').textContent).toContain('1 live'));
+      auth.mockReturnValue(account.promise);
+      mode.mockClear().mockReturnValueOnce(setting.promise);
+      window.dispatchEvent(new Event('blur'));
+      if (event === 'visibilitychange') {
+        // A native event can yield between the camera callback and the account
+        // listener. Split the two return signals at a task boundary.
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        visibility.mockReturnValue('visible');
+        window.dispatchEvent(new Event('focus'));
+        await new Promise(setImmediate);
+        document.dispatchEvent(new Event('visibilitychange'));
+      } else window.dispatchEvent(new Event(event));
+      await new Promise(setImmediate);
+      expect([fixture.liveCalls(), mode.mock.calls.length]).toEqual([1, 0]);
+      account.resolve(identity);
+      await vi.waitFor(() => expect(mode).toHaveBeenCalledOnce());
+      expect(fixture.liveCalls()).toBe(1);
+      setting.resolve(response({ enabled: false }));
+      await vi.waitFor(() => expect($('#overview-monitor-bar').hidden).toBe(true));
+      expect(fixture.liveCalls()).toBe(1);
+    } finally { controller.abort(); }
+  });
+
+  it('does not start another frame when the returning account check fails', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0')] });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(1));
+    window.dispatchEvent(new Event('blur'));
+    fixture.ctx.state.experimentalFeatures = { bound: true, recordCheckRequired: true, recordProbe: { result: Promise.resolve(false) } };
+    window.dispatchEvent(new Event('focus'));
+    await new Promise(resolve => setImmediate(resolve));
+    scheduleMonitorFromGrid(fixture.ctx);
+    expect(fixture.liveCalls()).toBe(1);
+  });
+
+  it('rechecks monitor mode even when a modal delays the next camera start', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0')] });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(1));
+    window.dispatchEvent(new Event('blur'));
+    document.body.classList.add('modal-open');
+    fixture.ctx.deps.fetch.mockResolvedValueOnce(response({ enabled: false }));
+    window.dispatchEvent(new Event('focus'));
+    await vi.waitFor(() => expect($('#overview-monitor-bar').hidden).toBe(true));
+    document.body.classList.remove('modal-open');
+    await new Promise(setImmediate);
+    expect(fixture.liveCalls()).toBe(1);
+  });
+
+  it('keeps a pending frame out of the live count and discards a late decode after stop', async () => {
+    const pending = Promise.withResolvers();
+    const decode = vi.fn(() => pending.promise);
+    vi.stubGlobal('Image', class { decode = decode; });
+    const fixture = monitorFixture({ items: [cameraItem('cam-0')] });
+    await boot(fixture);
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    expect($('#overview-monitor-text').textContent).not.toContain('1 live');
+    expect($('[data-overview-live-badge]').hidden).toBe(true);
+    stopLiveCameraFeeds();
+    pending.resolve();
+    await vi.waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:frame'));
+    expect($('[data-overview-live-badge]').hidden).toBe(true);
+    expect($('#overview-monitor-text').textContent).not.toContain('1 live');
+  });
+
+  it('rejects undecodable frames and stops at the existing retry limit', async () => {
+    vi.stubGlobal('Image', class { async decode() { throw new Error('Truncated frame'); } });
+    const fixture = monitorFixture({ items: [cameraItem('cam-0')] });
+    fixture.ctx.deps.liveFrameIntervalMs = 80;
+    await boot(fixture);
+    for (const attempt of [1, 2, 3]) {
+      await vi.waitFor(() => expect(fixture.liveCalls()).toBe(attempt));
+      fixture.release();
+      await vi.waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(attempt));
+      expect($('[data-overview-live-badge]').hidden).toBe(true);
+    }
+    expect($('[data-overview-live-status]').textContent).toContain('unexpected response');
+    expect($('#overview-monitor-text').textContent).not.toContain('1 live');
+    expect($('[data-overview-live-troubleshoot]').hidden).toBe(false);
+  });
+
   it('does not start any live view when the setting is off (no autoplay default preserved)', async () => {
     const fixture = monitorFixture({ enabled: false });
     await boot(fixture);
@@ -133,18 +251,20 @@ describe('live monitor mode — autostart', () => {
     expect($('#overview-monitor-text').textContent).toContain('Live monitor mode');
   });
 
-  it('never auto-starts non-eligible tiles (no camera, or demo scope)', async () => {
+  it('starts both configured real cameras and skips the sensor-only tile regardless of ID prefix', async () => {
     const fixture = monitorFixture({
       items: [cameraItem('cam-0'), sensorOnlyItem('sensor-only'), cameraItem('demo-arcadia')],
       max: 3
     });
     await boot(fixture);
 
-    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(1));
-    expect(fixture.liveUrls[0]).toContain('/api/cameras/cam-0/live');
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    expect(fixture.liveUrls.map(url => new URL(url, location.origin).pathname).sort()).toEqual([
+      '/api/cameras/cam-0/live', '/api/cameras/demo-arcadia/live'
+    ]);
     fixture.releaseAll();
     expect(cardFor('sensor-only').querySelector('[data-overview-live]')).toBeNull();
-    expect(cardFor('demo-arcadia').querySelector('[data-overview-live]')).toBeNull();
+    await vi.waitFor(() => expect(cardFor('demo-arcadia').querySelector('[data-overview-live-badge]').hidden).toBe(false));
   });
 
   it('never auto-starts in Demo Mode even when the setting is on', async () => {
