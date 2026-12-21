@@ -1,11 +1,6 @@
-import {
-  OBSERVATION_TREND_CHART_KEYS,
-  SENSOR_TREND_CHART_KEYS,
-  sensorTrendRangeExceedsMax
-} from './view-model.js';
+import { sensorTrendRangeExceedsMax } from './view-model.js';
 import { normalizeComparisonEnvelope } from '../trend-comparison.js';
 import { classifyResidentContext } from '../../domain/resident-context.js';
-import { destroyTrendCharts } from './chart-controls.js';
 import {
   captureTrendRequestToken,
   isTokenCurrent,
@@ -62,25 +57,11 @@ function updateSensorTrendsVisibility(ctx) {
   return true;
 }
 
-function renderSensorError(ctx, message, token = null) {
+function renderSensorError(ctx, _message, token = null) {
   if (!token || !isTokenCurrent(ctx, token)) return;
-
-  destroyTrendCharts(ctx, SENSOR_TREND_CHART_KEYS);
-  const grid = doc(ctx)?.getElementById('sensor-trends-grid');
-  if (grid) grid.hidden = false;
-  const meta = doc(ctx)?.getElementById('sensor-trends-meta');
-  if (meta) meta.textContent = 'Unavailable';
-
-  const state = doc(ctx)?.getElementById('sensor-trends-state');
-  const envEvents = ctx.state.currentEnvironmentEvents;
-  const envNote = (envEvents?.unavailable === true || envEvents?.error)
-    ? `<div class="chart-state-card sensor-trends-note"><strong>Environmental timing unavailable</strong><span>${dep(ctx, 'escapeHtml', String)(envEvents.error || 'Environmental events could not be loaded for this window.')}</span></div>`
-    : '';
-  if (state) state.innerHTML = envNote;
-
   setDomainError(ctx, token, 'sensor', {
     title: 'Sensor telemetry unavailable',
-    detail: message,
+    detail: 'Check your connection and retry. If this continues, check sensor diagnostics.',
     action: 'retry'
   });
 }
@@ -129,11 +110,7 @@ async function fetchTrendAuthority(token, signal, isCurrent) {
   const resp = await fetch(trendsUrl, { signal });
   if (!isCurrent()) return null;
 
-  if (!resp.ok) {
-    const errBody = await resp.json().catch(() => ({}));
-    if (!isCurrent()) return null;
-    throw new Error(errBody.error || errBody.reason || 'Failed to fetch trend data');
-  }
+  if (!resp.ok) throw new Error('Sensor history unavailable.');
   const trendPayload = await resp.json();
   if (!isCurrent()) return null;
 
@@ -148,8 +125,11 @@ async function fetchTrendAuthority(token, signal, isCurrent) {
   }
 
   if (token.comparison !== 'none') {
-    if (!trendPayload.comparison || !windowsMatch(trendWindow.comparison, trendPayload.comparison.window)) {
-      throw new Error('Observation comparison window mismatch or missing comparison data.');
+    const prior = trendPayload.comparison;
+    if (!prior?.window?.id || prior.metadata?.available === false || prior.window.key !== token.comparison ||
+        trendWindow.comparison?.key !== token.comparison || !windowsMatch(trendWindow.comparison, prior.window) ||
+        !Array.isArray(prior.buckets) || prior.buckets.some(b => !b || typeof b !== 'object')) {
+      return { ...trendPayload, comparison: null };
     }
   }
 
@@ -224,13 +204,14 @@ async function runSensorDomain({ ctx, token, trendWindow, trendPayload, config, 
   let sensorModule;
   try {
     sensorModule = await loadSensorCharts();
-  } catch (err) {
+  } catch {
     if (!isCurrent()) return;
     setDomainError(ctx, token, 'sensor', {
       title: 'Sensor telemetry unavailable',
-      detail: 'Module failed to load: ' + err.message,
+      detail: 'Module failed to load. Please reload the app.',
       action: 'reload'
     });
+    token.abortController?.abort();
     return;
   }
   if (!isCurrent()) return;
@@ -243,7 +224,7 @@ async function runSensorDomain({ ctx, token, trendWindow, trendPayload, config, 
     ...token,
     windowId: trendWindow.id,
     unitSettled: true,
-    unit: config.temperatureUnit || 'c',
+    unit: token.unit || config.temperatureUnit || 'c',
     configTerrarium: token.terrarium,
     baselineAvailable: context.baselineAvailable === true
   });
@@ -252,27 +233,14 @@ async function runSensorDomain({ ctx, token, trendWindow, trendPayload, config, 
       token: sensorToken,
       config
     });
-  } catch (err) {
+  } catch {
     if (!isCurrent()) return;
     setDomainError(ctx, sensorToken, 'sensor', {
       title: 'Sensor telemetry unavailable',
-      detail: err?.message || 'Sensor chart rendering error',
+      detail: 'Charts could not be displayed. Please reload the app.',
       action: 'reload'
     });
   }
-}
-
-async function handleSharedAuthorityFailure(ctx, token, err, isCurrent) {
-  if (err.name === 'AbortError' || token?.signal?.aborted) return;
-  if (!isCurrent()) return;
-
-  ctx.state.currentTrendBuckets = [];
-  ctx.state.currentEnvironmentEvents = null;
-  ctx.state.currentTrendWindow = null;
-  destroyTrendCharts(ctx, [...OBSERVATION_TREND_CHART_KEYS, ...SENSOR_TREND_CHART_KEYS]);
-  ctx.actions?.showToast?.('Failed to load trend data: ' + err.message, 'danger');
-
-  renderSensorError(ctx, err.message, token);
 }
 
 async function loadTrends(ctx, options = {}) {
@@ -290,9 +258,9 @@ async function loadTrends(ctx, options = {}) {
   }
   let config;
   try {
-    config = await ensureTerrariumConfig(ctx, token);
-  } catch (error) {
-    renderSensorError(ctx, error.message, token);
+    config = { ...await ensureTerrariumConfig(ctx, token) };
+  } catch {
+    setDomainError(ctx, token, 'sensor', { title: 'Terrarium configuration is unavailable.', detail: 'Check your connection and retry.' });
     return;
   }
   if (!isCurrent()) return;
@@ -300,8 +268,8 @@ async function loadTrends(ctx, options = {}) {
   let trendPayload;
   try {
     trendPayload = await fetchTrendAuthority(token, signal, isCurrent);
-  } catch (err) {
-    await handleSharedAuthorityFailure(ctx, token, err, isCurrent);
+  } catch {
+    renderSensorError(ctx, null, token);
     return;
   }
 
@@ -323,7 +291,11 @@ async function loadTrends(ctx, options = {}) {
     isCurrent
   });
 
-  await Promise.allSettled([sensorTask]);
+  try {
+    await Promise.all([sensorTask, contextPromise]);
+  } catch {
+    renderSensorError(ctx, null, token);
+  }
 }
 
 export {

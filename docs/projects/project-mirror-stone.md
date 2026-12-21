@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Records and history have merged. Wave 3 now covers enclosure removal, timelapse, browser notifications and archive retention."
-next: "Verify preservation, cancellation and retention warnings, then deliver Trends."
-updated: "2026-12-20"
+current: "Removal, timelapse and retention have merged. Wave 3 now covers Trends intervals, target scores and comparison recovery."
+next: "Verify Trends with both approved Arcadia references, then start Wave 4 navigation, Overview, accounts and shared styles."
+updated: "2026-12-21"
 availability: "partial"
-availability_note: "41 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "47 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -804,6 +804,59 @@ the verified tree. MS-63–65 and MS-88 bring the merged count to 41 of 88.
 - Cleanup failures stay visible after input edits and immediate cancellation. Progress announces
   phase changes separately from frame counts. Reversed ranges mark the start field on blur and
   clear when the keeper corrects either endpoint.
+
+### W3 · Removal, timelapse and retention merged · 2026-12-21
+
+[Removal, timelapse and retention #101](https://github.com/mv2sa/gaia-terrarium-tracker/pull/101) merged as `3d1809c`
+after independent review and all 44 full CI commands (run `b9f76ba7-1193-41e0-bf55-690a52fb815e`). The squash preserved
+the verified tree. MS-06, MS-08, MS-17, MS-56, MS-57 and MS-61 bring the merged count to 47 of 88.
+
+### W3 · Sensor Trends
+
+- **MS-10, MS-50.** Empty targets and missing readings contributed zeroes to statistics. The
+  editor and charts now distinguish empty values from real zeroes. Target scores use unrounded
+  Celsius in either display unit. Tests compare 25.25 °C with a 25 °C upper bound, change units
+  during a request and preserve small deltas. A cleared humidity period also stays empty in Reports
+  and after editing the other period through either baseline format.
+- **MS-13, MS-52.** A shared outage has a single recovery action. A failed plot leaves the remaining
+  plots available. Failure or timeout while loading the previous period keeps the current evidence
+  and warns about the missing comparison. Restoration and partial coverage apply to the actual
+  source. Live enclosure data can use a separately labelled restored Room Reference.
+- A synthetic chart, previous period and download now use the same registered Room Reference
+  without requesting live readings from a disabled reference. The original 30-day Reports fixture
+  exposed a change to its cache inventory. Filtering unused cache counts at the Trends response
+  keeps the shared history and the full Reports model intact.
+- **MS-51, MS-53.** The server supplies calendar intervals in installation time. Tests include a
+  spring clock change west of UTC, an empty day, gaps in both download formats, the one-year limit,
+  a delayed response after leaving Trends, 12/24-hour labels and touch tooltip dismissal. Turning
+  off event tracks changes the notice. The percentage summaries include their bucket counts.
+- **TB-10–11.** The shorter help retains exclusions for heater cycles and faulty readings. Gradient
+  & Spread says “between probes” because a series label alone cannot establish height.
+- The first combined build measured 1,297,463 bytes for the main script against a 1,296,384-byte
+  ceiling. Loading chart construction and paint readiness with the existing sensor renderer brought
+  it to 1,296,122 bytes, compared with 1,295,914 on the predecessor. The Chart.js asset, dependency
+  set, accessibility behavior and bundle ceilings stay unchanged.
+
+#### Trends · Independent review corrections
+
+- A cleared day or night humidity target could reappear in report Markdown, 30-day drift or Fleet
+  Review. The server now shares one rule for reading a period. Only an absent field can inherit the
+  old humidity range. Tests cover either period cleared, both cleared, a real zero and a missing
+  schedule. The browser uses the same rule for older Overview responses.
+- Subtracting equal decimal averages exposed floating-point noise in room comparisons. It also
+  placed an average of 20.1 and 20.3 °C outside a saved upper bound of 20.2 °C. Trend summaries
+  now tolerate numerical noise while preserving measured differences of 0.00001. The corrected
+  build measured 1,296,100 bytes for the main script.
+
+### W3 · Arcadia Trends reference decision · 2026-12-20
+
+The Owner reviewed and authorized only the desktop (1440 × 1000) and mobile (390 × 844) Trends
+reference updates. Both captures reproduced the reviewed images byte for byte on the integrated
+source. The Series control grew from 12 to 44 pixels. The Room Reference notice no longer describes
+Demo readings as restored history, and the temperature summary keeps decimal precision. Both views
+retained 68 usable rows and the same gaps. The previous mobile reference differed by 9,368 pixels.
+The desktop reference still passed within tolerance but showed the old wording and smaller control.
+The other six Arcadia reference files and all comparison tolerances remain unchanged.
 
 ## Original audit
 

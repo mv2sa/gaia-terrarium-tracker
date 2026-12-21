@@ -359,8 +359,8 @@ export function refreshUnitSensitiveBaselineDisplays(terrariumId = appState.acti
 
 export function populateEnvironmentTargetFields(targets = {}) {
   updateTargetTemperatureControls();
-  const humidityDay = targets.humidity_day || targets.humidity || {};
-  const humidityNight = targets.humidity_night || targets.humidity || {};
+  const humidityDay = environmentTargets.humidityPeriod(targets, 'humidity_day');
+  const humidityNight = environmentTargets.humidityPeriod(targets, 'humidity_night');
   for (const group of ['day', 'night', 'basking']) {
     for (const end of ['min', 'max']) {
       const value = targets[`temperature_${group}`]?.[`${end}_c`];

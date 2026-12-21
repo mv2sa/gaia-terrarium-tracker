@@ -31,7 +31,33 @@ Comparisons reuse canonical rolling-window shifts and elapsed bucket offsets, no
 resolved historical calendar day. Environmental events use the same anchor and window identity;
 overnight occurrences are clipped to that window. Target bands retain local day/night semantics.
 
-No new polling timer, chart layout, persistence migration or legacy endpoint behavior is introduced.
+Longer ranges include each daily, weekly or monthly interval in the installation calendar, with
+the first and last intervals clipped to the requested window. Missing values stay null. Percentages
+count only finite readings with a comparable saved range and show their bucket count. The same
+unrounded Celsius values determine the result in either display unit. A real zero is a value;
+a blank or incomplete target contributes no band, percentage or axis bound. Missing day or night
+humidity fields inherit an older single range. A cleared field stays empty across sibling edits,
+report downloads, climate drift and Fleet Review. With one complete target, Trends keeps its
+single-band chart rule. Fleet Review checks only the configured period when its schedule is known.
+
+For temperature and humidity, Trends allows `1e-9` at inclusive range boundaries to account for
+floating-point arithmetic. Differences smaller than this display as zero in summaries. A difference
+of `0.00001` remains visible. Display formatting never changes the measurements in downloads.
+
+The primary period loads first. A comparison gets up to ten seconds within the first 24 seconds
+of the server request. A missing, unavailable or mismatched comparison leaves the current plots
+available with one comparison notice. An unused cache cannot label live readings partial. If live
+enclosure readings use a restored Room Reference, the notice identifies that source separately.
+Charts and downloads resolve the registered reference once per request. An offline reference uses
+its own retained history. An absent or unreadable registration leaves the room comparison unavailable.
+Demo requests never read the live registry for a reference. Coverage fields for an unused cache are
+omitted from live Trends results. The shared history reader retains its inventory fields for Reports.
+
+A shared outage has one recovery action. A failed chart leaves the other plots available. Selecting
+`2y` explains the one-year limit, clears stale evidence and disables download until a supported
+range loads. Leaving Trends cancels pending work. Clock labels follow the selected clock format;
+touch users can dismiss a tooltip without switching views.
+
 The [CSV and JSON downloads](trends-export.md) reuse the primary window and its original anchor.
 Overview and Reports retain their separate calculation contracts. An explicitly selected date
 remains pinned; this correction does not add automatic date-picker rollover.

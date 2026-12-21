@@ -1,4 +1,5 @@
 import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
+import { humidityPeriod } from '../../domain/environment-targets.js';
 import { appendUnique, beginPage, pageState, pageDeadline } from '../evidence/paging.js';
 import { bindEvidenceMedia, factualTime, mediaMarkup, sourceLabel } from '../evidence/media.js';
 import { evidenceLoading, evidenceStatus, settleChecklist } from '../evidence/view-state.js';
@@ -56,7 +57,7 @@ function targetMarkup(ctx, targets = {}) {
   const values = targets.values || {};
   const labels = { temperature_day: 'Day temperature', temperature_night: 'Night temperature', temperature_basking: 'Basking temperature', humidity_day: 'Day humidity', humidity_night: 'Night humidity' };
   const rows = Object.entries(labels).flatMap(([key, label]) => {
-    const saved = values[key] || (key === 'humidity_day' ? values.humidity : null);
+    const saved = key.startsWith('humidity_') ? humidityPeriod(values, key) : values[key];
     const range = saved && { min: saved.min ?? saved.min_c ?? saved.min_pct, max: saved.max ?? saved.max_c ?? saved.max_pct };
     if (!range || (!Number.isFinite(range.min) && !Number.isFinite(range.max))) return [];
     const format = value => key.startsWith('temperature') ? temperature(ctx, value) : Number.isFinite(value) ? `${Math.round(value)}%` : 'Not set';

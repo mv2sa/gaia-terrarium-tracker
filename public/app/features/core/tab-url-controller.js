@@ -68,6 +68,9 @@ function switchTab(tabId, { scopeId } = {}) {
   const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
   if (!btn) return;
   const previousTabId = getActiveTabId();
+  if (previousTabId === 'tab-trends' && tabId !== 'tab-trends') {
+    call('leaveTrends');
+  }
   if (previousTabId === 'tab-reports' && tabId !== 'tab-reports') {
     call('invalidateReports', { reason: 'tab-exit' });
   }

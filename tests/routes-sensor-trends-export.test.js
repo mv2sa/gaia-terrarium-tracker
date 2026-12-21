@@ -24,7 +24,7 @@ const resolver = createTrendWindowResolver({ timezone: 'America/New_York' });
 const registry = createRegistryService({ fs, path, notesDir: '/fixture', registryFile: '/fixture/registry.json' });
 const payload = { contract_version: 'sensor-telemetry-v2', range: '1d', probe_series: [], buckets: [],
   window: resolver.resolve({ ...query, asOf: query.as_of }), metadata: { source_policy: 'server_sensor_authority' } };
-function mount({ tPaths = scope, compile = jest.fn(async () => payload), config = jest.fn(() => ({ temperatureUnit: 'f' })),
+function mount({ tPaths = scope, compile = jest.fn(async () => payload), resolveReferenceContext, config = jest.fn(() => ({ temperatureUnit: 'f' })),
   user = { id: 'one', role: 'keeper' }, enabled = true } = {}) {
   const app = express();
   app.use((req, res, next) => { req.tPaths = tPaths; req.auth = { user }; next(); });
@@ -33,7 +33,7 @@ function mount({ tPaths = scope, compile = jest.fn(async () => payload), config 
   app.use(createSensorTrendsRouter({ sensorsService: { compileSensorTrendWindow: compile },
     trendRangeDays: TREND_RANGE_DAYS, normalizeRange, isValidTrendDate: value => Boolean(parseDate(value)),
     aggregateSensorTrends: legacy, formatSensorTrendsExport, explicitTerrariumId: registry.explicitTerrariumId,
-    loadConfig: config, referenceZoneId: 'room', isReferenceZone: t => t.role === 'reference' }));
+    loadConfig: config, resolveReferenceContext, referenceZoneId: 'room', isReferenceZone: t => t.role === 'reference' }));
   return { agent: request(app), compile, config, legacy };
 }
 
@@ -164,4 +164,146 @@ test.each([['2026-11-10', 24], ['2026-11-01', 25], ['2026-03-08', 23]])('v2 pari
   expect(res.body.telemetry).toEqual(api.body);
   expect(res.body.telemetry.buckets).toHaveLength(slots);
   expect(res.body.telemetry.buckets.every(b => b.temp_c === null)).toBe(true);
+});
+
+describe('v2 period isolation', () => {
+  const reading = { timestamp: '2026-03-10T01:00:00Z', probes: { Upper: { temp_c: 25.25 } } };
+  function requestWindow(read, changes = {}, now = Date.now) {
+    const service = createSensorsService({
+      fs, path, notesDir: trackTempDir(path.join(os.tmpdir(), 'trend-window-')), terrariumIdPattern: /^[\w-]+$/,
+      trendWindowResolver: createTrendWindowResolver({ timezone: 'America/Los_Angeles' }), now,
+      trendFetchPiHistoryRange: (id, ...args) => id === 'room' ? [] : read(id, ...args), trendComparisonTimeoutMs: 100
+    });
+    return mount({ compile: service.compileSensorTrendWindow }).agent.get('/api/sensor-trends').query({
+      ...query, format: 'v2', range: '7d', date: '2026-03-11', comparison: 'previous_week', ...changes
+    });
+  }
+
+  test.each(['offline', 'timeout'])('keeps the current plots when only the comparison is %s', async failure => {
+    const read = jest.fn().mockResolvedValueOnce([reading]).mockImplementationOnce(async (_id, _from, _to, { signal }) => {
+      if (failure === 'offline') throw new Error('private diagnostics');
+      return new Promise(resolve => signal.addEventListener('abort', () => resolve([]), { once: true }));
+    });
+    const res = await requestWindow(read).expect(200);
+    expect(res.body.buckets[4].temp_c).toBe(25.25);
+    expect(res.body.comparison).toMatchObject({
+      window: res.body.window.comparison, buckets: [], metadata: { available: false, reason: 'comparison_unavailable' }
+    });
+    expect(res.text).not.toContain('private diagnostics');
+    expect(read.mock.calls[1][3].signal.aborted).toBe(failure === 'timeout');
+  });
+
+  test('a primary read that uses the comparison budget keeps its readings and starts no comparison', async () => {
+    let elapsed = 0;
+    const read = jest.fn(async () => { elapsed = 24000; return [reading]; });
+    const res = await requestWindow(read, {}, () => elapsed).expect(200);
+    expect(res.body.buckets[4].temp_c).toBe(25.25);
+    expect(res.body.comparison.metadata).toMatchObject({ available: false, reason: 'comparison_unavailable' });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  test('chart, comparison and download use the registered offline reference alongside live enclosure data', async () => {
+    const notesDir = trackTempDir(path.join(os.tmpdir(), 'trend-room-'));
+    const sensors = path.join(notesDir, 'room', 'sensors');
+    fs.mkdirSync(sensors, { recursive: true });
+    const readings = [reading, { ...reading, timestamp: '2026-03-03T01:00:00Z' }];
+    for (const { timestamp } of readings) {
+      const row = { timestamp, probes: { Air: { temp_c: 21 } } };
+      fs.writeFileSync(path.join(sensors, `${resolver.civilDate(Date.parse(timestamp))}-sensors.jsonl`), JSON.stringify(row) + '\n');
+    }
+    const read = jest.fn(async id => id === query.terrarium ? readings : []);
+    const service = createSensorsService({ fs, path, notesDir, terrariumIdPattern: /^[\w-]+$/,
+      trendWindowResolver: resolver, trendFetchPiHistoryRange: read });
+    const resolveReferenceContext = jest.fn(() => ({ referenceZone: { id: 'room', role: 'reference', has_sensors: false } }));
+    const { agent } = mount({ compile: service.compileSensorTrendWindow, resolveReferenceContext });
+    const params = { ...query, range: '7d', date: '2026-03-11' };
+    const chart = await agent.get('/api/sensor-trends').query({ ...params, format: 'v2', comparison: 'previous_week' }).expect(200);
+    const download = await agent.get(endpoint).query(params).expect(200);
+    for (const period of [chart.body, chart.body.comparison, download.body.telemetry]) {
+      expect(period.metadata).toMatchObject({ source_policy: 'pi_sensor_history', ambient_available: true,
+        ambient_source: 'restored_sensor_cache', cache_partial: false });
+      expect(period.buckets[4]).toMatchObject({ temp_c: 25.25, ambient_temp_delta_c: 4.25 });
+    }
+    expect(resolveReferenceContext).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls.map(([id]) => id)).toEqual(Array(3).fill(query.terrarium));
+  });
+
+  test('prior only: no replacement of missing primary measurements', async () => {
+    const prior = { ...reading, timestamp: '2026-03-03T01:00:00Z' };
+    const read = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([prior]);
+    const res = await requestWindow(read).expect(200);
+    expect(res.body.buckets.map(b => b.temp_c)).toEqual(Array(7).fill(null));
+    expect(res.body.comparison.buckets[4].temp_c).toBe(25.25);
+    await requestWindow(jest.fn().mockRejectedValue(new Error('offline'))).expect(503);
+  });
+
+  test('missing reference registration never uses a default room or prevents the primary chart', async () => {
+    const read = jest.fn(async () => [reading]);
+    const service = createSensorsService({ fs, path, notesDir: trackTempDir(path.join(os.tmpdir(), 'trend-no-room-')),
+      terrariumIdPattern: /^[\w-]+$/, trendWindowResolver: resolver, trendFetchPiHistoryRange: read });
+    const { agent } = mount({ compile: service.compileSensorTrendWindow,
+      resolveReferenceContext: () => ({ referenceZone: null, configurationError: new Error('private detail') }) });
+    const chart = await agent.get('/api/sensor-trends').query({ ...query, range: '7d', date: '2026-03-11', format: 'v2' }).expect(200);
+    expect(chart.body.buckets[4]).toMatchObject({ temp_c: 25.25, ambient_temp_delta_c: null });
+    expect(chart.body.metadata).toMatchObject({ ambient_available: false, ambient_acquisition: { source_id: null, status: 'not_acquired' } });
+    expect(chart.text).not.toContain('private detail');
+    expect(read.mock.calls.map(([id]) => id)).toEqual([query.terrarium]);
+  });
+
+  test.each(['90d', '1y'])('includes empty calendar intervals in %s', async range => {
+    const res = await requestWindow(async () => [], { range, comparison: 'none' }).expect(200);
+    const { buckets, window } = res.body;
+    expect(buckets[0].starts_at).toBe(window.start_at);
+    expect(buckets.at(-1).ends_at).toBe(window.end_at);
+    expect(buckets.slice(1).every((b, i) => b.starts_at === buckets[i].ends_at)).toBe(true);
+    expect(buckets.map(b => b.label)).toEqual(range === '1y'
+      ? ['2025-03', '2025-04', '2025-05', '2025-06', '2025-07', '2025-08', '2025-09',
+        '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03']
+      : ['2025-12-07', '2025-12-14', '2025-12-21', '2025-12-28', '2026-01-04', '2026-01-11',
+        '2026-01-18', '2026-01-25', '2026-02-01', '2026-02-08', '2026-02-15', '2026-02-22',
+        '2026-03-01', '2026-03-08']);
+  });
+});
+
+test('CSV and JSON keep all Celsius series and explicit civil gaps across the fall clock change', async () => {
+  const rows = ['2026-11-01T03:30:00Z', '2026-11-03T04:30:00Z'].map(timestamp => ({
+    timestamp, probes: { Upper: { temp_c: 25.002 }, Lower: { temp_c: 25, humidity_pct: 0 } }
+  }));
+  const service = createSensorsService({ fs, path, notesDir: trackTempDir(path.join(os.tmpdir(), 'trend-civil-')),
+    trendWindowResolver: resolver, terrariumIdPattern: /^[\w-]+$/, trendFetchPiHistoryRange: async id => id === 'room' ? [] : rows });
+  const { agent } = mount({ compile: service.compileSensorTrendWindow });
+  const params = { ...query, date: '2026-11-04', range: '7d' };
+  const api = await agent.get('/api/sensor-trends').query({ ...params, format: 'v2', comparison: 'previous_week' }).expect(200);
+  const json = await agent.get(endpoint).query(params).expect(200);
+  const csv = await agent.get(endpoint).query({ ...params, format: 'csv' }).expect(200);
+  const { telemetry, units } = json.body;
+  expect(units).toMatchObject({ temperature: 'c', display_temperature: 'f' });
+  expect(telemetry.buckets).toEqual(api.body.buckets);
+  expect(telemetry.window.id).toBe(api.body.window.id);
+  expect(telemetry.window.anchor_at).toBe(query.as_of);
+  expect(telemetry.buckets.map(b => b.local_date)).toEqual([
+    '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04'
+  ]);
+  expect(telemetry.buckets[3]).toMatchObject({ starts_at: '2026-11-01T04:00:00.000Z',
+    ends_at: '2026-11-02T05:00:00.000Z', samples: 0, temp_c: null, humidity_pct: null });
+  expect(telemetry.buckets[2].temp_c).toBeCloseTo(25.001, 5);
+  expect(telemetry.buckets[2].temp_gradient_c).toBeCloseTo(0.002, 5);
+  expect(telemetry.buckets[4].humidity_pct).toBe(0);
+  expect(telemetry.probe_series).toHaveLength(2);
+  for (const res of [json, csv]) expect(res.text).not.toMatch(/comparison|previous_week/);
+  // These fixture labels and values contain no commas or embedded quotes.
+  const [, ...records] = csv.text.trimEnd().split('\r\n');
+  expect(records).toHaveLength(21);
+  for (const [i, text] of records.entries()) {
+    const fields = text.split(',').map(field => field.replace(/^"|"$/g, ''));
+    const bucket = telemetry.buckets[Math.floor(i / 3)];
+    const id = telemetry.probe_series[i % 3 - 1]?.series_id;
+    const values = id ? bucket.probes[id] : bucket;
+    expect(fields[4]).toBe(telemetry.window.id);
+    expect(fields[7]).toBe(query.as_of);
+    expect(fields[13]).toBe(bucket.local_date);
+    expect(fields[18]).toBe(id || '');
+    expect(fields.slice(22, 24)).toEqual([String(values.temp_c ?? ''), String(values.humidity_pct ?? '')]);
+    expect(fields[29]).toBe(String(values.temp_c === null && values.humidity_pct === null));
+  }
 });

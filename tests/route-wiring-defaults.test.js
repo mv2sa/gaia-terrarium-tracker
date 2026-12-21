@@ -95,10 +95,13 @@ describe('route wiring sensor-history defaults', () => {
     jest.doMock('../lib/services/terrariums', () => ({ createTerrariumsService: jest.fn(() => ({})) }));
     const { mountTerrariumSensorRoutes } = require('../lib/route-wiring/terrarium-sensor-routes');
     const registerApp = registerSpy();
+    const room = { id: 'ambient', role: 'reference', has_sensors: false };
+    const loadRegistry = jest.fn(() => ({ terrariums: [room] }));
     const deps = {
       core: { fs: {}, path: {} }, paths: { NOTES_DIR: '', REGISTRY_FILE: '' },
       constants: { REFERENCE_ZONE_ID: 'ambient', RESERVED_TERRARIUM_IDS: [], REFERENCE_ROLE: 'reference', SINGLE_EMOJI_PATTERN: /.*/, TERRARIUM_THEMES: {}, TERRARIUM_THEME_ERROR: '' },
-      infrastructure: {}, registry: {}, helpers: {}, timelapse: {}, uploads: {},
+      infrastructure: {}, registry: { loadRegistry, getRegistryTerrariums: registry => registry.terrariums,
+        isReferenceZone: item => item.role === 'reference' }, helpers: {}, timelapse: {}, uploads: {},
       services: { piClient: {}, sensorsService: {}, trendsService: {} }
     };
     expect(() => mountTerrariumSensorRoutes(deps, registerApp, {
@@ -108,6 +111,15 @@ describe('route wiring sensor-history defaults', () => {
     registerApp.mock.calls.forEach(([registration]) => registration(app));
     expect(createSensorsRouter).toHaveBeenCalledWith(expect.objectContaining({ sensorHistorySource: 'pi' }));
     expect(createSensorTrendsRouter).toHaveBeenCalledWith(expect.objectContaining({ sensorHistorySource: 'pi' }));
+    const { resolveReferenceContext } = createSensorTrendsRouter.mock.calls[0][0];
+    expect(resolveReferenceContext({ demo: true }).referenceZone).toBeNull();
+    expect(loadRegistry).not.toHaveBeenCalled();
+    expect(resolveReferenceContext({}).referenceZone).toEqual(room);
+    expect(loadRegistry).toHaveBeenCalledWith({ strict: true });
+    loadRegistry.mockReturnValueOnce({ terrariums: [{ id: 'other', role: 'reference' }] });
+    expect(resolveReferenceContext({}).referenceZone).toBeNull();
+    loadRegistry.mockImplementationOnce(() => { throw new Error('unavailable'); });
+    expect(resolveReferenceContext({}).referenceZone).toBeNull();
     expect(createSensorAssignmentBrowserRouter).toHaveBeenCalledWith({
       service: {},
       runtimeSchema: 'v7',

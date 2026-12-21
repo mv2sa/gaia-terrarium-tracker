@@ -3,7 +3,6 @@ import { createInitialAppState } from '../../public/app/app-state.js';
 import {
   captureTrendRequestToken,
   clearChartSlots,
-  createChartReadinessPlugin,
   enterTrendsLoading,
   getChartCard,
   isTokenCurrent,
@@ -17,6 +16,7 @@ import {
   setDomainError,
   setDomainUnavailable
 } from '../../public/app/features/trends/chart-state.js';
+import { createChartReadinessPlugin } from '../../public/app/features/trends/chart-construction.js';
 const SENSOR_CARDS = [
   ['sensorTemp', 'chart-sensor-temp'],
   ['sensorHumidity', 'chart-sensor-humidity'],
@@ -232,7 +232,7 @@ describe('trends chart-state coverage', () => {
       const token = captureTrendRequestToken(ctx);
 
       setDomainError(ctx, token, 'sensor', { action: 'reload' });
-      const reloadBtn = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="reload-app"]');
+      const reloadBtn = document.querySelector('#sensor-trends-state button[data-action="reload-app"]');
       expect(reloadBtn).toBeTruthy();
 
       reloadBtn.click();
@@ -244,7 +244,7 @@ describe('trends chart-state coverage', () => {
       const token = captureTrendRequestToken(ctx);
 
       setDomainError(ctx, token, 'sensor', { action: 'reload' });
-      const reloadBtn = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="reload-app"]');
+      const reloadBtn = document.querySelector('#sensor-trends-state button[data-action="reload-app"]');
       expect(() => reloadBtn.click()).not.toThrow();
     });
 
@@ -254,7 +254,7 @@ describe('trends chart-state coverage', () => {
       const token1 = captureTrendRequestToken(ctx1);
 
       setDomainError(ctx1, token1, 'sensor', { action: 'retry' });
-      const retryBtn1 = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+      const retryBtn1 = document.querySelector('#sensor-trends-state button[data-action="retry-trends"]');
       retryBtn1.click();
       expect(actionsLoadTrends).toHaveBeenCalledTimes(1);
 
@@ -263,7 +263,7 @@ describe('trends chart-state coverage', () => {
       const token2 = captureTrendRequestToken(ctx2);
 
       setDomainError(ctx2, token2, 'sensor', { action: 'retry' });
-      const retryBtn2 = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+      const retryBtn2 = document.querySelector('#sensor-trends-state button[data-action="retry-trends"]');
       retryBtn2.click();
       expect(depsLoadTrends).toHaveBeenCalledTimes(1);
     });
@@ -413,7 +413,7 @@ describe('trends chart-state coverage', () => {
       const token = captureTrendRequestToken(ctx);
 
       setDomainError(ctx, token, 'sensor', { action: 'retry' });
-      const retryBtn = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+      const retryBtn = document.querySelector('#sensor-trends-state button[data-action="retry-trends"]');
       retryBtn.focus();
 
       const nextToken = captureTrendRequestToken(ctx);

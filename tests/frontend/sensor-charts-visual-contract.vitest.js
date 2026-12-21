@@ -221,8 +221,10 @@ describe('sensor chart visual contract', () => {
     expect(document.querySelector('[data-chart-key="sensorDelta"] .chart-event-timeline')).toBeNull();
 
     const insightText = document.getElementById('sensor-insights-grid').textContent;
-    expect(insightText).toContain('Thin timelines below Temperature and Humidity show scheduled timing');
-    expect(insightText).toContain('1 timing event shown below Temperature and Humidity');
+    expect(insightText).toContain('Event tracks below Temperature and Humidity');
+    expect(insightText).not.toContain('Event tracks off');
+    expect(document.querySelectorAll('.sensor-timing-summary-list li')).toHaveLength(1);
+    expect(document.querySelector('.sensor-timing-summary-list li').textContent).toContain('Daylight cycle');
     expect(insightText).not.toMatch(/vertical (reference )?lines/i);
 
     ctx.state._trendLifecycleCleanup?.();

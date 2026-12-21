@@ -3,7 +3,6 @@ import { createInitialAppState } from '../../public/app/app-state.js';
 import { loadTrends } from '../../public/app/features/trends/index.js';
 import {
   captureTrendRequestToken,
-  createChartReadinessPlugin,
   enterTrendsLoading,
   isTokenCurrent,
   revealDomainPopulated,
@@ -11,6 +10,7 @@ import {
   setDomainError,
   showModuleLoadError
 } from '../../public/app/features/trends/chart-state.js';
+import { createChartReadinessPlugin } from '../../public/app/features/trends/chart-construction.js';
 
 const SENSOR_CARDS = [
   ['sensorTemp', 'chart-sensor-temp'],
@@ -207,13 +207,13 @@ describe('Trends chart state controller', () => {
     const ctx = createCtx();
     const first = captureTrendRequestToken(ctx);
     setDomainError(ctx, first, 'sensor', { detail: 'temporary failure' });
-    const retry = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+    const retry = document.querySelector('#sensor-trends-state button[data-action="retry-trends"]');
     retry.focus();
 
     const second = captureTrendRequestToken(ctx);
     enterTrendsLoading(ctx, second);
     setDomainError(ctx, second, 'sensor', { detail: 'still failing' });
-    expect(document.activeElement).toBe(document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]'));
+    expect(document.activeElement).toBe(document.querySelector('#sensor-trends-state button[data-action="retry-trends"]'));
 
     const third = captureTrendRequestToken(ctx);
     enterTrendsLoading(ctx, third);
@@ -227,7 +227,7 @@ describe('Trends chart state controller', () => {
     enterTrendsLoading(ctx, first);
     setDomainError(ctx, first, 'sensor', { detail: 'sensor hub offline' });
 
-    const sensorRetry = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+    const sensorRetry = document.querySelector('#sensor-trends-state button[data-action="retry-trends"]');
     expect(sensorRetry).not.toBeNull();
     sensorRetry.focus();
     expect(document.activeElement).toBe(sensorRetry);
@@ -242,7 +242,7 @@ describe('Trends chart state controller', () => {
 
     // Repeated failure
     setDomainError(ctx, second, 'sensor', { detail: 'still failing' });
-    const newSensorRetry = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+    const newSensorRetry = document.querySelector('#sensor-trends-state button[data-action="retry-trends"]');
     expect(document.activeElement).toBe(newSensorRetry);
 
     // Activate recovery control again
@@ -266,7 +266,10 @@ describe('Trends chart state controller', () => {
     showModuleLoadError(ctx, token, new Error('chunk unavailable'));
 
     expect(document.getElementById('sensor-trends-card').getAttribute('aria-busy')).toBe('false');
-    expect(document.querySelectorAll('button[data-action="reload-app"]')).toHaveLength(4);
+    expect(document.querySelectorAll('button[data-action="reload-app"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-chart-state="error"]')).toHaveLength(4);
+    expect(document.getElementById('sensor-trends-state').textContent).toContain('Reload app');
+    expect(document.body.textContent).not.toContain('chunk unavailable');
     expect(document.querySelector('button[data-action="retry-trends"]')).toBeNull();
     expect(document.getElementById('trends-workspace-status').textContent).toContain('reload the app');
   });
@@ -278,8 +281,9 @@ describe('Trends chart state controller', () => {
 
     setDomainError(ctx, token, 'sensor', { detail });
 
-    const state = document.querySelector('[data-chart-key="sensorTemp"] [data-chart-state-layer]');
-    expect(state.querySelector('img')).toBeNull();
+    const state = document.getElementById('sensor-trends-state');
+    expect(document.querySelector('img')).toBeNull();
     expect(state.textContent).toContain(detail);
+    for (const layer of document.querySelectorAll('[data-chart-state-layer]')) expect(layer.textContent).not.toContain(detail);
   });
 });

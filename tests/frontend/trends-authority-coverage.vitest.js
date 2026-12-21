@@ -67,19 +67,27 @@ it.each(['http', 'json', 'unavailable', 'ambiguous'])('does not publish stale ta
 it('handles invalid JSON authority and a throwing renderer with persistent error states', async () => {
   fetch.mockResolvedValueOnce({ ok: true, json: async () => { throw new Error('invalid JSON'); } });
   await loadTrends(ctx);
-  expect(document.body.textContent).toContain('invalid JSON');
+  const state = document.getElementById('sensor-trends-state');
+  expect(state.textContent).toContain('Check your connection and retry');
+  expect(state.querySelectorAll('[data-action="retry-trends"]')).toHaveLength(1);
+  expect(document.body.textContent).not.toContain('invalid JSON');
   render.mockRejectedValue(new Error('render failure'));
   await loadTrends(ctx);
-  expect(document.body.textContent).toContain('render failure');
+  expect(state.textContent).toContain('Charts could not be displayed');
+  expect(state.querySelectorAll('[data-action="reload-app"]')).toHaveLength(1);
+  expect(state.querySelector('[data-action="retry-trends"]')).toBeNull();
+  expect(document.body.textContent).not.toContain('render failure');
 });
-it('ignores stale errors but renders current sensor and timing failures together', () => {
+it('ignores stale errors and clears old timing details when the current reading fails', () => {
   renderSensorError(ctx, 'stale');
   expect(document.body.textContent).not.toContain('stale');
   const token = captureTrendRequestToken(ctx);
   ctx.state.currentEnvironmentEvents = { unavailable: true, error: 'Timing unavailable' };
   renderSensorError(ctx, 'Current failure', token);
-  expect(document.body.textContent).toContain('Current failure');
-  expect(document.body.textContent).toContain('Timing unavailable');
+  expect(document.getElementById('sensor-trends-state').textContent).toContain('Check your connection and retry');
+  expect(document.body.textContent).not.toMatch(/Current failure|Timing unavailable/);
+  expect(ctx.state.currentEnvironmentEvents).toBeNull();
+  expect(ctx.actions.showToast).not.toHaveBeenCalled();
 });
 it('shows config failure before any telemetry request and treats malformed HTTP bodies safely', async () => {
   ctx.state.currentConfig = null;
@@ -89,7 +97,8 @@ it('shows config failure before any telemetry request and treats malformed HTTP 
   ctx.state.currentConfig = {};
   fetch.mockResolvedValueOnce({ ok: false, json: async () => { throw new Error('not JSON'); } });
   await loadTrends(ctx);
-  expect(document.body.textContent).toContain('Failed to fetch trend data');
+  expect(document.getElementById('sensor-trends-state').textContent).toContain('Check your connection and retry');
+  expect(document.body.textContent).not.toContain('not JSON');
 });
 it('settles a fetch-started config promise and survives baseline network failure', async () => {
   ctx.state.currentConfig = null;

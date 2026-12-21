@@ -87,10 +87,15 @@ it.each([{ contract_version: 'old', window: windowData }, { contract_version: 's
 it('shows retryable sensor errors for HTTP and network failures', async () => {
   fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Sensor unavailable' }) });
   await loadTrends(ctx);
-  expect(document.body.textContent).toContain('Sensor unavailable');
+  const recovery = document.getElementById('sensor-trends-state');
+  expect(recovery.textContent).toContain('Check your connection and retry');
+  expect(document.body.textContent).not.toContain('Sensor unavailable');
   fetch.mockRejectedValueOnce(new Error('Network unavailable'));
   await loadTrends(ctx);
-  expect(document.body.textContent).toContain('Network unavailable');
+  expect(recovery.querySelectorAll('[data-action="retry-trends"]')).toHaveLength(1);
+  expect(document.body.textContent).not.toContain('Network unavailable');
+  expect(document.querySelectorAll('[data-chart-state="error"]')).toHaveLength(4);
+  expect(ctx.actions.showToast).not.toHaveBeenCalled();
 });
 it('rejects stale results after enclosure changes and newer generations', async () => {
   let resolve;
@@ -115,11 +120,13 @@ it('keeps telemetry available when timing has a mismatched window', async () => 
   expect(render).toHaveBeenCalled();
   expect(ctx.state.currentEnvironmentEvents.unavailable).toBe(true);
 });
-it('validates comparison window identity and forwards the selected period', async () => {
+it('retains the selected period when comparison is missing and checks window identity', async () => {
   ctx.state.activeTrendComparison = 'previous_week';
   fetch.mockResolvedValueOnce({ ok: true, json: async () => payload() });
   await loadTrends(ctx);
-  expect(render).not.toHaveBeenCalled();
+  expect(render).toHaveBeenCalledOnce();
+  expect(render.mock.calls[0][1]).toEqual({ ...payload(), comparison: null });
+  expect(render.mock.calls[0][3]).toBeNull();
   expect(fetch.mock.calls[0][0]).toContain('comparison=previous_week');
   const comparison = { ...windowData, id: 'previous-window' };
   expect(windowsMatch({ ...windowData, comparison }, { ...windowData, comparison })).toBe(true);

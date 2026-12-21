@@ -54,6 +54,6 @@ probe descriptors, samples, nulls, source and exclusion metadata even for an emp
 
 CSV is UTF-8 with CRLF records. Text is quoted, embedded quotes doubled, and formula-like
 prefixes escaped with an apostrophe. Negative numbers and real zeroes remain numeric.
-Missing or excluded measurements and unavailable fields are blank. Empty hourly slots remain;
-sparse longer windows retain only the returned buckets. No readings are interpolated. A window
-with no buckets produces a header alone; use JSON for its metadata.
+Missing or excluded measurements and unavailable fields are blank. Empty hourly slots and missing
+calendar intervals in longer windows stay in the same order as the chart. No readings are
+interpolated. A window with no buckets produces a header alone; use JSON for its metadata.

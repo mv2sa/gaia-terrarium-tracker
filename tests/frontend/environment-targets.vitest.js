@@ -71,6 +71,15 @@ describe('domain/environment-targets', () => {
     expect(targets.humidity).toEqual({ min: 65, max: 85 });
   });
 
+  it.each(['day', 'night'])('uses inherited humidity for an absent %s period but respects explicit clearing', period => {
+    const other = period === 'day' ? 'night' : 'day';
+    const raw = { humidity: { min_pct: 0, max_pct: 75 }, [`humidity_${other}`]: { min_pct: 60, max_pct: 80 } };
+    const key = period === 'day' ? 'humidityDay' : 'humidityNight';
+    expect(normalizeEnvironmentTargets({ environment_targets: raw })[key]).toEqual({ min: 0, max: 75 });
+    raw[`humidity_${period}`] = null;
+    expect(normalizeEnvironmentTargets({ environment_targets: raw })[key]).toBeNull();
+  });
+
   it('defaults to manual source and nulls out invalid ranges when baseline is empty', () => {
     expect(normalizeEnvironmentTargets()).toEqual({
       tempDay: null,

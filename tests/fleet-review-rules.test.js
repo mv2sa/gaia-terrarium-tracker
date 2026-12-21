@@ -363,6 +363,21 @@ test.each([
   }
 });
 
+test.each([['day', 'night'], ['night', 'day']])('a cleared %s target cannot turn a %s band into all-day humidity', async (cleared, saved) => {
+  const band = { min_pct: 0, max_pct: 75 };
+  const environment_targets = { humidity: band, [`humidity_${cleared}`]: null, [`humidity_${saved}`]: band };
+  const input = fixture({ values: { ambient: { humidity: 95 } }, baseline: { environment_targets } });
+  const { checks, items } = await rules.evaluateEnclosureTriage(input);
+  expect(checks.humidity).toBeUndefined();
+  expect(checks[`humidity_${cleared}`]).toBeUndefined();
+  expect(checks[`humidity_${saved}`].status).toBe('available');
+  expect(items.filter(item => item.metric === 'humidity')).toEqual([expect.objectContaining({ phase: saved, target_band: band })]);
+  const noSchedule = fixture({ values: { ambient: { humidity: 95 } }, baseline: { environment_targets, schedules: {} } });
+  const result = await rules.evaluateEnclosureTriage(noSchedule);
+  expect(result.checks[`humidity_${saved}`]).toMatchObject({ reason: 'schedule_unavailable' });
+  expect(result.items.filter(item => item.metric === 'humidity')).toEqual([]);
+});
+
 test('fingerprints normalize optional and rounded evidence', () => {
   const payload = { calibration_version: 'other', issue_key: 'x', issue_type: 'test', severity: 'sustained',
     target_band: { max: 2, min: 1 }, probe_set: [{ label: 'p', terrarium: 't' }], peak_exceedance: 1.24, out_share_pct: 20.3 };

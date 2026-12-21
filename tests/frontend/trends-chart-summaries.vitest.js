@@ -39,9 +39,15 @@ describe('accessible Trends summaries', () => {
       { ambient_temp_delta_c: null, ambient_humidity_delta_pct: null }
     ], { ambient_available: true });
     expect(summary).toContain('Latest available room comparison');
-    expect(summary).toContain('enclosure 4 °C vs room');
+    expect(summary).toContain('enclosure 3.5 °C vs room');
     expect(summary).toContain('humidity delta unavailable');
     expect(summary).not.toContain('—%');
+  });
+
+  it('announces zero when opposing room differences cancel', () => {
+    const residual = ((24.3 - 24.2) + (24.1 - 24.2)) / 2;
+    const summary = sensorDeltaSummaryText(ctx, [{ ambient_temp_delta_c: residual, ambient_humidity_delta_pct: -residual }]);
+    expect(summary).toBe('Latest available room comparison: enclosure 0 °C vs room, 0% RH vs room.');
   });
 
   it('distinguishes aggregate buckets from source rows', () => {

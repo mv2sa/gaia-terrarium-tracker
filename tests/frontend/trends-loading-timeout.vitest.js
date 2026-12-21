@@ -109,12 +109,16 @@ describe('Trends bounded loading recovery', () => {
     expect(layers).toHaveLength(4);
     for (const layer of layers) {
       expect(layer.getAttribute('data-chart-state')).toBe('error');
-      expect(layer.textContent).toContain('Sensor telemetry unavailable');
-      expect(layer.textContent).toContain('timed out');
-      expect(layer.textContent).toContain('Retry');
+      expect(layer.textContent).toContain('unavailable');
+      expect(layer.textContent).not.toContain('timed out');
+      expect(layer.querySelector('button')).toBeNull();
     }
 
-    const retryBtn = document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]');
+    const recovery = document.getElementById('sensor-trends-state');
+    expect(recovery.textContent).toContain('Sensor telemetry unavailable');
+    expect(recovery.textContent).toContain('timed out');
+    expect(document.querySelectorAll('button[data-action="retry-trends"]')).toHaveLength(1);
+    const retryBtn = recovery.querySelector('button[data-action="retry-trends"]');
     expect(retryBtn).not.toBeNull();
     retryBtn.click();
     expect(ctx.actions.loadTrends).toHaveBeenCalledTimes(1);
@@ -424,7 +428,7 @@ describe('Trends bounded loading recovery', () => {
     expect(card.getAttribute('aria-busy')).toBe('false');
     const stateLayer = document.querySelector('[data-chart-key="sensorTemp"] [data-chart-state-layer]');
     expect(stateLayer.dataset.chartState).toBe('error');
-    expect(document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]')).not.toBeNull();
+    expect(document.querySelectorAll('#sensor-trends-state button[data-action="retry-trends"]')).toHaveLength(1);
 
     // Now invoke late paint callbacks from the real Chart.js lifecycle
     charts.forEach(paint);
@@ -433,7 +437,7 @@ describe('Trends bounded loading recovery', () => {
     // Assert sensor stays in retryable error and aria-busy remains false
     expect(card.getAttribute('aria-busy')).toBe('false');
     expect(stateLayer.dataset.chartState).toBe('error');
-    expect(document.querySelector('[data-chart-key="sensorTemp"] button[data-action="retry-trends"]')).not.toBeNull();
+    expect(document.querySelectorAll('#sensor-trends-state button[data-action="retry-trends"]')).toHaveLength(1);
 
     // Assert no stale chart was published
     expect(document.querySelectorAll('[data-chart-state="populated"]')).toHaveLength(0);

@@ -76,6 +76,18 @@ describe('features/core/tab-url-controller', () => {
     expect(ctx.actions.fetchUnconfirmedSightings).not.toHaveBeenCalled();
   });
 
+  it('retires Trends only when a valid destination actually replaces the tab', () => {
+    const ctx = setupTabs();
+    ctx.actions.leaveTrends = vi.fn();
+    switchTab('tab-trends');
+    switchTab('tab-invalid');
+    switchTab('tab-trends');
+    expect(ctx.actions.leaveTrends).not.toHaveBeenCalled();
+    switchTab('tab-timeline');
+    expect(ctx.actions.leaveTrends).toHaveBeenCalledOnce();
+    expect(ctx.actions.leaveTrends.mock.invocationCallOrder[0]).toBeLessThan(ctx.actions.fetchData.mock.invocationCallOrder[0]);
+  });
+
   it('never resumes retired vision polling on tab switches', () => {
     const ctx = setupTabs();
 

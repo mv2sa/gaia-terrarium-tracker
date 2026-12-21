@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { sensorTrendLabels, pctInRange, tempTargetSummary, humidityTargetSummary } from '../../public/app/features/sensor-trend-insights.js';
 
 describe('features/sensor-trend-insights', () => {
+  it('keeps computed means on inclusive bounds without rounding a real excursion into range', () => {
+    const t = (20.1 + 20.3) / 2, h = (60.1 + 60.2) / 2;
+    const targets = { tempDay: { min: 20.2, max: 20.2 }, humidityDay: { min: 60.15, max: 60.15 } };
+    const rows = [0, -0.00001, 0.00001].map(offset => ({ temp_c: t + offset, humidity_pct: h + offset }));
+    expect(tempTargetSummary(rows, targets).pct).toBe(33);
+    expect(humidityTargetSummary(rows, targets).pct).toBe(33);
+    expect(pctInRange(rows.map(row => row.temp_c), targets.tempDay)).toBe(33);
+  });
+
   describe('sensorTrendLabels', () => {
     it('shortens hourly "YYYY-MM-DD HH:00" labels to just the time', () => {
       expect(sensorTrendLabels([{ label: '2024-05-01 14:00' }])).toEqual(['2:00 PM']);
@@ -77,12 +86,12 @@ describe('features/sensor-trend-insights', () => {
       expect(result.note).toBeNull();
     });
 
-    it('applies a temperature unit converter when comparing buckets against the target', () => {
-      const targets = { tempDay: { min: 20, max: 30 }, tempNight: null };
-      const toFahrenheit = c => (c * 9) / 5 + 32;
-      const result = tempTargetSummary(buckets, targets, baseline, { activeTrendRange: '30d', convertTempC: toFahrenheit });
-      expect(result.note).toBeNull();
-      expect(typeof result.pct).toBe('number');
+    it('scores only finite Celsius values even if the caller supplies a rounded display conversion', () => {
+      const targets = { tempDay: { min: 20, max: 25 }, tempNight: null };
+      const result = tempTargetSummary([{ temp_c: null }, { temp_c: 25.25 }, { temp_c: 25 }], targets, baseline, {
+        activeTrendRange: '30d', convertTempC: c => Math.round((c * 9) / 5 + 32)
+      });
+      expect(result).toEqual({ pct: 50, note: null });
     });
 
     it('reports "no comparable buckets" when no bucket has a finite value in a configured range', () => {
@@ -98,6 +107,12 @@ describe('features/sensor-trend-insights', () => {
         { label: '15:00', humidity_pct: 40 }
       ];
       const baseline = { schedules: { main_lights: [{ start_time: '07:00', end_time: '19:00' }] } };
+
+      it('does not count an absent reading as zero humidity', () => {
+        const targets = { humidityDay: { min: 0, max: 10 } };
+        expect(humidityTargetSummary([{ humidity_pct: null }, { humidity_pct: 0 }, { humidity_pct: 70 }], targets)).toEqual({ pct: 50, note: null });
+        expect(humidityTargetSummary([{ humidity_pct: null }], targets)).toEqual({ pct: null, note: 'No comparable humidity buckets' });
+      });
 
       it('reports "not configured" when neither day nor night humidity targets exist', () => {
         expect(humidityTargetSummary(buckets, {}, baseline)).toEqual({ pct: null, note: 'Humidity target not configured' });

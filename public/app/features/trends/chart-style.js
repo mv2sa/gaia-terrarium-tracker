@@ -76,6 +76,27 @@ function applyAxisBounds(options, datasets, axisId, boundsOptions, extraValues =
   return chartOptions.applyAxisBounds(options, datasets, axisId, boundsOptions, extraValues);
 }
 
+function bindChartTap(ctx, chart, signal) {
+  // Touchstart can show a tooltip before the synthetic click. Remember what
+  // was visible before that gesture, and let the first tap finish rendering.
+  let previous;
+  let touch;
+  chart.canvas.addEventListener('pointerdown', event => {
+    touch = event.pointerType === 'touch';
+    previous = touch && chart.tooltip?.opacity
+      ? chart.tooltip.dataPoints?.[0] : null;
+  }, { signal });
+  chart.options.onClick = (_event, points) => {
+    const samePoint = previous && points.some(point =>
+      point.index === previous.dataIndex && point.datasetIndex === previous.datasetIndex);
+    if (touch && !samePoint) return;
+    // The tooltip plugin handles the click after the chart callback.
+    queueMicrotask(() => {
+      if (!signal.aborted && chart.canvas) hideActiveChartTooltips(ctx);
+    });
+  };
+}
+
 function sensorChartOptions(ctx, colors, yTitle, allowNegative = false, overlayOptions = {}) {
   return chartOptions.sensorChartOptions(colors, yTitle, allowNegative, overlayOptions, { onClick: () => hideActiveChartTooltips(ctx) });
 }
@@ -89,6 +110,7 @@ function probeLineStyle(index) {
 }
 
 export {
+  bindChartTap,
   cssChartColor,
   chartPalette,
   trendFontOptions,

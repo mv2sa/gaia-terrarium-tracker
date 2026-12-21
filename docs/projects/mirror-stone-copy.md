@@ -71,6 +71,13 @@ measured controls stayed within the viewport horizontally at 320px and 390px, wi
 | MS-06, MS-17, MS-56 | Distinguish removing an enclosure from deleting its files. Name the enclosure and selected video before deletion. Account-wide browser removal explains how to restore alerts and what remains available. |
 | TB-60–61 | Keep the all-destinations scope, explicit acknowledgement and per-destination coverage warnings. Sensor history remains preview-only. |
 
+### W3 · Sensor Trends
+
+| IDs | Decision and proof |
+| --- | --- |
+| TB-10–11 | Keep exclusions for heater cycles and faulty readings. Describe simultaneous differences **between probes** because sensor labels alone cannot establish height. |
+| MS-13, MS-52–53 | One recovery action for a shared outage. A missing comparison gets its own notice. Keep the actual history source, count of comparable buckets and range limit visible. |
+
 ## Where shortening helps
 
 | Task at 390 × 844 | Words before control: current → trial | Control position: current → trial | Decision |

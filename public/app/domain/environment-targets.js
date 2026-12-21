@@ -4,24 +4,30 @@
 // without changing runtime behavior in the browser.
 
 function finiteOrNull(value) {
+  if (typeof value !== 'number' &&
+      (typeof value !== 'string' || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()))) return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
 
 function validRange(min, max) {
-  return min !== null && max !== null && min <= max ? { min, max } : null;
+  return Number.isFinite(min) && Number.isFinite(max) && min <= max ? { min, max } : null;
 }
 
 function validPctRange(min, max) {
-  return min !== null && max !== null && min >= 0 && max <= 100 && min <= max ? { min, max } : null;
+  return min >= 0 && max <= 100 ? validRange(min, max) : null;
+}
+
+// Missing periods on older records inherit the single humidity range. An
+// explicitly cleared period must stay empty in both the editor and charts.
+function humidityPeriod(raw, key) {
+  return (Object.hasOwn(raw, key) ? raw[key] : raw.humidity) ?? {};
 }
 
 function normalizeEnvironmentTargets(baseline = {}) {
-  const raw = baseline.environment_targets || {};
-  // Backward compatibility: older baselines only have a single `humidity` band. When
-  // `humidity_day`/`humidity_night` are absent, fall back to that legacy band for both.
-  const humidityDaySource = raw.humidity_day || raw.humidity || {};
-  const humidityNightSource = raw.humidity_night || raw.humidity || {};
+  const raw = baseline?.environment_targets || {};
+  const humidityDaySource = humidityPeriod(raw, 'humidity_day');
+  const humidityNightSource = humidityPeriod(raw, 'humidity_night');
   const humidityDay = validPctRange(finiteOrNull(humidityDaySource.min_pct), finiteOrNull(humidityDaySource.max_pct));
   const humidityNight = validPctRange(finiteOrNull(humidityNightSource.min_pct), finiteOrNull(humidityNightSource.max_pct));
   // Legacy `humidity` field, kept for consumers that don't yet know about day/night bands.
@@ -39,8 +45,8 @@ function normalizeEnvironmentTargets(baseline = {}) {
 }
 
 function formatTargetInputValue(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '';
-  const num = Number(value);
+  const num = finiteOrNull(value);
+  if (num === null) return '';
   const nearestInt = Math.round(num);
   if (Math.abs(num - nearestInt) < 0.09) {
     return String(nearestInt);
@@ -52,6 +58,7 @@ export {
   finiteOrNull,
   validRange,
   validPctRange,
+  humidityPeriod,
   normalizeEnvironmentTargets,
   formatTargetInputValue
 };
