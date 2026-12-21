@@ -987,6 +987,11 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   run also exposed a hidden care-profile recovery action, an archived Notes button partly outside
   the viewport at 320px and doubled text, and two old section-switch prompt expectations. All five
   failing browser cases were reproduced and passed after correction, with no change to thresholds.
+- The third review traced two writes to a replacement Demo workspace after a timeout and reload.
+  Chromium reproduced both on isolated data. After the correction, late Provision and Reset both
+  returned a conflict on the stale save, kept the typed note and left the replacement unchanged.
+  The shared Settings save also checks the generation under lock when revisions happen to match.
+  Desktop and mobile tests verify that Add cannot replace the only care-profile reload action.
 
 ## Original audit
 

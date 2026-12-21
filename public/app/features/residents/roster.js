@@ -402,6 +402,7 @@ export function collectCareProfilesForBaseline() {
 }
 
 export function addCareProfile() {
+  if (document.getElementById('care-profiles')?.dataset.reloadRequired === 'true') return;
   const residents = collectResidentsForBaseline(appState.currentBaseline);
   const profiles = collectCareProfilesForBaseline();
   const used = reservedCareProfileIds(appState.currentBaseline, profiles);

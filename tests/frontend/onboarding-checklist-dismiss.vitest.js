@@ -32,6 +32,15 @@ async function boot(search = '') {
   return app;
 }
 
+function expectDismissRequest(fetchMock) {
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/onboarding-checklist/dismiss?terrarium=gaia', {
+    method: 'POST', headers: expect.any(Headers), body: JSON.stringify({ itemId: 'recovery-path' })
+  });
+  expect(Object.fromEntries(fetchMock.mock.lastCall[1].headers)).toEqual({
+    'content-type': 'application/json', 'x-gaia-workspace': 'real'
+  });
+}
+
 describe('onboarding checklist dismiss control', () => {
   let originalToast;
 
@@ -171,11 +180,7 @@ describe('onboarding checklist dismiss control', () => {
 
       await onboardingModule.dismissOnboardingChecklistItem('recovery-path');
 
-      expect(fetchMock).toHaveBeenCalledWith('/api/onboarding-checklist/dismiss?terrarium=gaia', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ itemId: 'recovery-path' })
-      });
+      expectDismissRequest(fetchMock);
       expect(global.showToast).toHaveBeenCalledWith('Checklist item dismissed.', 'success');
       // Card hides once the server reports every item complete/gone.
       expect(document.getElementById('onboarding-checklist-card').hidden).toBe(true);
@@ -241,11 +246,7 @@ describe('onboarding checklist dismiss control', () => {
       await Promise.resolve();
       await Promise.resolve();
 
-      expect(fetchMock).toHaveBeenCalledWith('/api/onboarding-checklist/dismiss?terrarium=gaia', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ itemId: 'recovery-path' })
-      });
+      expectDismissRequest(fetchMock);
     });
 
     it('does not invoke dismissal when clicking the Acknowledge/Accept button (delegation stays scoped to its own action)', async () => {

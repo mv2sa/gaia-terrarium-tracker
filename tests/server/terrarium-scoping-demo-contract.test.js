@@ -169,4 +169,28 @@ describe('Active demo session terrarium scoping contract', () => {
     expect(versionRes.status).toBe(200);
     expect(versionRes.body.version).toBeDefined();
   });
+
+  it('rejects writes from a different workspace before an append, including a late reset and exit', async () => {
+    const status = async () => (await request(app).get('/api/demo/status').set('Cookie', cookie)).body;
+    const send = (id, expected) => request(app).post(`/api/caretaker-note?terrarium=${id}`)
+      .set('Cookie', cookie).set('X-Gaia-Workspace', expected).send({ date: '2026-06-18', note: 'Synthetic note' });
+    const original = await status();
+    const demo = `demo:${original.generation}`;
+    expect((await send('primary', 'real')).status).toBe(409);
+    expect((await send(original.terrariumId, 'demo:')).status).toBe(409);
+    expect((await send(original.terrariumId, demo)).status).toBe(200);
+    const reset = await request(app).post('/api/demo/reset').set('Cookie', cookie)
+      .set('X-Gaia-Demo-Generation', original.generation);
+    expect(reset.status).toBe(200);
+    const stale = await send(original.terrariumId, demo);
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('DEMO_WORKSPACE_STALE');
+    const exit = await request(app).delete('/api/demo').set('Cookie', cookie)
+      .set('X-Gaia-Demo-Generation', reset.body.generation);
+    expect(exit.ok).toBe(true);
+    expect((await send('primary', demo)).status).toBe(409);
+    expect((await send('primary', 'real')).status).toBe(200);
+    // Restore the suite's active session even when cases run in shuffled order.
+    expect((await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-06-18' })).status).toBe(201);
+  });
 });

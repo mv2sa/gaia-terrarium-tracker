@@ -198,7 +198,10 @@ describe('terrarium-scoped window.fetch contract', () => {
     }
     for (const action of ['draft', 'compare']) {
       await window.fetch(`/api/keeper-ai/care/${action}`, { method: 'POST' });
-      expect(fetchMock).toHaveBeenLastCalledWith(`/api/keeper-ai/care/${action}?terrarium=gaia`, { method: 'POST' });
+      expect(fetchMock).toHaveBeenLastCalledWith(`/api/keeper-ai/care/${action}?terrarium=gaia`, {
+        method: 'POST', headers: expect.any(Headers)
+      });
+      expect(fetchMock.mock.lastCall[1].headers.get('X-Gaia-Workspace')).toBe('real');
     }
   });
 
@@ -213,7 +216,26 @@ describe('terrarium-scoped window.fetch contract', () => {
       expect(fetchMock).toHaveBeenLastCalledWith(path, { method });
     }
     await window.fetch('/api/smart-plug-sync/override', { method: 'POST' });
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/smart-plug-sync/override?terrarium=gaia', { method: 'POST' });
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/smart-plug-sync/override?terrarium=gaia', { method: 'POST', headers: expect.any(Headers) });
+    expect(fetchMock.mock.lastCall[1].headers.get('X-Gaia-Workspace')).toBe('real');
+  });
+
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE'])('pins scoped %s to the loaded Demo generation without changing caller headers', async method => {
+    const { fetchMock } = await loadApp('?terrarium=demo-arcadia');
+    const { appState } = await import('../../public/app/app-state.js');
+    appState.demoModeActive = true;
+    appState.demoWorkspaceGeneration = 'a'.repeat(32);
+    const headers = new Headers({ 'If-Match': 'original' });
+    const url = '/api/baseline?terrarium=demo-arcadia';
+    await window.fetch(url, { method, headers, body: '{}' });
+    expect(fetchMock).toHaveBeenLastCalledWith(url, { method, headers: expect.any(Headers), body: '{}' });
+    const sent = fetchMock.mock.lastCall[1].headers;
+    expect(sent.get('If-Match')).toBe('original');
+    expect(sent.get('X-Gaia-Workspace')).toBe(`demo:${appState.demoWorkspaceGeneration}`);
+    expect(headers.has('X-Gaia-Workspace')).toBe(false);
+    appState.demoWorkspaceGeneration = null;
+    await window.fetch(url, { method });
+    expect(fetchMock.mock.lastCall[1].headers.get('X-Gaia-Workspace')).toBe('demo:');
   });
 
   it('retains explicit enclosure scoping without adding the active enclosure again', async () => {

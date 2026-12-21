@@ -404,6 +404,9 @@ describe('Keeper AI Setup Feedback and Outcome Reveal', () => {
       expect(fetch).toHaveBeenLastCalledWith(`/api/keeper-ai/${path}`, undefined);
     }
     await windowObj.fetch('/api/keeper-ai/reviews/prepare?terrarium=orchard', { method: 'POST' });
-    expect(fetch).toHaveBeenLastCalledWith('/api/keeper-ai/reviews/prepare?terrarium=orchard', { method: 'POST' });
+    expect(fetch).toHaveBeenLastCalledWith('/api/keeper-ai/reviews/prepare?terrarium=orchard', {
+      method: 'POST', headers: expect.any(Headers)
+    });
+    expect(Object.fromEntries(fetch.mock.lastCall[1].headers)).toEqual({ 'x-gaia-workspace': 'real' });
   });
 });

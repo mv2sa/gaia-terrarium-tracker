@@ -83,27 +83,37 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
         }
         return route.continue();
       });
-      for (const id of ['shared', 'unused']) {
+      async function deleteProfile(id) {
         await profile(id).getByRole('button', { name: /Delete care profile/ }).click();
         await dialog.getByRole('button', { name: 'Delete care profile', exact: true }).click();
-        if (id === 'shared') {
-          await expect(profile(id)).toContainText('change was saved, but profiles could not be reloaded');
-          await expect(page.locator('#btn-save-baseline')).toBeDisabled();
-          const recoveryDraft = profile('unused').getByLabel('Care sheet', { exact: true });
-          await recoveryDraft.fill('Unsaved recovery draft');
-          await profile(id).getByRole('button', { name: 'Reload saved profiles' }).click();
-          await expect(dialog).toContainText('unsaved care and setup changes');
-          await dialog.getByRole('button', { name: 'Keep editing' }).click();
-          await expect(recoveryDraft).toHaveValue('Unsaved recovery draft');
-          expect(mutations).toHaveLength(3);
-          await profile(id).getByRole('button', { name: 'Reload saved profiles' }).click();
-          await dialog.getByRole('button', { name: 'Discard changes and reload' }).click();
-          await expect(recoveryDraft).toHaveValue('Synthetic unused guidance');
-          await expect(page.locator('#btn-save-baseline')).toBeEnabled();
-        }
-        await expect(profile(id)).toHaveCount(0);
-        await expect(page.locator('#btn-add-care-profile')).toBeFocused();
       }
+      await deleteProfile('shared');
+      await expect(profile('shared')).toContainText('change was saved, but profiles could not be reloaded');
+      await expect(page.locator('#btn-save-baseline')).toBeDisabled();
+      const add = page.locator('#btn-add-care-profile');
+      const reload = profile('shared').getByRole('button', { name: 'Reload saved profiles' });
+      await expect(add).toBeDisabled();
+      await add.dispatchEvent('click');
+      await expect(page.locator('.care-profile-card')).toHaveCount(2);
+      await expect(reload).toBeVisible();
+      const recoveryDraft = profile('unused').getByLabel('Care sheet', { exact: true });
+      await recoveryDraft.fill('Unsaved recovery draft');
+      await reload.click();
+      await expect(dialog).toContainText('unsaved care and setup changes');
+      await dialog.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(recoveryDraft).toHaveValue('Unsaved recovery draft');
+      await expect(add).toBeDisabled();
+      expect(mutations).toHaveLength(3);
+      await reload.click();
+      await dialog.getByRole('button', { name: 'Discard changes and reload' }).click();
+      await expect(recoveryDraft).toHaveValue('Synthetic unused guidance');
+      await expect(page.locator('#btn-save-baseline')).toBeEnabled();
+      await expect(profile('shared')).toHaveCount(0);
+      await expect(add).toBeEnabled();
+      await expect(add).toBeFocused();
+      await deleteProfile('unused');
+      await expect(profile('unused')).toHaveCount(0);
+      await expect(add).toBeFocused();
       await page.reload({ waitUntil: 'networkidle' });
       await expect(page.locator('.care-profile-card')).toHaveCount(0);
       const optionValues = await page.locator('[data-resident-field="care_profile_id"] option').evaluateAll(options => options.map(option => option.value));

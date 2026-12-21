@@ -194,6 +194,9 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
           if (state.caretakerNoteWrite === write && noteScopeCurrent()) caretakerAuthorityLost(ctx);
           return;
         }
+        if (resp.status === 409 && (await resp.json().catch(() => null))?.code === 'DEMO_WORKSPACE_STALE') {
+          throw new Error('The workspace changed. Copy your note before reloading.');
+        }
         if (!resp.ok) throw new Error('Failed to save note');
         // A successful status acknowledges the append; drain its body without delaying UI.
         void resp.arrayBuffer().catch(() => {});

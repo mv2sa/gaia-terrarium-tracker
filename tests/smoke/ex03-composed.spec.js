@@ -179,6 +179,52 @@ test('composed Keeper reads and demo reset keep workspace-only registry, cursors
   expect(await fixture.command('pi-count')).toBe(piBefore);
 });
 
+for (const action of ['provision', 'reset']) {
+  test(`reload before a late Demo ${action} cannot redirect an open day note`, async () => {
+    const demo = action === 'reset' ? await (await context.request.post('/api/demo/provision')).json() : null;
+    const path = `/api/demo/${action}`;
+    const enclosure = demo?.terrariumId || 'fern-house';
+    const date = demo?.anchorDate || fixture.day;
+    await page.goto(`/?tab=tab-timeline&terrarium=${enclosure}&date=${date}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    // Only the timeout is simulated. Deliver the captured operation to the same
+    // session after reload and the original editor's canonical read.
+    const changes = [];
+    await page.route(`**${path}`, route => {
+      changes.push(route.request().headers()['x-gaia-demo-generation']);
+      return route.fulfill({ status: 504, json: {} });
+    });
+    await page.locator(demo ? '#btn-reset-demo-mode' : '#btn-start-demo-mode').dispatchEvent('click');
+    if (demo) await page.locator('#system-dialog-confirm').click();
+    const retry = page.locator('#app-loading-splash-retry');
+    await expect(retry).toBeFocused();
+    await Promise.all([page.waitForEvent('domcontentloaded'), retry.click()]);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await page.locator('#btn-caretaker-toggle').click();
+    const note = page.locator('#txt-caretaker-note');
+    await expect(page.locator('#btn-save-note')).toBeEnabled();
+    const overwriting = Boolean(await note.inputValue());
+    const draft = 'Synthetic unsaved note from the previous workspace';
+    await note.fill(draft);
+    expect(changes).toEqual([demo?.generation]);
+    const late = await context.request.post(path, { headers: demo ? { 'X-Gaia-Demo-Generation': changes[0] } : {} });
+    expect(late.ok()).toBe(true);
+    const replacement = await late.json();
+    expect(replacement.generation).not.toBe(demo?.generation);
+    const read = async () => (await context.request.get(`/api/caretaker-note?terrarium=${replacement.terrariumId}&date=${date}`)).json();
+    const before = await read();
+    const posted = page.waitForResponse(r => r.url().includes('/api/caretaker-note?') && r.request().method() === 'POST');
+    await page.locator('#btn-save-note').click();
+    if (overwriting) await page.locator('#system-dialog-confirm').click();
+    const response = await posted;
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'DEMO_WORKSPACE_STALE' });
+    await expect(note).toHaveValue(draft);
+    await expect(page.locator('#toast-container')).toContainText('workspace changed');
+    expect(await read()).toEqual(before);
+  });
+}
+
 test('real caretaker save refreshes Timeline automatically without changing selected sources or date', async () => {
   await page.goto(`/?tab=tab-timeline&terrarium=fern-house&date=${fixture.day}&types=camera,note`);
   await expect(page.locator('#app-loading-splash')).toBeHidden();

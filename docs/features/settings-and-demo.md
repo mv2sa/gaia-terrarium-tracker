@@ -167,6 +167,17 @@ editors. A keeper can review day-note text for manual copying after a fresh chec
 original workspace. The text is read-only and clears on loss of focus. Check any unconfirmed
 note before entering it again.
 
+The browser sends `X-Gaia-Workspace` on enclosure writes: `real` or `demo:` followed by the
+generation loaded by that page. The server resolves the session and enclosure independently.
+If a late operation changed the workspace after reload, a mismatch stops the write with
+`409 DEMO_WORKSPACE_STALE`. Day notes and shared Settings saves also verify the generation
+under the Demo lifecycle lock. Copy unsaved text before reloading and check the enclosure again.
+Older clients without the header retain their existing routing until they reload.
+
+After a care profile change, if the saved list cannot be refreshed, keep **Reload saved profiles**
+available and disable **Add Care Profile** and Save. Canceling a discard keeps the draft and the
+reload action. A successful refresh restores Add and the shared Save action.
+
 Discard only the named edits. Moving between Settings sections, including the protected export
 link to Residents & Care, keeps the shared editor. Adding or deleting a timer or a care profile
 updates the list beside Save, even when a panel is hidden. If a previous Dashboard save finishes

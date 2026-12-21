@@ -137,6 +137,13 @@ async function performAction(ctx, card, captured, action, { endpoint, body, head
       // Block baseline saves too: an uncertain result must not re-save a removed assignment.
       ctx.state.baselineFormTerrarium = null;
       card.closest('#care-profiles').dataset.reloadRequired = 'true';
+      // Adding a card rebuilds the whole list, including the only reload action.
+      // A successful canonical render re-enables Add in updateCareProfileControls.
+      const add = ctx.deps.document.getElementById('btn-add-care-profile');
+      if (add) {
+        delete add.dataset.hydraPanelDisabled;
+        add.disabled = true;
+      }
       const text = committed ? 'The change was saved, but profiles could not be reloaded. Reload before making another change.'
         : action === 'refresh' ? 'Saved profiles could not be reloaded. Try again.'
           : error.displayable ? error.message
