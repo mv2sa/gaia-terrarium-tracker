@@ -32,11 +32,11 @@ const recovered = { ...active, id: 'probe-back', kind: 'probe', rule: 'probe', s
   openedAt: at - 85 * 60000, recoveredAt: at - 70 * 60000, revision: 2, alertEligible: false,
   events: [{ at: at - 85 * 60000, text: 'Probe readings overdue.' }, { at: at - 70 * 60000, text: 'Fresh reading received from this probe.' }] };
 
-async function install(page, started = false, role = 'owner', userId = accountId) {
-  const status = { enabled: true, authenticated: true, user: { id: userId, role } };
+async function install(page, started = false, role = 'owner') {
+  const status = { enabled: true, authenticated: true, user: { id: accountId, role } };
   const logs = await setupGhostEditsFixture(page, { authStatus: status });
   await page.route(url => url.pathname === '/api/demo/status', route => route.fulfill({ json: { provisioned: false } }));
-  const snapshot = { accountId: userId, timezone: 'America/Los_Angeles', episodes: [], mutes: [], waiting: [], monitoring: false,
+  const snapshot = { accountId, timezone: 'America/Los_Angeles', episodes: [], mutes: [], waiting: [], monitoring: false,
     checkedAt: null, everStarted: false, coverage: 'unknown', epoch: null };
   if (started) Object.assign(snapshot, { monitoring: true, everStarted: true, epoch: 'running', checkedAt: at, coverage: 'available' });
   let flag = started;
@@ -48,11 +48,10 @@ async function install(page, started = false, role = 'owner', userId = accountId
       flag = enabled;
       if (!enabled) snapshot.monitoring = false;
     }
-    return route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false,
-      ...(flag ? { monitoring_incidents: true } : {}) } } });
+    return route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false, smart_plug_sync: false,
+      monitoring_incidents: flag } } });
   });
   const writes = [];
-  const push = {};
   const pushSubs = [];
   const validPubKey = Buffer.concat([Buffer.from([0x04]), Buffer.alloc(64, 7)]).toString('base64url');
   const hashHex = value => require('node:crypto').createHash('sha256').update(value, 'utf8').digest('hex');
@@ -60,14 +59,12 @@ async function install(page, started = false, role = 'owner', userId = accountId
     const req = route.request(), url = new URL(req.url());
     expect(flag).toBe(true);
     expect(url.search).toBe('');
-    expect(req.headers()['x-gaia-buzz-account']).toBe(userId);
+    expect(req.headers()['x-gaia-buzz-account']).toBe(accountId);
     if (url.pathname.startsWith('/api/buzz/push')) {
       if (url.pathname === '/api/buzz/push/subscribe' && req.method() === 'POST') {
         const body = req.postDataJSON();
         writes.push({ path: url.pathname, body });
-        if (push.limit) return route.fulfill({ status: 409, json: { code: 'BUZZ_PUSH_LIMIT' } });
         if (!pushSubs.includes(body.endpoint)) pushSubs.push(body.endpoint);
-        await push.beforeReceipt?.();
       } else if (url.pathname === '/api/buzz/push/unsubscribe' && req.method() === 'POST') {
         const body = req.postDataJSON();
         writes.push({ path: url.pathname, body });
@@ -79,7 +76,7 @@ async function install(page, started = false, role = 'owner', userId = accountId
       }
       return route.fulfill({
         json: {
-          accountId: userId,
+          accountId,
           timezone: snapshot.timezone,
           publicKey: validPubKey,
           subscriptionCount: pushSubs.length,
@@ -102,7 +99,7 @@ async function install(page, started = false, role = 'owner', userId = accountId
     }
     return route.fulfill({ json: snapshot });
   });
-  return { writes, snapshot, push, pushSubs, reads: () => reads, ...logs };
+  return { writes, snapshot, pushSubs, reads: () => reads, ...logs };
 }
 
 async function capture(info, locator, name) {
@@ -192,6 +189,41 @@ for (const denial of ['feature off', 'account changed', 'Demo', 'denied', 'missi
     await expect(page.locator('#tab-overview')).toBeVisible();
     await expect(page.locator('#buzz-inbox')).toBeHidden();
     expect(f.writes).toEqual([]);
+  });
+}
+
+for (const allowed of [true, false]) {
+  test(`MS-55 a Fleet Review receipt preserves an unrelated inbox click until access is ${allowed ? 'confirmed' : 'denied'}`, async ({ page }) => {
+    const f = await install(page, true);
+    f.snapshot.episodes = [structuredClone(active), { ...structuredClone(recovered), id: 'other', revision: 2 }];
+    const review = Promise.withResolvers(), admitted = Promise.withResolvers();
+    const release = Promise.withResolvers(), checking = Promise.withResolvers();
+    await page.route(url => url.pathname === '/api/fleet-review', route => route.fulfill({ json: { items: [
+      { issue_key: 'other', tier: 1, source: 'buzz', title: 'Separate incident', buzz_episode_id: 'other', buzz_revision: 2 }
+    ] } }));
+    await page.route(url => url.pathname === '/api/buzz/review', async route => {
+      admitted.resolve(route.request().postDataJSON());
+      await review.promise;
+      await route.fallback();
+    });
+    await page.goto('/?tab=tab-reports', { waitUntil: 'networkidle' });
+    await page.locator('[data-fleet-review-action="review-buzz"]').click();
+    expect(await admitted.promise).toEqual({ id: 'other', revision: 2 });
+    await page.route(url => url.pathname === '/api/experimental-features', async route => {
+      checking.resolve();
+      await release.promise;
+      await route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false, monitoring_incidents: allowed } } });
+    });
+    await notificationReturn(page, 'focus first', { source: 'push' });
+    await checking.promise;
+    review.resolve();
+    await expect(page.locator('#fleet-review-feedback')).toContainText('Incident marked reviewed');
+    await expect(page.locator('#buzz-inbox')).toBeHidden();
+    release.resolve();
+    await expect(page.locator('#experimental-monitoring-incidents-status')).toHaveAttribute('data-state', allowed ? 'on' : 'off');
+    await expect(page.locator('#buzz-inbox')).toBeVisible({ visible: allowed });
+    expect(f.writes).toEqual([{ path: '/api/buzz/review', body: { id: 'other', revision: 2 } }]);
+    expect(f.errors).toEqual([]);
   });
 }
 
@@ -706,8 +738,9 @@ test('Keeper manages personal alerts outside Owner setup with persistent live re
   expect(f.writes).toEqual([{ path: '/api/buzz/push/subscriptions', body: null }]);
 });
 
-async function mockPushManager(page, existing = false) {
-  await page.addInitScript(reuse => {
+test('Settings and Reports expose closed-tab Web Push opt-in, unsubscribe, and responsive 320px/200% layout', async ({ page, context }, info) => {
+  await context.grantPermissions(['notifications']);
+  await page.addInitScript(() => {
     let activeSub = null;
     const endpoint = 'https://fcm.googleapis.com/fcm/send/smoke-browser-token';
     const keys = {
@@ -718,14 +751,8 @@ async function mockPushManager(page, existing = false) {
       endpoint,
       options: { applicationServerKey: appKey },
       toJSON: () => ({ endpoint, keys }),
-      unsubscribe: async () => { window.syntheticRetirements++; activeSub = null; return true; }
+      unsubscribe: async () => { activeSub = null; return true; }
     });
-    window.syntheticRetirements = 0;
-    if (reuse) {
-      const key = new Uint8Array(65).fill(7);
-      key[0] = 4;
-      activeSub = makeSub(key.buffer);
-    }
     Object.defineProperty(PushManager.prototype, 'getSubscription', {
       configurable: true,
       value: async () => activeSub
@@ -737,65 +764,7 @@ async function mockPushManager(page, existing = false) {
         return activeSub;
       }
     });
-  }, existing);
-}
-
-async function exerciseTransfer(page, context, refused) {
-  await context.grantPermissions(['notifications']);
-  await mockPushManager(page);
-  const first = await install(page, true);
-  const start = '/?tab=tab-settings&settings=setup-hardware';
-  const toggle = '#buzz-settings-push-toggle';
-  await page.goto(start);
-  await expect(page.locator(toggle)).toBeEnabled();
-  const sent = Promise.withResolvers(), release = Promise.withResolvers();
-  first.push.beforeReceipt = () => { sent.resolve(); return release.promise; };
-  await page.locator(toggle).click();
-  await sent.promise;
-  await page.route(url => url.pathname === '/api/buzz/push', route => route.fulfill({ status: 503, json: {} }));
-  const reads = first.reads();
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect.poll(first.reads).toBeGreaterThan(reads);
-  release.resolve();
-  const remove = page.locator('#buzz-settings-push-clear');
-  await expect(remove).toBeVisible();
-  await expect(remove).toBeEnabled();
-  await remove.click();
-  await page.keyboard.press('Escape');
-  await expect(remove).toBeFocused();
-  const successor = await context.newPage();
-  try {
-    await mockPushManager(successor, true);
-    const next = await install(successor, true, 'owner', 'successor');
-    next.push.limit = refused;
-    await successor.goto(new URL(start, page.url()).href);
-    await successor.locator(toggle).click();
-    await expect(successor.locator(toggle)).toBeEnabled();
-    await expect(successor.locator(toggle)).toBeChecked({ checked: !refused });
-    await expect(successor.locator('#buzz-settings-push-help')).toHaveText(refused
-      ? 'Push subscription limit reached. Turn off push on another browser, or remove all your browsers here.' : '');
-    expect(next.writes).toEqual([{ path: '/api/buzz/push/subscribe', body: expect.objectContaining({
-      reuse: true, endpoint: first.writes[0].body.endpoint }) }]);
-    await page.route(url => url.pathname === '/api/experimental-features', route =>
-      route.fulfill({ json: { features: { keeper_ai: false, blue_whale: false, monitoring_incidents: false } } }));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(page.locator('#experimental-monitoring-incidents-status')).toHaveAttribute('data-state', 'off');
-    const retired = await page.evaluate(() => navigator.locks.request('gaia.buzz.subscription', () => window.syntheticRetirements));
-    expect(retired).toBe(Number(refused));
-    expect(await successor.evaluate(() => window.syntheticRetirements)).toBe(0);
-    expect(first.writes).toHaveLength(1);
-    expect([...first.errors, ...next.errors]).toEqual([]);
-  } finally { await successor.close(); }
-}
-
-for (const refused of [false, true]) {
-  test(`MS-55 a later denial respects a second tab's ${refused ? 'refused' : 'successful'} transfer of the identical endpoint`,
-    async ({ page, context }) => exerciseTransfer(page, context, refused));
-}
-
-test('Settings and Reports expose closed-tab Web Push opt-in, unsubscribe, and responsive 320px/200% layout', async ({ page, context }, info) => {
-  await context.grantPermissions(['notifications']);
-  await mockPushManager(page);
+  });
 
   const f = await install(page, true);
   await page.setViewportSize({ width: 1280, height: 900 });

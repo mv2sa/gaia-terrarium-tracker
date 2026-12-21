@@ -903,11 +903,20 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   retain timestamps with a warning and Retry. Tests cover eight four-second pages, a stalled page,
   a changed reading with focus on Trends, and a camera save acknowledged after switching enclosures.
 - Notification navigation waits for initial routing. Two clicks during a Settings confirmation
-  share the prompt while incident checks continue. A test holds the final push response across
-  an account check and distinguishes a revoked account from a temporary verification failure.
-- Follow-up tests cover a transient check followed by denial, an added schedule row after a
-  discard prompt, reopening Settings with an uncertain camera revision, and keyboard focus on
+  share the prompt while incident checks continue. An unrelated Fleet Review response previously
+  dropped a waiting click. Browser tests now verify that the same-account check opens the inbox,
+  denial keeps it closed and only the original review action writes to the server.
+- Follow-up tests cover an added schedule row after a discard prompt, reopening Settings with
+  an uncertain camera revision, and keyboard focus on
   All probes and History summary after a selection change. The changed selection starts closed.
+
+### W4 · Web Push work separated from Overview
+
+- The [Owner's scope decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7918944072)
+  moved enrollment and deferred cleanup into a separate change. PR #104 keeps the existing
+  subscription controller. The following tests describe the earlier prototype. A mixed-version
+  replay showed that an older tab can take over the same endpoint without updating the marker.
+  The separate change must cover that transfer and recovery when browser storage is unavailable.
 - Two Chromium tabs exercised the same synthetic push address. After the second account opted
   in, denial in the first tab left the successor's subscription intact. The tests also cover
   unavailable browser storage, a lost transfer reply, a failed removal followed by retry and a

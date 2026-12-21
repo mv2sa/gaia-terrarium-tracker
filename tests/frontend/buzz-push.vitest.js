@@ -170,9 +170,9 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
   const repaint = vi.fn();
   const scope = { id: accountId, access: true };
   const win = { isSecureContext: true, navigator, setTimeout, clearTimeout, Notification: browser.notificationApi, PushManager: window.PushManager,
-    localStorage, crypto: digest ? window.crypto : {} };
+    crypto: digest ? window.crypto : {} };
   const controller = createPushController({ win, account: () => scope.id, authorized: id => !!id && scope.access && id === scope.id,
-    requestPush: request, repaint, admission: () => scope.admission });
+    requestPush: request, repaint });
   async function verifyOff(target = controller) {
     request.mockResolvedValueOnce(empty);
     await target.sync();
@@ -183,27 +183,6 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 }
 
 describe('push recovery and shared browser handoff', () => {
-  it.each(['registration', 'lookup'])('MS-55 admission: recheck during push %s repeats only the status read', async phase => {
-    const f = pushFixture();
-    await f.verifyOff();
-    const check = Promise.withResolvers();
-    const pause = async () => {
-      f.scope.access = false;
-      f.scope.admission = check.promise;
-      return phase === 'registration' ? f.registration : null;
-    };
-    (phase === 'registration' ? f.serviceWorker.register : f.pushManager.getSubscription).mockImplementationOnce(pause);
-    const enabling = f.controller.toggle();
-    await vi.waitFor(() => expect(f.scope.access).toBe(false));
-    f.scope.access = true;
-    check.resolve();
-    await enabling;
-    expect(f.request.mock.calls.map(([path]) => path)).toEqual(['', '', '/subscribe']);
-    expect(f.serviceWorker.register).toHaveBeenCalledOnce();
-    expect(f.pushManager.subscribe).toHaveBeenCalledOnce();
-    expect(f.notificationApi.requestPermission).toHaveBeenCalledOnce();
-  });
-
   it.each(['disabled', 'Demo', 'different user', 'stale actor', 'expired'])(
     'MS-55 admission: discard an initial worker click after %s', async reason => {
       const { serviceWorker } = installPushBrowser();
@@ -229,56 +208,53 @@ describe('push recovery and shared browser handoff', () => {
       expect(byId('buzz-inbox').hidden).toBe(true);
     });
 
-  for (const kind of ['delivery', 'push']) {
-    it.each(['focus first', 'permission first', 'recheck completed', 'account changed'])(
-      'MS-55 admission: ' + kind + ' consent, %s', async order => {
-        const { notificationApi, pushManager, serviceWorker } = installPushBrowser();
-        const f = makeIntegratedFixture();
-        await f.bind();
-        const toggle = byId(`buzz-${kind}-toggle`);
-        await vi.waitFor(() => expect(toggle.disabled).toBe(false));
-        const gate = Promise.withResolvers();
-        const decision = f.ctx.state.experimentalFeatures;
-        const path = kind === 'push' ? '/api/buzz/push' : '/api/buzz';
-        const reads = () => f.fetchMock.mock.calls.filter(([url]) => url === path).length;
-        const before = reads();
-        if (order === 'focus first') notificationApi.requestPermission.mockReturnValueOnce(gate.promise);
-        else {
-          const reply = f.fetchMock.getMockImplementation();
-          f.fetchMock.mockImplementationOnce(async (...args) => {
-            await gate.promise;
-            return reply(...args);
-          });
-        }
-        toggle.click();
-        const readBeforeFocus = Number(order !== 'focus first');
-        await vi.waitFor(() => expect(reads()).toBe(before + readBeforeFocus));
-        decision.authorityVerified = false;
-        await syncBuzz(f.ctx, { checking: true });
-        if (order !== 'recheck completed') {
-          gate.resolve('granted');
-          await new Promise(setImmediate);
-        }
-        expect(serviceWorker.register).not.toHaveBeenCalled();
-        expect(f.serverSubs).toEqual([]);
-        expect(localStorage.getItem('gaia.buzz.synthetic%20owner.grant')).toBeNull();
-        if (order === 'account changed') f.ctx.state.auth.userId = 'other';
-        decision.authorityVerified = true;
-        await syncBuzz(f.ctx);
+  it.each(['focus first', 'permission first', 'recheck completed', 'account changed'])(
+    'MS-55 admission: open-tab consent, %s', async order => {
+      const { notificationApi, pushManager, serviceWorker } = installPushBrowser();
+      const f = makeIntegratedFixture();
+      await f.bind();
+      const toggle = byId('buzz-delivery-toggle');
+      await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+      const gate = Promise.withResolvers();
+      const decision = f.ctx.state.experimentalFeatures;
+      const path = '/api/buzz';
+      const reads = () => f.fetchMock.mock.calls.filter(([url]) => url === path).length;
+      const before = reads();
+      if (order === 'focus first') notificationApi.requestPermission.mockReturnValueOnce(gate.promise);
+      else {
+        const reply = f.fetchMock.getMockImplementation();
+        f.fetchMock.mockImplementationOnce(async (...args) => {
+          await gate.promise;
+          return reply(...args);
+        });
+      }
+      toggle.click();
+      const readBeforeFocus = Number(order !== 'focus first');
+      await vi.waitFor(() => expect(reads()).toBe(before + readBeforeFocus));
+      decision.authorityVerified = false;
+      await syncBuzz(f.ctx, { checking: true });
+      if (order !== 'recheck completed') {
         gate.resolve('granted');
-        if (order === 'account changed') {
-          expect(toggle.checked).toBe(false);
-        } else {
-          await vi.waitFor(() => expect(toggle.checked && !toggle.disabled).toBe(true));
-          expect(reads() - before).toBe((kind === 'push' ? 1 : 4) + readBeforeFocus);
-        }
-        expect(notificationApi.requestPermission).toHaveBeenCalledOnce();
-        const subscribed = kind === 'push' && order !== 'account changed';
-        expect(pushManager.subscribe).toHaveBeenCalledTimes(Number(subscribed));
-        expect(f.fetchMock.mock.calls.filter(([url]) => url.endsWith('/subscribe'))).toHaveLength(Number(subscribed));
-        expect(serviceWorker.register).toHaveBeenCalledTimes(Number(order !== 'account changed'));
-      });
-  }
+        await new Promise(setImmediate);
+      }
+      expect(serviceWorker.register).not.toHaveBeenCalled();
+      expect(f.serverSubs).toEqual([]);
+      expect(localStorage.getItem('gaia.buzz.synthetic%20owner.grant')).toBeNull();
+      if (order === 'account changed') f.ctx.state.auth.userId = 'other';
+      decision.authorityVerified = true;
+      await syncBuzz(f.ctx);
+      gate.resolve('granted');
+      if (order === 'account changed') {
+        expect(toggle.checked).toBe(false);
+      } else {
+        await vi.waitFor(() => expect(toggle.checked && !toggle.disabled).toBe(true));
+        expect(reads() - before).toBe(4 + readBeforeFocus);
+      }
+      expect(notificationApi.requestPermission).toHaveBeenCalledOnce();
+      expect(pushManager.subscribe).toHaveBeenCalledTimes(0);
+      expect(f.fetchMock.mock.calls.filter(([url]) => url.endsWith('/subscribe'))).toHaveLength(0);
+      expect(serviceWorker.register).toHaveBeenCalledTimes(Number(order !== 'account changed'));
+    });
 
   it('bounds a stalled lock once per poll and discards a late result after account reset', async () => {
     vi.useFakeTimers();

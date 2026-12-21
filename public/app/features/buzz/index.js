@@ -236,6 +236,13 @@ function refreshAfterAction(model) {
   return refresh(model);
 }
 
+// Fleet Review can finish during an account check. Only the account check can
+// admit or dismiss a queued notification; it already refreshes on success.
+export function refreshBuzzAfterReview(ctx) {
+  const model = bindings.get(ctx);
+  if (model?.account && current(model, model.lifetime)) return refreshAfterAction(model);
+}
+
 async function confirmBrowserRemoval(model, button) {
   if (model.confirming) return;
   const lifetime = model.lifetime;
@@ -319,9 +326,10 @@ export function syncBuzz(ctx, { checking = false } = {}) {
   if (same && model.account && !model.blocked) {
     if (!next && checking) {
       if (!model.checking) {
-        // Keep the last promise as a token even after settlement: a whole
-        // recheck can fit inside a single in-flight consent read.
+        // Open-tab alert consent can span a whole verification read. Keep the
+        // settled promise as its token. Reset Web Push as on any access loss.
         model.admission = model.checking = new Promise(resolve => { model.finishCheck = resolve; });
+        model.push.reset();
         rememberIncidentFocus(model);
         cancelConfirmation(model);
         model.snapshot = null;
@@ -338,13 +346,7 @@ export function syncBuzz(ctx, { checking = false } = {}) {
       return refresh(model);
     }
   }
-  const disabled = decision?.authorityVerified && !decision.request && !decision.errors?.keeper_ai
-    && !decision.errors?.monitoring_incidents && decision.features?.monitoring_incidents !== true;
   if (!model.account && !next) {
-    // An earlier transient failure can leave a new browser endpoint awaiting
-    // a decision even though the inbox is already closed.
-    if (!same || disabled) model.push?.reset();
-    else void model.push?.sync();
     // Binding can land before or inside the initial GET. Once settled,
     // an omitted optional flag is a denial too.
     const reading = !decision || checking || (decision.request && !decision.request.feature);
@@ -363,7 +365,7 @@ export function syncBuzz(ctx, { checking = false } = {}) {
   finishCheck(model);
   cancelConfirmation(model);
   model.alerts.reset();
-  model.push?.reset({ revoked: !same || Boolean(disabled) });
+  model.push?.reset();
   model.win.clearInterval(model.timer);
   model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;
   model.identity = identity;
@@ -398,7 +400,6 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     win,
     account: () => model.account,
     authorized,
-    admission: () => model.admission,
     requestPush: (path, options) => requestBuzzPush(model, path, options),
     repaint: () => renderDelivery(model)
   });
@@ -496,7 +497,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     finishCheck(model);
     cancelConfirmation(model);
     model.alerts.reset();
-    model.push?.reset({ revoked: false });
+    model.push?.reset();
     model.account = null;
     model.snapshot = null;
     model.feedback = '';

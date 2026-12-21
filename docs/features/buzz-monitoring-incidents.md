@@ -241,9 +241,9 @@ response can update the controls but cannot replay a claimed alert. The worker
 displays only the generic preview. Gaia rechecks live authentication on notification click
 before opening the inbox. A click can arrive before or after the tab gains focus. During a
 same-account recheck, the inbox stays hidden and open confirmations close. A notification can
-wait up to a minute for initial access or a returning account. A permission prompt can finish
-on either side of focus; Gaia can repeat a verification read once without repeating a prompt
-or subscription write. An episode link
+wait up to a minute for initial access or a returning account. For open-tab alerts, the permission
+prompt can finish on either side of focus. Gaia can repeat a verification read once without
+repeating the prompt. An episode link
 also requires the account's local notification receipt and a match in the refreshed incidents.
 An account switch, denied access or disabled monitoring feature clears the pending request.
 Opening the inbox or episode never marks an incident reviewed. Qualify mobile
@@ -257,26 +257,9 @@ edit, including adding a schedule row, or a pending settings write cancels that 
 account check temporarily hides an incident, its action regains focus only when it still exists
 and the keeper has not moved elsewhere.
 
-An account check can also overlap a completed push change. Gaia reconciles the receipt under
-the existing browser lock. A changed account, disabled feature or different application key
-retires a newly created browser subscription. A reused endpoint stays intact. If verification
-is temporarily unavailable, the controls wait for a status check without repeating the change.
-The tab remembers an unresolved new subscription until access and the application key are
-verified. A status request belongs to the account check that started it. A later check requests
-fresh status even if an earlier response is still pending. **Remove all my browsers** remains
-available to a verified account during a status outage once the current change has settled.
-
-Before sending an enrollment request, including reuse, Gaia writes one random identifier to
-`gaia.buzz.enrollment` in browser storage under the subscription lock. It contains no account,
-address or key. A different tab can take over the same endpoint. Its enrollment replaces the
-identifier before sending because a lost reply can still mean the transfer succeeded. If the
-server explicitly refuses reuse before writing, Gaia restores the previous identifier while
-holding the lock. If the browser prevents the ownership check, Gaia stops enrollment. Status
-and account-wide removal still work.
-After denial, the original tab removes a new subscription only while the browser endpoint and
-identifier both match. A verified replacement keeps its active status and delivery timestamp.
-A failed removal stays pending in that tab for the next check. Closing
-the tab ends this in-memory retry. No enrollment request is replayed.
+Fleet Review can finish marking a different incident reviewed while a notification waits for
+verification. Its receipt refreshes the inbox only when access is current. During a check, the
+account result decides whether to open the requested inbox or discard the click.
 
 ## Qualification and later signals
 
