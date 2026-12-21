@@ -37,7 +37,7 @@ Use synthetic data only: never include real photos, animal-care records, backups
 ## Provenance
 
 <!-- Maintainers: record actual development and local internal-review provenance for this HEAD (external contributors: optional).
-     Follow `mv2sa/.github/PROVENANCE.md` (`<!-- pr-provenance:v1 { ... } -->` JSON block, or generate via `mv2sa/agent-toolkit` `toolkit provenance collect` once installed).
+     Follow `mv2sa/.github/PROVENANCE.md` (`pr-provenance:v1` block, or generate via `mv2sa/agent-toolkit` `toolkit provenance collect` once installed).
      Never include secrets, local paths, session IDs, prompts, or raw transcripts. -->
 
 - **Authorship / telemetry:**
