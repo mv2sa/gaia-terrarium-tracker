@@ -265,9 +265,10 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
     expect(toggle.querySelector('.settings-section-title .ph-book-open-text')).not.toBeNull();
   });
 
-  it('cancels dirty Hydra sub-page switches without changing panel or URL', async () => {
+  it('keeps a dashboard draft across Settings panels and updates the URL without a discard dialog', async () => {
     const app = await boot('?date=2026-01-01&tab=tab-settings&terrarium=gaia&settings=setup-hardware');
     document.body.innerHTML += `
+      <button class="tab-btn active" data-tab="tab-settings"></button>
       <div id="tab-settings" class="tab-pane active">
         <div class="settings-container">
           <div class="settings-subpage-shell">
@@ -294,7 +295,12 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
     global.showConfirmDialog = vi.fn().mockResolvedValueOnce(false);
 
     try {
-      await expect(switchSettingsSubPage('data-support', { syncUrl: true })).resolves.toBe(false);
+      await expect(switchSettingsSubPage('data-support', { syncUrl: true })).resolves.toBe(true);
+      expect(document.getElementById('settings-subpage-setup-hardware').hidden).toBe(true);
+      expect(document.getElementById('settings-subpage-data-support').hidden).toBe(false);
+      expect(window.location.search).toContain('settings=data-support');
+      await expect(switchSettingsSubPage('setup-hardware', { syncUrl: true })).resolves.toBe(true);
+      expect(global.showConfirmDialog).not.toHaveBeenCalled();
     } finally {
       global.showConfirmDialog = originalConfirm;
     }
@@ -302,6 +308,7 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
     expect(document.getElementById('settings-subpage-setup-hardware').hidden).toBe(false);
     expect(document.getElementById('settings-subpage-data-support').hidden).toBe(true);
     expect(window.location.search).toContain('settings=setup-hardware');
+    expect(document.getElementById('terrarium-display-name').value).toBe('Gaia Updated');
     expect(isSettingsFormDirty('dashboardConfig')).toBe(true);
   });
 

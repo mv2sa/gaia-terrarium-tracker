@@ -169,11 +169,11 @@ describe('unload-guard', () => {
     sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({ names: ['settings-unsaved', 'data-report'], at }));
 
     showLastUnloadBlockDiagnostic(ctx);
-    expect(showToast).toHaveBeenCalledWith('Refresh was blocked by: settings-unsaved, data-report (settings/unsaved-changes/unknown/active)', 'warning');
+    expect(showToast).toHaveBeenCalledWith('The previous page had unsaved changes. Check your work before continuing.', 'warning');
     expect(consumeLastUnloadBlock()).toBeNull();
   });
 
-  it('shows the preceding generic draft owner, role and lifecycle without field values', () => {
+  it('keeps draft attribution and field values out of the visible notice', () => {
     const showToast = vi.fn();
     const ctx = { actions: { showToast } };
     sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({
@@ -183,12 +183,12 @@ describe('unload-guard', () => {
 
     showLastUnloadBlockDiagnostic(ctx);
     expect(showToast).toHaveBeenCalledWith(
-      'Refresh was blocked by: unsaved-field-draft (reports/draft-present/checkbox/review)', 'warning'
+      'The previous page had unsaved changes. Check your work before continuing.', 'warning'
     );
     expect(showToast.mock.calls[0][0]).not.toContain('field value');
   });
 
-  it('describes an internal confirmation as navigation rather than a refresh', () => {
+  it('consumes an internal confirmation without replaying the old dialog as a refresh warning', () => {
     const showToast = vi.fn();
     sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({
       surface: 'internal-confirm', owner: 'settings', reason: 'unsaved-changes', fieldRole: 'settings-form', lifecycle: 'confirming',
@@ -196,9 +196,23 @@ describe('unload-guard', () => {
     }));
 
     showLastUnloadBlockDiagnostic({ actions: { showToast } });
-    expect(showToast).toHaveBeenCalledWith(
-      'Navigation was interrupted by: settings-unsaved (settings/unsaved-changes/settings-form/confirming)', 'warning'
-    );
+    expect(showToast).not.toHaveBeenCalled();
+    expect(consumeLastUnloadBlock()).toBeNull();
+  });
+
+  it('identifies a pending sensor change without showing internal guard names', () => {
+    const showToast = vi.fn();
+    recordLastBlock({ names: ['sensor-operation', 'settings-unsaved', 'sensorAssignment'], owner: 'sensors', reason: 'operation-in-flight' });
+    showLastUnloadBlockDiagnostic({ actions: { showToast } });
+    expect(showToast).toHaveBeenCalledWith('A sensor change was pending. Check Sensor Assignment before retrying.', 'warning');
+    expect(consumeLastUnloadBlock()).toBeNull();
+  });
+
+  it('distinguishes an unconfirmed operation from an unsaved edit', () => {
+    const showToast = vi.fn();
+    recordLastBlock({ names: ['account-operation'], reason: 'operation-in-flight' });
+    showLastUnloadBlockDiagnostic({ actions: { showToast } });
+    expect(showToast).toHaveBeenCalledWith('Work was still in progress. Check its status before retrying.', 'warning');
   });
 
   it('ignores diagnostic marker if older than 10 minutes or corrupted', () => {
@@ -246,7 +260,7 @@ describe('unload-guard', () => {
       names: ['unsaved-field-draft']
     });
 
-    // Verify diagnostic toast shows extended diagnostic when known fields exist
+    // Extended details stay available to diagnostics without being displayed to the keeper.
     sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({
       surface: 'native-unload',
       draftSurface: 'account',
@@ -263,7 +277,7 @@ describe('unload-guard', () => {
     const showToast = vi.fn();
     showLastUnloadBlockDiagnostic({ actions: { showToast } });
     expect(showToast).toHaveBeenCalledWith(
-      'Refresh was blocked by: unsaved-field-draft (settings/draft-present/password/edit) [account/pointer/hidden/detached]',
+      'The previous page had unsaved changes. Check your work before continuing.',
       'warning'
     );
 

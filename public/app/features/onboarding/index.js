@@ -577,7 +577,7 @@ async function submitOnboarding() {
     const followCreation = previous === appState.activeTerrarium &&
       appState.terrariumsRegistry.some(row => row.id === data.created && row.role !== 'reference');
     if (followCreation) {
-      call('invalidateEvidenceViews');
+      call('invalidateEvidenceViews', { keepDrafts: true });
       appState.activeTerrarium = data.created;
     }
     // The create response does not carry the registry's authoritative needs_setup/scope fields.
@@ -636,8 +636,12 @@ function loadCreatedTerrarium() {
   // A first enclosure created during mandatory onboarding needs the same
   // deferred panels as an enclosure selected during normal startup.
   if (getActiveTabId() === 'tab-settings') {
+    if (!appState.demoModeActive) call('loadSetupValidation');
     loadBaseline();
+    call('loadOverviewReading');
+    call('checkRenderStatus');
     loadCameraLiveConfig();
+    call('loadLiveMonitorModeSetting');
   }
   loadSensorAssignment();
 }

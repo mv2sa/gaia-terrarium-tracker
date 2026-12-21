@@ -8,6 +8,7 @@
 // dialog is a plain confirm/alert surface and was never designed to host structured form fields).
 import { appState } from '../../app-state.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
+import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { applyFieldValidity } from '../../core/form-validation.js';
 import { registerSettingsInvalidationHook } from '../settings/state.js';
 import { installationDate, validDate } from '../weights/values.js';
@@ -28,6 +29,7 @@ let isSubmitting = false;
 export function init(ctx) {
   activeCtx = ctx;
   isSubmitting = false;
+  registerUnloadGuard('resident-lifecycle', () => Boolean(modal() && !modal().hidden && (isSubmitting || bodyEl()?.dataset.retry === 'true')));
   registerSettingsInvalidationHook(invalidateLifecycleDialog);
   lifecycle.init(ctx);
   return ctx;
@@ -187,6 +189,8 @@ function setModalError(message) {
 
 function setSubmitting(value) {
   isSubmitting = !!value;
+  const body = bodyEl();
+  if (body) body.inert = isSubmitting || body.dataset.retry === 'true';
   const submit = submitBtn();
   if (submit) submit.disabled = isSubmitting;
   const cancel = cancelBtn();
@@ -261,6 +265,7 @@ function openLifecycleModal({ scope, title, bodyHtml, submitLabel, onSubmit }) {
   previousFocus = document.activeElement;
   if (titleEl()) titleEl().textContent = title;
   bodyEl().innerHTML = bodyHtml;
+  delete bodyEl().dataset.retry;
   const readDates = bindLifecycleDates(bodyEl(), appState.currentBaseline.installation_timezone);
   const generation = ++openGeneration;
   const ownsDialog = () => generation === openGeneration && m === modal() && !m.hidden;
@@ -298,7 +303,13 @@ async function submitLifecycleChange(scope, ownsDialog, prepare) {
     setSubmitting(false);
     closeLifecycleModal();
   } catch (err) {
-    if (ownsDialog() && scope.current()) handleLifecycleError(err);
+    if (ownsDialog() && scope.current()) {
+      if (!err.uncertain && bodyEl().dataset.retry) {
+        delete bodyEl().dataset.retry;
+        submitBtn().textContent = 'Submit change';
+      }
+      handleLifecycleError(err);
+    }
   } finally {
     if (ownsDialog()) {
       if (scope.current()) setSubmitting(false);
@@ -345,6 +356,10 @@ function handleLifecycleError(err) {
     setSubmitting(false);
     closeLifecycleModal();
     return;
+  }
+  if (err?.uncertain) {
+    bodyEl().dataset.retry = 'true';
+    submitBtn().textContent = 'Retry same change';
   }
   setModalError(err?.message || 'Could not save that change. Try again.');
 }

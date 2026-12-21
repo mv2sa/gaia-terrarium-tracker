@@ -26,6 +26,8 @@ import {
   setupLegacyProfileMediaExportControls
 } from './legacy-profile-media-export.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { registerSettingsInvalidationHook } from '../settings/state.js';
+import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 
 let activeCtx = null;
 
@@ -33,6 +35,7 @@ export function init(ctx) {
   activeCtx = ctx;
   initMediaExport(ctx);
   registerLegacyProfileContextProvider(legacyProfileContext);
+  registerSettingsInvalidationHook(closeLegacyProfileModal);
   return ctx;
 }
 
@@ -71,6 +74,7 @@ const state = {
   savedDraft: emptyLegacyProfileDraft(),
   loadStatus: 'idle',
   saveStatus: 'idle',
+  uncertain: false,
   conflict: false,
   dirty: false
 };
@@ -91,7 +95,9 @@ let profileGeneration = 0;
 // mutation from outside this file) so profile dirty-tracking stays single-owned. Only referenced
 // from this file's own init() via registerLegacyProfileContextProvider(), never imported directly.
 function legacyProfileContext() {
-  return { terrariumId: state.terrariumId, residentId: state.residentId, residentName: state.residentName, dirty: state.dirty };
+  return { terrariumId: state.terrariumId, residentId: state.residentId, residentName: state.residentName,
+    dirty: state.dirty, revision: state.profile?.revision,
+    unsettled: state.saveStatus === 'saving' || state.uncertain || state.conflict || state.loadStatus !== 'loaded' };
 }
 
 function modal() { return document.getElementById('legacy-profile-modal'); }
@@ -124,7 +130,7 @@ function onLegacyProfileModalKeydown(event) {
   if (overlayAboveLegacyProfileOpen()) return;
   if (event.key === 'Escape') {
     event.preventDefault();
-    closeLegacyProfileModal();
+    void requestCloseLegacyProfileModal();
     return;
   }
   if (event.key !== 'Tab') return;
@@ -141,16 +147,19 @@ function onLegacyProfileModalKeydown(event) {
 let previousFocus = null;
 
 async function requestCloseLegacyProfileModal() {
-  if (state.dirty) {
+  const saving = state.saveStatus === 'saving';
+  const generation = profileGeneration;
+  if (state.dirty || saving) {
     const proceed = await showConfirmDialog({
-      title: 'Discard unsaved legacy profile changes?',
-      message: 'Your story/highlight edits have not been saved. Closing now discards them.',
+      title: saving ? 'Close while saving?' : 'Discard unsaved legacy profile changes?',
+      message: saving || state.uncertain ? 'The submitted save may have taken effect. Closing discards any later edits. Reopen the profile to check the result.'
+        : 'Your story/highlight edits have not been saved. Closing now discards them.',
       icon: '📜',
-      confirmLabel: 'Discard changes',
+      confirmLabel: saving ? 'Close profile' : 'Discard changes',
       cancelLabel: 'Keep editing',
       variant: 'danger'
     });
-    if (!proceed) return;
+    if (!proceed || generation !== profileGeneration) return;
   }
   closeLegacyProfileModal();
 }
@@ -164,6 +173,20 @@ export function closeLegacyProfileModal() {
   document.removeEventListener('keydown', onLegacyProfileModalKeydown, true);
   unlockBodyScroll('legacy-profile');
   resetLegacyProfileExportState();
+  state.draft = emptyLegacyProfileDraft();
+  state.savedDraft = emptyLegacyProfileDraft();
+  state.profile = null;
+  state.terrariumId = state.residentId = state.contextEpoch = null;
+  state.residentName = '';
+  state.dirty = false;
+  state.saveStatus = 'idle';
+  state.uncertain = false;
+  const story = document.getElementById('legacy-profile-story');
+  if (story) story.value = '';
+  for (const id of ['legacy-profile-highlights-list', 'legacy-profile-media-list', 'legacy-profile-modal-title', 'legacy-profile-lifecycle-summary']) {
+    document.getElementById(id)?.replaceChildren();
+  }
+  document.getElementById('legacy-profile-saved-copy')?.remove();
   const restore = previousFocus;
   previousFocus = null;
   if (restore && typeof restore.focus === 'function' && restore.isConnected) restore.focus();
@@ -229,8 +252,8 @@ function setSaveState(text) {
 }
 
 function setDirty(value) {
-  state.dirty = value === true;
-  if (state.dirty) setSaveState('Unsaved changes');
+  state.dirty = state.uncertain || value === true;
+  setSaveState(state.dirty ? 'Unsaved changes' : '');
 }
 
 // Recomputes dirty from the actual current draft vs the last-saved draft (rather than latching
@@ -311,35 +334,79 @@ function removeLegacyHighlight(highlightId) {
 // never merely "the fetch resolved". A caller like `refreshAfterConflict()` uses that to tell a
 // genuinely-completed, still-relevant load apart from one that only *looks* finished but was
 // actually superseded by a newer close/reopen/re-load, or one that settled but failed.
+function lostAccess(response) {
+  if (response.status !== 401 && response.status !== 403) return false;
+  closeLegacyProfileModal();
+  showToast('Access to the legacy profile ended. Unsaved text was cleared.', 'error');
+  return true;
+}
+
+function showSavedCopy() {
+  document.getElementById('legacy-profile-saved-copy')?.remove();
+  if (!state.dirty) return;
+  const details = document.createElement('details');
+  details.id = 'legacy-profile-saved-copy';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Review the current saved version. Saving replaces it with your draft.';
+  details.append(summary);
+  for (const text of [state.savedDraft.story || 'No saved story.', ...state.savedDraft.highlights.map(row => [row.date, row.text].filter(Boolean).join(' · '))]) {
+    const item = document.createElement('p');
+    item.textContent = text;
+    details.append(item);
+  }
+  document.getElementById('legacy-profile-conflict')?.after(details);
+}
+
 async function loadLegacyProfile() {
+  if (state.saveStatus === 'saving') return false;
+  const retain = state.dirty;
   const myGeneration = ++profileGeneration;
   const terrariumId = state.terrariumId;
   const residentId = state.residentId;
   // Bound to the exact generation *and* the exact terrarium/resident this call was issued for --
   // either changing is enough to prove a newer open/close has since superseded this response.
-  const stillCurrent = () => myGeneration === profileGeneration && state.terrariumId === terrariumId && state.residentId === residentId;
+  const stillCurrent = () => myGeneration === profileGeneration && state.terrariumId === terrariumId && state.residentId === residentId && state.sameActor();
   state.loadStatus = 'loading';
   setLegacyProfileStatus('Loading legacy profile…', 'info');
   const editor = document.getElementById('legacy-profile-editor');
   if (editor) editor.hidden = true;
   try {
+    // The profile endpoint supplies its revision only. Resolve a roster conflict
+    // separately without overwriting the shared Settings editor or any of its drafts.
+    if (state.epochConflict) {
+      const response = await fetch(apiPathForTerrarium('/api/baseline', terrariumId), { cache: 'no-store' });
+      if (!stillCurrent() || lostAccess(response)) return false;
+      const body = await response.json();
+      if (!stillCurrent()) return false;
+      const baseline = body.data || body;
+      if (!response.ok || !baseline.context_epoch || !baseline.residents?.some(row => row.id === residentId && row.active === false)) {
+        throw new Error('The archived resident could not be verified. Your draft is kept.');
+      }
+      state.contextEpoch = baseline.context_epoch;
+    }
     const resp = await fetch(apiPathForTerrarium(`/api/residents/${encodeURIComponent(residentId)}/profile`, terrariumId));
+    if (!stillCurrent() || lostAccess(resp)) return false;
     const data = await resp.json().catch(() => ({}));
     if (!stillCurrent()) return false;
     if (!resp.ok) throw new Error(data.error || 'Failed to load legacy profile.');
+    if (!Object.hasOwn(data, 'profile')) throw new Error('Profile unavailable. Retry to check the saved version.');
     state.profile = data.profile || null;
-    state.draft = normalizeLegacyProfileForClient(state.profile);
+    state.uncertain = false;
+    if (!retain) state.draft = normalizeLegacyProfileForClient(state.profile);
     state.savedDraft = normalizeLegacyProfileForClient(state.profile);
     state.loadStatus = 'loaded';
     state.conflict = false;
+    state.epochConflict = false;
     setLegacyProfileStatus('');
-    setDirty(false);
-    setSaveState(state.profile ? '' : 'No legacy profile saved yet.');
+    setDirty(!legacyProfileDraftsEqual(state.draft, state.savedDraft));
+    if (!state.dirty && !state.profile) setSaveState('No legacy profile saved yet.');
     renderEditor();
+    showSavedCopy();
     return true;
   } catch (err) {
     if (!stillCurrent()) return false;
     state.loadStatus = 'error';
+    if (retain && editor) editor.hidden = false;
     setLegacyProfileStatus(`${err.message} `, 'error');
     const status = document.getElementById('legacy-profile-status');
     if (status) {
@@ -362,6 +429,7 @@ async function refreshAfterConflict() {
 }
 
 async function saveLegacyProfile() {
+  if (state.saveStatus === 'saving' || state.loadStatus !== 'loaded' || state.conflict || !state.sameActor() || !recordWriteReady(activeCtx)) return;
   if (!validateEditorFields()) return;
   // Captured synchronously, before the PUT's first `await`, so a slow save for resident A that is
   // still in flight when B's modal opens can never re-enable/relabel B's Save button once it
@@ -371,7 +439,9 @@ async function saveLegacyProfile() {
   // `profileGeneration` (via its own `loadLegacyProfile()` call) in the same synchronous turn
   // before any further `await` runs anywhere else.
   const myGeneration = profileGeneration;
-  const stillCurrent = () => myGeneration === profileGeneration;
+  const stillCurrent = () => myGeneration === profileGeneration && state.sameActor();
+  const submitted = state.draft;
+  state.saveStatus = 'saving';
   const terrariumId = state.terrariumId;
   const residentId = state.residentId;
   const button = document.getElementById('btn-save-legacy-profile');
@@ -381,6 +451,7 @@ async function saveLegacyProfile() {
     button.textContent = 'Saving…';
   }
   setSaveState('Saving…');
+  let unconfirmed = false;
   try {
     const body = buildLegacyProfilePutBody({
       contextEpoch: state.contextEpoch,
@@ -388,16 +459,20 @@ async function saveLegacyProfile() {
       story: state.draft.story,
       highlights: state.draft.highlights
     });
+    unconfirmed = true;
     const resp = await fetch(apiPathForTerrarium(`/api/residents/${encodeURIComponent(residentId)}/profile`, terrariumId), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
+    if (!stillCurrent() || lostAccess(resp)) return;
     const data = await resp.json().catch(() => ({}));
     if (!stillCurrent()) return;
     if (!resp.ok) {
+      unconfirmed = resp.status >= 500;
       if (data.code === 'PROFILE_EPOCH_CONFLICT' || data.code === 'PROFILE_REVISION_CONFLICT') {
         state.conflict = true;
+        state.epochConflict = data.code === 'PROFILE_EPOCH_CONFLICT';
         const conflict = document.getElementById('legacy-profile-conflict');
         if (conflict) conflict.hidden = false;
         setSaveState('Save blocked: this profile changed elsewhere.');
@@ -405,19 +480,28 @@ async function saveLegacyProfile() {
       }
       throw new Error(data.error || 'Failed to save legacy profile.');
     }
+    if (!data.profile?.revision || data.profile.resident_id !== residentId || data.profile.terrarium_id !== terrariumId) {
+      throw new Error('Save status unknown. Your draft is kept.');
+    }
+    unconfirmed = false;
+    state.uncertain = false;
     state.profile = data.profile;
-    state.draft = normalizeLegacyProfileForClient(state.profile);
+    const newer = !legacyProfileDraftsEqual(state.draft, submitted);
+    if (!newer) state.draft = normalizeLegacyProfileForClient(state.profile);
     state.savedDraft = normalizeLegacyProfileForClient(state.profile);
     state.conflict = false;
-    setDirty(false);
-    renderEditor();
-    setSaveState('Saved.');
-    showToast('Legacy profile saved.', 'success');
+    setDirty(!legacyProfileDraftsEqual(state.draft, state.savedDraft));
+    document.getElementById('legacy-profile-saved-copy')?.remove();
+    if (!newer) renderEditor();
+    if (!state.dirty) setSaveState('Saved.');
+    showToast(state.dirty ? 'Earlier story saved. New edits are still unsaved.' : 'Legacy profile saved.', 'success');
   } catch (err) {
     if (!stillCurrent()) return;
-    setSaveState('');
+    if (unconfirmed) state.uncertain = true;
+    setDirty(state.dirty);
     showToast(err.message, 'error');
   } finally {
+    if (stillCurrent()) state.saveStatus = 'idle';
     if (stillCurrent() && button) {
       button.disabled = false;
       button.textContent = originalText || 'Save legacy profile';
@@ -435,6 +519,10 @@ export async function openLegacyProfileModal(residentId) {
 
   previousFocus = document.activeElement;
   state.open = true;
+  state.sameActor = captureRecordActor(activeCtx);
+  state.saveStatus = 'idle';
+  state.uncertain = false;
+  state.epochConflict = false;
   state.terrariumId = appState.activeTerrarium;
   state.residentId = residentId;
   state.residentName = resident.name || resident.species || 'this resident';
@@ -501,5 +589,5 @@ export function setupLegacyProfileControls() {
   }
   setupLegacyProfileMediaExportControls();
 
-  registerUnloadGuard('legacy-profile', () => Boolean(state.open && state.dirty));
+  registerUnloadGuard('legacy-profile', () => Boolean(state.open && (state.dirty || state.saveStatus === 'saving')));
 }

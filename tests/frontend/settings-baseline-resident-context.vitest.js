@@ -210,7 +210,11 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
       const roster = document.getElementById('resident-roster');
       expect(roster.textContent).toContain('Baseline settings unavailable');
       expect(roster.textContent).toContain('Failed to fetch');
-      expect(roster.innerHTML).toContain('loadBaseline()');
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ enclosure: { door: 'Side' } }) });
+      roster.querySelector('.error-state button').click();
+      await vi.waitFor(() => expect(el('enc-door').value).toBe('Side'));
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(roster.querySelector('.error-state')).toBeNull();
     });
 
     it('renders an explicit error state (never the calm empty state) for an unavailable 503 envelope', async () => {

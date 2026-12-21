@@ -1,7 +1,11 @@
+            <div id="baseline-load-status" class="settings-capability-empty" role="status" tabindex="-1" hidden>
+              <p></p>
+              <button type="button" class="btn secondary small" hidden>Retry</button>
+            </div>
             <form id="baseline-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
               <div class="settings-header">
                 <h2 id="baseline-settings-title"><span class="icon ph ph-gear-six" aria-hidden="true"></span> Enclosure Care &amp; Setup</h2>
-                <p id="baseline-settings-description">Keep the resident, enclosure, environment, camera, plants, and care notes up to date. Save when you're done.</p>
+                <p id="baseline-settings-description">Save applies to all edited care, environment and inventory sections.</p>
               </div>
               <p id="baseline-validation-error" class="visually-hidden" role="alert"></p>
               <!-- Section: Resident -->
@@ -55,7 +59,6 @@
               <!-- Section: Camera Setup -->
               <div class="settings-section glass-card" id="settings-camera-setup-section">
                 <h3><span class="icon ph ph-camera" aria-hidden="true"></span> Camera Setup</h3>
-                <p class="section-desc section-desc-spaced">Tell the app where the camera is and how it views this enclosure.</p>
                 <div class="form-grid">
                   <div class="form-group">
                     <label for="enc-camera">Camera Model / Mount Notes</label>
@@ -69,7 +72,6 @@
                       <option value="inside_enclosure">Inside enclosure</option>
                       <option value="room_view">Room/stand view, not through enclosure glass</option>
                     </select>
-                    <p class="section-desc">Used to avoid mistaking internal glare or night-vision washout for glass condensation.</p>
                   </div>
                 </div>
               </div>

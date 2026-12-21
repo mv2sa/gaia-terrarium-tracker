@@ -84,6 +84,14 @@ measured controls stayed within the viewport horizontally at 320px and 390px, wi
 | --- | --- |
 | TB-06–07 | Removed the introductory sentence from Overview. The unavailable message identifies a selected probe by name when known and says that no historical reading is shown. `overview-live-monitor-mode.spec.js` checks both variants at phone width and text wrapping at 200%. |
 
+### W4 · Settings and drafts
+
+| IDs | Decision and proof |
+| --- | --- |
+| TB-03–04 | The Demo launcher identifies sample photos and simulated records. About the sample data retains the source and privacy details. The disabled launcher explains how to sign in. `backup-restore-feature.vitest.js` checks the unavailable state. |
+| TB-24–25 | Explain when a camera prefix is useful and which cameras start when Overview opens. `settings-live-monitor-mode.vitest.js` checks the revised wording. |
+| TB-30, TB-35–36 | Identify the shared save scope next to the editor. Camera Setup keeps both fields and their labels. `mirror-stone-drafts.spec.js` checks the list of changed sections, the independent dashboard draft and phone layout at doubled text size. |
+
 ## Where shortening helps
 
 | Task at 390 × 844 | Words before control: current → trial | Control position: current → trial | Decision |

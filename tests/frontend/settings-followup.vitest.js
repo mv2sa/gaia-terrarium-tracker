@@ -30,7 +30,8 @@ it('keeps exactly one temperature control in Dashboard Configuration and saves t
   await vi.waitFor(() => expect(modules.isSettingsFormDirty('systemEngine')).toBe(false));
   expect(window.fetch).toHaveBeenCalledWith('/api/config?terrarium=custom', expect.objectContaining({ method: 'POST', body: JSON.stringify({ temperatureUnit: 'f' }) }));
   expect(appState.currentConfig.temperatureUnit).toBe('f');
-  expect(document.querySelector('#config-form button').textContent).toBe('Save Temperature Unit');
+  expect(document.querySelector('#config-form button[type="submit"]').textContent).toBe('Save Temperature Unit');
+  expect(document.getElementById('retry-temperature-unit').hidden).toBe(true);
 });
 
 it('preserves failed unit edits and unrelated dashboard edits', async () => {
@@ -40,7 +41,7 @@ it('preserves failed unit edits and unrelated dashboard edits', async () => {
   document.getElementById('terrarium-display-name').value = 'Unsaved enclosure';
   window.fetch = vi.fn(async () => ({ ok: false }));
   document.getElementById('config-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-  await vi.waitFor(() => expect(document.querySelector('#config-form button').disabled).toBe(false));
+  await vi.waitFor(() => expect(document.querySelector('#config-form button[type="submit"]').disabled).toBe(false));
   expect(modules.isSettingsFormDirty('systemEngine')).toBe(true);
   expect(modules.isSettingsFormDirty('dashboardConfig')).toBe(true);
   expect(document.getElementById('temperature-unit').value).toBe('f');

@@ -1,17 +1,30 @@
 import { clearCarePreview } from '../backup-restore/care-preview.js';
 import { caretakerAuthorityLost, invalidateCaretakerNote } from '../observations/caretaker-note.js';
+import { blockingReasons } from '../../core/unload-guard.js';
+
+// Resident history owns its exact retry payload until the keeper saves or explicitly
+// discards it there. A general enclosure switch cannot make that choice for them.
+export function recordEditorBlocksNavigation(ctx) {
+  const state = ctx?.state;
+  const active = blockingReasons().some(name => ['resident-weights', 'resident-notes', 'legacy-profile', 'resident-lifecycle'].includes(name));
+  if (!active && !state?.caretakerNoteSaving && !state?.caretakerResidentEditor?.view?.busy &&
+    !state?.caretakerResidentEditor?.view?.confirming) return false;
+  (ctx?.actions?.showToast || ctx?.deps?.showToast)?.('Finish saving or close the record editor before switching enclosures.', 'info');
+  return true;
+}
 
 // Each request has an identity, not just an enclosure name: A → B → A and resets
 // cannot revive an old page or its retry timer. State remains on appContext.
-export function invalidateEvidenceViews(ctx, { scopeChanged = true, accessLost = false } = {}) {
+export function invalidateEvidenceViews(ctx, { scopeChanged = true, accessLost = false, keepDrafts = false } = {}) {
   if (!ctx) return;
   if (scopeChanged) {
     clearCarePreview(ctx.state);
     ctx.state.evidenceEpoch = (ctx.state.evidenceEpoch || 0) + 1;
     if (accessLost) {
       caretakerAuthorityLost(ctx);
+      ctx.actions.invalidateSettingsForms?.({ resetOverviewReading: true });
       ctx.deps.document?.getElementById('timeline-context')?.replaceChildren();
-    } else invalidateCaretakerNote(ctx);
+    } else invalidateCaretakerNote(ctx, { keepDrafts });
     ctx.actions.resetOverviewReading?.({ scopeChanged: true });
     ctx.state.checklistGeneration = (ctx.state.checklistGeneration || 0) + 1;
     ctx.state.checklistRenderedContext = null;

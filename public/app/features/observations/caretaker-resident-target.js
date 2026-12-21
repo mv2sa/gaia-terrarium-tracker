@@ -324,9 +324,11 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
       message(`${text} Note not saved. Your draft is kept.`, true);
     } else message(`${error.message} Retry sends the exact same note, without duplicating it.`, true, 'discard');
   }
-  function invalidate() {
+  function invalidate({ keepDrafts = false } = {}) {
+    if (keepDrafts && sameActor()) stash();
+    else drafts.clear();
     view.invalid = true; view.generation++; view.activeSave = null; view.controllers.forEach(controller => controller.abort());
-    drafts.clear(); view.items = []; view.residents = []; view.draft = null; view.timezone = null; view.contextEpoch = null; view.staleEpoch = null;
+    view.items = []; view.residents = []; view.draft = null; view.timezone = null; view.contextEpoch = null; view.staleEpoch = null;
     view.busy = false; view.confirming = false; view.ready = false; scope = null; displayedTarget = '';
     input.value = ''; input.defaultValue = ''; input.readOnly = false; input.disabled = false; clearFieldValidity(input); clearFieldValidity(select);
     delete input.dataset.preserveWhitespace;

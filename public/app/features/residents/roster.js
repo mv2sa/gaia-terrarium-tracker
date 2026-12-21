@@ -1,7 +1,7 @@
 /* v8 ignore start -- Resident roster DOM orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
+import { updateSettingsDirtyIndicator } from '../settings/state.js';
 import { readCardResearch } from '../../domain/care-research-provenance.js';
-import { baselineSaveLabelForSubPage } from '../settings/constants.js';
 import {
   MAX_ACTIVE_RESIDENTS,
   archiveReasonLabel,
@@ -20,11 +20,6 @@ import {
   setupResidentLifecycleControls
 } from './lifecycle-dialogs.js';
 import { openLegacyProfileModal, setupLegacyProfileControls } from './legacy-profile.js';
-
-// Roster editing lives on the Residents & Care baseline sub-page, so keeper guidance names the
-// same save action the keeper sees on screen.
-const RESIDENTS_CARE_SAVE_LABEL = baselineSaveLabelForSubPage('residents-care');
-
 
 let activeCtx = null;
 
@@ -430,6 +425,7 @@ export function addCareProfile() {
   };
   renderResidentRoster(next);
   call('renderCareProfiles', next);
+  updateSettingsDirtyIndicator();
   document.querySelector(`.care-profile-card[data-care-profile-id="${newId}"] [data-care-profile-field="species"]`)?.focus();
 }
 
@@ -444,6 +440,7 @@ export async function addResidentRow() {
   const newId = uniqueResidentId(`resident-${roster.residents.length + 1}`, new Set(roster.residents.map(r => r.id)));
   roster.residents.push({ id: newId, name: '', species: '', gender: 'unknown_unsexed', gender_confirmed: false, origin: '', dob: '', dob_confirmed: false, diet: [], identity_notes: '', false_positive_notes: '', photo: '', reference_photos: {}, reference_photo_quality: {}, reference_photo_scores: {}, care_profile_id: careProfiles[0]?.id || '', care_overrides: { diet: [], health_notes: '', temperament_notes: '', handling_notes: '' }, active: true });
   renderResidentRoster({ ...roster, care_profiles: careProfiles });
+  updateSettingsDirtyIndicator();
   getResidentRows().find(row => row.dataset.residentId === newId)?.querySelector('input[data-resident-field="name"]')?.focus();
 }
 
@@ -456,7 +453,7 @@ export async function removeResidentRow(row) {
   const name = residentRowValue(row, 'name') || 'this resident';
   const confirmed = await showConfirmDialog({
     title: `Remove ${name}?`,
-    message: `This removes the resident from the active roster. ${RESIDENTS_CARE_SAVE_LABEL} to apply the change; historical data can still keep the resident id for future per-resident features.`,
+    message: 'Save your changes to remove this resident from the active roster. Historical records keep the resident ID.',
     icon: '🦎',
     confirmLabel: 'Remove resident',
     cancelLabel: 'Cancel',
@@ -471,6 +468,7 @@ export async function removeResidentRow(row) {
   }
   updateResidentRosterControls();
   call('updateCareSheetLabels');
+  updateSettingsDirtyIndicator();
 }
 
 export function setupResidentRosterControls() {

@@ -65,7 +65,6 @@ describe('explicit ports freeze contract', () => {
       'showConfirmDialog',
       'closeCaretakerModal',
       'confirmDiscardSettingsChanges',
-      'confirmSettingsSubPageSwitch',
       'activateSettingsSubPage',
       'isValidSettingsSectionId',
       'resolveSettingsSubPageId',

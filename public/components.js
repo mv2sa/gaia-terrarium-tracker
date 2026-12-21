@@ -443,6 +443,26 @@ function showAlertDialog(options = {}) {
   });
 }
 
+// The guide and the editor use the same association between the section list
+// and its single enclosure-wide action. The editor supplies its submit button.
+function setupEnclosureSave(actions, button, summaryId, description = '') {
+  actions.classList.add('settings-baseline-actions');
+  const summary = document.createElement('p');
+  summary.id = summaryId;
+  summary.className = 'section-desc';
+  summary.textContent = description;
+  summary.hidden = !description;
+  actions.prepend(summary);
+  button?.setAttribute('aria-describedby', summary.id);
+}
+
+function setEnclosureSaveLabel(button, label) {
+  const icon = document.createElement('span');
+  icon.className = 'icon ph ph-floppy-disk';
+  icon.setAttribute('aria-hidden', 'true');
+  button.replaceChildren(icon, ` ${label}`);
+}
+
 const TerrariumUI = {
   openModal,
   closeModal,
@@ -468,6 +488,8 @@ if (typeof window !== 'undefined') {
 
 export {
   TerrariumUI,
+  setupEnclosureSave,
+  setEnclosureSaveLabel,
   openModal,
   closeModal,
   isModalOpen,

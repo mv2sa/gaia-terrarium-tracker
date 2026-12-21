@@ -37,6 +37,27 @@ describe('resident lifecycle API orchestration (Evergreen EV-01B)', () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    ['creation', scope => createResident({ resident: { id: 'new' }, scope })],
+    ['archive', scope => archiveResident('former', { reason: 'rehomed', scope })],
+    ['reactivation', scope => reactivateResident('former', { scope })],
+    ['succession', scope => succeedResident({ outgoingResidentId: 'former', resident: { id: 'next' }, reason: 'rehomed', scope })]
+  ])('retains the exact %s operation through a lost response, lock and repair hold', async (_, send) => {
+    const scope = { terrarium: 'gaia', revision: EPOCH, current: () => true };
+    fetchMock.mockRejectedValueOnce(new Error('reply lost'))
+      .mockReturnValueOnce(jsonResponse(409, { code: 'LIFECYCLE_LOCK_BUSY' }))
+      .mockReturnValueOnce(jsonResponse(503, { code: 'LIFECYCLE_REPAIR_PENDING' }))
+      .mockReturnValueOnce(jsonResponse(200, { authority: { context_epoch: 'b'.repeat(64) } }));
+    for (const code of ['LIFECYCLE_UNAVAILABLE', 'LIFECYCLE_LOCK_BUSY', 'LIFECYCLE_REPAIR_PENDING']) {
+      await expect(send(scope)).rejects.toMatchObject({ code, uncertain: true });
+    }
+    await send(scope);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    const [first, ...retries] = fetchMock.mock.calls;
+    expect(JSON.parse(first[1].body).operation_id).toBeTruthy();
+    expect(retries).toEqual([first, first, first]);
+  });
+
   it('sends create with a fresh operation id, the expected epoch, and only the requested optional fields', async () => {
     fetchMock.mockReturnValueOnce(jsonResponse(200, { ok: true, authority: { residents: [], primary_resident_id: null, context_epoch: 'b'.repeat(64) } }));
     await createResident({ resident: { id: 'gaia', name: 'Gaia', species: 'Abronia graminea' }, arrivalDate: '2026-01-01', primary: true });

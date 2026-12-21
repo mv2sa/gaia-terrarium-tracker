@@ -1,10 +1,12 @@
 /* v8 ignore start -- Settings DOM/state orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
 import * as dirtyTracking from '../../domain/dirty-tracking.js';
+import { setupEnclosureSave, setEnclosureSaveLabel } from '../../../components.js';
 import * as tabUrlState from '../core/tab-url-state.js';
 import { currentRole } from '../auth/role.js';
 import { isSemanticTextControl, trimAsciiWhitespace } from '../../core/form-validation.js';
-import { recordLastBlock } from '../../core/unload-guard.js';
+import { blockingReasons, recordLastBlock } from '../../core/unload-guard.js';
+import { hasUnsavedDrafts } from '../../core/field-drafts.js';
 import {
   BASELINE_SETTINGS_SUBPAGE_IDS,
   SETTINGS_DIRTY_CONTAINER_IDS,
@@ -34,6 +36,7 @@ export function registerDirtySnapshotProvider(key, providerFn) {
 }
 
 const baselineLocks = new WeakMap();
+const sectionSnapshots = new WeakMap();
 // Profile actions and the shared editor must use the same saved snapshot.
 export const loadedBaselineForms = new WeakMap();
 
@@ -158,7 +161,21 @@ export function markSettingsFormClean(key) {
   if (!tracker) return;
   if (!dirtySnapshotProviders[key] && !settingsDirtyContainer(key)) return;
   tracker.markClean(currentDirtySnapshot(key));
+  if (key === 'enclosureBaseline') {
+    for (const panel of baselinePanels()) sectionSnapshots.set(panel, snapshotFormFields(panel));
+  }
   updateSettingsDirtyIndicator();
+}
+
+function baselinePanels() {
+  return document.querySelectorAll('#baseline-form > .settings-subpage-panel');
+}
+
+function editedSections() {
+  return Array.from(baselinePanels()).filter(panel => sectionSnapshots.has(panel) &&
+    !dirtyTracking.snapshotsEqual(snapshotFormFields(panel), sectionSnapshots.get(panel)))
+    .map(panel => SETTINGS_SUBPAGES.find(page => settingsSubPagePanelId(page.id, 'baseline') === panel.id)?.label)
+    .filter(Boolean);
 }
 
 export function isSettingsFormDirty(key) {
@@ -173,8 +190,12 @@ export function getCleanSettingsSnapshot(key) {
 }
 
 
+function timelapseDraft() {
+  return hasUnsavedDrafts({ owner: 'timelapse' });
+}
+
 export function anySettingsFormDirty() {
-  return Object.keys(SETTINGS_DIRTY_CONTAINER_IDS).some(isSettingsFormDirty);
+  return Object.keys(SETTINGS_DIRTY_CONTAINER_IDS).some(isSettingsFormDirty) || timelapseDraft();
 }
 
 function resetAllSettingsDirtyTrackers(preserve = []) {
@@ -192,11 +213,13 @@ export function dirtySettingsLabels(keys = Object.keys(SETTINGS_DIRTY_CONTAINER_
     dashboardConfig: 'Dashboard Configuration',
     systemEngine: 'Temperature unit',
     liveMonitorMode: 'Live monitor mode',
+    overviewReading: 'Overview reading display',
     enclosureBaseline: 'Enclosure Baseline Settings',
     sensorAssignment: 'Sensor Assignment',
     liveCamera: 'Live camera'
   };
-  return keys.filter(key => labels[key] && isSettingsFormDirty(key)).map(key => labels[key]);
+  return keys.filter(key => labels[key] && isSettingsFormDirty(key)).map(key =>
+    key === 'enclosureBaseline' ? editedSections().join(', ') || labels[key] : labels[key]);
 }
 
 export function settingsBlockDetails(keys = Object.keys(SETTINGS_DIRTY_CONTAINER_IDS)) {
@@ -213,18 +236,31 @@ function deferredDiscard(keys) {
   const drafts = () => keys.filter(isSettingsFormDirty).map(key => [key, currentDirtySnapshot(key)]);
   const shown = dirtyTracking.canonicalize(drafts());
   return () => generation === appState.settingsFormGeneration && !hasPendingSettingsWrite()
-    && dirtyTracking.snapshotsEqual(shown, drafts());
+    && !settingsDirtyContainer('dashboardConfig')?.dataset.saving && dirtyTracking.snapshotsEqual(shown, drafts());
 }
 
-export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true, deferReset } = {}) {
-  const keys = Array.isArray(dirtyKeys) && dirtyKeys.length ? dirtyKeys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS);
+export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true, deferReset, keepTimelapse = false } = {}) {
+  const explicit = Array.isArray(dirtyKeys) && dirtyKeys.length;
+  const keys = explicit ? dirtyKeys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS).filter(key =>
+    !(key === 'dashboardConfig' && settingsDirtyContainer(key)?.dataset.saving));
+  if (!explicit && blockingReasons().some(name => ['legacy-profile', 'resident-weights', 'resident-notes', 'resident-lifecycle'].includes(name))) {
+    call('showToast', 'Finish or close the resident editor before leaving.', 'info');
+    return false;
+  }
   if (keys.includes('enclosureBaseline') && baselineUpdatePending()) {
     call('showToast', 'Wait for the enclosure settings update to finish before leaving.', 'info');
     return false;
   }
+  if (!explicit && hasPendingSettingsWrite() && ['systemEngine', 'overviewReading'].some(isSettingsFormDirty)) {
+    call('showToast', 'Wait for the display settings save to finish before leaving.', 'info');
+    return false;
+  }
   const activeDirtyKeys = keys.filter(isSettingsFormDirty);
-  const valid = deferReset && deferredDiscard(keys);
-  if (!activeDirtyKeys.length) {
+  // Same-enclosure tab navigation keeps the mounted render controls. A scope
+  // change retires them, including an unsaved choice to keep a dated copy.
+  const discardRender = !explicit && !keepTimelapse && !deferReset && timelapseDraft();
+  const valid = deferReset && deferredDiscard(explicit ? keys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS));
+  if (!activeDirtyKeys.length && !discardRender) {
     if (deferReset) deferReset(valid);
     return true;
   }
@@ -236,10 +272,13 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
     lifecycle: 'confirming'
   });
   const dirtyLabels = dirtySettingsLabels(keys);
+  if (discardRender) dirtyLabels.push('Timelapse & Capture');
   const message = dirtyLabels.length
     ? `You have unsaved changes in ${dirtyLabels.join(', ')}. Discard them and ${reason}?`
     : `You have unsaved Settings changes. Discard them and ${reason}?`;
   appState.settingsDiscardConfirmInFlight = true;
+  const generation = appState.settingsFormGeneration;
+  const source = appState.activeTerrarium;
   try {
     const discard = await call('showConfirmDialog', {
       title: 'Discard unsaved Settings changes?',
@@ -249,13 +288,22 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
       cancelLabel: 'Stay in Settings',
       variant: 'danger'
     });
+    if (generation !== appState.settingsFormGeneration || source !== appState.activeTerrarium) return false;
+    const reset = () => {
+      if (generation !== appState.settingsFormGeneration || source !== appState.activeTerrarium) return false;
+      if (valid && !valid()) return false;
+      resetSettingsDirtyTrackers(activeDirtyKeys);
+      if (!explicit) {
+        // Rebind independent forms on the next visit, even when the enclosure hasn't changed.
+        if (activeDirtyKeys.includes('overviewReading')) call('resetOverviewReading', { scopeChanged: true });
+        if (activeDirtyKeys.includes('systemEngine')) appState.currentConfigTerrarium = null;
+        if (activeDirtyKeys.includes('dashboardConfig')) call('applyTerrariumSettings');
+      }
+      return true;
+    };
     if (discard && resetOnConfirm) {
-      if (deferReset) deferReset(() => {
-        if (!valid()) return false;
-        resetSettingsDirtyTrackers(keys);
-        return true;
-      });
-      else resetSettingsDirtyTrackers(keys);
+      if (deferReset) deferReset(reset);
+      else reset();
     }
     return discard;
   } finally {
@@ -302,32 +350,25 @@ export function updateSettingsDirtyIndicator() {
   const keys = Object.keys(SETTINGS_DIRTY_CONTAINER_IDS).filter(key => !pending || key !== 'enclosureBaseline');
   const labels = dirtySettingsLabels(keys);
   status.hidden = !pending && !labels.length;
-  status.textContent = [
+  const text = [
     pending && 'Updating enclosure settings…',
-    labels.length > 0 && `Unsaved changes in ${labels.join(', ')}. Save before leaving or switching Settings pages.`
+    labels.length > 0 && `Unsaved changes in ${labels.join(', ')}. Save before leaving Settings.`
   ].filter(Boolean).join(' ');
-}
-
-export async function confirmSettingsSubPageSwitch(nextLabel) {
-  if (!anySettingsFormDirty()) return true;
-  recordLastBlock({
-    ...settingsBlockDetails(),
-    surface: 'internal-confirm',
-    lifecycle: 'confirming'
-  });
-  return call('showConfirmDialog', {
-    title: 'Switch Settings page?',
-    message: `You have unsaved Settings changes. Switch to ${nextLabel}? Your edits will stay in the form, but they are not saved yet.`,
-    icon: '⚠️',
-    confirmLabel: 'Switch page',
-    cancelLabel: 'Stay here'
-  });
+  if (status.textContent !== text) status.textContent = text;
+  const summary = document.getElementById('baseline-save-summary');
+  if (summary) {
+    const sections = !pending && isSettingsFormDirty('enclosureBaseline') ? editedSections() : [];
+    const description = sections.length ? `Changes: ${sections.join(', ')}` : '';
+    if (summary.textContent !== description) summary.textContent = description;
+    summary.hidden = !description;
+  }
 }
 
 export function setConfigFormSaveReady(isReady, label = 'Save Temperature Unit') {
   const form = document.getElementById('config-form');
   if (form) {
     form.querySelectorAll('input, select, textarea, button').forEach(el => {
+      if (el.id === 'clock-format' || el.id === 'retry-temperature-unit') return;
       if (el.classList.contains('inactive-system-setting')) {
         el.disabled = true;
         return;
@@ -341,18 +382,74 @@ export function setConfigFormSaveReady(isReady, label = 'Save Temperature Unit')
   btn.textContent = isReady ? label : 'Loading Temperature Unit...';
 }
 
-// The shared baseline save button is one form/one action, but its label follows the active
-// baseline Settings sub-page (Residents & Care / Environmental Setup / Bioactive Inventory) so
-// it matches the menu item instead of a generic "Enclosure Settings" label.
 export function activeBaselineSaveLabel(subPageId = appState.activeSettingsSubPage) {
+  const name = call('getTerrariumName');
+  if (name) return `Save changes to ${name}`;
   return baselineSaveLabelForSubPage(subPageId);
 }
 
 function baselineLoadingLabel(subPageId = appState.activeSettingsSubPage) {
-  return `Loading ${activeBaselineSaveLabel(subPageId).replace(/^Save /, '')}...`;
+  return `Loading ${baselineSaveLabelForSubPage(subPageId).replace(/^Save /, '')}...`;
+}
+
+// Loading state lives outside the shared editor, so Retry stays keyboard accessible
+// even during a failed read of a different enclosure or a text-only restore.
+export function settingsReadStatus(source, message = '') {
+  const status = document.getElementById('baseline-load-status');
+  if (status) status.dataset[source] = message;
+  if (source === 'config') {
+    const retry = document.getElementById('retry-temperature-unit');
+    if (retry) retry.hidden = !message;
+  }
+  syncBaselineVisibility();
+}
+
+function syncBaselineVisibility() {
+  const status = document.getElementById('baseline-load-status');
+  const form = settingsDirtyContainer('enclosureBaseline');
+  if (!status || !form || !document.getElementById('settings-subpage-panels')) return;
+  const visible = BASELINE_SETTINGS_SUBPAGE_IDS.has(appState.activeSettingsSubPage);
+  const id = appState.activeTerrarium;
+  const ready = id && appState.baselineFormTerrarium === id && baselineDisplayReady();
+  const markdown = id && form.dataset.markdownOnly === id;
+  const notice = document.getElementById('baseline-markdown-notice');
+  if (notice) notice.hidden = !visible || !markdown;
+  const error = status.dataset.baseline || status.dataset.config;
+  const restoreFocus = status.contains(document.activeElement);
+  const wasHidden = form.hidden;
+  // The cleared roster contains only the fault and Retry. Keep the rest of
+  // the editor, including the previous care profiles, hidden until reloaded.
+  const rosterOnly = !ready && appState.activeSettingsSubPage === 'residents-care' &&
+    Boolean(status.dataset.baseline && form.querySelector('#resident-roster .error-state'));
+  const profiles = document.getElementById('settings-care-profiles-section');
+  const actions = document.getElementById('baseline-save-actions');
+  if (profiles) profiles.hidden = rosterOnly;
+  if (actions) actions.hidden = !visible || !ready;
+  form.hidden = !visible || (!ready && !rosterOnly);
+  status.hidden = !visible || !!ready || !!markdown || rosterOnly;
+  if (!status.hidden) {
+    const message = error || `Loading settings for ${call('getTerrariumName')}…`;
+    const text = status.querySelector('p');
+    if (text.textContent !== message) text.textContent = message;
+    status.querySelector('button').hidden = !error;
+    if (restoreFocus) focusSettingsElement(status);
+  } else if (restoreFocus && visible) {
+    focusSettingsElement(rosterOnly ? form.querySelector('#resident-roster .error-state button') : document.getElementById('baseline-settings-title'));
+  }
+  if (wasHidden && !form.hidden && appState.activeSettingsSubPage === 'environmental-setup') {
+    const targets = document.getElementById('settings-environment-targets');
+    if (targets && !targets.classList.contains('collapsed')) settingsSectionExpandHooks.forEach(hook => hook(targets));
+  }
+}
+
+// Keepers can write care and inventory. Their hidden environment panel uses
+// the native Celsius conversion and never requires an Owner configuration.
+function baselineDisplayReady() {
+  return currentRole() === 'keeper' || appState.currentConfigTerrarium === appState.activeTerrarium;
 }
 
 export function setBaselineFormSaveReady(isReady, label = activeBaselineSaveLabel()) {
+  syncBaselineVisibility();
   const btn = document.getElementById('btn-save-baseline');
   if (!btn) return;
   btn.disabled = !isReady;
@@ -361,7 +458,7 @@ export function setBaselineFormSaveReady(isReady, label = activeBaselineSaveLabe
     return;
   }
   const cleanLabel = String(label || '').replace(/^💾\s*/, '');
-  btn.innerHTML = `<span class="icon ph ph-floppy-disk" aria-hidden="true"></span> ${call('escapeHtml', cleanLabel) || cleanLabel}`;
+  setEnclosureSaveLabel(btn, cleanLabel);
 }
 
 export function invalidateSettingsForms(options = {}) {
@@ -374,6 +471,8 @@ export function invalidateSettingsForms(options = {}) {
   appState.currentConfig = null;
   appState.currentBaseline = null;
   appState.baselineFormTerrarium = null;
+  settingsReadStatus('baseline');
+  settingsReadStatus('config');
   resetAllSettingsDirtyTrackers((!resetOverviewReading && isSettingsFormDirty('overviewReading')) ? ['overviewReading'] : []);
   setConfigFormSaveReady(false);
   setBaselineFormSaveReady(false);
@@ -381,7 +480,7 @@ export function invalidateSettingsForms(options = {}) {
 
 export function activeSettingsFormsAreReady() {
   return !!appState.activeTerrarium &&
-    appState.currentConfigTerrarium === appState.activeTerrarium &&
+    baselineDisplayReady() &&
     appState.baselineFormTerrarium === appState.activeTerrarium &&
     !hasPendingSettingsWrite(appState.activeTerrarium);
 }
@@ -437,13 +536,13 @@ export function finishSettingsWrite(terrariumId) {
 export async function resumeMissingSettingsLoads(terrariumId) {
   if (appState.activeTerrarium !== terrariumId || hasPendingSettingsWrite(terrariumId)) return;
   const work = [];
-  if (appState.currentConfigTerrarium !== terrariumId && !isSettingsFormDirty('systemEngine')) work.push(call('fetchConfig'));
+  if (!baselineDisplayReady() && !isSettingsFormDirty('systemEngine')) work.push(call('fetchConfig'));
   if (call('getActiveTabId') === 'tab-settings' && appState.baselineFormTerrarium !== terrariumId && !isSettingsFormDirty('enclosureBaseline')) work.push(call('loadBaseline'));
   await Promise.allSettled(work);
 }
 
 export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDirty = true, verifyRestore = false } = {}) {
-  if (appState.activeTerrarium !== terrariumId) return false;
+  if (appState.activeTerrarium !== terrariumId || hasPendingSettingsWrite(terrariumId)) return false;
   if (confirmDirty && anySettingsFormDirty()) {
     const discard = await confirmDiscardSettingsChanges({ reason: 'refresh Settings' });
     if (!discard) return false;
@@ -480,7 +579,7 @@ export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDir
 export function settingsFormsNeedReloadForTerrarium(terrariumId) {
   return appState.activeTerrarium === terrariumId &&
     call('getActiveTabId') === 'tab-settings' &&
-    (appState.currentConfigTerrarium !== terrariumId || appState.baselineFormTerrarium !== terrariumId);
+    (!baselineDisplayReady() || appState.baselineFormTerrarium !== terrariumId);
 }
 
 export function shouldRefreshBaselineTargetsAfterConfigSave({
@@ -565,10 +664,19 @@ export function setupSettingsSubPages() {
   }).join('');
 
   const baselineForm = document.getElementById('baseline-form');
+  const status = document.getElementById('baseline-load-status');
+  if (status) {
+    pagesRoot.appendChild(status);
+    status.querySelector('button').addEventListener('click', () => {
+      if (status.dataset.baseline) call('loadBaseline');
+      if (status.dataset.config) call('fetchConfig');
+    });
+  }
+  document.getElementById('retry-temperature-unit')?.addEventListener('click', () => call('fetchConfig'));
   const baselineActions = baselineForm?.querySelector(':scope > .settings-actions');
   if (baselineActions && baselineActions.id !== 'baseline-save-actions') {
     baselineActions.id = 'baseline-save-actions';
-    baselineActions.classList.add('settings-baseline-actions');
+    setupEnclosureSave(baselineActions, document.getElementById('btn-save-baseline'), 'baseline-save-summary');
   }
 
   SETTINGS_SUBPAGES.forEach(page => {
@@ -720,11 +828,8 @@ export async function switchSettingsSubPage(id, { focusPanel = false, syncUrl = 
     activateSettingsSubPage(nextId, { focusPanel, syncUrl, replaceUrl });
     return true;
   }
-  const nextPage = settingsSubPageById(nextId);
-  if (!skipDirtyConfirm) {
-    const proceed = await confirmSettingsSubPageSwitch(nextPage.label);
-    if (!proceed) return false;
-  }
+  // The panels share their mounted editors. Only an actual exit needs discard consent.
+  if (!skipDirtyConfirm && appState.settingsDiscardConfirmInFlight) return false;
   activateSettingsSubPage(nextId, { focusPanel, syncUrl, replaceUrl, sectionId: null });
   return true;
 }

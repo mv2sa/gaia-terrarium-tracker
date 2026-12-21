@@ -203,7 +203,6 @@ import {
   resetCameraLiveConfig,
   loadLiveMonitorModeSetting,
   resetLiveMonitorModeSetting,
-  confirmSettingsSubPageSwitch,
   isValidSettingsSectionId,
   resolveSettingsSubPageId,
   settingsSubPageById
@@ -845,7 +844,6 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
       showConfirmDialog: (...args) => showConfirmDialog(...args),
       closeCaretakerModal: (...args) => closeCaretakerModal(...args),
       confirmDiscardSettingsChanges,
-      confirmSettingsSubPageSwitch: (targetLabel) => confirmSettingsSubPageSwitch(targetLabel),
       activateSettingsSubPage,
       isValidSettingsSectionId: (id) => isValidSettingsSectionId(id),
       resolveSettingsSubPageId: (subPageId, sectionId) => resolveSettingsSubPageId(subPageId, sectionId),

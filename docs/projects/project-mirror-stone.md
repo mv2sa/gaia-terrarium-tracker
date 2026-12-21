@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 3 is complete. Wave 4 covers Overview refresh, live camera status and opening alerts during an account recheck."
-next: "Verify Overview and alert recovery, then integrate the account, draft and shared control changes."
+current: "Wave 4: Overview and alert navigation have merged. Settings now keeps drafts across section changes and identifies every section in the enclosure save."
+next: "Verify draft recovery and the shared Save action, then finish Web Push, account retirement and mobile controls."
 updated: "2026-12-21"
 availability: "partial"
-availability_note: "53 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "55 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -932,6 +932,45 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   refused transfer that prevented cleanup. Tests also reproduced a verified replacement losing
   its delivery timestamp. The correction distinguishes a confirmed refusal from a lost reply and
   updates delivery status only when cleanup actually removes the current subscription.
+
+### W4 · Settings and drafts
+
+- [Overview and alerts #104](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104) merged
+  after all 44 checks passed on the delivered tree. Web Push enrollment remains separate.
+- The guide and the editor share the enclosure Save label and its list of affected sections.
+  In phone captures at 390px and at 320px with doubled text, the button and section list fit.
+  The Keeper saved inventory with no Owner configuration read. Sixteen Bioactive guide images
+  changed only in the Save area. Original Arcadia and Evergreen references still pass.
+- An unavailable or ambiguous resident list keeps Retry visible while earlier fields stay
+  unavailable. The shorter introduction moved the mobile roster on the page. Its comparison
+  restores the measured fractional position and verifies unchanged relative geometry.
+
+- MS-03, MS-04 and MS-87: A slow response must still belong to the active editor before it can
+  change the form. The browser tests hold branding and care requests across later edits and
+  enclosure changes. They also exercise a failed read, Retry and two competing saves.
+- MS-15, MS-28 and MS-29: Switching sections, tapping Settings again and changing the date keep
+  the draft. The shared Save names the enclosure and lists the sections it will update. A test
+  saves door and litter edits together while leaving a dashboard change unsaved.
+- MS-39 and MS-41: The tests reopen a closed day note after a round trip between enclosures,
+  retry a lifecycle change after a lost reply and keep a legacy profile draft across a version
+  conflict. Loss of access clears private edits.
+- MS-40 and MS-42: A failed Demo start preserves the previous drafts. Back respects the trusted
+  workspace. The tests also cover a missing fleet after exit, a Keeper saving inventory without
+  the Owner configuration and an Owner retrying a settings read while the clock stays usable.
+- `tests/smoke/mirror-stone-drafts.spec.js` exercises these cases on isolated records. The
+  Settings, sensor assignment, smart plug and draft browser suites passed 58 cases together.
+- Independent review found that discarding one editor could remove another editor's clean
+  snapshot. Tests now cover re-entry, a cached temperature setting, a delayed rename followed by
+  a theme change, schedule and care-profile edits, the protected export link and a timelapse-only
+  draft. Ten synthetic browser cases reproduced the failures and passed after correction.
+- The same review added tests for access checks during Demo changes, day notes after fleet
+  changes, Back during a resident update, lock contention on an exact retry, and a legacy story
+  reverted while an earlier save lost its reply. All four resident operations reuse their original
+  request when a temporary lock or repair response cannot settle the outcome.
+- Two further checks hold an enclosure removal and a legacy-profile save open. The first
+  keeps the day log closed until refusal or completion. Only confirmed draft versions can be
+  discarded. The second blocks export until the saved version is verified and checks the
+  profile again when the keeper accepts the disclosure.
 
 ## Original audit
 

@@ -7,12 +7,15 @@ import {
   onSettingsSectionExit,
   populateBrandingForm,
   setConfigFormSaveReady,
+  settingsReadStatus,
   setSettingsCapabilityEmpty,
   shouldRefreshBaselineTargetsAfterConfigSave,
   updateConfigFormSaveAvailability
 } from '../settings/index.js';
-import { invalidateEvidenceViews } from '../evidence/paging.js';
+import { currentRole } from '../auth/role.js';
+import { invalidateEvidenceViews, recordEditorBlocksNavigation } from '../evidence/paging.js';
 import { settleChecklist } from '../evidence/view-state.js';
+import { prepareNoteDiscard } from '../observations/caretaker-note.js';
 import { captureRegistryWrite, registryDefault, validateRegistryRead } from './registry.js';
 
 let activeCtx = null;
@@ -163,8 +166,8 @@ export function apiPathForTerrarium(input, terrariumId = appState.activeTerrariu
   return `${input}${separator}terrarium=${encodeURIComponent(terrariumId)}`;
 }
 
-export async function fetchTerrariums() {
-  invalidateEvidenceViews(activeCtx);
+export async function fetchTerrariums({ selectDefault = false } = {}) {
+  invalidateEvidenceViews(activeCtx, { keepDrafts: true });
   const sequence = appState.registryRequestSequence = (appState.registryRequestSequence || 0) + 1;
   const readinessGeneration = appState.registryReadinessGeneration = (appState.registryReadinessGeneration || 0) + 1;
   const epoch = appState.evidenceEpoch;
@@ -180,7 +183,7 @@ export async function fetchTerrariums() {
     && demo === appState.demoModeActive && demoId === appState.demoTerrariumId;
   const requestedTerrarium = appState.demoModeActive && appState.demoTerrariumId
     ? appState.demoTerrariumId
-    : getTerrariumIdFromUrl() || appState.activeTerrarium || appState.defaultTerrarium;
+    : selectDefault ? null : getTerrariumIdFromUrl() || appState.activeTerrarium || appState.defaultTerrarium;
   try {
     const resp = await fetch('/api/terrariums');
     if (!resp.ok) {
@@ -196,6 +199,9 @@ export async function fetchTerrariums() {
     const data = await resp.json();
     if (!current()) return { stale: true, needsSetup: false };
     validateRegistryRead(data, demo);
+    if (demo && (!demoId || data.needs_setup || data.terrariums.length !== 1 || data.terrariums[0].id !== demoId || data.terrariums[0].role === 'reference')) {
+      throw new Error('The Demo enclosure could not be verified. Reload to check the workspace.');
+    }
     appState.registryRefreshRequired = false;
     // Registry reads are the authoritative refresh boundary used after restore and other fleet
     // changes. A restore can replace config for inactive enclosures too, so no per-enclosure
@@ -414,7 +420,7 @@ function scrollPickerOption(option) {
 
 export async function switchActiveTerrarium(nextTerrarium, { now = Date.now, syncUrl = true } = {}) {
   const { switcher } = terrariumPickerElements();
-  if (!nextTerrarium) return false;
+  if (!nextTerrarium || appState.demoTransition) return false;
   if (appState.demoModeActive && !getAnimalTerrariums().some(t => t.id === nextTerrarium)) {
     if (switcher) switcher.value = appState.demoTerrariumId || appState.activeTerrarium;
     updateTerrariumPickerTrigger(appState.demoTerrariumId || appState.activeTerrarium);
@@ -427,7 +433,10 @@ export async function switchActiveTerrarium(nextTerrarium, { now = Date.now, syn
     return true;
   }
   if (nextTerrarium !== appState.activeTerrarium) {
-    const discard = await confirmDiscardSettingsChanges({ reason: 'switch terrariums' });
+    const previous = appState.activeTerrarium;
+    const epoch = appState.evidenceEpoch;
+    const discard = !recordEditorBlocksNavigation(activeCtx) && await confirmDiscardSettingsChanges({ reason: 'switch terrariums' });
+    if (previous !== appState.activeTerrarium || epoch !== appState.evidenceEpoch) return false;
     if (!discard) {
       if (switcher) switcher.value = appState.activeTerrarium;
       updateTerrariumPickerTrigger(appState.activeTerrarium);
@@ -449,14 +458,14 @@ export async function switchActiveTerrarium(nextTerrarium, { now = Date.now, syn
 
 function activateTerrarium(nextTerrarium, { now = Date.now, syncUrl = true, allowCached = false } = {}) {
   const { switcher } = terrariumPickerElements();
-  invalidateEvidenceViews(activeCtx);
+  invalidateEvidenceViews(activeCtx, { keepDrafts: true });
   // Switching the active enclosure is an explicit context change: tear down live camera feeds.
   call('stopLiveCameraFeeds');
   appState.activeTerrarium = nextTerrarium;
   if (switcher) switcher.value = appState.activeTerrarium;
   updateTerrariumPickerTrigger(appState.activeTerrarium);
   closeTerrariumPicker();
-  invalidateSettingsForms();
+  invalidateSettingsForms({ resetOverviewReading: true });
   if (syncUrl) syncStateToUrl(appState.selectedDate, getActiveTabId(), appState.activeTerrarium);
   applyTerrariumSettings();
   fetchConfig({ allowCached, now });
@@ -465,6 +474,7 @@ function activateTerrarium(nextTerrarium, { now = Date.now, syncUrl = true, allo
   if (getActiveTabId() === 'tab-trends') loadTrends();
   if (getActiveTabId() === 'tab-reports') call('enterReports');
   if (getActiveTabId() === 'tab-settings') {
+    if (!appState.demoModeActive) call('loadSetupValidation');
     loadBaseline();
     loadSensorAssignment();
     call('loadOverviewReading');
@@ -692,11 +702,7 @@ export function applyTerrariumSettings() {
   }
 
   const settingsTitle = document.getElementById('baseline-settings-title');
-  const settingsDesc = document.getElementById('baseline-settings-description');
   if (settingsTitle) settingsTitle.innerHTML = `<span class="icon ph ph-gear-six" aria-hidden="true"></span> ${escapeHtml(name)} Care &amp; Setup`;
-  if (settingsDesc) {
-    settingsDesc.textContent = `Keep ${name}'s resident, enclosure, environment, camera, plants, and care notes up to date. Save when you're done.`;
-  }
   const resNameInput = document.getElementById('res-name');
   const resSpeciesInput = document.getElementById('res-species');
   if (resNameInput) resNameInput.placeholder = `e.g. ${getResidentName()}`;
@@ -707,7 +713,7 @@ export function applyTerrariumSettings() {
 }
 
 export async function removeActiveTerrarium() {
-  if (removalReview) return;
+  if (removalReview || recordEditorBlocksNavigation(activeCtx)) return;
   updateTerrariumRemovalControls();
   const currentT = getActiveTerrarium();
   const preserve = document.getElementById('preserve-terrarium-data');
@@ -727,6 +733,7 @@ export async function removeActiveTerrarium() {
   removalReview = review;
   const { sameActor, ready, publish } = captureRegistryWrite(appState, replaceRemovedSelection);
   const target = `${currentT.name || currentT.id} (${currentT.id})`;
+  let discardNotes;
   const isCurrent = () => !review.signal.aborted && sameActor() && currentT === getActiveTerrarium() && !hasPendingSettingsWrite(currentT.id);
   try {
     const confirmed = await showConfirmDialog({
@@ -738,7 +745,17 @@ export async function removeActiveTerrarium() {
       cancelLabel: 'Cancel', variant: preserveData ? 'primary' : 'danger'
     });
     if (!confirmed || !isCurrent()) return;
-    if (anySettingsFormDirty() && !await confirmDiscardSettingsChanges({ reason: 'remove a terrarium' })) return;
+    appState.caretakerResidentEditor?.stash();
+    discardNotes = prepareNoteDiscard(appState, currentT.id);
+    if (discardNotes) {
+      const discard = await showConfirmDialog({
+        title: 'Discard unfinished day notes?',
+        message: `Removing ${target} will discard its unsaved day notes and exact retry information. An unconfirmed note may already be saved.`,
+        confirmLabel: 'Discard notes and remove', cancelLabel: 'Keep notes', variant: 'danger', signal: review.signal
+      });
+      if (!discard || !isCurrent()) return;
+    }
+    if (anySettingsFormDirty() && !await confirmDiscardSettingsChanges({ reason: 'remove a terrarium', resetOnConfirm: false })) return;
     if (!isCurrent() || !ready(activeCtx)) return;
   } finally {
     removalReview = null;
@@ -751,6 +768,8 @@ export async function removeActiveTerrarium() {
   }
 
   beginSettingsWrite(currentT.id);
+  const removing = appState.pendingTerrariumRemovals ||= new Set();
+  removing.add(currentT.id);
   try {
     const resp = await fetch(`/api/terrariums/${encodeURIComponent(currentT.id)}`, {
       method: 'DELETE',
@@ -774,6 +793,7 @@ export async function removeActiveTerrarium() {
     appState.configCacheByTerrarium.delete(currentT.id);
     const publication = await publish(data, outcome);
     if (!sameActor()) return;
+    if (!appState.terrariumsRegistry.some(row => row.id === currentT.id)) discardNotes?.();
     if (publication && !publication.removedSelection) {
       invalidateRegistryReadiness();
       populateSwitcher(appState.activeTerrarium);
@@ -783,6 +803,7 @@ export async function removeActiveTerrarium() {
   } catch (err) {
     if (sameActor()) showToast(err.message, 'error');
   } finally {
+    removing.delete(currentT.id);
     finishSettingsWrite(currentT.id);
     if (preserve) preserve.checked = true;
     updateTerrariumRemovalControls();
@@ -793,6 +814,11 @@ export async function fetchConfig({ allowCached = false, now = Date.now } = {}) 
   const ctx = captureSettingsContext(['terrarium']);
   const terrariumId = ctx.terrarium;
   if (hasPendingSettingsWrite(terrariumId)) return;
+  if (currentRole() === 'keeper') {
+    updateBaselineFormSaveAvailability();
+    return;
+  }
+  if (appState.currentConfigTerrarium === terrariumId && isSettingsFormDirty('systemEngine')) return;
   let settledResolve;
   let configSettled = false;
   const settleConfig = value => {
@@ -808,6 +834,8 @@ export async function fetchConfig({ allowCached = false, now = Date.now } = {}) 
   if (loadIsCurrent()) {
     appState.currentConfig = null;
     appState.currentConfigTerrarium = null;
+    settingsReadStatus('config');
+    setConfigFormStatus('');
     setConfigFormSaveReady(false);
     updateBaselineFormSaveAvailability();
   }
@@ -874,7 +902,8 @@ export async function fetchConfig({ allowCached = false, now = Date.now } = {}) 
       updateBaselineFormSaveAvailability();
       // This load runs in the background on every visit, so report the failure on the form
       // itself. A toast is gone before the keeper can read it and offers nothing to act on.
-      setConfigFormStatus(`Temperature unit could not be loaded: ${err.message || 'unknown error'}. Reopen Settings to retry.`);
+      setConfigFormStatus(`Temperature unit could not be loaded: ${err.message || 'unknown error'}.`);
+      settingsReadStatus('config', 'Temperature unit unavailable. Retry before editing enclosure settings.');
       const configFormButton = document.getElementById('config-form')?.querySelector('button[type="submit"]');
       if (configFormButton) configFormButton.textContent = 'Temperature unit unavailable';
     } finally {
@@ -890,7 +919,8 @@ export async function fetchConfig({ allowCached = false, now = Date.now } = {}) 
   };
   appState.configInFlightTerrarium = terrariumId;
   const inFlight = runFetch();
-  appState.configInFlightPromise = inFlight;
+  // A cache hit completes synchronously and has already released its slot.
+  if (appState.configSettledPromise === settledPromise) appState.configInFlightPromise = inFlight;
   return inFlight;
 }
 

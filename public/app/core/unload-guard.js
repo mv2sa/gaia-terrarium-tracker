@@ -41,6 +41,7 @@ const KNOWN_GUARD_NAMES = new Set([
   'legacy-profile',
   'caretaker-note',
   'resident-notes',
+  'resident-lifecycle',
   'sensor-operation',
   'dashboardConfig',
   'systemEngine',
@@ -247,7 +248,7 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
       reason = 'unsaved-changes';
       fieldRole = 'text';
       lifecycle = 'edit';
-    } else if (rawReasons.includes('resident-notes') || rawReasons.includes('legacy-profile')) {
+    } else if (rawReasons.includes('resident-notes') || rawReasons.includes('legacy-profile') || rawReasons.includes('resident-lifecycle')) {
       owner = 'residents';
       reason = 'unsaved-changes';
       fieldRole = 'text';
@@ -339,8 +340,8 @@ export function consumeLastUnloadBlock(storage) {
 }
 
 /**
- * Diagnostics check: if an unload was recently blocked (within 10 minutes),
- * surface a toast naming the blockers.
+ * Give a short recovery cue after a recent native unload warning. Keep the
+ * diagnostic keys in the bounded record, out of the keeper-facing message.
  *
  * @param {object} ctx Application context providing showToast action.
  * @param {Storage} [storage] Storage instance (defaults to sessionStorage).
@@ -348,22 +349,18 @@ export function consumeLastUnloadBlock(storage) {
 export function showLastUnloadBlockDiagnostic(ctx, storage) {
   try {
     const record = consumeLastUnloadBlock(storage);
-    if (!record) return;
+    if (!record || record.surface === 'internal-confirm') return;
     const atMs = Date.parse(record.at);
     if (Number.isNaN(atMs)) return;
     const age = Date.now() - atMs;
     // Allow small clock skews (-30s) up to 10 minutes
     if (age < -30000 || age > TEN_MINUTES_MS) return;
 
-    const surface = record.surface === 'internal-confirm' ? 'Navigation was interrupted by' : 'Refresh was blocked by';
-    const blockers = record.names.join(', ') || 'an unnamed blocker';
-    const attribution = [record.owner, record.reason, record.fieldRole, record.lifecycle].join('/');
-    const hasExtended = (record.draftSurface && record.draftSurface !== 'unknown')
-      || (record.source && record.source !== 'unknown');
-    const extra = hasExtended
-      ? ` [${record.draftSurface || 'unknown'}/${record.source || 'unknown'}/${record.visible ? 'visible' : 'hidden'}/${record.connected ? 'connected' : 'detached'}]`
-      : '';
-    const message = `${surface}: ${blockers} (${attribution})${extra}`;
+    const message = record.names.includes('sensor-operation')
+      ? 'A sensor change was pending. Check Sensor Assignment before retrying.'
+      : record.reason === 'operation-in-flight'
+        ? 'Work was still in progress. Check its status before retrying.'
+        : 'The previous page had unsaved changes. Check your work before continuing.';
     const showToast = ctx?.actions?.showToast || (typeof window !== 'undefined' ? window.showToast : null);
     if (typeof showToast === 'function') {
       showToast(message, 'warning');

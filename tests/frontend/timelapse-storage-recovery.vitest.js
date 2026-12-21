@@ -216,16 +216,18 @@ describe('storage diagnostics and recovery in the actual timelapse fragment', ()
     expect(recovery().hidden).toBe(true);
   });
 
-  it('retires the diagnostic immediately on enclosure change before the new status responds', async () => {
+  it('retires the diagnostic and resets the previous enclosure’s filters before the new status responds', async () => {
     await failure();
+    expect(el('timelapse-mode').value).toBe('all');
     ctx.state.activeTerrarium = 'new-enclosure';
     let release;
     fetch.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
     const pending = checkRenderStatus();
     expect(recovery().hidden).toBe(true);
+    expect(el('timelapse-mode').value).toBe('daily-best');
     release({ ok: true, json: async () => ({ status: 'idle' }) });
     await pending;
-    expect(el('timelapse-mode').value).toBe('all');
+    expect(el('timelapse-mode').value).toBe('daily-best');
     expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
     expect(recovery().hidden).toBe(true);
   });

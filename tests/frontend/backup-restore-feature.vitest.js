@@ -105,9 +105,9 @@ describe('backup/restore demo-mode feature seam', () => {
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button.dataset.demoLauncherAvailable).toBe('false');
     expect(document.getElementById('demo-launcher-status').textContent)
-      .toContain('requires Local Auth');
+      .toBe('Enable Local Auth and sign in to use the demo.');
     expect(actions.setOnboardingError).toHaveBeenCalledWith(
-      'Arcadia requires Local Auth and an authenticated session.'
+      'Enable Local Auth and sign in to use the demo.'
     );
   });
 
@@ -238,7 +238,7 @@ describe('backup/restore demo-mode feature seam', () => {
       .toBe('demo-launcher-status');
     expect(document.getElementById('btn-start-demo-mode').hasAttribute('title')).toBe(false);
     expect(document.getElementById('demo-launcher-status').textContent)
-      .toContain('requires Local Auth');
+      .toBe('Enable Local Auth and sign in to use the demo.');
     expect(demoAssetImageUrl('demo://assets/arcadia-overview-night'))
       .toBe('/api/images/timelapse/demo-asset/arcadia-overview-night');
     expect(demoAssetImageUrl('not-a-demo-asset')).toBe('');
@@ -330,6 +330,26 @@ describe('backup/restore demo-mode feature seam', () => {
     expect(document.getElementById('demo-mode-ribbon').hidden).toBe(true);
   });
 
+  for (const operation of [resetDemoMode, exitDemoMode]) {
+    it.each(['pending', 'failed', 'changed generation', 'recheck during confirmation'])(
+      `${operation.name} requires current verified access: %s`, async situation => {
+        const state = { demoModeActive: true, demoTerrariumId: 'demo-arcadia', demoWorkspaceGeneration: 'a'.repeat(32),
+          experimentalFeatures: { recordCheckRequired: ['pending', 'failed'].includes(situation), recordProbe: situation === 'pending' } };
+        const answer = Promise.withResolvers();
+        const actions = { showToast: vi.fn(), showConfirmDialog: vi.fn(() => answer.promise), anySettingsFormDirty: () => true,
+          confirmDiscardSettingsChanges: vi.fn(() => answer.promise), recheckRecordAccount: vi.fn() };
+        init({ state, deps: { document, window }, actions });
+        vi.stubGlobal('fetch', vi.fn());
+        const work = operation();
+        if (situation === 'changed generation') state.demoWorkspaceGeneration = 'b'.repeat(32);
+        if (situation === 'recheck during confirmation') state.experimentalFeatures.recordCheckRequired = true;
+        answer.resolve(true);
+        await work;
+        expect(fetch).not.toHaveBeenCalled();
+        expect(state.demoModeActive).toBe(true);
+      });
+  }
+
   it('confirms and restores the pristine scenario through the authenticated reset lifecycle', async () => {
     document.body.innerHTML = `
       <button id="btn-reset-demo-mode">Reset Demo</button>
@@ -337,6 +357,8 @@ describe('backup/restore demo-mode feature seam', () => {
     `;
     const state = {
       demoModeActive: true,
+      demoTerrariumId: 'demo-arcadia',
+      demoWorkspaceGeneration: 'b'.repeat(32),
       selectedDate: '2026-07-10',
       activeTerrarium: 'demo-arcadia'
     };

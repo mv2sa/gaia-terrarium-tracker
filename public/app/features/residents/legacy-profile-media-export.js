@@ -369,7 +369,11 @@ async function beginProtectedExport() {
     return;
   }
   if (legacyProtectedExportActive()) return;
-  const { dirty, terrariumId, residentId, residentName } = context();
+  const { dirty, unsettled, revision, terrariumId, residentId, residentName } = context();
+  if (unsettled) {
+    setExportStatus('Check the saved profile before creating a protected export.');
+    return;
+  }
   if (dirty) {
     setExportStatus(UNSAVED_PROFILE_EXPORT_MESSAGE);
     showToast(UNSAVED_PROFILE_EXPORT_MESSAGE, 'error');
@@ -398,6 +402,11 @@ async function beginProtectedExport() {
     variant: 'danger'
   });
   if (!confirmed || !stillCurrent() || !exportEnabled()) return;
+  const current = context();
+  if (current.dirty || current.unsettled || current.revision !== revision) {
+    setExportStatus('The profile changed. Review the saved version and start the export again.');
+    return;
+  }
   await runProtectedExport(mediaIds, terrariumId, residentId, residentName, stillCurrent);
 }
 

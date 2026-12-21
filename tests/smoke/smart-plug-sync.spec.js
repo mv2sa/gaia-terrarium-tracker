@@ -371,7 +371,7 @@ test('Owner registers, explicitly arms one saved timing, edits it, and requests 
   const end = fans(page).getByLabel('End', { exact: true }).last();
   await end.fill('20:00');
   await expect(fans(page)).toContainText('Unsaved schedule changes do not change');
-  const save = page.getByRole('button', { name: 'Save Environmental Setup Settings' });
+  const save = page.getByRole('button', { name: 'Save changes to Example treebark', exact: true });
   await save.click();
   await expect(fans(page).locator('[data-plug-hours]')).toHaveText('2 daily cycles: 08:00–08:30, 17:30–20:00');
   expect(mock.baseline.schedules.ventilation).toMatchObject({ fans: 'Dual exhaust', airflow: 'Front to rear' });
@@ -626,25 +626,19 @@ test('Fans & Ventilation offers a shortcut to Setup & Hardware when no plugs are
   await expect(shortcut).toBeVisible();
   await expect(shortcut).toHaveText('Go to Setup & Hardware');
 
-  // Dirty the fan timing form first, then verify unsaved-changes confirmation protects the draft on Cancel.
+  // A section shortcut keeps the same enclosure editor and its draft mounted.
   const endInput = fans(page).getByLabel('End', { exact: true }).last();
   await endInput.fill('20:15');
   await shortcut.click();
-  const switchDialog = page.getByRole('dialog', { name: 'Switch Settings page?' });
-  await expect(switchDialog).toBeVisible();
-  await switchDialog.getByRole('button', { name: 'Stay here' }).click();
-  await expect(switchDialog).toBeHidden();
-  await expect(setup(page)).toBeHidden();
-  await expect(endInput).toHaveValue('20:15');
-
-  // Clicking again and confirming switches to Setup & Hardware and moves focus into Smart Plug Sync.
-  await shortcut.click();
-  await expect(switchDialog).toBeVisible();
-  await switchDialog.getByRole('button', { name: 'Switch page' }).click();
   await expect(setup(page)).toBeVisible();
+  await expect(page.getByRole('dialog')).toBeHidden();
   await expect(setup(page).locator('#smart-plug-setup-status')).toHaveText('Ready to add a local bench plug.');
   await expect(page.locator('#smart-plug-sync-heading, #smart-plug-name').first()).toBeVisible();
   expect(await page.evaluate(() => ['smart-plug-sync-heading', 'smart-plug-name'].includes(document.activeElement?.id))).toBe(true);
+  await page.getByRole('button', { name: 'Environmental Setup', exact: true }).click();
+  await expect(setup(page)).toBeHidden();
+  await expect(endInput).toHaveValue('20:15');
+  await expect(page.locator('#settings-dirty-status')).toBeVisible();
   expect(errors).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });

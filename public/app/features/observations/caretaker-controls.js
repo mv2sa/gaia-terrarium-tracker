@@ -55,6 +55,10 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
     if (!caretakerModal) return;
     if (isOpen) {
       const state = ctx?.state;
+      if (state?.pendingTerrariumRemovals?.has(state.activeTerrarium)) {
+        showToast('Wait for enclosure removal to finish before opening the day log.', 'info');
+        return;
+      }
       editorActor = captureRecordActor(ctx);
       caretakerModal.hidden = false;
       if (state?.caretakerNoteReady === false) loadCaretakerNote(ctx);

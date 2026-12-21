@@ -9,12 +9,16 @@ import {
   init,
   populateSwitcher,
   removeActiveTerrarium,
+  replaceRemovedSelection,
   switchActiveTerrarium
 } from '../../public/app/features/terrarium-manager/index.js';
 
 function resetAppState() {
   const next = createInitialAppState({ now: () => new Date('2026-07-10T12:00:00Z') });
   delete appState.experimentalFeatures;
+  delete appState.caretakerDraftActor;
+  delete appState.caretakerDrafts;
+  delete appState.caretakerResidentDrafts;
   Object.assign(appState, next);
 }
 
@@ -111,6 +115,68 @@ describe('terrarium manager feature', () => {
       const ids = () => [...document.getElementById('terrarium-switcher').options].map(option => option.value);
       return { first, latest, fetch, ids, deps };
     }
+
+    it.each(['remove', 'refresh', 'lost access'])('preserves only matching day drafts and retry identities on %s', async mode => {
+      const { first, latest, fetch, deps } = setup();
+      const draft = 'west:2026-05-01:enclosure';
+      const resident = 'west:2026-05-01:resident:fern';
+      const retry = { note: 'Synthetic story', operation: { operation_id: 'unchanged' } };
+      appState.caretakerDraftActor = () => mode !== 'lost access';
+      appState.caretakerDrafts = new Map([[draft, 'Synthetic draft']]);
+      appState.caretakerResidentDrafts = new Map([[resident, retry]]);
+      if (mode === 'remove') {
+        first.resolve(removed('east', [west, fern], 'west'));
+        await removeActiveTerrarium();
+      } else {
+        latest.mockResolvedValueOnce(reply({ default_terrarium: 'east', terrariums: [east, west] }));
+        await fetchTerrariums();
+      }
+      expect(deps.showConfirmDialog).toHaveBeenCalledTimes(Number(mode === 'remove'));
+      expect(fetch.mock.calls.filter(([, options]) => options?.method === 'DELETE')).toHaveLength(Number(mode === 'remove'));
+      expect(appState.caretakerDrafts.get(draft)).toBe(mode === 'lost access' ? undefined : 'Synthetic draft');
+      expect(appState.caretakerResidentDrafts.get(resident)).toBe(mode === 'lost access' ? undefined : retry);
+    });
+
+    it('asks before retiring day drafts and clears only the removed enclosure after success', async () => {
+      const { first, fetch, deps } = setup();
+      appState.caretakerDraftActor = () => true;
+      const key = 'east:2026-05-01:enclosure';
+      const other = 'east-west:2026-05-01:enclosure';
+      appState.caretakerDrafts = new Map([[key, 'Unsaved'], [other, 'Unaffected']]);
+      deps.showConfirmDialog.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      await removeActiveTerrarium();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(deps.showConfirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Discard unfinished day notes?' }));
+      expect(appState.caretakerDrafts.get(key)).toBe('Unsaved');
+      first.resolve(removed('east', [west, fern], 'west'));
+      await removeActiveTerrarium();
+      expect([...appState.caretakerDrafts]).toEqual([[other, 'Unaffected']]);
+    });
+
+    it.each(['late change', 'registry refresh'])('retains day notes outside the removal confirmation: %s', async mode => {
+      const { first, fetch } = setup();
+      appState.caretakerDraftActor = () => true;
+      const key = 'east:2026-05-01:resident:fern';
+      const draft = { note: 'Initial', operation: null };
+      appState.caretakerResidentDrafts = new Map([[key, draft]]);
+      if (mode === 'late change') {
+        const started = Promise.withResolvers();
+        fetch.mockImplementationOnce(() => { started.resolve(); return first.promise; });
+        const pending = removeActiveTerrarium();
+        await started.promise;
+        draft.note = 'Later draft';
+        draft.operation = { operation_id: 'later' };
+        first.resolve(removed('east', [west, fern], 'west'));
+        await pending;
+      } else {
+        appState.terrariumsRegistry = [west, fern];
+        appState.defaultTerrarium = 'west';
+        replaceRemovedSelection();
+      }
+      expect(appState.activeTerrarium).toBe('west');
+      expect(fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(Number(mode === 'late change'));
+      expect(appState.caretakerResidentDrafts.get(key)).toBe(draft);
+    });
 
     it.each([true, false])('uses the first animal when removal returns a null default (preserve=%s)', async preserve => {
       const { first, latest, fetch, ids, deps } = setup();

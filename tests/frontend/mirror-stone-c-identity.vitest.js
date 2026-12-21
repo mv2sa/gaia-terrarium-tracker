@@ -168,7 +168,10 @@ it.each(orders)('archives the named primary and opens its exact saved profile an
   const fetch = vi.fn(async (url, options) => {
     if (url.includes('/archive?')) return response({ ok: true, context_epoch: 'b'.repeat(64),
       authority: { residents: archived, primary_resident_id: other.id, context_epoch: 'b'.repeat(64) } });
-    if (options?.method === 'PUT') return response({ profile: { ...JSON.parse(options.body), revision: 'c'.repeat(64) } });
+    if (options?.method === 'PUT') {
+      const { story, highlights } = JSON.parse(options.body);
+      return response({ profile: { terrarium_id: 'custom', resident_id: primary.id, revision: 'c'.repeat(64), story, highlights } });
+    }
     return response(url.includes('/profile?') ? { profile: null } : { media: [] });
   });
   vi.stubGlobal('fetch', fetch);

@@ -216,7 +216,7 @@ function isDiscoveryCurrent(gen, targetTerrarium) {
 
 export function initBaskingProbes(ctx) {
   activeCtx = ctx || activeCtx;
-  registerSettingsInvalidationHook(invalidateBaskingProbesDiscovery);
+  registerSettingsInvalidationHook(resetBaskingProbes);
   return ctx;
 }
 

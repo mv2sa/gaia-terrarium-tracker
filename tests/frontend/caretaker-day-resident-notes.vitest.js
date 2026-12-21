@@ -380,7 +380,6 @@ function wireEvents(ctx) {
     showConfirmDialog: vi.fn(),
     closeCaretakerModal: ctx.actions.closeCaretakerModal,
     confirmDiscardSettingsChanges: vi.fn(),
-    confirmSettingsSubPageSwitch: vi.fn(),
     activateSettingsSubPage: vi.fn(),
     isValidSettingsSectionId: vi.fn(),
     resolveSettingsSubPageId: vi.fn(),

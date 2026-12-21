@@ -2,7 +2,9 @@
 import { appState as defaultAppState } from '../../app-state.js';
 import { canCancelRender, syncFilterControls, setTimelapseControlsLocked, syncTimelapseFfmpegLink } from './timelapse-controls.js';
 import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
-import { onSettingsSectionExit } from '../settings/state.js';
+import { onSettingsSectionExit, registerSettingsInvalidationHook } from '../settings/state.js';
+import { clearFieldValidity } from '../../core/form-validation.js';
+import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { setTimelapsePlayerVisible, updateTimelapsePlayer } from './timelapse-player.js';
 import { buildTimelapseQualityText } from './timelapse.js';
 import { requirePorts } from '../../core/ports.js';
@@ -115,6 +117,7 @@ export function init(ctx, ports, { signal } = {}) {
   featurePorts = services;
   const binding = { ctx, services, signal, request: 0, terrarium: null };
   currentBinding = binding;
+  registerSettingsInvalidationHook(retireRenderScope);
   const retireDeletion = () => binding.deleting?.abort();
   onSettingsSectionExit('timelapse-settings-section', retireDeletion, signal);
   ctx.deps?.window?.addEventListener('pagehide', retireDeletion, signal ? { signal } : undefined);
@@ -382,13 +385,38 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
   }
 }
 
+function retireRenderScope() {
+  const binding = currentBinding;
+  if (!binding || binding.signal?.aborted) return;
+  binding.request++;
+  binding.deleting?.abort();
+  const appState = binding.ctx.state;
+  const panel = document.getElementById('timelapse-controls-container');
+  if (panel) {
+    releaseFieldDrafts(panel, { owner: 'timelapse' });
+    for (const input of panel.querySelectorAll('input:not(#timelapse-stabilize), select')) {
+      if (input.tagName === 'SELECT') input.selectedIndex = 0;
+      else if (input.type === 'checkbox') input.checked = input.defaultChecked;
+      else input.value = input.defaultValue;
+      clearFieldValidity(input);
+      if (input.type === 'range') {
+        const label = document.getElementById(input.id.replace(/-threshold$/, '-value'));
+        if (label) label.textContent = input.value;
+      }
+    }
+    syncFilterControls(appState);
+  }
+  appState.timelapseEditedScope = null;
+  clearTimelapseStorageRecovery(appState, { retire: false });
+  clearTimelapseRenderBlock(appState);
+  resetVideoSelection();
+  binding.terrarium = null;
+}
+
 function syncRenderScope(binding, appState, terrarium) {
   if (binding.terrarium === terrarium) return;
   binding.deleting?.abort();
-  if (binding.terrarium !== null) {
-    clearTimelapseStorageRecovery(appState, { retire: false });
-    clearTimelapseRenderBlock(appState);
-  }
+  if (binding.terrarium !== null) retireRenderScope();
   binding.terrarium = terrarium;
   syncTimelapseFfmpegLink(binding.services, appState);
   resetVideoSelection();
@@ -405,12 +433,12 @@ export async function checkRenderStatus() {
   const appState = binding.ctx?.state || defaultAppState;
   syncTimelapseQualityCache(appState);
   if (!appState.terrariumsRegistry?.length) return;
-  const request = ++binding.request;
   const revision = appState.timelapseRenderRevision || 0;
   const inputRevision = appState.timelapseInputRevision;
   syncTimelapseStabilizationPreference(appState);
   const renderStatusTerrarium = appState.activeTerrarium;
   syncRenderScope(binding, appState, renderStatusTerrarium);
+  const request = ++binding.request;
   const renderStatusTerrariumEntry = binding.services.getActiveTerrarium();
   if (renderStatusTerrariumEntry?.has_camera === false && !renderStatusTerrariumEntry?.camera_prefix) {
     clearTimelapseStorageRecovery(appState);

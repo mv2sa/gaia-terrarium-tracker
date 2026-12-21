@@ -190,8 +190,9 @@ function pruneDrafts() {
   return drafts.size;
 }
 
-export function hasUnsavedDrafts() {
-  return pruneDrafts() > 0;
+export function hasUnsavedDrafts({ owner } = {}) {
+  if (!pruneDrafts()) return false;
+  return !owner || [...drafts.keys()].some(el => matchOwner(el, owner));
 }
 
 function matchOwner(el, owner) {

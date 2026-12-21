@@ -60,7 +60,7 @@ function syncOverviewLink(date = state().selectedDate, terrarium = state().activ
   }));
 }
 
-function switchTab(tabId, { scopeId } = {}) {
+function switchTab(tabId, { scopeId, fromUrl = false } = {}) {
   if (tabId === 'tab-uploads') setTimelineTypes(activeCtx, ['upload']);
   const targetTabId = tabUrlState.resolveTargetTab(tabId);
   if (!targetTabId || !tabButtons || !tabPanes) return;
@@ -112,7 +112,11 @@ function switchTab(tabId, { scopeId } = {}) {
     call('loadTrends');
   } else if (tabId === 'tab-settings') {
     activateSettingsSubPage(state().activeSettingsSubPage);
-    call('loadSetupValidation');
+    if (previousTabId === 'tab-settings' && state().baselineFormTerrarium === state().activeTerrarium) return;
+    // Boot and popstate already request configuration alongside URL restoration.
+    const loading = state().configInFlightPromise && state().configInFlightTerrarium === state().activeTerrarium;
+    if (!fromUrl && state().activeTerrarium && !state().currentConfigTerrarium && !loading) call('fetchConfig');
+    if (!state().demoModeActive) call('loadSetupValidation');
     call('loadBaseline');
     call('loadSensorAssignment');
     call('loadOverviewReading');
@@ -248,12 +252,13 @@ function loadStateFromUrl() {
   const invalidExplicitTab = Boolean(tabParam && !rawTargetTab);
   setTimelineTypes(activeCtx, tabParam === 'tab-uploads' ? ['upload'] : params.has('types') ? params.get('types').split(',') : ['camera', 'upload', 'note']);
 
-  currentState.activeTerrarium = tabUrlState.resolveActiveTerrariumId(terrariumParam, currentState.terrariumsRegistry,
-    currentState.demoModeActive ? currentState.demoTerrariumId : currentState.defaultTerrarium);
+  currentState.activeTerrarium = currentState.demoModeActive ? currentState.demoTerrariumId :
+    tabUrlState.resolveActiveTerrariumId(terrariumParam, currentState.terrariumsRegistry, currentState.defaultTerrarium);
 
   if (previousTerrarium !== currentState.activeTerrarium) {
-    invalidateEvidenceViews(activeCtx);
-    invalidateSettingsForms();
+    invalidateEvidenceViews(activeCtx, { keepDrafts: true });
+    call('stopLiveCameraFeeds');
+    invalidateSettingsForms({ resetOverviewReading: true });
     if (!invalidExplicitTab && previousTabId !== 'tab-reports' && rawTargetTab !== 'tab-reports') {
       call('invalidateReports', { reason: 'scope-change' });
     }
@@ -263,7 +268,7 @@ function loadStateFromUrl() {
   const switcher = document.getElementById('terrarium-switcher');
   if (switcher) {
     const animalTerrariums = getAnimalTerrariums();
-    switcher.value = animalTerrariums.some(t => t.id === currentState.activeTerrarium) ? currentState.activeTerrarium : (animalTerrariums[0]?.id || '');
+    switcher.value = animalTerrariums.some(t => t.id === currentState.activeTerrarium) ? currentState.activeTerrarium : '';
   }
 
   // Update theme and hide/show tabs based on activeTerrarium
@@ -281,11 +286,12 @@ function loadStateFromUrl() {
   if (targetTab) {
     currentState.activeSettingsSection = targetTab === 'tab-settings' && isValidSettingsSectionId(sectionParam) ? sectionParam : null;
     currentState.activeSettingsSubPage = targetTab === 'tab-settings' ? resolveSettingsSubPageId(settingsParam, currentState.activeSettingsSection) : DEFAULT_SETTINGS_SUBPAGE_ID;
-    const reportScope = targetTab === 'tab-reports'
+    const reportScope = targetTab === 'tab-reports' && !currentState.demoModeActive
       ? params.has('reportScope') ? params.get('reportScope') : currentState.activeTerrarium
       : null;
-    switchTab(targetTab, targetTab === 'tab-reports' ? { scopeId: reportScope } : undefined);
-    if ((tabParam && tabParam !== targetTab) || (params.has('reportScope') && (targetTab !== 'tab-reports' || reportScope === currentState.activeTerrarium))) {
+    switchTab(targetTab, { scopeId: reportScope, fromUrl: true });
+    if ((currentState.demoModeActive && (terrariumParam !== currentState.activeTerrarium || params.has('reportScope'))) ||
+      (tabParam && tabParam !== targetTab) || (params.has('reportScope') && (targetTab !== 'tab-reports' || reportScope === currentState.activeTerrarium))) {
       // A matching legacy scope is already header-bound; conflicts stay visible until resolved.
       const legacyScope = reportScope === currentState.activeTerrarium ? null : reportScope;
       syncStateToUrl(currentState.selectedDate, targetTab, currentState.activeTerrarium, { reportScope: legacyScope, replace: true });
