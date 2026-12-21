@@ -262,6 +262,7 @@ function renderSession(ctx, session, card) {
 // Re-apply live session state after the Overview grid re-renders (background refresh, pagination).
 export function syncLiveCameraCards(ctx = activeCtx) {
   if (!ctx) return;
+  syncLiveCameraAccess(ctx);
   const eligible = new Set(eligibleMonitorIds(docOf(ctx)));
   monitorQueue = monitorQueue.filter(id => eligible.has(id));
   for (const id of ctx.state.changedLiveCameras || []) {
@@ -527,6 +528,23 @@ function countMonitorSessions() {
   return count;
 }
 
+export function syncLiveCameraAccess(ctx) {
+  const doc = docOf(ctx);
+  const panel = doc?.getElementById('overview-camera-check');
+  if (!panel) return;
+  const gate = ctx.state.experimentalFeatures;
+  const retry = doc.getElementById('btn-overview-camera-recheck');
+  const status = doc.getElementById('overview-camera-check-status');
+  const checking = Boolean(gate?.recordProbe);
+  const needed = gate?.recordCheckRequired && !isDemoScope(ctx) && doc.querySelector('#overview-grid [data-overview-live]');
+  if (!needed && doc.activeElement === retry) doc.getElementById('tab-overview-heading')?.focus();
+  panel.hidden = !needed;
+  retry.hidden = !needed || (checking && doc.activeElement !== retry);
+  retry.setAttribute('aria-disabled', String(checking));
+  status.textContent = !needed ? '' : checking ? 'Checking your account before starting live cameras…'
+    : 'Live view is paused. Recheck your account to use the cameras.';
+}
+
 function monitorBar(ctx) {
   const doc = docOf(ctx);
   return {
@@ -776,6 +794,13 @@ export function bindLiveCamera(ctx, root) {
         if (wasMonitor) monitorStopped.add(id);
         updateOverviewMonitorBar(ctx);
       } else {
+        if (ctx.state.experimentalFeatures?.recordCheckRequired) {
+          syncLiveCameraAccess(ctx);
+          const retry = docOf(ctx).getElementById('btn-overview-camera-recheck');
+          if (retry && !retry.hidden) retry.focus();
+          else ctx.actions?.showToast?.('Checking your account. Try Play again when the check finishes.', 'info');
+          return;
+        }
         monitorStopped.delete(id);
         monitorFailed.delete(id);
         startSession(ctx, id);

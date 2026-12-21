@@ -446,6 +446,8 @@ function cameraOperation() {
 // A reload invalidates presentation, but cannot cancel a write already sent to the server.
 async function writeConfig(terrarium, options) {
   const { isCurrent } = cameraOperation();
+  const ctx = activeCtx;
+  const sameActor = panel.sameActor;
   const { response, data } = await trackCameraWrite(terrarium, panel.revision, async () => {
     let response, data;
     try {
@@ -455,8 +457,9 @@ async function writeConfig(terrarium, options) {
       if (response.status === 409) throw new Error('Stale camera settings');
       // A gateway can fail while the upstream request is still in flight.
       if (response.status >= 500) throw new Error('Camera write was not confirmed');
-      if (response.ok && isCurrent()) {
-        panel.revision = cameraRevision(response);
+      if (response.ok && ctx === activeCtx && sameActor() && ownerAllowed() && !inDemoScope()) {
+        const revision = cameraRevision(response);
+        if (isCurrent()) panel.revision = revision;
         (state().changedLiveCameras ||= new Set()).add(terrarium);
       }
       return { response, data };
@@ -794,6 +797,12 @@ export async function loadCameraLiveConfig() {
     if (recoveryRevision(terrarium)) await waitForCameraWrite(terrarium);
     if (!isCurrent()) return false;
     const recovering = recoveryRevision(terrarium);
+    // Recovery retires a revision on the server. Leave the marker in place
+    // until the Owner explicitly retries with verified account authority.
+    if (recovering && !recordWriteReady(activeCtx)) {
+      showLoadError('Verify your account first, then retry to reload the saved camera settings.');
+      return false;
+    }
     const url = `/api/cameras/${encodeURIComponent(terrarium)}/config`;
     const response = recovering
       ? await call('fetch', url, { headers: { 'X-Camera-Recover': recovering } })

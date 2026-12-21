@@ -1,9 +1,10 @@
 import { experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey } from '../../core/experimental-access.js';
+import { APP_SHELL_READY_EVENT, isAppShellReady } from '../../core/loading-splash.js';
 import { requestBuzz, requestBuzzPush } from './api.js';
 import { createBrowserAlerts, notificationReceipt } from './notifications.js';
 import { createPushController } from './push.js';
 import { condition } from './presentation.js';
-import { get, renderBuzz, renderDelivery } from './render.js';
+import { get, rememberIncidentFocus, renderBuzz, renderDelivery, restoreIncidentFocus } from './render.js';
 
 const bindings = new WeakMap();
 const INTERVAL = 15000;
@@ -27,7 +28,7 @@ function queueOpen(model, id, inbox = false) {
 
 function validOpen(model, click, snapshot) {
   const age = Date.now() - click.at;
-  if (click.identity !== model.identity || age < 0 || age > OPEN_LIFETIME) return false;
+  if (click.identity !== model.identity || age < 0 || age >= OPEN_LIFETIME) return false;
   return click.id === null || (notificationReceipt(model.win, model.account, click.id)
     && snapshot.episodes.some(ep => ep.id === click.id));
 }
@@ -55,6 +56,8 @@ function unavailable(model, error = {}) {
   model.error = 'Monitoring status unavailable. Retry to check the installation.';
   if (error.status === 401 || error.status === 403 || error.code === 'BUZZ_DISABLED') {
     model.pendingOpen = null;
+    model.navigation = null;
+    model.incidentFocus = null;
     model.push?.reset();
     model.blocked = true;
     model.inbox = false;
@@ -78,10 +81,11 @@ async function refresh(model) {
     model.error = '';
     model.pauseFeedback = '';
     renderBuzz(model);
+    restoreIncidentFocus(model);
     void model.alerts.observe(snapshot, observation);
     if (click && click === model.pendingOpen) {
-      if (validOpen(model, click, snapshot)) await openInbox(model, click.id, click);
-      else model.pendingOpen = null;
+      click.verified = true;
+      advanceNavigation(model);
     }
   } catch (error) {
     if (current(model, lifetime) && serial === model.serial) {
@@ -157,16 +161,57 @@ async function mute(model, episode) {
   }
 }
 
-async function openInbox(model, id, click) {
+// All clicks in the same visit share an outstanding discard confirmation.
+// Its result can arrive before the newest click's read or a foreground check.
+async function prepareNavigation(model, navigation) {
+  let result;
+  try { result = await model.openReports({ prepareOnly: true }); }
+  catch { result = false; }
+  if (model.navigation !== navigation) return;
+  if (!result || !model.pendingOpen) {
+    model.navigation = null;
+    model.pendingOpen = null;
+    return;
+  }
+  navigation.commit = typeof result === 'function' ? result : () => true;
+  advanceNavigation(model);
+}
+
+function advanceNavigation(model) {
+  const click = model.pendingOpen;
+  const lifetime = model.lifetime;
+  if (!click || !model.snapshot || !click.verified || model.frozen || model.busy || !current(model, lifetime)) return;
+  const reports = get(model, 'tab-reports');
+  if (!validOpen(model, click, model.snapshot)) {
+    model.pendingOpen = null;
+    if (model.navigation?.commit) model.navigation = null;
+    return;
+  }
+  if (!model.navigation && !reports.classList.contains('active')) {
+    model.navigation = {};
+    void prepareNavigation(model, model.navigation);
+    return;
+  }
+  if (model.navigation) {
+    const { commit } = model.navigation;
+    if (!commit) return;
+    model.navigation = null;
+    if (!commit()) { model.pendingOpen = null; return; }
+  }
+  if (click !== model.pendingOpen || !current(model, lifetime) || model.frozen || !reports.classList.contains('active')
+    || !model.snapshot || !validOpen(model, click, model.snapshot)) return;
+  showInbox(model, click.id);
+}
+
+async function openInbox(model) {
   const lifetime = model.lifetime;
   if (!current(model, lifetime)) return;
   const opened = get(model, 'tab-reports').classList.contains('active') || await model.openReports();
-  if (click && model.pendingOpen !== click) return;
-  if (!opened) {
-    if (click) model.pendingOpen = null;
-    return;
-  }
-  if (!current(model, lifetime) || model.frozen) return;
+  if (opened && current(model, lifetime) && !model.frozen) showInbox(model);
+}
+
+function showInbox(model, id) {
+  model.navigation = null;
   model.pendingOpen = null;
   model.inbox = true;
   model.feedback = '';
@@ -277,6 +322,7 @@ export function syncBuzz(ctx, { checking = false } = {}) {
         // Keep the last promise as a token even after settlement: a whole
         // recheck can fit inside a single in-flight consent read.
         model.admission = model.checking = new Promise(resolve => { model.finishCheck = resolve; });
+        rememberIncidentFocus(model);
         cancelConfirmation(model);
         model.snapshot = null;
         model.serial++;
@@ -304,12 +350,16 @@ export function syncBuzz(ctx, { checking = false } = {}) {
     return;
   }
   if (model.account) model.pendingOpen = null;
+  model.navigation = null;
+  model.incidentFocus = null;
   model.awaitingAdmission = false;
   model.lifetime?.abort();
   finishCheck(model);
   cancelConfirmation(model);
   model.alerts.reset();
-  model.push?.reset();
+  const disabled = decision?.authorityVerified && !decision.request && !decision.errors?.keeper_ai
+    && !decision.errors?.monitoring_incidents && decision.features?.monitoring_incidents !== true;
+  model.push?.reset({ revoked: !same || Boolean(disabled) });
   model.win.clearInterval(model.timer);
   model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;
   model.identity = identity;
@@ -349,6 +399,15 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     repaint: () => renderDelivery(model)
   });
   const events = signal ? { signal } : undefined;
+  const clearFocus = () => { model.incidentFocus = null; };
+  doc.addEventListener('focusin', clearFocus, events);
+  doc.addEventListener('pointerdown', clearFocus, events);
+  doc.addEventListener('input', event => {
+    if (model.navigation && event.target.closest?.('#tab-settings')) {
+      model.navigation = null;
+      model.pendingOpen = null;
+    }
+  }, events);
   doc.addEventListener('click', event => {
     const button = event.target.closest?.('button[data-buzz-action], #buzz-open-inbox, #buzz-monitoring-toggle');
     if (button && !button.disabled) void handle(model, button);
@@ -404,15 +463,21 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     const inbox = event.data.source === 'push' && event.data.id === undefined;
     if (queueOpen(model, event.data.id, inbox)) void refreshAfterAction(model);
   }, events);
-  // Startup routing and focus must finish before a notification can take over.
-  if (get(model, 'app-loading-splash') && !doc.body.classList.contains('app-shell-ready')) {
-    model.starting = new win.MutationObserver(() => {
-      if (!doc.body.classList.contains('app-shell-ready')) return;
-      model.starting.disconnect();
-      model.starting = null;
+  // Only the shell event proves initial routing is complete. The splash can
+  // reveal the page on timeout, or keep it hidden briefly after real startup.
+  if (get(model, 'app-loading-splash') && !isAppShellReady()) {
+    model.starting = true;
+    const reveal = () => {
+      if (win.getComputedStyle(get(model, 'tab-reports')).visibility === 'hidden') return;
+      model.reveal?.disconnect();
+      model.starting = false;
       if (model.pendingOpen) void refresh(model);
-    });
-    model.starting.observe(doc.body, { attributes: true, attributeFilter: ['class'] });
+    };
+    win.addEventListener(APP_SHELL_READY_EVENT, () => {
+      model.reveal = new win.MutationObserver(reveal);
+      model.reveal.observe(doc.body, { attributes: true, attributeFilter: ['class'] });
+      reveal();
+    }, { signal, once: true });
   }
   const observer = new win.MutationObserver(() => {
     if (model.inbox && !get(model, 'tab-reports').classList.contains('active')) {
@@ -423,15 +488,16 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   observer.observe(get(model, 'tab-reports'), { attributes: true, attributeFilter: ['class'] });
   signal?.addEventListener('abort', () => {
     model.lifetime?.abort();
+    model.navigation = null;
     finishCheck(model);
     cancelConfirmation(model);
     model.alerts.reset();
-    model.push?.reset();
+    model.push?.reset({ revoked: false });
     model.account = null;
     model.snapshot = null;
     model.feedback = '';
     win.clearInterval(model.timer);
-    model.starting?.disconnect();
+    model.reveal?.disconnect();
     observer.disconnect();
     bindings.delete(ctx);
     renderBuzz(model);

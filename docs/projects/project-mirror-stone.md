@@ -898,6 +898,13 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   a delayed decode after Stop, hidden summary reads, an account change with the camera editor
   open, and return from a permission prompt while verification is pending. A stale action cannot
   save a draft or open an incident for a different account.
+- The [Owner's refresh decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7904776194)
+  keeps a complete grid during refresh. A slow page can delay earlier readings. Repeated failures
+  retain timestamps with a warning and Retry. Tests cover eight four-second pages, a stalled page,
+  a changed reading with focus on Trends, and a camera save acknowledged after switching enclosures.
+- Notification navigation waits for initial routing. Two clicks during a Settings confirmation
+  share the prompt while incident checks continue. A test holds the final push response across
+  an account check and distinguishes a revoked account from a temporary verification failure.
 
 ## Original audit
 

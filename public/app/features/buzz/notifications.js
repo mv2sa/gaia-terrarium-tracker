@@ -65,7 +65,9 @@ export async function readForConsent(win, admission, current, read) {
     const decision = admission?.();
     if (decision && !current()) {
       let timer;
-      const timeout = new Promise(resolve => { timer = win.setTimeout(resolve, 30000); });
+      const timeout = new Promise((_, reject) => {
+        timer = win.setTimeout(() => reject(new Error('Account check timed out')), 30000);
+      });
       try { await Promise.race([decision, timeout]); }
       finally { win.clearTimeout(timer); }
     }
@@ -73,6 +75,7 @@ export async function readForConsent(win, admission, current, read) {
     const result = await read();
     if (decision === admission?.()) return current() ? result : undefined;
   }
+  throw new Error('Account check did not settle');
 }
 
 export function createBrowserAlerts({ win, account, authorized, fresh, repaint, workerOwnsDelivery, admission }) {

@@ -1,0 +1,187 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { bindBuzz, syncBuzz } from '../../public/app/features/buzz/index.js';
+import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
+import { APP_SHELL_READY_EVENT } from '../../public/app/core/loading-splash.js';
+import { init as initTabs, openMonitoringReports, switchTab } from '../../public/app/features/core/tab-url-controller.js';
+import * as settings from '../../public/app/features/settings/state.js';
+import { appState, createInitialAppState } from '../../public/app/app-state.js';
+
+const report = readFileSync('public/html/06-tab-report.html', 'utf8');
+const byId = id => document.getElementById(id);
+const receipts = 'gaia.buzz.keeper.receipts';
+const tick = () => vi.advanceTimersByTimeAsync(0);
+let lifecycle;
+
+afterEach(() => {
+  lifecycle.abort();
+  appState.settingsDiscardConfirmInFlight = false;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  document.body.className = '';
+  document.body.replaceChildren();
+  history.replaceState(null, '', '/');
+});
+
+async function setup({ boot = false } = {}) {
+  vi.useFakeTimers();
+  lifecycle = new AbortController();
+  const confirm = Promise.withResolvers();
+  const dialog = vi.fn(() => confirm.promise);
+  const showNotification = vi.fn(async () => {});
+  const worker = Object.assign(new EventTarget(), { register: async () => ({ active: {}, showNotification }) });
+  vi.stubGlobal('navigator', { serviceWorker: worker, locks: { request: (_, run) => run() } });
+  vi.stubGlobal('isSecureContext', true);
+  vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn() });
+  localStorage.setItem('gaia.buzz.keeper.grant', JSON.stringify('synthetic'));
+  localStorage.setItem(receipts, JSON.stringify([{ id: 'second', at: Date.now() }]));
+  document.body.innerHTML = `${boot ? '<section id="app-loading-splash"></section>' : ''}
+    <button class="tab-btn active" data-tab="tab-settings">Settings</button>
+    <button class="tab-btn" data-tab="tab-reports">Reports</button>
+    <button class="tab-btn" data-tab="tab-overview">Overview</button>
+    <section class="tab-pane active" id="tab-settings"><form id="config-form"><input id="draft"></form></section>
+    <section class="tab-pane" id="tab-overview"></section>${report}`;
+  if (boot) history.replaceState(null, '', '/?tab=tab-settings#buzz-inbox=1');
+  const incident = (id, openedAt) => ({ id, openedAt, kind: 'hub', source: 'Hub', rule: id, affected: [],
+    revision: 1, events: [{ at: openedAt, text: 'Timeout' }], alertEligible: true });
+  const snapshot = { accountId: 'keeper', timezone: 'UTC', epoch: 'run', monitoring: true, coverage: 'available',
+    checkedAt: 10, episodes: [incident('first', 5), incident('second', 8)], mutes: [] };
+  const reads = vi.fn(async () => ({ ok: true, json: async () => structuredClone(snapshot) }));
+  const state = createInitialAppState();
+  state.auth = { authenticated: true, enabled: true, userId: 'keeper', role: 'owner' };
+  const ctx = { state, deps: { window, document, showConfirmDialog: dialog, confirmDiscardSettingsChanges: settings.confirmDiscardSettingsChanges,
+    fetch: path => path === '/api/buzz' ? reads() : { ok: true, json: async () => ({
+      accountId: 'keeper', publicKey: null, endpointHashes: [], subscriptionCount: 0, maxPerUser: 8
+    }) } } };
+  const decision = state.experimentalFeatures = { identity: experimentalIdentityKey(ctx), authorityVerified: true,
+    features: { keeper_ai: false, blue_whale: false, monitoring_incidents: true } };
+  settings.init(ctx);
+  initTabs(ctx);
+  settings.markSettingsFormClean('systemEngine');
+  byId('draft').value = 'unsaved';
+  const openReports = vi.fn(openMonitoringReports);
+  await bindBuzz(ctx, { openReports }, { signal: lifecycle.signal });
+  const click = (data = { source: 'push' }) => worker.dispatchEvent(new MessageEvent('message', {
+    origin: location.origin, data: { type: 'gaia-buzz-open', ...data }
+  }));
+  function recheck(ready) {
+    decision.authorityVerified = ready;
+    return syncBuzz(ctx, { checking: !ready });
+  }
+  return { click, confirm, dialog, openReports, recheck, reads, snapshot, showNotification, incident, state, decision, ctx };
+}
+
+it('does not start routing on the ten-second splash failsafe before real startup', async () => {
+  const f = await setup({ boot: true });
+  await vi.advanceTimersByTimeAsync(10000);
+  byId('app-loading-splash').dataset.state = 'failed';
+  document.body.classList.add('app-shell-ready');
+  await tick();
+  expect(f.dialog).not.toHaveBeenCalled();
+  window.dispatchEvent(new Event(APP_SHELL_READY_EVENT));
+  await tick();
+  expect(f.dialog).toHaveBeenCalledOnce();
+  f.confirm.resolve(true);
+  await tick();
+  expect(document.activeElement).toBe(byId('buzz-heading'));
+});
+
+it('polls and observes new open-tab alerts while a single discard prompt is held', async () => {
+  const f = await setup();
+  f.click();
+  await tick();
+  const before = f.reads.mock.calls.length;
+  f.snapshot.episodes.push(f.incident('later', 12));
+  f.snapshot.checkedAt = 15;
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(f.reads.mock.calls.length).toBeGreaterThan(before);
+  expect(f.showNotification).toHaveBeenCalledOnce();
+  expect(f.openReports).toHaveBeenCalledOnce();
+  f.confirm.resolve(false);
+  await tick();
+  expect(settings.isSettingsFormDirty('systemEngine')).toBe(true);
+});
+
+it.each(['second click', 'recheck', 'both', 'confirmed during recheck', 'second read pending'])(
+  'shares one confirmation and consumes the latest verified intent: %s', async mode => {
+    const f = await setup();
+    const late = Promise.withResolvers();
+    f.click(mode === 'recheck' ? { id: 'second' } : undefined);
+    await tick();
+    expect(f.dialog).toHaveBeenCalledOnce();
+    if (mode !== 'second click' && mode !== 'second read pending') await f.recheck(false);
+    if (mode === 'second read pending') f.reads.mockReturnValueOnce(late.promise);
+    if (mode !== 'recheck') f.click({ id: 'second' });
+    if (mode === 'recheck' || mode === 'both') await f.recheck(true);
+    await tick();
+    f.confirm.resolve(true);
+    await tick();
+    if (mode === 'confirmed during recheck') await f.recheck(true);
+    late.resolve({ ok: true, json: async () => f.snapshot });
+    await tick();
+    expect(f.openReports).toHaveBeenCalledOnce();
+    expect(settings.isSettingsFormDirty('systemEngine')).toBe(false);
+    expect(byId('buzz-inbox').hidden).toBe(false);
+    expect(byId('buzz-detail').querySelector('[data-buzz-action="review"]').dataset.buzzValue).toBe('second');
+    expect(document.activeElement).toBe(byId('buzz-detail-heading'));
+  });
+
+it.each(['expired', 'lost receipt', 'missing episode', 'changed user', 'feature off', 'changed tab', 'changed enclosure', 'new visit', 'cancelled'])(
+  'protects the draft and current tab after notification confirmation: %s', async mode => {
+    const f = await setup();
+    f.click({ id: 'second' });
+    await tick();
+    expect(f.dialog).toHaveBeenCalledOnce();
+    if (mode === 'expired') vi.setSystemTime(Date.now() + 60000);
+    if (mode === 'lost receipt') localStorage.removeItem(receipts);
+    if (mode === 'missing episode') {
+      f.snapshot.episodes.pop();
+      await vi.advanceTimersByTimeAsync(15000);
+    }
+    if (mode === 'changed user') f.state.auth.userId = 'other';
+    if (mode === 'changed enclosure') f.state.activeTerrarium = 'second-enclosure';
+    if (mode === 'new visit') f.state.evidenceEpoch = (f.state.evidenceEpoch || 0) + 1;
+    if (mode === 'feature off') delete f.decision.features.monitoring_incidents;
+    if (mode === 'changed tab') switchTab('tab-overview');
+    await syncBuzz(f.ctx);
+    f.confirm.resolve(mode !== 'cancelled');
+    await tick();
+    expect(settings.isSettingsFormDirty('systemEngine')).toBe(true);
+    expect(document.querySelector('.tab-btn.active').dataset.tab).toBe(mode === 'changed tab' ? 'tab-overview' : 'tab-settings');
+    expect(byId('buzz-inbox').hidden).toBe(true);
+  });
+
+it('does not spend an earlier discard decision on edits made during readmission', async () => {
+  const f = await setup();
+  f.click();
+  await tick();
+  await f.recheck(false);
+  f.confirm.resolve(true);
+  await tick();
+  byId('draft').value = 'newer draft';
+  byId('draft').dispatchEvent(new Event('input', { bubbles: true }));
+  await f.recheck(true);
+  await tick();
+  expect(f.dialog).toHaveBeenCalledOnce();
+  expect(settings.isSettingsFormDirty('systemEngine')).toBe(true);
+  expect(document.querySelector('.tab-btn.active').dataset.tab).toBe('tab-settings');
+});
+
+it.each(['same', 'removed', 'user moved', 'changed account'])('restores only matching incident focus: %s', async mode => {
+  const f = await setup();
+  f.confirm.resolve(true);
+  f.click({ id: 'second' });
+  await tick();
+  const review = () => byId('buzz-detail').querySelector('[data-buzz-action="review"]');
+  review().focus();
+  await f.recheck(false);
+  expect(byId('buzz-detail').textContent).toBe('');
+  const outside = document.querySelector('[data-tab="tab-overview"]');
+  if (mode === 'user moved') outside.focus();
+  if (mode === 'removed') f.snapshot.episodes.pop();
+  if (mode === 'changed account') f.state.auth.userId = 'other';
+  await f.recheck(true);
+  expect(document.activeElement === review()).toBe(mode === 'same');
+  expect(document.activeElement === outside).toBe(mode === 'user moved');
+});

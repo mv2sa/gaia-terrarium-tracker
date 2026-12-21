@@ -192,6 +192,25 @@ for (const denial of ['feature off', 'account changed', 'Demo', 'denied', 'missi
   });
 }
 
+test('MS-55 restores the matching incident action after a same-account focus check', async ({ page }) => {
+  const f = await install(page, true);
+  f.snapshot.episodes = [structuredClone(active)];
+  await page.goto('/?tab=tab-reports');
+  await page.locator('#buzz-reports').getByRole('button', { name: /View incidents/ }).click();
+  const review = page.locator('#buzz-detail').getByRole('button', { name: 'Mark reviewed' });
+  await review.focus();
+  const gate = Promise.withResolvers();
+  await page.route(url => url.pathname === '/api/experimental-features', async route => {
+    await gate.promise;
+    await route.fallback();
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('#buzz-detail')).toBeEmpty();
+  gate.resolve();
+  await expect(review).toBeFocused();
+  expect(f.writes).toEqual([]);
+});
+
 test('MS-55 admission: a disabled cold open cannot replay on later enable', async ({ page }) => {
   const f = await install(page);
   await page.goto('/?tab=tab-settings&settings=setup-hardware#buzz-inbox');

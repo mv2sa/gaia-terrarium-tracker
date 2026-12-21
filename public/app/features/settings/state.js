@@ -206,7 +206,7 @@ export function settingsBlockDetails(keys = Object.keys(SETTINGS_DIRTY_CONTAINER
     fieldRole: sensor ? 'probe' : 'settings-form', lifecycle: 'edit', names };
 }
 
-export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true } = {}) {
+export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true, deferReset } = {}) {
   const keys = Array.isArray(dirtyKeys) && dirtyKeys.length ? dirtyKeys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS);
   if (keys.includes('enclosureBaseline') && baselineUpdatePending()) {
     call('showToast', 'Wait for the enclosure settings update to finish before leaving.', 'info');
@@ -235,7 +235,10 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
       cancelLabel: 'Stay in Settings',
       variant: 'danger'
     });
-    if (discard && resetOnConfirm) resetSettingsDirtyTrackers(keys);
+    if (discard && resetOnConfirm) {
+      if (deferReset) deferReset(() => resetSettingsDirtyTrackers(keys));
+      else resetSettingsDirtyTrackers(keys);
+    }
     return discard;
   } finally {
     appState.settingsDiscardConfirmInFlight = false;

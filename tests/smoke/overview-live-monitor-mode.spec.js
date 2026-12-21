@@ -85,6 +85,7 @@ test('MS-54 refreshes all 30 loaded enclosures atomically and keeps the later fe
       terrarium.name += ` · ${version}`;
       terrarium.has_live_camera = terrarium.id === 'monitor-29';
     }
+    fleet.items[0].sensors.probes = [{ label: 'Canopy', temperature_c: 23, observed_at: stamp, freshness: 'fresh', live_basis: 'live' }];
     return route.fulfill({ json: fleet });
   });
   await page.goto('/?tab=tab-overview');
@@ -98,14 +99,17 @@ test('MS-54 refreshes all 30 loaded enclosures atomically and keeps the later fe
   await last.locator('summary').click();
   const link = last.locator('[data-scoped-view="tab-trends"]');
   await link.focus();
-  for (version of [1, 2, 3]) {
-    fail = version === 2;
+  for (version of [1, 2, 3, 4]) {
+    fail = version === 2 || version === 3;
     await page.clock.fastForward(60001);
     await expect.poll(() => cursors.at(-1)).toBe(`opaque+/${version}`);
     await expect(page.locator('[data-overview-refresh]')).not.toHaveAttribute('aria-disabled', 'true');
     await expect(cards).toHaveCount(30);
     const shown = fail ? 1 : version;
     await expect(cards.first().locator('h3')).toContainText(`· ${shown}`);
+    await expect(cards.first().locator('.overview-probe p')).toContainText(fail ? 'Last probe reading' : 'Live probe');
+    await expect(page.locator('#overview-status')).toHaveAttribute('role', fail ? 'alert' : 'status');
+    await expect(page.locator('[data-overview-refresh]')).toBeVisible({ visible: fail });
     await expect(last.locator('h3')).toContainText(`· ${shown}`);
     await expect(last.locator('details')).toHaveAttribute('open', '');
     await expect(link).toBeFocused();

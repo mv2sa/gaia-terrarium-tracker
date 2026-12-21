@@ -165,6 +165,44 @@ describe('live monitor mode — autostart', () => {
     } finally { controller.abort(); }
   });
 
+  it.each([true, false])('shows pending and failed access with a separate retry (monitor: %s)', async enabled => {
+    const f = monitorFixture({ enabled, items: [cameraItem('cam-0')] });
+    const ctx = f.ctx;
+    const lifecycle = new AbortController();
+    const held = Promise.withResolvers();
+    const account = response({ enabled: true, authenticated: true, user: { role: 'owner', id: 'first' } });
+    const auth = vi.fn(async () => account);
+    const fetch = ctx.deps.fetch;
+    ctx.state.auth = { enabled: true, authenticated: true, userId: 'first', role: 'owner' };
+    ctx.deps.window = window;
+    ctx.deps.startLiveMonitorMode = () => startLiveMonitorMode(ctx);
+    ctx.deps.fetch = async (url, opts) => {
+      if (url === '/api/auth/status') return auth();
+      if (url === '/api/demo/status') return response({ provisioned: false });
+      if (url === '/api/experimental-features') return response({ features: { keeper_ai: false, blue_whale: false } });
+      return fetch(url, opts);
+    };
+    try {
+      await initializeExperimentalFeatures(ctx, { signal: lifecycle.signal });
+      await boot(f);
+      await vi.waitFor(() => expect(f.liveCalls()).toBe(Number(enabled)));
+      window.dispatchEvent(new Event('blur'));
+      auth.mockReturnValueOnce(held.promise);
+      window.dispatchEvent(new Event('focus'));
+      if (!enabled) $('[data-overview-live]').click();
+      expect($('#overview-camera-check').hidden).toBe(false);
+      expect($('#overview-camera-check-status').textContent).toContain('Checking');
+      held.resolve(response({}, 503));
+      await vi.waitFor(() => expect($('#btn-overview-camera-recheck').hidden).toBe(false));
+      expect(f.liveCalls()).toBe(Number(enabled));
+      $('#btn-overview-camera-recheck').click();
+      await vi.waitFor(() => expect($('#overview-camera-check').hidden).toBe(true));
+      expect(f.liveCalls()).toBe(enabled ? 2 : 0);
+      if (!enabled) $('[data-overview-live]').click();
+      await vi.waitFor(() => expect(f.liveCalls()).toBe(enabled ? 2 : 1));
+    } finally { lifecycle.abort(); }
+  });
+
   it('does not start another frame when the returning account check fails', async () => {
     const fixture = monitorFixture({ items: [cameraItem('cam-0')] });
     await boot(fixture);

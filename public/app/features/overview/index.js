@@ -220,21 +220,38 @@ export async function loadOverview(ctx, { append = false, background = false } =
     if (more) more.setAttribute('aria-disabled', String(!view.cursor));
     settleChecklist(ctx);
   };
+  function reportFailure(message) {
+    if (retainCards && !append) {
+      // A failed read cannot establish that a retained probe is still live.
+      // Preserve values, timestamps, and any independently running camera.
+      for (const label of root.querySelectorAll('[data-previous-reading]')) {
+        label.textContent = label.dataset.previousReading;
+      }
+      view.cursor = null;
+      message = 'Overview could not refresh. Showing previous readings. Retry to check for updates.';
+    }
+    evidenceStatus(doc, 'overview', message, true);
+    if (!view.cursor && more) {
+      if (doc.activeElement === more) refresh?.focus({ preventScroll: true });
+      more.hidden = true;
+    }
+    if (!append && !retainCards) {
+      root.replaceChildren();
+      syncLiveCameraCards(ctx);
+    }
+  }
+  // Cursor reads are sequential. Allow five extra seconds per loaded page,
+  // with a two-minute upper bound even for a very deep grid.
+  const budgetMs = Math.min(120000, 30000 + 5000 * (depth - 1));
   const deadline = pageDeadline(page, root, Date.now(), () => {
     if (!append && !background) {
       stopLiveCameraFeeds();
       setOverviewLoaded(false, ctx);
     }
     restoreRetained();
-    if (!background) {
-      evidenceStatus(doc, 'overview', 'Enclosures could not finish loading. Please retry.', true);
-      if (!append && !retainCards) {
-        root.replaceChildren();
-        syncLiveCameraCards(ctx);
-      }
-    }
+    reportFailure('Enclosures could not finish loading. Please retry.');
     finishLoading();
-  });
+  }, budgetMs);
   const hide = () => {
     if (!doc.hidden || !current()) return;
     if (!view.busy) {
@@ -303,11 +320,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
     }
   } catch (error) {
     if (!current()) return;
-    if (append && error.expired) {
-      view.cursor = null;
-      if (doc.activeElement === more) { refresh.hidden = false; refresh.focus({ preventScroll: true }); }
-      if (more) more.hidden = true;
-    }
+    if (append && error.expired) view.cursor = null;
     if (!append && !background) {
       // Recorded cards can remain useful after a foreground failure, but a failed view must
       // not keep live requests running or let monitor callbacks restart them automatically.
@@ -316,13 +329,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
     }
     // An ordinary append failure does not cancel the independently resumed summary jobs/frames.
     if (retainCards && !append) settleOverviewSummaryRefresh(ctx, root);
-    if (!background) {
-      evidenceStatus(doc, 'overview', error.message, true);
-      if (!append && !retainCards) {
-        root.replaceChildren();
-        syncLiveCameraCards(ctx);
-      }
-    }
+    reportFailure(error.message);
   } finally {
     deadline.finish();
     if (current()) {

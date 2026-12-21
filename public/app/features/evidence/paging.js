@@ -64,9 +64,9 @@ export function beginPage(ctx, name, append) {
 
 // One absolute deadline spans fetch, body decoding and preparation waits. Racing
 // the work also settles callers when a transport ignores AbortSignal entirely.
-export function pageDeadline(page, root, startedAt, onTimeout) {
+export function pageDeadline(page, root, startedAt, onTimeout, budgetMs = 30000) {
   const { view, current, signal } = page;
-  const endsAt = startedAt + 30000;
+  const endsAt = startedAt + budgetMs;
   let finished = false;
   let rejectPending;
   const pending = new Promise((_, reject) => { rejectPending = reject; });

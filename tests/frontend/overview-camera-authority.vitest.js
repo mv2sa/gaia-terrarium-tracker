@@ -14,7 +14,8 @@ const account = { enabled: true, authenticated: true, user: { role: 'owner', id:
 let ctx, controller, identity, workspace, requests, probe;
 
 beforeEach(async () => {
-  document.body.innerHTML = ['live-camera-section', 'live-monitor-mode-form'].map(id => fragment.getElementById(id).outerHTML).join('');
+  document.body.replaceChildren(...['live-camera-section', 'live-monitor-mode-form'].map(id => fragment.getElementById(id).cloneNode(true)));
+  delete appState.changedLiveCameras;
   Object.assign(appState, createInitialAppState(), { activeTerrarium: 'fern', demoModeActive: false,
     auth: { enabled: true, authenticated: true, role: 'owner', userId: 'first' } });
   controller = new AbortController();
@@ -60,6 +61,56 @@ function tryActions() {
   $('btn-live-camera-remove').click();
   $('live-monitor-mode-form').dispatchEvent(new Event('submit', { cancelable: true }));
 }
+
+it('retains an uncertain revision during a pending or failed account check until explicit Retry', async () => {
+  ctx.deps.fetch.mockRejectedValueOnce(new Error('lost write receipt'));
+  $('btn-live-camera-save').click();
+  await vi.waitFor(() => expect($('live-camera-error').hidden).toBe(false));
+  const headerRequests = () => ctx.deps.fetch.mock.calls.filter(([, init]) => init?.headers?.['X-Camera-Recover']);
+  const held = Promise.withResolvers();
+  identity.mockReturnValueOnce(held.promise);
+  window.dispatchEvent(new Event('focus'));
+  await loadCameraLiveConfig();
+  expect(headerRequests()).toHaveLength(0);
+  held.reject(new Error('offline'));
+  await vi.waitFor(() => expect(appState.experimentalFeatures.recordProbe).toBeNull());
+  await loadCameraLiveConfig();
+  expect(headerRequests()).toHaveLength(0);
+  expect(sessionStorage.getItem('camera.pending.fern')).toBe('fixture');
+  window.dispatchEvent(new Event('focus'));
+  await vi.waitFor(() => expect(appState.experimentalFeatures.recordCheckRequired).toBe(false));
+  expect(headerRequests()).toHaveLength(0);
+  ctx.deps.fetch.mockResolvedValueOnce({ ...reply(configured), headers: new Headers({ 'X-Camera-Revision': 'fresh' }) });
+  expect(await loadCameraLiveConfig()).toBe(true);
+  expect(headerRequests()).toHaveLength(1);
+  expect(sessionStorage.getItem('camera.pending.fern')).toBeNull();
+});
+
+it.each(['PUT', 'DELETE'])('records a confirmed %s for the original camera even if the enclosure changed', async method => {
+  const pending = Promise.withResolvers();
+  ctx.deps.fetch.mockReturnValueOnce(pending.promise);
+  $(method === 'PUT' ? 'btn-live-camera-save' : 'btn-live-camera-remove').click();
+  await vi.waitFor(() => expect(sessionStorage.getItem('camera.pending.fern')).toBe('fixture'));
+  appState.activeTerrarium = 'bamboo';
+  resetCameraLiveConfig();
+  pending.resolve(reply(method === 'PUT' ? configured : { ok: true, deleted: true }));
+  await vi.waitFor(() => expect(sessionStorage.getItem('camera.pending.fern')).toBeNull());
+  expect(appState.changedLiveCameras).toEqual(new Set(['fern']));
+  expect($('live-camera-host').value).toBe('');
+  expect(ctx.deps.showToast).not.toHaveBeenCalled();
+});
+
+it('does not pass a previous Owner’s camera retry to a replacement account', async () => {
+  const pending = Promise.withResolvers();
+  ctx.deps.fetch.mockReturnValueOnce(pending.promise);
+  $('btn-live-camera-save').click();
+  await vi.waitFor(() => expect(sessionStorage.getItem('camera.pending.fern')).toBe('fixture'));
+  appState.auth = { ...appState.auth, userId: 'second' };
+  pending.resolve(reply(configured));
+  await vi.waitFor(() => expect(sessionStorage.getItem('camera.pending.fern')).toBeNull());
+  expect(appState.changedLiveCameras).toBeUndefined();
+  expect(ctx.deps.showToast).not.toHaveBeenCalled();
+});
 
 it.each(['owner change', 'signed out', 'Demo'])('retires both camera editors and saved values after %s', async change => {
   if (change === 'Demo') workspace.mockResolvedValueOnce(reply({ provisioned: true, generation: 'other', terrariumId: 'sample' }));

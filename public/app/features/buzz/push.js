@@ -54,8 +54,13 @@ export function createPushController({ win, account, authorized, requestPush, re
   let localSubscribed = false;
   let verificationFailed = false;
   let statusRead = null;
+  let enrollment = null;
+  let unconfirmed = false;
 
-  function reset() {
+  function reset({ revoked = true } = {}) {
+    if (enrollment) enrollment.revoked = revoked;
+    enrollment = null;
+    unconfirmed = false;
     generation += 1;
     pending = false;
     error = '';
@@ -66,6 +71,9 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   function status(monitoring) {
+    if (unconfirmed) return { label: 'Unavailable', meta: 'Unavailable', unknown: true, on: false,
+      disabled: true, clearDisabled: true, showClear: false,
+      help: 'Gaia could not verify the change. Status will refresh automatically.' };
     const count = serverStatus?.subscriptionCount || 0;
     const hasExpired = Boolean(serverStatus?.expiredEndpointHashes?.length);
     const reason = verificationFailed
@@ -162,6 +170,14 @@ export function createPushController({ win, account, authorized, requestPush, re
     return read.promise;
   }
 
+  async function localEndpointHash(data, sub) {
+    const key = sub?.options?.applicationServerKey;
+    if (!sub?.endpoint || !key || win.Notification.permission !== 'granted'
+      || uint8ArrayToBase64Url(new Uint8Array(key)) !== data.publicKey) return null;
+    const hash = await sha256Hex(win, new URL(sub.endpoint).href);
+    return hash && data.endpointHashes.includes(hash) ? hash : null;
+  }
+
   async function readStatus(id, ticket) {
     const current = () => ticket === generation && authorized(id);
     try {
@@ -171,17 +187,12 @@ export function createPushController({ win, account, authorized, requestPush, re
         if (!current()) return;
         const sub = supportsWebPush(win) ? await existingBrowserSubscription(win) : null;
         if (!current()) return;
-        const hash = sub?.endpoint ? await sha256Hex(win, new URL(sub.endpoint).href) : null;
+        const hash = await localEndpointHash(data, sub);
         if (!current()) return;
-        const key = sub?.options?.applicationServerKey;
         serverStatus = data;
+        unconfirmed = false;
         verificationFailed = false;
-        localSubscribed = Boolean(
-          sub?.endpoint &&
-          key && uint8ArrayToBase64Url(new Uint8Array(key)) === data.publicKey &&
-          win.Notification.permission === 'granted' &&
-          hash && data.endpointHashes.includes(hash)
-        );
+        localSubscribed = Boolean(hash);
         if (localSubscribed) return data.endpointCreatedAt?.[hash];
       });
     } catch {
@@ -220,10 +231,11 @@ export function createPushController({ win, account, authorized, requestPush, re
     if (permission !== 'granted' || ticket !== generation) return;
     // A subscription is origin-wide. Hold the lock through persistence and any rollback,
     // so a second account cannot adopt an endpoint that is about to be removed.
-    await win.navigator.locks.request(SUBSCRIPTION_LOCK, () => saveSubscription(stillValid));
+    const attempt = enrollment = { id, ticket };
+    await win.navigator.locks.request(SUBSCRIPTION_LOCK, () => saveSubscription(stillValid, attempt));
   }
 
-  async function saveSubscription(stillValid) {
+  async function saveSubscription(stillValid, attempt) {
     let registration;
     const verified = await readForConsent(win, admission, stillValid, async () => {
       const decision = admission?.();
@@ -240,6 +252,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     });
     if (!verified || !stillValid()) return;
     const { meta, existing, hash } = verified;
+    attempt.key = meta.publicKey;
     // Browser subscription and replacement can outlast a foreground account
     // check. Revalidate the account and application key inside the same lock;
     // never repeat the permission request, browser creation or server write.
@@ -268,7 +281,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       applicationServerKey: base64UrlToUint8Array(meta.publicKey)
     });
     try {
-      await persistSubscription(reusable ? existing : await create(), reusable, stillValid, readmit);
+      await persistSubscription(reusable ? existing : await create(), reusable, stillValid, readmit, attempt);
     } catch (error) {
       // A successfully pruned endpoint no longer appears in account status.
       // Only a definitive expired/unbound response permits replacing a matching key.
@@ -280,58 +293,90 @@ export function createPushController({ win, account, authorized, requestPush, re
         await replacement.unsubscribe();
         throw error;
       }
-      await persistSubscription(replacement, false, stillValid, readmit);
+      await persistSubscription(replacement, false, stillValid, readmit, attempt);
     }
   }
 
-  async function persistSubscription(sub, reusable, stillValid, readmit) {
+  // A successful server write can outlive the foreground decision that sent
+  // it. Reconcile inside the existing lock, without queuing another mutation.
+  async function reconcile(id, ticket, decision, saved, attempt) {
+    const current = () => ticket === generation && authorized(id);
+    const revoked = () => attempt?.revoked ?? (account() !== id || !authorized(id));
+    let denied = false;
+    try {
+      let data = saved, subscribed = Boolean(attempt);
+      if (decision !== admission?.() || !current()) {
+        const result = await readForConsent(win, admission, current, async () => {
+          const check = admission?.();
+          const status = await requestPush('');
+          const sub = attempt?.sub || (supportsWebPush(win) ? await existingBrowserSubscription(win) : null);
+          return { check, data: status, hash: await localEndpointHash(status, sub) };
+        });
+        if (!result || !current() || result.check !== admission?.()) {
+          denied = revoked();
+          return;
+        }
+        data = result.data;
+        subscribed = Boolean(result.hash);
+      }
+      if (attempt && data.publicKey !== attempt.key) {
+        denied = true;
+        return;
+      }
+      serverStatus = data;
+      verificationFailed = false;
+      localSubscribed = subscribed;
+      // Publish before a queued resume read can enter the lock.
+      pending = false;
+    } catch (error) {
+      denied = attempt?.revoked ?? (error.status === 401 || error.status === 403 || error.code === 'BUZZ_DISABLED');
+    } finally {
+      if (ticket === generation && pending) unconfirmed = true;
+      if (denied && attempt && !attempt.reusable) await attempt.sub.unsubscribe().catch(() => {});
+    }
+  }
+
+  async function persistSubscription(sub, reusable, stillValid, readmit, attempt) {
     const json = sub?.toJSON?.();
     if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) {
       if (!reusable) await sub?.unsubscribe?.().catch(() => {});
       throw new Error('Invalid browser push subscription');
     }
-    let saved;
+    let saved, decision;
     try {
       if (!await readmit() || !stillValid()) {
         if (!reusable) await sub.unsubscribe().catch(() => {});
         return;
       }
+      decision = admission?.();
+      attempt.sub = sub;
+      attempt.reusable = reusable;
       saved = await requestPush('/subscribe', {
         method: 'POST',
         body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
           ...(reusable ? { reuse: true } : {}) }
       });
     } catch (saveError) {
-      if (!reusable) await sub?.unsubscribe?.().catch(() => {});
+      if (!reusable && attempt.revoked !== false) await sub?.unsubscribe?.().catch(() => {});
       throw saveError;
     }
-    if (!stillValid()) return;
-    serverStatus = saved;
-    localSubscribed = true;
-  }
-
-  function applyRemoval(id, ticket, saved) {
-    if (ticket !== generation || !authorized(id)) return;
-    serverStatus = saved;
-    verificationFailed = false;
-    localSubscribed = false;
-    // Publish completion inside the lock, before a queued resume read enters.
-    pending = false;
+    await reconcile(attempt.id, attempt.ticket, decision, saved, attempt);
   }
 
   async function unsubscribeFlow(id, ticket) {
     if (ticket !== generation || !authorized(id)) return;
     const sub = await existingBrowserSubscription(win);
     if (ticket !== generation || !authorized(id)) return;
+    const decision = admission?.();
     if (sub?.endpoint) {
       // Rely on server-side account-scoped revocation; avoid browser-level sub.unsubscribe()
       // so a concurrent account handoff on a shared device cannot lose its browser endpoint.
       const saved = await requestPush('/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
-      applyRemoval(id, ticket, saved);
+      await reconcile(id, ticket, decision, saved);
       return;
     }
     const saved = await requestPush('');
-    applyRemoval(id, ticket, saved);
+    await reconcile(id, ticket, decision, saved);
   }
 
   async function toggle() {
@@ -357,6 +402,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       }
     } finally {
       if (ticket === generation) {
+        enrollment = null;
         pending = false;
         repaint();
       }
@@ -365,7 +411,7 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   async function clearAll() {
     const id = account();
-    if (!authorized(id) || pending) return;
+    if (!authorized(id) || pending || unconfirmed) return;
     const ticket = ++generation;
     error = '';
     pending = true;
@@ -374,8 +420,9 @@ export function createPushController({ win, account, authorized, requestPush, re
       await withRevocationLock(async () => {
         if (ticket !== generation || !authorized(id)) return;
         // Revoke only the verified account's records, preserving the shared browser endpoint.
+        const decision = admission?.();
         const saved = await requestPush('/subscriptions', { method: 'DELETE' });
-        applyRemoval(id, ticket, saved);
+        await reconcile(id, ticket, decision, saved);
       });
     } catch {
       if (ticket === generation) {

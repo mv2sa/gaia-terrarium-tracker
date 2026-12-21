@@ -18,10 +18,27 @@ function html(model, id, markup) {
   const restore = element.contains(prior);
   element.innerHTML = markup;
   model.markup.set(id, markup);
-  if (!restore) return;
+  if (!restore || !model.account) return;
   const match = [...element.querySelectorAll('[data-buzz-action]')].find(target =>
     target.dataset.buzzAction === prior.dataset.buzzAction && target.dataset.buzzValue === prior.dataset.buzzValue);
   (match || get(model, prior.id) || get(model, 'buzz-detail-heading') || get(model, 'buzz-heading')).focus();
+}
+
+export function rememberIncidentFocus(model) {
+  const button = model.doc.activeElement;
+  const group = button?.closest?.('#buzz-groups, #buzz-settled, #buzz-rules, #buzz-detail');
+  if (!model.inbox || !group || !button.dataset.buzzAction) return;
+  model.incidentFocus = { group: group.id, action: button.dataset.buzzAction, value: button.dataset.buzzValue };
+}
+
+export function restoreIncidentFocus(model) {
+  const prior = model.incidentFocus;
+  model.incidentFocus = null;
+  if (!prior || !model.inbox || model.doc.activeElement !== model.doc.body
+    || !get(model, 'tab-reports').classList.contains('active')) return;
+  const buttons = get(model, prior.group).querySelectorAll('[data-buzz-action]');
+  [...buttons].find(button => button.dataset.buzzAction === prior.action && button.dataset.buzzValue === prior.value
+    && !button.disabled && !button.closest('[hidden], details:not([open])'))?.focus();
 }
 
 function applyDeliveryControls(model, prefix, state, enabled, summaryState = false) {

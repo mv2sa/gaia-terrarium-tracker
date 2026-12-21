@@ -4,6 +4,7 @@ import {
   experimentalRecoveryAuthorityVerified, experimentalLocalOwner, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer
 } from '../core/experimental-access.js';
 import { syncBuzz } from './buzz/index.js';
+import { syncLiveCameraAccess } from './overview/live-camera.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 import { syncHardwareCardsSurface } from './settings/hardware-cards.js';
 
@@ -191,6 +192,8 @@ async function probeIdentity(ctx, fetchImpl, signal) {
 }
 
 function closeKeeperScope(ctx) {
+  ctx.state.changedLiveCameras?.clear();
+  syncLiveCameraAccess(ctx);
   ctx.deps?.stopLiveCameraFeeds?.();
   ctx.actions?.resetCameraLiveConfig?.();
   ctx.actions?.resetLiveMonitorModeSetting?.({ accessLost: true });
@@ -219,6 +222,7 @@ function checkRecordIdentity(ctx) {
   // follow-up write, even if the same account has already been verified again.
   s.recordCheckGeneration = (s.recordCheckGeneration || 0) + 1;
   s.recordProbe = probe;
+  syncLiveCameraAccess(ctx);
   const timer = setTimeout(() => probe.controller.abort(), 30000);
   const current = () => s.recordProbe === probe && s.bound && !s.suspended && !s.scopeChanged &&
     !probe.controller.signal.aborted && doc(ctx)?.visibilityState !== 'hidden' && s.identity === experimentalIdentityKey(ctx);
@@ -242,7 +246,10 @@ function checkRecordIdentity(ctx) {
     return true;
   }).catch(() => false).finally(() => {
     clearTimeout(timer);
-    if (s.recordProbe === probe) s.recordProbe = null;
+    if (s.recordProbe === probe) {
+      s.recordProbe = null;
+      syncLiveCameraAccess(ctx);
+    }
   });
   return probe.result;
 }
@@ -433,6 +440,9 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
     void requestDecision(ctx);
   };
   ctx.deps?.window?.addEventListener('focus', refresh, options);
+  node(ctx, 'btn-overview-camera-recheck')?.addEventListener('click', () => {
+    if (s.recordCheckRequired && !s.recordProbe) refresh();
+  }, options);
   ctx.deps?.window?.addEventListener('pagehide', event => {
     if (!event.persisted || s.suspended) return;
     s.identityGeneration++;

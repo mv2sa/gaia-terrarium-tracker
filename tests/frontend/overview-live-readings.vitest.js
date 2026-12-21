@@ -41,6 +41,64 @@ describe('P1 Issue #747: Live probe readings frontend suite', () => {
   const overviewFetchCalls = () =>
     ctx.deps.fetch.mock.calls.filter(c => String(c[0]).includes('/api/overview'));
 
+  it.each(['failure', 'timeout'])('keeps the last grid with a warning and removes live claims after a later page %s', async failure => {
+    const first = enclosure('first');
+    first.sensors.live_basis = 'live';
+    const last = enclosure('last');
+    const firstPage = () => response(page([first], 'next'));
+    const lastPage = () => response(page([last]));
+    ctx.deps.fetch.mockResolvedValueOnce(firstPage()).mockResolvedValueOnce(lastPage());
+    await loadOverview(ctx);
+    await loadOverview(ctx, { append: true });
+    const grid = document.getElementById('overview-grid');
+    const status = document.getElementById('overview-status');
+    const retry = document.querySelector('[data-overview-refresh]');
+    expect(grid.textContent).toContain('Live probe');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      ctx.deps.fetch.mockResolvedValueOnce(response(page([enclosure('replacement')], 'retry-cursor')))
+        .mockImplementationOnce(() => failure === 'failure' ? response({}, 503) : new Promise(() => {}));
+      const checking = loadOverview(ctx, { background: true });
+      await vi.advanceTimersByTimeAsync(120001);
+      await checking;
+      expect(status.getAttribute('role')).toBe('alert');
+      expect(status.textContent).toMatch(/previous readings/i);
+      expect(retry.hidden).toBe(false);
+      expect(grid.textContent).not.toContain('Live probe');
+      expect(grid.textContent).toContain('Last probe reading');
+      expect([...grid.querySelectorAll('[data-enclosure]')].map(card => card.dataset.enclosure)).toEqual(['first', 'last']);
+    }
+    ctx.deps.fetch.mockResolvedValueOnce(firstPage()).mockResolvedValueOnce(lastPage());
+    await loadOverview(ctx);
+    expect(status.getAttribute('role')).toBe('status');
+    expect(retry.hidden).toBe(true);
+    expect(grid.textContent).toContain('Live probe');
+  });
+
+  it('allows eight four-second pages and still bounds a stalled refresh', async () => {
+    const fixtures = Array.from({ length: 8 }, (_, i) => page([enclosure(`card-${i}`)], i < 7 ? `cursor-${i}` : null));
+    for (const [i, data] of fixtures.entries()) {
+      ctx.deps.fetch.mockResolvedValueOnce(response(data));
+      await loadOverview(ctx, { append: i !== 0 });
+    }
+    const replies = fixtures.map(() => deferred());
+    for (const reply of replies) ctx.deps.fetch.mockReturnValueOnce(reply.promise);
+    const firstCard = document.querySelector('[data-enclosure]');
+    const pending = loadOverview(ctx, { background: true });
+    for (const [index, reply] of replies.entries()) {
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(document.querySelector('[data-enclosure]')).toBe(firstCard);
+      reply.resolve(response(fixtures[index]));
+    }
+    await pending;
+    expect(document.querySelector('[data-enclosure]')).not.toBe(firstCard);
+    expect(document.querySelectorAll('[data-enclosure]')).toHaveLength(8);
+    ctx.deps.fetch.mockImplementationOnce(() => new Promise(() => {}));
+    const stalled = loadOverview(ctx, { background: true });
+    await vi.advanceTimersByTimeAsync(120001);
+    await stalled;
+    expect(document.getElementById('overview-status').getAttribute('role')).toBe('alert');
+  });
+
   describe('status copy rendering for all four live_basis states', () => {
     it.each([
       ['live', 'Live probe · Jul 10, 12:00 PM UTC'],
