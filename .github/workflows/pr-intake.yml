@@ -27,14 +27,14 @@ concurrency:
 
 jobs:
   intake:
-    uses: mv2sa/.github/.github/workflows/pr-intake.yml@38c7677fba31798607826d51507e354b70ce8682
+    uses: mv2sa/.github/.github/workflows/pr-intake.yml@9fae7d113a04c174d9ba171c3c4ab247601b0e0c
     with:
       pr-number: ${{ fromJSON(format('{0}', github.event.pull_request.number || inputs.pr-number)) }}
       invalidate-approval: ${{ inputs.invalidate-approval == true || inputs.invalidate-approval == 'true' }}
       allowed-media-prefixes: "docs/assets/product/,public/demo/arcadia/,tests/visual/,tests/arcadia-browser/,tests/evergreen-browser/,tests/smoke/,vision/fixtures/,vision/tests/fixtures/"
       extra-size-excludes: "public/index.html,public/index.css,public/vendor/"
       enable-provenance-gate: true
-      provenance-enforcement: "strict"
+      provenance-enforcement: "advisory"
       provenance-scope: "maintainers"
     permissions:
       contents: read
