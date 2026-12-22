@@ -543,7 +543,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
       expect(el('account-promotion-modal').hidden).toBe(true);
     });
 
-    it('on a network error where the reconciliation roster read also fails, keeps the grant and shows an inline retry message without leaving the review step', async () => {
+    it('on a network error where the reconciliation roster read also fails, discards the grant and shows inline uncertainty without leaving the review step', async () => {
       await boot('?terrarium=gaia');
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
@@ -558,7 +558,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
       expect(el('account-promotion-review-message').textContent).toContain('Could not confirm whether that went through');
       expect(el('account-promotion-step-review').hidden).toBe(false);
       expect(global.showToast).not.toHaveBeenCalled();
-      expect(el('btn-account-promotion-confirm').disabled).toBe(false);
+      expect(el('btn-account-promotion-confirm').disabled).toBe(true);
     });
 
     it('reconciles a NETWORK_ERROR as committed success when the reconciliation roster shows the target now Owner with the matching label and an advanced revision', async () => {
@@ -593,24 +593,24 @@ describe('Evergreen EV-03A account promotion modal', () => {
       await vi.waitFor(() => expect(row.querySelector('.account-management-continuity')?.textContent).toBe('Second keeper'));
     });
 
-    it('retains the grant and review step for a safe retry when the reconciliation roster shows the target still an active Keeper at the same revision', async () => {
+    it('retires the grant when the reconciliation roster shows the target still an active Keeper at the same revision', async () => {
       await boot('?terrarium=gaia');
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
       await advanceToReview(fetchMock);
       fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision fresh-read before confirm
       fetchMock.mockRejectedValueOnce(new Error('offline')); // confirmPromotion's own request is lost
-      // handleConfirmNetworkError's own reconciliation read: nothing committed -- still Keeper, same revision.
+      // The unchanged roster cannot exclude a later commit.
       fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ accounts: [KEEPER], authority_revision: 3 }) });
 
       el('btn-account-promotion-confirm').click();
       await vi.waitFor(() => expect(el('account-promotion-review-message').hidden).toBe(false));
 
-      expect(el('account-promotion-review-message').textContent).toContain('has not been promoted yet');
+      expect(el('account-promotion-review-message').textContent).toContain('It may still finish');
       expect(el('account-promotion-step-review').hidden).toBe(false);
-      expect(el('account-promotion-review-identity').textContent).toBe('keeperkim'); // labels/grant preserved for retry
+      expect(el('account-promotion-review-identity').textContent).toBe('keeperkim');
       expect(global.showToast).not.toHaveBeenCalled();
-      expect(el('btn-account-promotion-confirm').disabled).toBe(false);
+      expect(el('btn-account-promotion-confirm').disabled).toBe(true);
     });
 
     it('falls back to a fresh re-auth/closed state (not silent retry) when a NETWORK_ERROR leaves an unexplained, ineligible state', async () => {
@@ -992,13 +992,14 @@ describe('Evergreen EV-03A account promotion modal', () => {
       window.dispatchEvent(blockedEvent);
       expect(blockedEvent.defaultPrevented).toBe(true);
 
-      // Settle confirm with retry outcome
+      // An unchanged roster cannot rule out a delayed commit.
       fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ accounts: [KEEPER], authority_revision: 3 }) });
       resolveConfirm(Promise.reject(new Error('offline')));
 
       await vi.waitFor(() => expect(el('account-promotion-review-message').hidden).toBe(false));
       expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
-      expect(el('btn-account-promotion-confirm').disabled).toBe(false);
+      expect(el('btn-account-promotion-confirm').disabled).toBe(true);
+      expect(el('account-promotion-review-message').textContent).toContain('It may still finish');
     });
   });
 

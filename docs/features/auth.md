@@ -124,8 +124,10 @@ activation or reset POST body. Both pages set `Referrer-Policy: no-referrer`. Ne
 the token into HTML. After a reload, reopen the full link from the latest email.
 
 **Invitations.** Password activation requires Local Auth, `AUTH_V2_ENABLED=1` and
-`AUTH_V2_INVITED_ACTIVATION=1`. A configured mailer needs the activation bridge before it can
-queue an invitation. The issue receipt separates `activationAvailable` from delivery status;
+`AUTH_V2_INVITED_ACTIVATION=1`. The [Owner chose to wait for activation](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7971708808).
+With email configured, Gaia declines issuance before creating the invitation or sending mail
+when activation is unavailable. The Owner can issue a fresh invitation after activation is enabled.
+Existing non-email verification hooks remain available. The receipt separates `activationAvailable` from delivery status;
 legacy pending verification alone does not grant sign-in. The page strips the fragment even when
 activation is unavailable, hides the form and directs the recipient to the Owner. A missing token
 also hides the form. With activation available, **Activate account** submits a new password and
@@ -138,7 +140,9 @@ submits an email or username to `/api/auth/reset-request`. A successful `{ reque
 receipt says: “Request received. If email recovery is available for this account, check your
 inbox for a reset link.” This response is identical regardless of account existence, email
 configuration or delivery. Offline, timed-out, unsuccessful or malformed responses leave the
-form available for retry, with no confirmation. Owners with host access can use `/recover`.
+form available for retry, with no confirmation. A storage error returns a generic unavailable
+response. Only a definitive token rejection identifies an invalid or expired reset link.
+Owners with host access can use `/recover`.
 
 **Using a link.** **Reset password** submits the new password and confirmation to
 `/api/auth/reset-complete`. A missing or expired link hides the password form and focuses
@@ -308,8 +312,8 @@ target eligibility. Any promotion denial (400/403/409, matching the server's own
 rather than retrying silently; a network error at final confirm is ambiguous because the response
 may have been lost after commit. The client immediately reads the fresh roster: an Owner target with
 the submitted explicit label and advanced revision is reconciled as success; an unchanged eligible
-Keeper at the same revision keeps the grant for an in-place retry; any other state returns to fresh
-re-auth or closes truthfully. Ordinary success and reconciled success await the visible roster render
+Keeper at the same revision cannot exclude a delayed commit. Discard the grant, leave an
+uncertainty message and require a fresh action. Ordinary success and reconciled success await the visible roster render
 before closing, then restore focus to a surviving target row or the Account Management heading/retry
 control. Closing at any step
 (×, Cancel, Escape, or backdrop click) needs no discard-changes prompt because every field is
@@ -359,8 +363,11 @@ of Owner or entry into Demo retires the pending action. Late options cannot star
 prompt, cancel a newer prompt or submit verification. An uncertain disable offers a roster
 read before another explicit action.
 
-A pending or failed foreground identity check holds account actions and cancels outstanding
-confirmations. Account Management shows the verification state. **Recheck account** retries
+A pending or failed foreground identity check holds account actions. A failed initial read can
+establish the first verified identity on retry after checking the workspace. A subsequent
+identity mismatch requires reload. Focus returning from an owned device prompt can finish
+that attempt after verifying the same Owner. Leaving the page or losing scope cancels it.
+For a dismissed confirmation, focus returns to Account Management. **Recheck account** retries
 the identity check without submitting a change. The focused retry stays in place while checking
 and after another failure. Repeat activation during the check does nothing. If focus is still
 on Retry when the check succeeds, it moves to the Account Management heading. A successful check refreshes the roster and
@@ -382,5 +389,8 @@ with an older active row.
 Disabling an account or committing Owner removal signs out its sessions and retires its closed-tab
 alert subscriptions. Startup reconciles verified account eligibility even while monitoring is
 paused. Missing or unconfigured Local Auth storage supplies no authority to prune browsers.
+Pending demotion preserves enrollment for the eventual Keeper while blocking delivery and new
+enrollment. Pending removal retires enrollment. A timed-out change may still complete after a
+roster read. Do not repeat confirmation with the same grant.
 If cleanup failed, restoring Keeper access waits for another cleanup attempt to succeed.
 Restoring access does not re-enroll the old browsers. See [monitoring incidents](buzz-monitoring-incidents.md).

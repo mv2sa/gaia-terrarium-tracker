@@ -19,7 +19,7 @@
 import { appState } from '../../app-state.js';
 import { appContext } from '../../runtime-context.js';
 import { currentRole, subscribeAuthState } from '../auth/role.js';
-import { accountRequest, accountScopeHeld, beginAccountWorkflow, bindRosterCleanup, invalidateAccountScope } from './account-workflow.js';
+import { accountChangePending, accountRequest, accountScopeHeld, beginAccountWorkflow, bindRosterCleanup, invalidateAccountScope } from './account-workflow.js';
 
 let activeCtx = appContext;
 // Cache of the last successfully loaded roster, keyed for the toggle handler to look up the
@@ -34,16 +34,23 @@ function canManageAccounts() {
     isOwnerRole(currentRole()) && !appState.demoModeActive && !accountScopeHeld();
 }
 
-function clearAccountDetails({ checking = false } = {}) {
+function clearAccountDetails({ checking = false, prompt = false } = {}) {
   if (!checking) scopeGeneration++;
+  if (!checking) setAccountUncertainty(false);
   rosterGeneration++;
   showUnavailable();
+  if (prompt) return;
   for (const dialog of ['promotion', 'owner-action', 'reenable']) {
     for (const field of ['target-identity', 'reauth-target', 'review-identity', 'review-actor-label', 'review-subject-label']) {
       const element = document.getElementById(`account-${dialog}-${field}`);
       if (element) element.textContent = '';
     }
   }
+}
+
+function setAccountUncertainty(uncertain) {
+  const notice = document.getElementById('account-change-notice');
+  if (notice) notice.hidden = !uncertain;
 }
 
 export function init(ctx) {
@@ -174,7 +181,7 @@ function renderAccountRow(account) {
     const hint = account.role === 'demo' ? 'Demo access cannot be restored here.' : 'Restoring access needs fresh confirmation.';
     actionHtml = `<span class="account-management-hint account-management-restore-placeholder">${hint}</span>`;
   } else {
-    actionHtml = `<button type="button" class="btn danger small account-management-toggle" data-account-id="${escapeAttr(String(account.id))}">Disable</button>`;
+    actionHtml = `<button type="button" class="btn danger small account-management-toggle" data-account-id="${escapeAttr(String(account.id))}"${accountChangePending(account.id) ? ' disabled' : ''}>Disable</button>`;
   }
   return `
     <div class="${rowClasses}" data-account-id="${escapeAttr(String(account.id))}">
@@ -211,7 +218,7 @@ function renderAccountRoster(accounts) {
   import('./account-reenable.js').then(({ enhanceRoster }) => enhanceRoster(list, lastAccounts));
 }
 
-export async function loadAccountRoster() {
+export async function loadAccountRoster({ uncertain, onAuthLoss } = {}) {
   bindRosterCleanup(clearAccountDetails);
   // Owner-only data: never fetch it for a Keeper/Demo session, even though role-aware nav already
   // hides the whole Data & Support subpage from those roles. Also skip when Local Auth is disabled
@@ -226,11 +233,13 @@ export async function loadAccountRoster() {
     showUnavailable();
     return false;
   }
+  if (uncertain !== undefined) setAccountUncertainty(uncertain);
   showLoading();
   try {
     const resp = await accountRequest('/api/auth/accounts');
     const data = await resp.json().catch(() => ({}));
     if (generation !== rosterGeneration || !canManageAccounts() || appState.auth.userId !== owner) return false;
+    if (!resp.ok && (resp.status === 401 || resp.status === 403) && onAuthLoss) { onAuthLoss(); return false; }
     if (!resp.ok || !Array.isArray(data?.accounts)) throw new Error(data?.error || 'Failed to load accounts.');
     renderAccountRoster(data.accounts);
     return true;
@@ -250,12 +259,13 @@ function accountManagementErrorMessage(status, data) {
 // Always disables -- this control never re-enables an account (see the module-level comment
 // above). `account.disabled` is only ever flipped to `true` here; restoring access is a separate,
 // re-auth-gated action owned by account-reenable.js.
-async function disableAccount(account, btn) {
+async function disableAccount(account, btn, review) {
   const owner = appState.auth.userId;
   const scope = scopeGeneration;
   const current = () => scope === scopeGeneration && canManageAccounts() && appState.auth.userId === owner;
   const originalText = btn ? btn.textContent : '';
   let denial;
+  const finish = review.trackMutation(undefined, account.id);
   if (btn) {
     btn.disabled = true;
     btn.textContent = 'Disabling\u2026';
@@ -267,9 +277,10 @@ async function disableAccount(account, btn) {
       body: JSON.stringify({ disabled: true })
     });
     const data = await resp.json().catch(() => ({}));
-    if (!current()) return;
     if (!resp.ok && resp.status < 500) denial = accountManagementErrorMessage(resp.status, data);
     if (!resp.ok || data?.disabled !== true || data.user?.id !== account.id) throw new Error();
+    if (!finish(() => loadAccountRoster({ uncertain: false })) || !current()) return;
+    setAccountUncertainty(false);
     if (lastAccounts.includes(account)) {
       account.disabled = true;
       renderAccountRoster(lastAccounts);
@@ -280,10 +291,11 @@ async function disableAccount(account, btn) {
     }
     showToast(`${accountDisplayName(account)} disabled.`, 'success');
   } catch {
-    if (!current()) return;
+    if (!finish(() => loadAccountRoster({ uncertain: !denial })) || !current()) return;
     const message = denial || 'Could not confirm the change. Reload accounts to check.';
     showToast(message, 'error');
     if (!denial) {
+      setAccountUncertainty(true);
       rosterGeneration++;
       showUnavailable();
       showFault(message);
@@ -293,7 +305,7 @@ async function disableAccount(account, btn) {
       btn.disabled = false;
       btn.textContent = originalText;
     }
-  }
+  } finally { review.completed(); }
 }
 
 async function handleAccountToggleClick(event) {
@@ -304,6 +316,7 @@ async function handleAccountToggleClick(event) {
   if (!account || !canManageAccounts()) return;
   const review = beginAccountWorkflow(() => {});
   if (!review) return;
+  review.confirming = true;
   const restore = account.role === 'demo' ? 'Demo access cannot be restored here.' : 'Restoring access needs fresh confirmation.';
   try {
     const confirmed = await showConfirmDialog({
@@ -315,8 +328,9 @@ async function handleAccountToggleClick(event) {
       variant: 'danger', signal: review.signal
     });
     if (!confirmed || !review.current() || !lastAccounts.includes(account)) return;
+    review.confirming = false;
+    await disableAccount(account, btn, review);
   } finally { review.release(); }
-  await disableAccount(account, btn);
 }
 
 export function setupAccountManagementControls() {

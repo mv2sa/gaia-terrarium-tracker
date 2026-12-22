@@ -73,6 +73,15 @@ export async function readAuthState(fetchImpl, { signal } = {}) {
   return normalizedAuthState(auth);
 }
 
+// Only the first successful identity check can replace the failed boot
+// placeholder. A subsequent verified account change requires a reload.
+export function acceptInitialAuth(auth) {
+  if (appState.authStatusAvailable !== false) return false;
+  appState.authStatusAvailable = true;
+  publishAuthState(auth);
+  return true;
+}
+
 export async function fetchAuthRole() {
   const generation = ++requestGeneration;
   let next = normalizedAuthState();

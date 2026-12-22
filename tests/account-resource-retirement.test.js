@@ -38,6 +38,40 @@ test.each(['missing', 'unconfigured', 'configured'])('paused startup checks the 
   expect(store.statusForUser('subject').subscriptionCount).toBe(Number(!configured));
 });
 
+test.each(['demote_owner', 'remove_owner_access'])('paused startup handles a pending %s without granting delivery', async action => {
+  const { createSettingsComposition } = require('../lib/route-wiring/demo-config-routes');
+  const { createLocalAuthService } = require('../lib/local-auth');
+  const { emptyState, createUser, createSession, saveState } = require('../lib/local-auth-store');
+  const { createBuzzPushStore } = require('../lib/buzz-push-store');
+  const crypto = require('node:crypto');
+  const notesDir = temp();
+  const auth = createLocalAuthService({ notesDir, ownerAuthorityDependencies: {
+    grantStore: { consume: () => true }, publishAudit: async () => {},
+    credentialCleanup: jest.fn().mockRejectedValueOnce(new Error('pending'))
+  } });
+  const actor = createUser(emptyState(), { username: 'actor', password: 'fixture password' });
+  const target = createUser(actor.state, { username: 'subject', password: 'fixture password' });
+  target.user.role = 'owner';
+  const { state, session } = createSession(target.state, actor.user.id);
+  saveState(auth.filePath, state);
+  const store = createBuzzPushStore({ fs, path, notesDir });
+  store.subscribe(target.user.id, { endpoint: 'https://web.push.apple.com/fixture', keys: {
+    p256dh: crypto.createECDH('prime256v1').generateKeys().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } });
+  const result = await auth.requestOwnerAuthority({ actorId: actor.user.id, targetId: target.user.id, sessionId: session.id,
+    action, grant: 'synthetic', authorityRevision: state.authorityRevision, actorLabel: 'First', subjectLabel: 'Other' });
+  expect(result.status).toBe(202);
+  const settings = createSettingsComposition({ core: { fs, path }, paths: { NOTES_DIR: notesDir }, constants: {}, services: {},
+    auth: { localAuthEnabled: () => true, getLocalAuthService: () => auth } }, () => false);
+  try { settings.startBuzz(); } finally { settings.buzz.stop(); }
+  const subject = auth.listAccounts().find(a => a.id === target.user.id);
+  expect(subject.revocation_pending).toBe(true);
+  expect(require('../lib/application-authorization').canAccessMonitoring(subject, false)).toBe(false);
+  expect(store.statusForUser(target.user.id).subscriptionCount).toBe(Number(action === 'demote_owner'));
+  await auth.recoverOwnerAuthority();
+  expect(auth.listAccounts().find(a => a.id === subject.id).revocation_pending).toBe(false);
+  expect(store.statusForUser(target.user.id).subscriptionCount).toBe(Number(action === 'demote_owner'));
+});
+
 function pausedBuzz(eligibleIds) {
   const subscriptions = new Set(['subject', 'actor']);
   const pushStore = {

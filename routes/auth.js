@@ -111,7 +111,7 @@ function createAuthRouter(deps) {
         '[auth/reset-request] Reset request failed safely:',
         err && (err.code || err.name) ? (err.code || err.name) : 'UNKNOWN_ERROR'
       );
-      return res.status(200).json({ requested: true });
+      return res.status(503).json({ error: 'Could not confirm the request. Try again later.', code: 'RESET_UNAVAILABLE' });
     }
   });
 
@@ -125,9 +125,9 @@ function createAuthRouter(deps) {
         '[auth/reset-complete] Reset complete failed safely:',
         err && (err.code || err.name) ? (err.code || err.name) : 'UNKNOWN_ERROR'
       );
-      return res.status(400).json({
-        error: 'Invalid or expired reset link.',
-        code: 'INVALID_RESET'
+      return res.status(503).json({
+        error: 'Could not confirm the change. Try signing in with the new password before retrying.',
+        code: 'RESET_UNAVAILABLE'
       });
     }
   });

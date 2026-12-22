@@ -532,8 +532,8 @@ describe('auth route factory', () => {
       .post('/api/auth/reset-request')
       .send({ identifier: 'owner@example.com' });
 
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ requested: true });
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ error: 'Could not confirm the request. Try again later.', code: 'RESET_UNAVAILABLE' });
     expect(logger.error).toHaveBeenCalledWith('[auth/reset-request] Reset request failed safely:', 'Error');
 
     const unknownLogger = { error: jest.fn() };
@@ -581,10 +581,10 @@ describe('auth route factory', () => {
       .post('/api/auth/reset-complete')
       .send({ token: 'token123', password: 'new-password-123', confirmPassword: 'new-password-123' });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(503);
     expect(response.body).toEqual({
-      error: 'Invalid or expired reset link.',
-      code: 'INVALID_RESET'
+      error: 'Could not confirm the change. Try signing in with the new password before retrying.',
+      code: 'RESET_UNAVAILABLE'
     });
     expect(logger.error).toHaveBeenCalledWith('[auth/reset-complete] Reset complete failed safely:', 'Error');
 

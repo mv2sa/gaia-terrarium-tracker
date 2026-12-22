@@ -7,6 +7,7 @@ import {
   retryOwnerOperation
 } from '../../domain/owner-actions.js';
 import { accountDisplayName } from './account-management.js';
+import { accountRequest, beginAccountWorkflow } from './account-workflow.js';
 
 // --- sessionStorage-backed pending-operation memory ------------------------------------------
 // A remembered `{operationId, phase}` per pending target account id. This is a plain opaque
@@ -134,6 +135,7 @@ function buildPendingPanel(account, { call }) {
     : 'Cleanup is finishing in the background and also retries automatically the next time the server restarts. If another Owner started this, paste the operation ID here to check or retry it.';
 
   async function runPendingAction(fn, busyText) {
+    if (!panel.isConnected || checkBtn.disabled || retryBtn.disabled) return;
     const operationId = input.value.trim();
     if (!operationId) {
       status.hidden = false;
@@ -141,17 +143,29 @@ function buildPendingPanel(account, { call }) {
       status.textContent = 'Enter an operation ID first.';
       return;
     }
+    const workflow = beginAccountWorkflow(() => {});
+    if (!workflow) return;
+    const finish = workflow.trackMutation(undefined, account.id);
     checkBtn.disabled = true;
     retryBtn.disabled = true;
     status.hidden = false;
     status.dataset.tone = '';
     status.textContent = busyText;
-    const result = await fn({ fetchImpl: fetch, operationId });
+    const result = await fn({ fetchImpl: accountRequest, operationId });
+    const retry = fn === retryOwnerOperation;
+    const current = finish(() => call?.('loadAccountRoster', { uncertain: retry && !result.ok }));
+    workflow.completed();
+    workflow.release();
+    if (!current) return;
+    if (!panel.isConnected) {
+      if (retry) void call?.('loadAccountRoster', { uncertain: !result.ok });
+      return;
+    }
     checkBtn.disabled = false;
     retryBtn.disabled = false;
-    if (!result.ok) {
+    if (!result.ok || result.operationId !== operationId) {
       status.dataset.tone = 'error';
-      status.textContent = result.message;
+      status.textContent = retry ? 'Cleanup could not be confirmed. Check status before retrying.' : result.message || 'Could not confirm the operation.';
       return;
     }
     status.dataset.tone = '';

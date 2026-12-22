@@ -1166,6 +1166,17 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
 - The follow-up covered a verified sign-out during self-demotion or self-removal, including
   when the receipt is delayed. Synthetic timeouts at connection and body read release each
   dispatched account change and allow the same verified Owner to check the roster again.
+- [Account access review 1](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7971063101)
+  covered the first identity read, dispatched account actions and timeouts, reset feedback
+  and keyboard focus. [The Owner chose **Wait for activation**](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7971708808).
+  Email-configured installations decline new invitations until activation is available.
+  The Owner can issue a fresh invitation then. Existing non-email verification hooks remain
+  available. No feature was enabled and no real email was sent.
+- Production-path tests cover a pending demotion during paused startup, delayed cleanup,
+  focus returning from a device prompt, and storage failure on both reset pages. A pending
+  demotion retains the browser for the eventual Keeper but suspends delivery. The first native
+  run found two outdated counts after adding `account-signin.spec.js`. Both inventories now
+  require 59 active smoke specs. Visual comparison exclusions and baselines are unchanged.
 
 ## Original audit
 

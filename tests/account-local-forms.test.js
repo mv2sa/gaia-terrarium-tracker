@@ -146,6 +146,35 @@ test('reset links are stripped, expired links offer a new request, and invalid r
   expect(window.document.querySelector('a[href="/reset-request"]').closest('[hidden]')).toBeNull();
 });
 
+test.each(['request', 'complete'])('a reset %s storage error leaves the real form available without a definitive receipt', async action => {
+  const express = require('express');
+  const request = require('supertest');
+  const app = express();
+  const fail = jest.fn(() => { throw new Error('synthetic storage failure'); });
+  app.use(express.json());
+  app.use(require('../routes/auth').createAuthRouter({ localAuthEnabled: () => true, logger: { error: jest.fn() },
+    renderLocalAuthPage: jest.fn(), renderLocalAuthRecoveryPage: jest.fn(),
+    renderPasswordResetPage: jest.fn(), renderPasswordResetRequestPage: jest.fn(),
+    getLocalAuthService: () => ({ requestPasswordReset: fail, completePasswordReset: fail }) }));
+  const delivered = Promise.withResolvers();
+  const fetch = async (url, opts) => {
+    const result = await request(app).post(url).send(JSON.parse(opts.body));
+    delivered.resolve();
+    return reply(result.body, result.status);
+  };
+  const complete = action === 'complete';
+  const f = await page(complete ? 'renderPasswordResetPage' : 'renderPasswordResetRequestPage', { fetch, hash: '#token=synthetic' });
+  await f.submit(complete ? pair : { identifier: 'sample' });
+  await delivered.promise;
+  await settle();
+  expect(fail).toHaveBeenCalledTimes(1);
+  expect(f.form.hidden).toBe(false);
+  expect(f.byId('submit').disabled).toBe(false);
+  expect(f.success.textContent).toBe('');
+  expect(f.error.textContent).toMatch(complete ? /signing in with the new password/i : /confirm the request/i);
+  expect(f.error.textContent).not.toMatch(/expired|synthetic storage/i);
+});
+
 test('a missing reset fragment offers another link and no password form', async () => {
   const { form } = await page('renderPasswordResetPage');
   expect(form.hidden).toBe(true);
@@ -201,12 +230,17 @@ test.each([false, true])('invitation receipt and delivery distinguish activation
 
 test('an activation-only mail hook never queues an unusable invitation', () => {
   const db = new Database(':memory:');
-  const deliveryHook = { requiresActivation: true, request: jest.fn() };
+  const deliveryHook = { requiresActivation: true, request: jest.fn(() => 'queued') };
   const invitations = createInvitationService({ db, authV2Enabled: true, deliveryHook });
   try {
-    expect(invitations.issue({ actorId: 'owner-a', actorRole: 'owner', role: 'keeper', email: 'invited@example.test' }))
-      .toMatchObject({ status: 503, body: { code: 'INVITATION_ACTIVATION_UNAVAILABLE' } });
+    const input = { actorId: 'owner-a', actorRole: 'owner', role: 'keeper', email: 'invited@example.test' };
+    expect(invitations.issue(input)).toMatchObject({ status: 503, body: { code: 'INVITATION_ACTIVATION_UNAVAILABLE',
+      error: expect.stringContaining('Issue a new invitation') } });
     expect(deliveryHook.request).not.toHaveBeenCalled();
     expect(invitations.list()).toEqual([]);
+    const enabled = createInvitationService({ db, authV2Enabled: true, deliveryHook,
+      activateLocalInvitedAccount: jest.fn(), findLocalInvitedAccountBinding: jest.fn() });
+    expect(enabled.issue(input)).toMatchObject({ status: 201, body: { status: 'queued', activationAvailable: true } });
+    expect(deliveryHook.request).toHaveBeenCalledTimes(1);
   } finally { db.close(); }
 });

@@ -4,6 +4,33 @@ const { test, expect } = require('./smoke-server-fixture');
 const { createAuthService } = require('../../lib/services/auth');
 const { setupGhostEditsFixture } = require('./ghost-edits-fixture');
 
+test('Settings can establish its first verified Owner after the initial status read fails', async ({ page }) => {
+  const authStatus = { enabled: true, authenticated: true, configured: true, user: { role: 'owner', id: 'owner-01' } };
+  await setupGhostEditsFixture(page, { authStatus });
+  await page.route(url => url.pathname === '/api/demo/status', route => route.fulfill({ json: { provisioned: false } }));
+  await page.route(url => url.pathname === '/api/auth/status', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const writes = [];
+  page.on('request', req => { if (req.url().includes('/api/auth/accounts') && req.method() !== 'GET') writes.push(req.method()); });
+  await page.goto('/?tab=tab-settings&settings=data-support&section=account-management-section');
+  const retry = page.locator('#btn-account-verification-retry');
+  await expect(retry).toBeVisible();
+  await expect(page.locator('#account-management-list')).toBeHidden();
+  await retry.press('Enter');
+  await expect(page.locator('#account-management-list')).toContainText('eligible-keeper');
+  await expect(retry).toBeHidden();
+  const disable = page.locator('.account-management-toggle').first();
+  await disable.focus();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('#account-management-section .settings-section-toggle')).toBeFocused();
+  await expect(disable).toBeVisible();
+  await disable.press('Enter');
+  await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('#system-dialog-modal')).toBeHidden();
+  await expect(page.locator('#account-management-section .settings-section-toggle')).toBeFocused();
+  expect(writes).toEqual([]);
+});
+
 test('Settings offers a keyboard retry after foreground verification fails without a camera tile', async ({ page }) => {
   const authStatus = { enabled: true, authenticated: true, configured: true, user: { role: 'owner', id: 'owner-01' } };
   await setupGhostEditsFixture(page, { authStatus });

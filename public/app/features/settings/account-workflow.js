@@ -8,35 +8,73 @@ let active;
 let dispatched;
 let clearRoster;
 
+export function uncertainAccountChange(state, message) {
+  state.grant = null;
+  state.expiresAt = null;
+  state.uncertain = true;
+  message('Could not confirm whether that went through. It may still finish. Close this dialog and check the accounts list.');
+}
+
 // Keep the roster UI lazy. Once loaded it must clear synchronously on scope loss.
 export function bindRosterCleanup(clear) {
   clearRoster = clear;
 }
 
 export function invalidateAccountScope({ signedOut = false } = {}) {
+  const restoreFocus = accountFocus();
   const onSignOut = signedOut && dispatched?.onSignOut;
   dispatched = null;
   invalidateAccountWorkflow();
   clearRoster?.();
+  restoreFocus?.();
   // A verified sign-out is enough to go to login. It does not prove which
   // operation committed. Never redirect a replacement account or Demo.
   if (onSignOut) onSignOut();
 }
 
-export function holdAccountScope() {
+function accountFocus() {
+  const focused = document.activeElement;
+  if (!focused?.closest('#account-management-list, [id^="account-"][role="dialog"], #account-management-fault') &&
+      !(active?.confirming && focused?.closest('#system-dialog-modal'))) return null;
+  const section = document.getElementById('account-management-section');
+  const heading = section?.querySelector('.settings-section-toggle') || section?.querySelector('h3');
+  return () => {
+    if (!heading || heading.closest('[hidden]')) return;
+    if (heading.tabIndex < 0) heading.tabIndex = -1;
+    heading.focus();
+  };
+}
+
+export function holdAccountScope({ focus = false } = {}) {
   // Dismiss the dialog and discard its inputs. An already dispatched write
   // has a separate receipt, which is usable only by the verified Owner.
-  invalidateAccountWorkflow();
-  clearRoster?.({ checking: true });
+  const prompt = focus && active && (active.prompt || document.activeElement?.matches('[id^="account-"][type="password"]'));
+  const restoreFocus = !prompt && accountFocus();
+  if (dispatched) dispatched.detached = true;
+  if (!prompt) invalidateAccountWorkflow();
+  clearRoster?.({ checking: true, prompt });
+  if (restoreFocus) restoreFocus();
 }
 
 export function settleAccountReceipt() {
-  if (!dispatched?.reconcile || accountScopeHeld()) return false;
+  if (!dispatched?.detached || !dispatched.reconcile || accountScopeHeld()) return false;
   const receipt = dispatched;
-  dispatched = null;
-  if (owner() !== receipt.id) return false;
-  receipt.reconcile();
+  if (owner() !== receipt.id) { dispatched = null; return false; }
+  if (receipt.reading) return true;
+  receipt.reading = true;
+  receipt.detached = false;
+  const current = () => receipt === dispatched && !receipt.detached && owner() === receipt.id;
+  Promise.resolve(receipt.reconcile(current)).finally(() => {
+    if (receipt !== dispatched) return;
+    receipt.reading = false;
+    if (receipt.detached) settleAccountReceipt();
+    else dispatched = null;
+  });
   return true;
+}
+
+export function accountChangePending(target) {
+  return Boolean(dispatched && dispatched.target === target && !dispatched.reconcile);
 }
 
 export function accountScopeHeld() {
@@ -69,7 +107,13 @@ export async function accountRequest(url, options) {
   async function read() {
     const response = await fetch(url, { ...options, signal: controller.signal });
     if (controller.signal.aborted) throw new Error('Late account response.');
-    const data = await response.json();
+    let data;
+    try { data = await response.json(); }
+    catch {
+      if (response.ok || controller.signal.aborted) throw new Error('Could not confirm the account response.');
+      data = {};
+    }
+    if (controller.signal.aborted) throw new Error('Late account response.');
     return { ok: response.ok, status: response.status, json: async () => data };
   }
   try { return await Promise.race([read(), deadline]); }
@@ -100,32 +144,39 @@ export function beginAccountWorkflow(dismiss, busy = () => false) {
   function check() {
     if (!current()) throw new Error('Account action cancelled.');
   }
-  function fetchImpl(url, options) {
+  async function fetchImpl(url, options) {
+    if (workflow.prompt && accountScopeHeld()) await appState.experimentalFeatures?.recordProbe?.result;
     check();
-    return accountRequest(url, { ...options, signal: abort.signal });
+    if (url === '/api/auth/reauth/password') workflow.prompt = true;
+    const response = await accountRequest(url, { ...options, signal: abort.signal });
+    if (workflow.prompt && accountScopeHeld()) await appState.experimentalFeatures?.recordProbe?.result;
+    check();
+    return response;
   }
   async function authenticate(submit) {
     if (!current() || authenticating || busy()) return;
     authenticating = true;
     try { await submit(); }
-    finally { authenticating = false; }
+    finally { authenticating = false; workflow.prompt = false; }
   }
-  function trackMutation(onSignOut) {
+  function trackMutation(onSignOut, target) {
     check();
-    const receipt = dispatched = { id, onSignOut };
+    const receipt = dispatched = { id, onSignOut, target, workflow };
     return reconcile => {
       if (dispatched !== receipt) return false;
-      if (current()) {
-        dispatched = null;
-        return true;
-      }
       receipt.reconcile = reconcile;
+      if (current()) return true;
+      receipt.detached = true;
       settleAccountReceipt();
       return false;
     };
   }
+  function completed() {
+    if (dispatched?.workflow === workflow && !dispatched.detached && !dispatched.reading) dispatched = null;
+  }
   async function ceremony(start, options) {
     check();
+    workflow.prompt = true;
     const previous = WebAuthnAbortService.controller;
     const result = start(options);
     const controller = WebAuthnAbortService.controller;
@@ -133,7 +184,7 @@ export function beginAccountWorkflow(dismiss, busy = () => false) {
     try { return await result; }
     finally { if (owned === controller) owned = null; }
   }
-  const workflow = active = { busy, current, cancel, release, fetchImpl, ceremony, authenticate, trackMutation, signal: abort.signal };
+  const workflow = active = { busy, current, cancel, release, fetchImpl, ceremony, authenticate, trackMutation, completed, signal: abort.signal };
   subscribeAuthState(() => { if (!current()) cancel(); }, { signal: abort.signal });
   return workflow;
 }

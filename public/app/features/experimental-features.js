@@ -1,4 +1,4 @@
-import { readAuthState, subscribeAuthState } from './auth/role.js';
+import { acceptInitialAuth, readAuthState, subscribeAuthState } from './auth/role.js';
 import {
   EXPERIMENTAL_STATE_KEY, experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey,
   experimentalRecoveryAuthorityVerified, experimentalLocalOwner, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer
@@ -7,7 +7,7 @@ import { syncBuzz } from './buzz/index.js';
 import { syncLiveCameraAccess } from './overview/live-camera.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 import { syncHardwareCardsSurface } from './settings/hardware-cards.js';
-import { holdAccountScope, invalidateAccountScope, settleAccountReceipt } from './settings/account-workflow.js';
+import { holdAccountScope, invalidateAccountScope, invalidateAccountWorkflow, settleAccountReceipt } from './settings/account-workflow.js';
 
 const SETTINGS_URL = '/api/experimental-features';
 const ROWS = {
@@ -157,7 +157,7 @@ function renderAccountCheck(ctx) {
   const checking = Boolean(s.recordProbe || s.suspended);
   const retry = node(ctx, 'btn-account-verification-retry');
   const focused = doc(ctx).activeElement === retry;
-  panel.hidden = !auth?.enabled || !auth.authenticated || auth.role !== 'owner' || ctx.state.demoModeActive ||
+  panel.hidden = (!s.initialAccountMissing && (!auth?.enabled || !auth.authenticated || auth.role !== 'owner')) || ctx.state.demoModeActive ||
     !(checking || s.recordCheckRequired || s.scopeChanged);
   // A native disabled button loses keyboard focus. Keep this retry in place
   // while its read is pending; the click handler also checks the probe.
@@ -197,7 +197,8 @@ async function probeIdentity(ctx, fetchImpl, signal) {
   // An account change is already conclusive. A delayed Demo read must not
   // extend the lifetime of the previous keeper's record editors.
   const account = experimentalIdentityKey({ state: { auth, demoModeActive: ctx.state.demoModeActive } });
-  if (account !== experimentalIdentityKey(ctx)) return account;
+  const first = state(ctx).initialAccountMissing;
+  if (!first && account !== experimentalIdentityKey(ctx)) return account;
   let demoModeActive = false;
   if (auth.authenticated) {
     const response = await fetchImpl('/api/demo/status', { cache: 'no-store', signal });
@@ -217,7 +218,7 @@ async function probeIdentity(ctx, fetchImpl, signal) {
       if (demo.generation !== ctx.state.demoWorkspaceGeneration || demo.terrariumId !== ctx.state.demoTerrariumId) return null;
     }
   }
-  return experimentalIdentityKey({ state: { auth, demoModeActive } });
+  return first ? { auth, account } : experimentalIdentityKey({ state: { auth, demoModeActive } });
 }
 
 function closeKeeperScope(ctx, signedOut = false) {
@@ -251,7 +252,6 @@ function checkRecordIdentity(ctx) {
   const s = state(ctx);
   if (!s?.bound || s.suspended || s.scopeChanged || doc(ctx)?.visibilityState === 'hidden') return Promise.resolve(false);
   if (s.recordProbe) return s.recordProbe.result;
-  const returning = s.recordCheckRequired;
   const probe = { controller: new AbortController() };
   // A camera test begun before a fresh foreground check cannot authorize a
   // follow-up write, even if the same account has already been verified again.
@@ -266,6 +266,14 @@ function checkRecordIdentity(ctx) {
   const fetchImpl = ctx.deps?.fetch || ctx.deps?.window?.fetch || globalThis.fetch;
   probe.result = probeIdentity(ctx, fetchImpl, probe.controller.signal).then(verified => {
     if (!current()) return false;
+    if (s.initialAccountMissing && verified?.auth) {
+      // Publish only after both Local Auth and workspace checks succeeded.
+      // Bind the gate first so subscribers cannot start a competing probe.
+      s.identity = verified.account;
+      s.initialAccountMissing = false;
+      if (!acceptInitialAuth(verified.auth)) return false;
+      verified = s.identity;
+    }
     if (verified !== s.identity) {
       s.scopeChanged = true;
       setReadError(s, SCOPE_CHANGE, 'blocked');
@@ -274,19 +282,18 @@ function checkRecordIdentity(ctx) {
       return false;
     }
     s.recordCheckRequired = false;
-    // Only this probe can release the foreground hold. The camera listener may
-    // already have run, or an earlier return may have been superseded.
-    if (returning && !ctx.state.demoModeActive && node(ctx, 'tab-overview')?.classList.contains('active')) {
-      void ctx.deps?.startLiveMonitorMode?.();
-    }
     return true;
   }).catch(() => false).finally(() => {
     clearTimeout(timer);
     if (s.recordProbe === probe) {
       s.recordProbe = null;
+      if (s.recordCheckRequired) invalidateAccountWorkflow();
       renderAccountCheck(ctx);
       syncLiveCameraAccess(ctx);
       if (!s.recordCheckRequired && !s.scopeChanged && !s.suspended) {
+        if (!ctx.state.demoModeActive && node(ctx, 'tab-overview')?.classList.contains('active')) {
+          void ctx.deps?.startLiveMonitorMode?.();
+        }
         const reconciled = settleAccountReceipt();
         if (node(ctx, 'tab-settings')?.classList.contains('active')) {
           if (!reconciled) void ctx.actions?.loadAccountRoster?.();
@@ -450,7 +457,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
   // Comparing it to a second read could retire the registry while it is loading.
   const missingAccount = ctx.state.authStatusAvailable === false;
   const s = ctx.state[EXPERIMENTAL_STATE_KEY] = {
-    bound: true, request: null, features: UNKNOWN, errors: {}, identity: experimentalIdentityKey(ctx), identityGeneration: 0,
+    bound: true, initialAccountMissing: missingAccount, request: null, features: UNKNOWN, errors: {}, identity: experimentalIdentityKey(ctx), identityGeneration: 0,
     authorityVerified: false, suspended: false, workspaceGeneration: ctx.state.demoWorkspaceGeneration,
     demoActive: Boolean(ctx.state.demoModeActive), recordCheckRequired: missingAccount || doc(ctx)?.visibilityState === 'hidden'
   };
@@ -462,9 +469,11 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
   }
   subscribeAuthState(() => { void syncExperimentalIdentity(ctx); }, { signal });
   let returning = false;
-  const refresh = () => {
+  const refresh = event => {
     if (s.suspended || s.scopeChanged) return;
-    holdAccountScope();
+    const passkeys = node(ctx, 'passkeys-section');
+    if (passkeys) passkeys.hidden = true;
+    holdAccountScope({ focus: event?.type === 'focus' && doc(ctx)?.visibilityState !== 'hidden' });
     if (doc(ctx)?.visibilityState === 'hidden') {
       returning = false;
       s.recordCheckRequired = true;

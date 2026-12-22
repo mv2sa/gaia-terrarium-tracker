@@ -30,7 +30,7 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountRequest, beginAccountWorkflow } from './account-workflow.js';
+import { accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
 import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 // The shared appContext singleton (same registry public/app.js populates) rather than a `ctx`
@@ -527,10 +527,7 @@ async function handleConfirmNetworkError({ targetId, subjectLabel, boundAuthorit
   const roster = await fetchAccountRoster({ fetchImpl: accountRequest });
   if (isStaleSession(session)) return;
   if (!roster.ok) {
-    // Could not even confirm the outcome this time -- nothing here proves the grant was
-    // consumed, so stay on the review step and let the keeper retry rather than discarding real
-    // evidence on a second, unrelated network hiccup.
-    setReviewMessage('Could not confirm whether that went through. Check your connection and try again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   const fresh = roster.accounts.find(acc => String(acc.id) === String(targetId));
@@ -547,7 +544,7 @@ async function handleConfirmNetworkError({ targetId, subjectLabel, boundAuthorit
     return;
   }
   if (decision.outcome === 'retry') {
-    setReviewMessage('Could not confirm the result of that request. This account has not been promoted yet \u2014 try confirming again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   modalState.grant = null;
@@ -557,7 +554,7 @@ async function handleConfirmNetworkError({ targetId, subjectLabel, boundAuthorit
 
 async function handleConfirmPromotion() {
   const { confirmBtn } = elements();
-  if (!modalState || modalState.mutationInFlight) return;
+  if (!modalState || modalState.mutationInFlight || modalState.uncertain) return;
   const session = modalSession;
   modalState.mutationInFlight = true;
   setMutationPending(true);
@@ -574,7 +571,7 @@ async function handleConfirmPromotion() {
     const targetId = modalState.account.id;
     const subjectLabel = modalState.subjectLabel;
     const boundAuthorityRevision = modalState.authorityRevision;
-    const finish = session.trackMutation();
+    const finish = session.trackMutation(undefined, targetId);
     const result = await confirmPromotion({
       fetchImpl: accountRequest,
       targetId,
@@ -583,7 +580,7 @@ async function handleConfirmPromotion() {
       actorLabel: modalState.actorLabel,
       subjectLabel
     });
-    if (!finish(() => { void call('loadAccountRoster'); })) return;
+    if (!finish(() => call('loadAccountRoster', { uncertain: !result.ok }))) return;
     if (isStaleSession(session)) return; // modal was replaced; never touch its new state
     if (!result.ok) {
       // A network error means the server's response was lost, not necessarily the request itself --
@@ -606,9 +603,10 @@ async function handleConfirmPromotion() {
       if (!isStaleSession(session) && modalState) {
         modalState.mutationInFlight = false;
         setMutationPending(false);
-        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = originalText || 'Confirm promotion'; }
+        if (confirmBtn) { confirmBtn.disabled = Boolean(modalState.uncertain); confirmBtn.textContent = originalText || 'Confirm promotion'; }
       }
     } finally {
+      session.completed();
       releaseOperation();
     }
   }

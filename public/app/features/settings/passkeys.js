@@ -128,6 +128,11 @@ function showEnrollReady(signinEnabled) {
 const CLIENT_INSECURE_MESSAGE = 'Passkeys need a secure connection \u2014 use https:// or a localhost address. Sign in with your password.';
 
 export async function loadPasskeyCapability({ importDomain = importDomainDefault, isSecureContext = window.isSecureContext } = {}) {
+  if (enrollment?.prompt && enrollment.current()) {
+    const { section } = elements();
+    if (section) section.hidden = false;
+    return;
+  }
   enrollment?.release();
   const generation = ++capabilityGeneration;
   const owner = currentUserId();
@@ -226,6 +231,7 @@ export async function enrollPasskeyFromSettings({ importDomain = importDomainDef
       fetchImpl: workflow.fetchImpl,
       startRegistrationImpl: options => {
         if (!isCurrent()) throw new Error('Account changed.');
+        workflow.prompt = true;
         return dep('startRegistration')(options, workflow);
       }
     });

@@ -47,7 +47,7 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountRequest, beginAccountWorkflow } from './account-workflow.js';
+import { accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
 import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { currentUserId } from '../auth/role.js';
@@ -244,7 +244,7 @@ function resetLabelFields() {
 function updateConfirmEnabled() {
   const { confirmBtn, selfAck } = elements();
   if (!confirmBtn) return;
-  confirmBtn.disabled = !!(modalState?.isSelf && selfAck && !selfAck.checked);
+  confirmBtn.disabled = Boolean(modalState?.uncertain) || !!(modalState?.isSelf && selfAck && !selfAck.checked);
 }
 
 // Always re-reads the live roster before opening (mirrors account-promotion.js): supplies a
@@ -594,7 +594,7 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, tra
     return;
   }
   if (decision.outcome === 'retry') {
-    setReviewMessage('Could not confirm the result of that request. This change has not happened yet \u2014 try confirming again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   if (decision.outcome === 'authLossUnknown') {
@@ -611,11 +611,11 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, tra
       redirectAfterSelfAuthLossUnknown();
       return;
     }
-    setReviewMessage('Could not confirm whether that went through. Check your connection and try again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   if (decision.outcome === 'unknown') {
-    setReviewMessage('Could not confirm whether that went through. Check your connection and try again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   modalState.grant = null;
@@ -625,7 +625,7 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, tra
 
 async function handleConfirmOwnerAction() {
   const { confirmBtn } = elements();
-  if (!modalState || modalState.mutationInFlight) return;
+  if (!modalState || modalState.mutationInFlight || modalState.uncertain) return;
   const session = modalSession;
   modalState.mutationInFlight = true;
   setMutationPending(true);
@@ -642,7 +642,7 @@ async function handleConfirmOwnerAction() {
     const { account, transitionAction, isSelf, actorLabel, subjectLabel } = modalState;
     const boundAuthorityRevision = modalState.authorityRevision;
     const targetId = account.id;
-    const finish = session.trackMutation(isSelf ? navigateToLogin : undefined);
+    const finish = session.trackMutation(isSelf ? navigateToLogin : undefined, targetId);
     const result = await requestOwnerTransition({
       fetchImpl: accountRequest,
       targetId,
@@ -655,7 +655,7 @@ async function handleConfirmOwnerAction() {
     if (!finish(() => {
       if (result.ok && isSelf) { navigateToLogin(); return; }
       if (result.operationId) rememberPendingOperation(targetId, result.operationId, result.phase);
-      void call('loadAccountRoster');
+      return call('loadAccountRoster', { uncertain: !result.ok, onAuthLoss: isSelf ? navigateToLogin : undefined });
     })) return;
     if (isStaleSession(session)) return;
     if (!result.ok) {
@@ -684,6 +684,7 @@ async function handleConfirmOwnerAction() {
         updateConfirmEnabled();
       }
     } finally {
+      session.completed();
       releaseOperation();
     }
   }

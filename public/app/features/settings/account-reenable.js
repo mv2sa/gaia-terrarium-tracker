@@ -22,7 +22,7 @@ import { requestReenable, reconcileAmbiguousReenableOutcome } from '../../domain
 import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '../../domain/passkey-signin.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountRequest, beginAccountWorkflow } from './account-workflow.js';
+import { accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
 import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { appContext } from '../../runtime-context.js';
@@ -418,7 +418,7 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, ses
   const roster = await fetchAccountRoster({ fetchImpl: accountRequest });
   if (isStaleSession(session)) return;
   if (!roster.ok) {
-    setReviewMessage('Could not confirm whether that went through. Check your connection and try again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   const fresh = roster.accounts.find(acc => String(acc.id) === String(targetId));
@@ -434,7 +434,7 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, ses
     return;
   }
   if (decision.outcome === 'retry') {
-    setReviewMessage('Could not confirm the result of that request. Access has not been restored yet \u2014 try confirming again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   modalState.grant = null;
@@ -444,7 +444,7 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, ses
 
 async function handleConfirmReenable() {
   const { confirmBtn } = elements();
-  if (!modalState || modalState.mutationInFlight) return;
+  if (!modalState || modalState.mutationInFlight || modalState.uncertain) return;
   const session = modalSession;
   modalState.mutationInFlight = true;
   setMutationPending(true);
@@ -460,14 +460,14 @@ async function handleConfirmReenable() {
     }
     const targetId = modalState.account.id;
     const boundAuthorityRevision = modalState.authorityRevision;
-    const finish = session.trackMutation();
+    const finish = session.trackMutation(undefined, targetId);
     const result = await requestReenable({
       fetchImpl: accountRequest,
       targetId,
       grant: modalState.grant,
       authorityRevision: boundAuthorityRevision
     });
-    if (!finish(() => { void call('loadAccountRoster'); })) return;
+    if (!finish(() => call('loadAccountRoster', { uncertain: !result.ok }))) return;
     if (isStaleSession(session)) return;
     if (!result.ok) {
       if (result.code === 'NETWORK_ERROR') {
@@ -487,9 +487,10 @@ async function handleConfirmReenable() {
       if (!isStaleSession(session) && modalState) {
         modalState.mutationInFlight = false;
         setMutationPending(false);
-        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = originalText || 'Restore access'; }
+        if (confirmBtn) { confirmBtn.disabled = Boolean(modalState.uncertain); confirmBtn.textContent = originalText || 'Restore access'; }
       }
     } finally {
+      session.completed();
       releaseOperation();
     }
   }

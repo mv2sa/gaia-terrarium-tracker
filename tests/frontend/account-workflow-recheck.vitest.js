@@ -232,6 +232,151 @@ for (const change of ['reenable', 'promotion', 'demote', 'remove']) {
   });
 }
 
+it.each(['demote_owner', 'remove_owner_access'])('keeps the %s sign-out handler through an uncertain readback', async action => {
+  const f = await dialog('owner-action', action, true);
+  const { initializeExperimentalFeatures } = await import('../../public/app/features/experimental-features.js');
+  const { __configureSelfRedirectForTests } = await import('../../public/app/features/settings/account-owner-actions.js');
+  const navigate = vi.fn(), held = Promise.withResolvers(), reading = Promise.withResolvers();
+  const life = new AbortController();
+  __configureSelfRedirectForTests({ navigate, delayMs: 0 });
+  let sent = 0;
+  const verify = async path => response(path === '/api/auth/status'
+    ? { enabled: true, authenticated: !sent, user: sent ? null : { id: 'owner-a', role: 'owner' } }
+    : path === '/api/demo/status' ? { provisioned: false } : { features: { keeper_ai: false, blue_whale: false } });
+  lastLoadedFetchMock.mockImplementation(async (url, options) => {
+    if (url === '/api/auth/accounts') {
+      if (sent) { reading.resolve(); return held.promise; }
+      return response({ accounts: f.accounts, authority_revision: 3 });
+    }
+    if (url.includes('/reauth/password')) return response({ grant: 'example' });
+    if (options?.method) { sent++; throw new Error('lost receipt'); }
+    return response({});
+  });
+  try {
+    await initializeExperimentalFeatures({ state: f.state, deps: { document, window, fetch: verify }, actions: {} }, { signal: life.signal });
+    await f.show();
+    f.input('password').value = 'fixture';
+    f.button('password').click();
+    await vi.waitFor(() => expect(f.input('step-review').hidden).toBe(false));
+    f.input('self-ack').click();
+    f.button('confirm').click();
+    await reading.promise;
+    window.dispatchEvent(new Event('focus'));
+    await f.state.experimentalFeatures.recordProbe.result;
+    held.resolve({ ok: false, status: 401 });
+    await new Promise(setImmediate);
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(sent).toBe(1);
+  } finally { life.abort(); }
+});
+
+it.each([401, 403, 503, 200])('keeps non-JSON account responses generic and preserves denial (%i)', async status => {
+  await boot();
+  const { accountRequest } = await import('../../public/app/features/settings/account-workflow.js');
+  const { fetchAccountRoster } = await import('../../public/app/domain/owner-accounts.js');
+  lastLoadedFetchMock.mockResolvedValue({ ok: status === 200, status, json: async () => { throw new Error('private parser error'); } });
+  expect(await fetchAccountRoster({ fetchImpl: accountRequest })).toMatchObject({ ok: false, authLoss: status === 401 || status === 403 });
+  const { loadAccountRoster } = await import('../../public/app/features/settings/account-management.js');
+  await loadAccountRoster();
+  expect(el('account-management-fault-detail').textContent).not.toContain('private');
+});
+
+it.each(['prompt', 'verify'])('focus during an owned %s waits for the same verified Owner', async phase => {
+  const f = await dialog('reenable');
+  const { initializeExperimentalFeatures } = await import('../../public/app/features/experimental-features.js');
+  const life = new AbortController(), held = Promise.withResolvers(), status = Promise.withResolvers();
+  const account = response({ enabled: true, authenticated: true, user: { id: 'owner-a', role: 'owner' } });
+  let returning = false, verifies = 0;
+  const probe = async url => url === '/api/auth/status' ? (returning ? status.promise : account)
+    : response(url === '/api/demo/status' ? { provisioned: false } : { features: { keeper_ai: false, blue_whale: false } });
+  const grant = response({ grant: 'confirmed' });
+  lastLoadedFetchMock.mockImplementation(async url => {
+    if (url.startsWith('/api/auth/accounts')) return response({ accounts: f.accounts, authority_revision: 3 });
+    if (url.endsWith('/options')) return response({ options: {}, ceremonyHandle: 'synthetic' });
+    if (url.endsWith('/verify')) { verifies++; return phase === 'verify' ? held.promise : grant; }
+    return response({ secureContextEligible: true, signinEnabled: true });
+  });
+  authenticate.mockImplementation(() => phase === 'prompt' ? held.promise : { id: 'synthetic' });
+  try {
+    await initializeExperimentalFeatures({ state: f.state, deps: { document, window, fetch: probe }, actions: {} }, { signal: life.signal });
+    await f.show();
+    f.button('passkey').click();
+    await vi.waitFor(() => expect(authenticate).toHaveBeenCalledOnce());
+    returning = true;
+    window.dispatchEvent(new Event('focus'));
+    held.resolve(phase === 'prompt' ? { id: 'synthetic' } : grant);
+    await new Promise(setImmediate);
+    expect(f.input('modal').hidden).toBe(false);
+    expect(f.input('step-review').hidden).toBe(true);
+    expect(verifies).toBe(Number(phase === 'verify'));
+    status.resolve(account);
+    await vi.waitFor(() => expect(f.input('step-review').hidden).toBe(false));
+    expect(verifies).toBe(1);
+    f.button('cancel').click();
+  } finally { life.abort(); }
+});
+
+it('a delayed first identity check resumes an active Overview on success', async () => {
+  const state = await boot();
+  const { initializeExperimentalFeatures } = await import('../../public/app/features/experimental-features.js');
+  const life = new AbortController(), held = Promise.withResolvers(), startLiveMonitorMode = vi.fn();
+  document.body.insertAdjacentHTML('beforeend', '<div id="tab-overview" class="active"></div>');
+  const fetch = async path => path === '/api/auth/status' ? held.promise
+    : response(path === '/api/demo/status' ? { provisioned: false } : { features: { keeper_ai: false, blue_whale: false } });
+  try {
+    const init = initializeExperimentalFeatures({ state, deps: { window, document, fetch, startLiveMonitorMode }, actions: {} }, { signal: life.signal });
+    expect(state.experimentalFeatures.recordCheckRequired).toBe(true);
+    expect(startLiveMonitorMode).not.toHaveBeenCalled();
+    held.resolve(response({ enabled: true, authenticated: true, user: { role: 'owner', id: 'owner-a' } }));
+    await init;
+    expect(startLiveMonitorMode).toHaveBeenCalledOnce();
+  } finally { life.abort(); }
+});
+
+it.each(['prompt', 'verify'])('registration waits through a transient focus during %s', async phase => {
+  const state = await boot();
+  const { initializeExperimentalFeatures } = await import('../../public/app/features/experimental-features.js');
+  const { loadPasskeyCapability, enrollPasskeyFromSettings } = await import('../../public/app/features/settings/passkeys.js');
+  const life = new AbortController(), started = Promise.withResolvers(), held = Promise.withResolvers(), check = Promise.withResolvers();
+  const identity = response({ enabled: true, authenticated: true, user: { role: 'owner', id: 'owner-a' } });
+  let returning = false, verifies = 0;
+  const fetch = async path => path === '/api/auth/status' ? (returning ? check.promise : identity)
+    : response(path === '/api/demo/status' ? { provisioned: false } : { features: { keeper_ai: false, blue_whale: false } });
+  document.body.insertAdjacentHTML('beforeend', '<div id="tab-settings" class="active"></div>');
+  const start = vi.fn(() => {
+    if (phase === 'prompt') { started.resolve(); return held.promise; }
+    return { id: 'sample' };
+  });
+  vi.stubGlobal('startRegistration', start);
+  lastLoadedFetchMock.mockImplementation(async url => {
+    if (url.endsWith('/options')) return response({ options: {}, ceremonyHandle: 'synthetic' });
+    if (url.endsWith('/verify')) {
+      verifies++;
+      if (phase === 'verify') { started.resolve(); return held.promise; }
+      return response({ verified: true });
+    }
+    return response({ registrationEnabled: true, secureContextEligible: true });
+  });
+  try {
+    await initializeExperimentalFeatures({ state, deps: { window, document, fetch }, actions: { loadPasskeyCapability } }, { signal: life.signal });
+    await vi.waitFor(() => expect(el('passkeys-section').hidden).toBe(false));
+    const work = enrollPasskeyFromSettings();
+    await started.promise;
+    returning = true;
+    window.dispatchEvent(new Event('focus'));
+    held.resolve(phase === 'prompt' ? { id: 'synthetic' } : response({ verified: true }));
+    await new Promise(setImmediate);
+    expect(el('passkeys-section').hidden).toBe(true);
+    expect(verifies).toBe(Number(phase === 'verify'));
+    check.resolve(identity);
+    await work;
+    expect(start).toHaveBeenCalledOnce();
+    expect(verifies).toBe(1);
+    expect(el('passkeys-section').hidden).toBe(false);
+    expect(el('btn-passkeys-enroll').disabled).toBe(false);
+  } finally { life.abort(); vi.unstubAllGlobals(); }
+});
+
 it.each(['different Owner', 'Demo'])('discards a held operation receipt on verified scope loss: %s', async reason => {
   const state = await boot();
   const { beginAccountWorkflow, holdAccountScope, invalidateAccountScope, settleAccountReceipt } =
@@ -250,6 +395,72 @@ it.each(['different Owner', 'Demo'])('discards a held operation receipt on verif
   state.experimentalFeatures.recordCheckRequired = false;
   expect(settleAccountReceipt()).toBe(false);
   expect(reconcile).not.toHaveBeenCalled();
+});
+
+it.each(['before', 'after', 'timeout'])('Disable remains reserved when verification finishes %s the receipt', async timing => {
+  const state = await boot();
+  const { initializeExperimentalFeatures } = await import('../../public/app/features/experimental-features.js');
+  const { loadAccountRoster, setupAccountManagementControls } = await import('../../public/app/features/settings/account-management.js');
+  const life = new AbortController(), status = Promise.withResolvers(), reply = Promise.withResolvers();
+  const account = response({ enabled: true, authenticated: true, user: { id: 'owner-a', role: 'owner' } });
+  let writes = 0, disabled = false;
+  const verify = async url => url === '/api/auth/status' ? (writes ? status.promise : account)
+    : response(url === '/api/demo/status' ? { provisioned: false } : { features: { keeper_ai: false, blue_whale: false } });
+  lastLoadedFetchMock.mockImplementation(async (_url, opts) => {
+    if (opts?.method === 'PATCH') { writes++; return reply.promise; }
+    return response({ accounts: [{ id: 'target', role: 'keeper', username: 'Example', disabled }] });
+  });
+  const ctx = { state, deps: { window, document, fetch: verify }, actions: { loadAccountRoster } };
+  document.body.insertAdjacentHTML('beforeend', '<div id="tab-settings" class="active"></div>');
+  vi.stubGlobal('showConfirmDialog', vi.fn(async () => true));
+  try {
+    setupAccountManagementControls();
+    await initializeExperimentalFeatures(ctx, { signal: life.signal });
+    await loadAccountRoster();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const toggle = () => document.querySelector('.account-management-toggle');
+    toggle().click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes).toBe(1);
+    await loadAccountRoster();
+    expect(toggle().disabled).toBe(true);
+    toggle().click();
+    window.dispatchEvent(new Event('focus'));
+    const probe = state.experimentalFeatures.recordProbe.result;
+    if (timing === 'before') { status.resolve(account); await probe; }
+    disabled = timing !== 'timeout';
+    if (disabled) reply.resolve(response({ disabled, user: { id: 'target' } }));
+    else await vi.advanceTimersByTimeAsync(15001);
+    await new Promise(setImmediate);
+    status.resolve(account);
+    await probe;
+    await new Promise(setImmediate);
+    expect(writes).toBe(1);
+    expect(el('account-management-list').textContent).toContain(disabled ? 'Disabled' : 'Active');
+    expect(el('account-change-notice').hidden).toBe(disabled);
+  } finally { life.abort(); vi.useRealTimers(); vi.unstubAllGlobals(); }
+});
+
+it.each(['check', 'retry'])('a late pending-operation %s cannot update a removed row or leak its result', async method => {
+  await boot();
+  const { enhanceRoster } = await import('../../public/app/features/settings/account-owner-actions.js');
+  const list = el('account-management-list');
+  list.innerHTML = '<div data-account-id="pending"><div class="setup-check-actions"></div></div>';
+  enhanceRoster(list, [{ id: 'pending', role: 'owner', revocation_pending: true }]);
+  const held = Promise.withResolvers();
+  const input = list.querySelector('.account-management-pending-op-input');
+  input.value = 'fixture-op';
+  lastLoadedFetchMock.mockResolvedValueOnce({ ok: true, status: 202, json: () => held.promise });
+  const status = list.querySelector('.account-management-pending-status');
+  const button = list.querySelector('.account-management-pending-' + method);
+  button.click();
+  const before = status.textContent;
+  list.replaceChildren();
+  held.resolve({ operation_id: 'fixture-op', phase: 'sqlite_cleaned' });
+  await new Promise(setImmediate);
+  expect(status.textContent).toBe(before);
+  expect(sessionStorage.getItem('tt-owner-op:pending')).toBeNull();
+  expect(lastLoadedFetchMock.mock.calls.filter(([url]) => url.includes('owner-operations'))).toHaveLength(1);
 });
 
 it.each(['reenable', 'promotion', 'owner-action'])('cancelled %s recheck can be reopened while a response is pending', async kind => {

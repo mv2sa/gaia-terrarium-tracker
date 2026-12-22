@@ -481,7 +481,7 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       expect(global.showToast).toHaveBeenCalledWith('keeperkim\u2019s access was restored.', 'success');
     });
 
-    it('retains the grant/review step for a safe retry when reconciliation shows the target still disabled at the same revision', async () => {
+    it('discards the grant on an uncertain outcome when reconciliation shows the target still disabled at the same revision', async () => {
       await boot('?terrarium=gaia');
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
@@ -493,7 +493,8 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       el('btn-account-reenable-confirm').click();
       await vi.waitFor(() => expect(el('account-reenable-review-message').hidden).toBe(false));
 
-      expect(el('account-reenable-review-message').textContent).toContain('has not been restored yet');
+      expect(el('account-reenable-review-message').textContent).toContain('It may still finish');
+      expect(el('btn-account-reenable-confirm').disabled).toBe(true);
       expect(el('account-reenable-step-review').hidden).toBe(false);
       expect(global.showToast).not.toHaveBeenCalled();
     });
