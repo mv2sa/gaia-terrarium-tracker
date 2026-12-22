@@ -166,11 +166,13 @@ it('retains the displayed account observation for confirmed opt-out after a fail
   expect(f.dialog).toHaveBeenCalledOnce();
 });
 
-it.each([401, 403])('does not carry an old observation through an account refusal (%i)', async status => {
+it.each([401, 403, 404])('does not carry an old observation through an account or feature refusal (%i)', async status => {
   vi.stubGlobal('PushManager', function PushManager() {});
   vi.stubGlobal('crypto', webcrypto);
   const fetch = vi.fn().mockResolvedValueOnce(pushStatusReply('verified'))
-    .mockResolvedValueOnce({ ok: false, status, json: async () => ({}) });
+    .mockResolvedValueOnce({ ok: false, status, headers: { get: () => 'denied' },
+      json: async () => ({ code: status === 404 ? 'BUZZ_DISABLED' : 'BUZZ_FORBIDDEN' }) })
+    .mockResolvedValueOnce(pushStatusReply('fresh'));
   const f = await setup({ push: { manager: { getSubscription: async () => null }, fetch } });
   await tick();
   expect(byId('buzz-push-clear').disabled).toBe(false);
@@ -179,6 +181,47 @@ it.each([401, 403])('does not carry an old observation through an account refusa
   byId('buzz-push-clear').click();
   expect(f.dialog).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(byId('buzz-push-clear').disabled).toBe(false);
+  expect(fetch.mock.calls.map(([, opts]) => opts.method)).toEqual(['GET', 'GET', 'GET']);
+});
+
+it.each(['preparation', 'change'])('requires fresh status after Monitoring is disabled during %s', async phase => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const fetch = vi.fn(async url => {
+    if (url.endsWith('/push')) return pushStatusReply('verified');
+    if (phase === 'change' && url.endsWith('/intent')) return { ok: true, json: async () => ({ accountId: 'keeper', ticket: 'first' }) };
+    return { ok: false, status: 404, headers: { get: () => 'denied' }, json: async () => ({ code: 'BUZZ_DISABLED' }) };
+  });
+  const f = await setup({ push: { manager: { getSubscription: async () => null }, fetch } });
+  await tick();
+  const clear = byId('buzz-push-clear');
+  clear.click();
+  f.confirm.resolve(true);
+  await tick();
+  expect(clear.disabled).toBe(true);
+  expect(byId('buzz-push-toggle').disabled).toBe(true);
+  clear.click();
+  expect(f.dialog).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls.filter(([, opts]) => opts.method === 'DELETE')).toHaveLength(Number(phase === 'change'));
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(clear.disabled).toBe(false);
+});
+
+it('does not revive a pre-disable confirmation after a fresh re-enable poll', async () => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const fetch = vi.fn().mockResolvedValueOnce(pushStatusReply('original'))
+    .mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({ code: 'BUZZ_DISABLED' }) })
+    .mockResolvedValueOnce(pushStatusReply('new'));
+  const f = await setup({ push: { manager: { getSubscription: async () => null }, fetch } });
+  await tick();
+  byId('buzz-push-clear').click();
+  await vi.advanceTimersByTimeAsync(30000);
+  f.confirm.resolve(true);
+  await tick();
+  expect(fetch.mock.calls.map(([, opts]) => opts.method)).toEqual(['GET', 'GET', 'GET']);
 });
 
 it('cancelling a separate removal does not repin the older enrollment during stalled cleanup', async () => {

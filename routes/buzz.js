@@ -49,7 +49,10 @@ function createBuzzRouter({ service, authorizeBuzz, timezone, createRouter = exp
       if (!validInput(req, expected, pushAction)) return res.status(400).json({ code: 'BUZZ_INVALID' });
       const session = req.auth.session.id;
       const revision = req.get('X-Gaia-Buzz-Revision');
-      const stamp = () => res.set('X-Gaia-Buzz-Revision', service.pushRevision(user.id, session));
+      const stamp = () => {
+        const next = service.pushRevision(user.id, session);
+        if (next) res.set('X-Gaia-Buzz-Revision', next);
+      };
       try {
         const actor = user.display_label || user.username || user.id;
         const ticket = req.get('X-Gaia-Buzz-Ticket');
@@ -64,7 +67,7 @@ function createBuzzRouter({ service, authorizeBuzz, timezone, createRouter = exp
       } catch (error) {
         const code = Object.hasOwn(STATUS, error?.code) ? error.code : 'BUZZ_UNAVAILABLE';
         // An unreadable signing key must not prevent a new confirmed removal.
-        if (req.path === '/api/buzz/push' || pushAction || fields === intentFields) stamp();
+        if (code === 'BUZZ_UNAVAILABLE' && req.path === '/api/buzz/push') stamp();
         return res.status(STATUS[code]).json({ code });
       }
     };

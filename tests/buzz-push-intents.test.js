@@ -22,14 +22,14 @@ const root = '/api/buzz/push';
 const revisionHeader = 'X-Gaia-Buzz-Revision';
 const file = () => path.join(notesDir, 'auth', 'buzz-push-subscriptions.json');
 const records = () => fs.readFileSync(file());
-function start(storage = fs, readPushEligibleUsers) {
+function start(storage = fs, readPushEligibleUsers, featureEnabled = () => true) {
   app = express(); app.use(express.json());
   app.use((req, res, next) => {
     req.auth = { session: { id: req.get('Fixture-Session') || 'first' }, user: { id: req.get('Fixture-User') || 'A' } };
     req.tPaths = {};
     next();
   });
-  service = createBuzzService({ fs: storage, path, notesDir, readPushEligibleUsers, featureEnabled: () => true, pushClock: () => time,
+  service = createBuzzService({ fs: storage, path, notesDir, readPushEligibleUsers, featureEnabled, pushClock: () => time,
     store: { snapshot: () => ({ monitoring: true }), setMonitoring: () => {} }, acquire: {}, pushSender: {} });
   app.use(createBuzzRouter({ service, authorizeBuzz: () => true, timezone: 'UTC' }));
 }
@@ -265,6 +265,44 @@ test('older clients, expired tickets, other sessions, accounts and operations ca
   await call('delete', '/subscriptions', 'A', t).expect(409);
   await call('post', '/intent').send({ operation: 'unknown' }).expect(400);
   expect(records()).toEqual(before);
+});
+
+test('disabled status, preparation, settlement and writes issue no observation usable after re-enable', async () => {
+  let enabled = true;
+  start(fs, undefined, () => enabled);
+  await enroll('A');
+  const saved = records();
+  const ticket = await prepare('subscriptions');
+  const old = await observe();
+  service.withFlagMutation(false, () => { enabled = false; });
+  expect(service.pushRevision('A', 'first')).toBeNull();
+  const responses = [
+    await call('get', ''),
+    await preparation('subscriptions', 'A', endpoint, old),
+    await call('post', '/intent', 'A', ticket).send({ operation: 'settle' }),
+    await write('subscriptions', ticket)
+  ];
+  expect(responses.map(result => result.headers['x-gaia-buzz-revision'])).toEqual(Array(4).fill(undefined));
+  expect(responses.map(result => result.body.code)).toEqual(Array(4).fill('BUZZ_DISABLED'));
+  expect(responses.map(result => result.status)).toEqual(Array(4).fill(404));
+  service.withFlagMutation(true, () => { enabled = true; });
+  await preparation('subscriptions', 'A', endpoint, old).expect(409);
+  expect((await write('subscriptions', ticket)).status).toBe(409);
+  expect(records()).toEqual(saved);
+  const fresh = await observe();
+  expect(fresh).not.toBe(old);
+  const result = await preparation('subscriptions', 'A', endpoint, fresh).expect(200);
+  expect((await write('subscriptions', result.body.ticket)).body.subscriptionCount).toBe(0);
+});
+
+test('a signing-key failure on an enabled account still gives a fresh observation for confirmed removal', async () => {
+  await enroll('A');
+  fs.writeFileSync(path.join(notesDir, 'auth', 'buzz-push-vapid.json'), 'unreadable');
+  const result = await call('get', '').expect(503, { code: 'BUZZ_UNAVAILABLE' });
+  const revision = result.headers['x-gaia-buzz-revision'];
+  expect(revision).toEqual(expect.any(String));
+  const removal = await preparation('subscriptions', 'A', endpoint, revision).expect(200);
+  expect((await write('subscriptions', removal.body.ticket)).body).toMatchObject({ subscriptionCount: 0, publicKey: null });
 });
 
 test('revocation stays independent of unreadable signing metadata and invalidates an older enrollment', async () => {

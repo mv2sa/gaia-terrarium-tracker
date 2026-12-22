@@ -1077,6 +1077,12 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   invalid browser keys or an ineligible prior owner. The button tests now cover both sides
   of suspension and the first failed read. Admission validates the effective eligible bindings
   and ties the ticket to the exact browser keys and reuse mode before displacing another request.
+- The [fourth review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7956374207)
+  found one remaining denial case. [The continuation decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7956444270)
+  keeps this already-split work on the same PR for targeted verification. The writer now omits
+  observations when Monitoring is disabled. The button tests cover status, preparation, a
+  rejected change and a confirmation spanning disable and re-enable. A signing-key failure
+  on an enabled account still permits a newly confirmed removal.
 
 ## Original audit
 

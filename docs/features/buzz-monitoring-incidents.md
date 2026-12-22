@@ -306,7 +306,9 @@ or confirmation is pending. A separate confirmation cannot change the enrollment
 If the first read failed without a revision, Gaia waits for a fresh observation before offering
 confirmation. A network failure after a verified read can retain that observation for opt-out
 within the same account and request lifetime. A pending or read-only response, access denial
-or suspension cannot supply an earlier observation. The controls and their revision update together after
+or suspension cannot supply an earlier observation. Disabling Monitoring invalidates observations
+and tickets. A disabled response supplies no revision. Even after re-enabling, the keeper must
+see fresh status before confirming a new action. The controls and their revision update together after
 the browser check. A newer reply still awaiting local verification cannot authorize an action
 on the old display. If cleanup holds the browser lock when a tab resumes, Gaia can refresh the
 account alone. Removal still needs a new confirmation. Preparation must present the original revision. A later

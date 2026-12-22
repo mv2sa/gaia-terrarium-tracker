@@ -1,5 +1,5 @@
 import { SCOPE, activeRegistration } from './notifications.js';
-import { boundedBrowserRead, OWNERSHIP_WAIT_MS, readPushStatus } from './push-status.js';
+import { boundedBrowserRead, OWNERSHIP_WAIT_MS, pushAccessDenied, readPushStatus } from './push-status.js';
 
 const SUBSCRIPTION_LOCK = 'gaia.buzz.subscription';
 
@@ -245,7 +245,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     const ticket = generation, id = account();
     try { return await requestPush(path, options); }
     catch (failure) {
-      if (failure?.delivery && ticket === generation && id === account()) {
+      if ((failure?.delivery || pushAccessDenied(failure)) && ticket === generation && id === account()) {
         acceptServerStatus({ data: failure.delivery, mode: 'read-only' });
       }
       throw failure;

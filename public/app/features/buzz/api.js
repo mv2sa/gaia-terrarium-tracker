@@ -1,3 +1,5 @@
+import { pushAccessDenied } from './push-status.js';
+
 const date = value => Number.isFinite(value) && Number.isFinite(new Date(value).getTime());
 const string = value => typeof value === 'string' && value.length > 0;
 const source = item => item && string(item.terrarium) && string(item.label);
@@ -124,8 +126,12 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
     if (!response.ok) {
       const detail = await response.json().catch(() => null);
       if (!current()) throw new Error('Push status unavailable');
-      if (revision) model.revision = revision;
-      throw Object.assign(new Error('Push request failed'), { status: response.status, code: detail?.code, writeRevision: revision });
+      const failure = { status: response.status, code: detail?.code };
+      if (revision && !pushAccessDenied(failure)) {
+        model.revision = revision;
+        failure.writeRevision = revision;
+      }
+      throw Object.assign(new Error('Push request failed'), failure);
     }
     const data = await response.json();
     if (data?.accountId !== account) throw Object.assign(new Error('Account changed'), { status: 403 });
@@ -164,6 +170,12 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
     }
     return data;
   } catch (error) {
+    const accessDenied = pushAccessDenied(error);
+    if (accessDenied && current()) {
+      model.revision = undefined;
+      // An open confirmation cannot borrow a later re-enable observation.
+      if (model.choices) model.choices = { browser: {}, all: {} };
+    }
     if (path === '/subscribe' && body?.reuse && error?.status === 409 && error.code === 'BUZZ_PUSH_EXPIRED' && current()) {
       // Reuse is checked before admission. Its one replacement is part of the
       // original gesture, never a later status poll during browser cleanup.
@@ -172,7 +184,7 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
       if (!ticket && preparedFrom) throw error;
     }
     if (!ticket && path === '/subscribe' && error?.status === 409 && error.code === 'BUZZ_PUSH_LIMIT' && current()) throw error;
-    if (method !== 'GET' && !ticket) throw Object.assign(new Error('No push change sent'), { code: 'BUZZ_PUSH_NOT_SENT' });
+    if (method !== 'GET' && !ticket) throw Object.assign(new Error('No push change sent'), { code: 'BUZZ_PUSH_NOT_SENT', accessDenied });
     if (ticket) throw Object.assign(new Error('Push change interrupted'), { status: error?.status, code: error?.code, ticket });
     throw error;
   } finally {
