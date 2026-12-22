@@ -45,6 +45,7 @@ export async function fetchPasskeyCapability({ fetchImpl = fetch } = {}) {
     // (AUTH_V2_PASSKEY_REGISTRATION). Absent/false means the enroll endpoints would only 503, so
     // the UI hides the control rather than presenting a dead button.
     registrationEnabled: data.registrationEnabled === true,
+    signinEnabled: data.signinEnabled === true,
     message: typeof data.message === 'string' ? data.message : '',
     code: typeof data.code === 'string' ? data.code : ''
   };

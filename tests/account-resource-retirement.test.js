@@ -1,0 +1,137 @@
+'use strict';
+
+const express = require('express');
+const request = require('supertest');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { createAuthAccountsRouter } = require('../routes/auth');
+const { createBuzzService } = require('../lib/services/buzz');
+const { createStaticRouter } = require('../routes/static');
+const { trackTempDir, cleanupTempDirs } = require('./temp-dir-cleanup')(fs);
+
+afterAll(cleanupTempDirs);
+const temp = () => trackTempDir(path.join(os.tmpdir(), 'retirement-'));
+const logger = { error: jest.fn(), warn: jest.fn() };
+
+test.each(['missing', 'unconfigured', 'configured'])('paused startup checks the actual %s Local Auth roster', mode => {
+  const { createSettingsComposition } = require('../lib/route-wiring/demo-config-routes');
+  const { createLocalAuthService } = require('../lib/local-auth');
+  const { emptyState, saveState, createUser } = require('../lib/local-auth-store');
+  const { createBuzzPushStore } = require('../lib/buzz-push-store');
+  const crypto = require('node:crypto');
+  const notesDir = temp();
+  const auth = createLocalAuthService({ notesDir });
+  const store = createBuzzPushStore({ fs, path, notesDir });
+  const configured = mode === 'configured';
+  const state = configured ? createUser(emptyState(), { username: 'sample', email: 'sample@example.com', password: 'long-enough-password' }).state : emptyState();
+  if (mode !== 'missing') saveState(auth.filePath, state);
+  const retained = state.users[0]?.id || 'other';
+  for (const [index, user] of [retained, 'subject'].entries()) {
+    store.subscribe(user, { endpoint: `https://web.push.apple.com/fixture-${index}`, keys: {
+      p256dh: crypto.createECDH('prime256v1').generateKeys().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } });
+  }
+  const settings = createSettingsComposition({ core: { fs, path }, paths: { NOTES_DIR: notesDir }, constants: {}, services: {},
+    auth: { localAuthEnabled: () => true, getLocalAuthService: () => auth } }, () => false);
+  try { settings.startBuzz(); } finally { settings.buzz.stop(); }
+  expect(store.statusForUser(retained).subscriptionCount).toBe(1);
+  expect(store.statusForUser('subject').subscriptionCount).toBe(Number(!configured));
+});
+
+function pausedBuzz(eligibleIds) {
+  const subscriptions = new Set(['subject', 'actor']);
+  const pushStore = {
+    revokeUser: jest.fn(id => subscriptions.delete(id)),
+    pruneIneligibleUsers: jest.fn(ids => {
+      for (const id of subscriptions) if (!ids.has(id)) subscriptions.delete(id);
+    })
+  };
+  const acquire = jest.fn();
+  const buzz = createBuzzService({
+    store: { snapshot: () => ({ monitoring: false }) }, acquire, pushStore, pushSender: {},
+    readPushEligibleUsers: () => ({ verified: true, eligibleIds }), featureEnabled: () => true, logger
+  });
+  return { acquire, buzz, subscriptions, pushStore };
+}
+
+test('startup after interrupted removal prunes a removed account even while monitoring stays paused', () => {
+  const { acquire, buzz, subscriptions } = pausedBuzz(new Set(['actor']));
+  buzz.start();
+  buzz.stop();
+  expect(acquire).not.toHaveBeenCalled();
+  expect([...subscriptions]).toEqual(['actor']);
+});
+
+function accounts(buzz, service) {
+  const app = express();
+  app.use(express.json());
+  app.use(createAuthAccountsRouter({
+    localAuthEnabled: () => true, getLocalAuthService: () => ({
+      sessionFromRequest: () => ({ user: { role: 'owner', id: 'actor' }, session: { id: 'synthetic' } }), ...service
+    }), revokeDisabledPush: buzz.revokeDisabledPush, logger
+  }));
+  return request(app);
+}
+
+const confirmation = { grant: 'synthetic', authority_revision: 1, actor_label: 'First', subject_label: 'Second' };
+test.each(['complete', 'pending', 'interrupted', 'denied'])('Owner removal (%s) retires only committed targets during pause', async phase => {
+  const { buzz, subscriptions } = pausedBuzz(new Set(['actor', 'subject']));
+  const status = { complete: 200, pending: 202, interrupted: 202, denied: 403 }[phase];
+  const client = accounts(buzz, { requestOwnerAuthority: async () => {
+    if (phase === 'interrupted') throw Object.assign(new Error(), { pendingCommitted: true, operationId: 'op' });
+    return { status, pendingCommitted: status < 400, operation_id: 'op', phase };
+  } });
+  await client.delete('/api/auth/accounts/subject').send(confirmation).expect(status);
+  expect(subscriptions.has('actor')).toBe(true);
+  expect(subscriptions.has('subject')).toBe(phase === 'denied');
+});
+
+test('an interrupted cleanup is retried before restoring access and cannot restore old alerts', async () => {
+  const { buzz, pushStore, subscriptions } = pausedBuzz(new Set(['actor']));
+  const reenableKeeper = jest.fn(() => ({ status: 200, body: { disabled: false } }));
+  const client = accounts(buzz, {
+    requestOwnerAuthority: () => ({ status: 202, pendingCommitted: true, operation_id: 'op' }),
+    listAccounts: () => [{ id: 'subject', disabled: true, removed: true }], reenableKeeper
+  });
+  const unavailable = () => { throw new Error('fixture unavailable'); };
+  pushStore.revokeUser.mockImplementationOnce(unavailable).mockImplementationOnce(unavailable);
+  await client.delete('/api/auth/accounts/subject').send(confirmation).expect(202);
+  const restore = () => client.post('/api/auth/accounts/subject/reenable').send({ grant: 'synthetic', authority_revision: 2 });
+  await restore().expect(503);
+  expect(reenableKeeper).not.toHaveBeenCalled();
+  await restore().expect(200);
+  expect([...subscriptions]).toEqual(['actor']);
+});
+
+test('a successful lifecycle retry cleans the removed account without revoking a current Keeper', async () => {
+  const { buzz, subscriptions } = pausedBuzz(new Set(['actor']));
+  const client = accounts(buzz, {
+    retryOwnerAuthority: () => ({ status: 200, phase: 'complete' }),
+    listAccounts: () => [{ id: 'subject', removed: true }, { id: 'actor', removed: false }]
+  });
+  await client.post('/api/auth/owner-operations/op/retry').send({}).expect(200);
+  expect([...subscriptions]).toEqual(['actor']);
+});
+
+test('generated media stays outside Demo while the real workspace retains range playback', async () => {
+  const publicDir = temp();
+  const directory = path.join(publicDir, 'timelapse', 'garden');
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'timelapse.mp4'), 'synthetic real-workspace clip');
+  const app = express();
+  let active = true;
+  const tPaths = { terrariumId: 'garden' };
+  app.use((req, res, next) => { req.tPaths = tPaths; next(); });
+  const service = { timelapseVideoPath: jest.fn(() => null) };
+  app.use(createStaticRouter({ publicDir, service, setAppShellNoCacheHeaders: jest.fn(),
+    resolveActiveDemoScope: () => ({ active }) }));
+  const url = '/timelapse/garden/timelapse.mp4';
+  await request(app).get(url).expect(404);
+  await request(app).head(url).expect(404);
+  active = false;
+  await request(app).get(url).set('Range', 'bytes=0-3').expect(206).expect('Cache-Control', /no-store/);
+  tPaths.demo = true;
+  await request(app).get(url).expect(404);
+  await request(app).get('/timelapse.mp4').expect(200).expect('Content-Type', /video\/mp4/);
+  expect(service.timelapseVideoPath).not.toHaveBeenCalled();
+});

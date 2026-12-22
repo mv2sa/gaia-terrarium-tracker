@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { lastLoadedFetchMock, loadApp } from './helpers/load-app.js';
+import { passkeyBrowser } from './helpers/passkey-browser.js';
 
 vi.mock('../../public/vendor/simplewebauthn-browser/index.js', () => ({
   startAuthentication: vi.fn(async () => ({ id: 'test-credential', type: 'public-key' }))
@@ -77,9 +78,11 @@ let promotionModule;
 
 async function boot(search = '') {
   const app = await loadApp(search);
+  passkeyBrowser();
   idleReturn = await import('../../public/app/core/idle-return.js');
   unloadGuard = await import('../../public/app/core/unload-guard.js');
   appState = (await import('../../public/app/app-state.js')).appState;
+  appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
   document.body.innerHTML += MODAL_HTML;
   promotionModule = await import('../../public/app/features/settings/account-promotion.js');
   return app;
@@ -284,7 +287,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
       window.dispatchEvent(blocked);
       expect(blocked.defaultPrevented).toBe(true);
       let resolveRoster;
-      appState.auth = { enabled: true, authenticated: true, role: 'owner' };
+      appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
       fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveRoster = resolve; }));
       resolveBody({ user: { ...KEEPER, role: 'owner' }, authority_revision: 4 });
       await vi.waitFor(() => expect(resolveRoster).toBeTypeOf('function'));
@@ -560,7 +563,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
 
     it('reconciles a NETWORK_ERROR as committed success when the reconciliation roster shows the target now Owner with the matching label and an advanced revision', async () => {
       await boot('?terrarium=gaia');
-      appState.auth = { enabled: true, authenticated: true, role: 'owner' };
+      appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
       document.body.insertAdjacentHTML('beforeend', '<div id="account-management-section"><h3>Account Management</h3></div>');
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
@@ -712,7 +715,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
   describe('ordinary success: roster/focus after render', () => {
     it('awaits a fresh roster render (row shows Owner, no Promote control) before closing and moving focus to the surviving row', async () => {
       await boot('?terrarium=gaia');
-      appState.auth = { enabled: true, authenticated: true, role: 'owner' };
+      appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
       await advanceToReview(fetchMock);
@@ -740,7 +743,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
 
     it('falls back to the Account Management heading when the target row cannot be found after refresh', async () => {
       await boot('?terrarium=gaia');
-      appState.auth = { enabled: true, authenticated: true, role: 'owner' };
+      appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
       document.body.insertAdjacentHTML('beforeend', `
         <div id="account-management-section">
           <h3>Account Management</h3>
@@ -765,7 +768,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
 
     it('falls back to the visible heading when the post-success roster refresh fails', async () => {
       await boot('?terrarium=gaia');
-      appState.auth = { enabled: true, authenticated: true, role: 'owner' };
+      appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
       document.body.insertAdjacentHTML('beforeend', '<div id="account-management-section"><h3>Account Management</h3></div>');
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
@@ -785,7 +788,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
 
     it('resets Confirm control state on a fresh modal session after a previous successful promotion in the same mounted modal', async () => {
       await boot('?terrarium=gaia');
-      appState.auth = { enabled: true, authenticated: true, role: 'owner' };
+      appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
       const KEEPER_2 = { id: 'keeper-2', username: 'keepertwo', role: 'keeper', disabled: false };

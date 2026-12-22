@@ -174,6 +174,22 @@ describe('Local Auth server gate', () => {
     expect(second.body.code).toBe('AUTH_ALREADY_CONFIGURED');
   });
 
+  test('invalid local setup fields never consume setup attempts or create an account', async () => {
+    const { app, root } = makeApp();
+    const setupToken = await readSetupToken(app, root);
+    const valid = { setupToken, username: 'Owner', email: 'owner@example.test',
+      password: 'sample password', confirmPassword: 'sample password' };
+    for (const username of ['x', 'aa', '_name', 'a b', 'x'.repeat(121), 'a#b']) {
+      const invalid = await request(app).post('/api/auth/setup').send({ ...valid, username });
+      expect(invalid.status).toBe(400);
+      expect(invalid.body.code).toBe('INVALID_USERNAME');
+    }
+    await request(app).post('/api/auth/setup').send({ ...valid, password: 'short', confirmPassword: 'short' }).expect(400);
+    const status = await request(app).get('/api/auth/status').expect('Cache-Control', /no-store/);
+    expect(status.body.configured).toBe(false);
+    await request(app).post('/api/auth/setup').send(valid).expect(200);
+  });
+
   // Real password hashing across both setups and the login attempts can exceed Jest's default timeout.
   test('logs in with password and rate-limits repeated account failures', async () => {
     const { app, root } = makeApp();

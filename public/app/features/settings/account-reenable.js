@@ -22,23 +22,18 @@ import { requestReenable, reconcileAmbiguousReenableOutcome } from '../../domain
 import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '../../domain/passkey-signin.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountDisplayName } from './account-management.js';
+import { accountRequest, beginAccountWorkflow } from './account-workflow.js';
+import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { appContext } from '../../runtime-context.js';
 
 const importVendorWebAuthn = () => import('../../../vendor/simplewebauthn-browser/index.js');
 
 let modalState = null;
-let modalSession = 0;
-
-function setModalState(next) {
-  modalState = next;
-  modalSession += 1;
-  return modalSession;
-}
+let modalSession;
 
 function isStaleSession(session) {
-  return session !== modalSession;
+  return session !== modalSession || !session?.current();
 }
 
 function dep(name) { return appContext?.deps?.[name]; }
@@ -181,7 +176,7 @@ function showStep(name) {
 
 async function syncAuthorityRevision(session) {
   if (isStaleSession(session)) return true;
-  const roster = await fetchAccountRoster({ fetchImpl: fetch });
+  const roster = await fetchAccountRoster({ fetchImpl: accountRequest });
   if (isStaleSession(session) || !roster.ok) return true;
   if (roster.authorityRevision === modalState.authorityRevision) return true;
   modalState.authorityRevision = roster.authorityRevision;
@@ -199,21 +194,26 @@ async function syncAuthorityRevision(session) {
 export async function openReenableModal({ account } = {}) {
   if (!account || !account.id) return;
   const previousFocus = document.activeElement;
-  const roster = await fetchAccountRoster({ fetchImpl: fetch });
+  const opening = beginAccountWorkflow(() => { if (modalState) hideModalOnly(); }, () => modalState?.mutationInFlight);
+  if (!opening) return;
+  modalSession = opening;
+  const roster = await fetchAccountRoster({ fetchImpl: opening.fetchImpl });
+  if (isStaleSession(opening)) { opening.release(); return; }
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(account.id));
   if (!roster.ok || !isRestorableKeeperAccount(fresh)) {
+    opening.release();
     showToast('This account is no longer available to restore.', 'error');
     return;
   }
-  setModalState({
+  modalState = {
     account: fresh,
     authorityRevision: roster.authorityRevision,
     grant: null,
     expiresAt: null,
     mutationInFlight: false,
     previousFocus
-  });
-  const { modal, identity, reauthTarget, stepReauth, passkeyBtn, confirmBtn } = elements();
+  };
+  const { modal, identity, reauthTarget, stepReauth, confirmBtn } = elements();
   if (!modal) return;
   setReauthMessage('');
   setReviewMessage('');
@@ -224,7 +224,7 @@ export async function openReenableModal({ account } = {}) {
   syncAccountPasswordField(modal, stepReauth, 'account-reenable-password', false);
   releaseFieldDrafts(modal, { owner: 'settings' });
   setMutationPending(false);
-  if (passkeyBtn) passkeyBtn.hidden = true;
+  resetAccountReauthControls(elements());
   const label = accountDisplayName(fresh);
   if (identity) identity.textContent = `${label} \u2022 Restore access`;
   if (reauthTarget) reauthTarget.textContent = label;
@@ -243,7 +243,9 @@ function hideModalOnly() {
   releaseFieldDrafts(modal, { owner: 'settings' });
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-reenable-modal');
-  setModalState(null);
+  modalSession?.release();
+  modalSession = null;
+  modalState = null;
 }
 
 function setMutationPending(pending) {
@@ -297,7 +299,7 @@ async function refreshPasskeyAvailability(session) {
   passkeyBtn.hidden = true;
   try {
     const capability = await fetchPasskeySigninCapability({ fetchImpl: fetch });
-    if (!isStaleSession(session) && shouldRevealPasskeySigninButton(capability, window.isSecureContext)) {
+    if (!isStaleSession(session) && shouldRevealPasskeySigninButton(capability, window.isSecureContext, window)) {
       passkeyBtn.hidden = false;
     }
   } catch (_err) {
@@ -336,7 +338,7 @@ async function handlePasswordSubmit() {
   if (passwordBtn) { passwordBtn.disabled = true; passwordBtn.textContent = 'Confirming\u2026'; }
   if (passkeyBtn) passkeyBtn.disabled = true;
   const result = await requestPasswordGrant({
-    fetchImpl: fetch,
+    fetchImpl: session.fetchImpl,
     password,
     targetId: modalState.account.id,
     authorityRevision: modalState.authorityRevision,
@@ -374,8 +376,8 @@ async function handlePasskeySubmit() {
   }
   if (isStaleSession(session)) return;
   const result = await requestPasskeyGrant({
-    fetchImpl: fetch,
-    startAuthenticationImpl,
+    fetchImpl: session.fetchImpl,
+    startAuthenticationImpl: startAuthenticationImpl && (options => session.ceremony(startAuthenticationImpl, options)),
     targetId: modalState.account.id,
     authorityRevision: modalState.authorityRevision,
     action: 'reenable_keeper',
@@ -395,7 +397,7 @@ async function handlePasskeySubmit() {
 
 async function handleReenableDenied(result, session, prefetchedRoster) {
   if (isStaleSession(session)) return;
-  const roster = prefetchedRoster || await fetchAccountRoster({ fetchImpl: fetch });
+  const roster = prefetchedRoster || await fetchAccountRoster({ fetchImpl: accountRequest });
   if (isStaleSession(session)) return;
   const targetId = modalState.account.id;
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(targetId));
@@ -413,7 +415,7 @@ async function handleReenableDenied(result, session, prefetchedRoster) {
 }
 
 async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, session }) {
-  const roster = await fetchAccountRoster({ fetchImpl: fetch });
+  const roster = await fetchAccountRoster({ fetchImpl: accountRequest });
   if (isStaleSession(session)) return;
   if (!roster.ok) {
     setReviewMessage('Could not confirm whether that went through. Check your connection and try again.');
@@ -458,12 +460,14 @@ async function handleConfirmReenable() {
     }
     const targetId = modalState.account.id;
     const boundAuthorityRevision = modalState.authorityRevision;
+    const finish = session.trackMutation();
     const result = await requestReenable({
-      fetchImpl: fetch,
+      fetchImpl: accountRequest,
       targetId,
       grant: modalState.grant,
       authorityRevision: boundAuthorityRevision
     });
+    if (!finish(() => { void call('loadAccountRoster'); })) return;
     if (isStaleSession(session)) return;
     if (!result.ok) {
       if (result.code === 'NETWORK_ERROR') {
@@ -491,19 +495,23 @@ async function handleConfirmReenable() {
   }
 }
 
+function submitPassword() {
+  if (!elements().passwordBtn?.disabled) void modalSession?.authenticate(handlePasswordSubmit);
+}
+
 function bindOnce() {
   const { modal, closeBtn, cancelBtn, passwordBtn, passkeyBtn, confirmBtn } = elements();
   if (!modal || modal.dataset.accountReenableReady === 'true') return;
   modal.dataset.accountReenableReady = 'true';
   closeBtn?.addEventListener('click', () => closeReenableModal());
   cancelBtn?.addEventListener('click', () => closeReenableModal());
-  passwordBtn?.addEventListener('click', handlePasswordSubmit);
-  passkeyBtn?.addEventListener('click', handlePasskeySubmit);
+  passwordBtn?.addEventListener('click', submitPassword);
+  passkeyBtn?.addEventListener('click', () => { void modalSession?.authenticate(handlePasskeySubmit); });
   confirmBtn?.addEventListener('click', handleConfirmReenable);
   modal.addEventListener('keydown', event => {
     if (event.key === 'Enter' && event.target === elements().passwordInput) {
       event.preventDefault();
-      handlePasswordSubmit();
+      submitPassword();
     }
   });
   modal.addEventListener('click', event => { if (event.target === modal) closeReenableModal(); });

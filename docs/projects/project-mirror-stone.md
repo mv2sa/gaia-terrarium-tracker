@@ -2,8 +2,8 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Web Push checks interrupted changes and keeps removal warnings with the original account on shared browsers."
-next: "Verify Web Push recovery, then continue with account retirement and mobile controls."
+current: "Wave 4: Account access, sign-in recovery, Demo separation and account alert retirement are under verification."
+next: "Verify MS-71 and MS-72. Keep MS-73 open for camera retirement and registry recovery before mobile controls."
 updated: "2026-12-22"
 availability: "partial"
 availability_note: "65 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
@@ -1116,6 +1116,56 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   was held, a second tab could not enroll ahead of it, including after a lost reply. A queued
   timeout sent no removal. These checks used isolated synthetic data and no push provider,
   hardware or deployment. Device notification qualification remains separate.
+- [Web Push recovery #111](https://github.com/mv2sa/gaia-terrarium-tracker/pull/111) merged as
+  `d77edc1450bf3ec57c885a595f1cd774c789a2b3`. The [signed second review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/111#issuecomment-7965033433)
+  approved `5d0a067b` after three first-round blockers. Public CI and all 44 native checks passed.
+  The [Owner accepted recovery in the initiating tab](https://github.com/mv2sa/gaia-terrarium-tracker/pull/111#issuecomment-7965484812):
+  suspension and account return preserve the warning and ticket. Reload or close loses both.
+  A delayed request can still complete before expiry. A new choice can take up to 30 seconds
+  plus a successful refresh. There is no browser persistence, automatic replay or rollout.
+  This completes the already counted MS-55. The merged total before Accounts remains 65 of 88.
+  [Draft #107](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7966037618)
+  and [Draft #108](https://github.com/mv2sa/gaia-terrarium-tracker/pull/108#issuecomment-7966037707)
+  closed as superseded by #109–111. Their unmerged branches were retained.
+
+### W4 · Account access and recovery
+
+- **MS-71.** Failed status checks offer **Recheck sign-in status**. Setup marks every invalid
+  field and focuses the first. A reset request confirms receipt without claiming email delivery;
+  expired links offer another request. See the [copy evidence](mirror-stone-copy.md#w4--accounts-and-recovery).
+- **MS-72.** Cancelling a pending confirmation leaves restore, promotion and demotion usable on
+  reopen. The roster follows the verified Owner and Demo state. Passkey enrollment and sign-in
+  follow separate settings. Invitation emails require activation to be available. No dormant
+  capability was enabled.
+- **MS-73, partial.** Paused startup with verified eligibility retires the removed account's enrollment
+  while retaining the other account's browser. Unverified eligibility preserves both records.
+  Disabling or removing an account invalidates its pending push change. Restoring access does
+  not revive that change. Demo sessions cannot read real generated clips.
+- Full server tests distinguish registered `demo-`
+  defaults from an active Demo workspace and preserve saved browsers when Local Auth is missing
+  or unconfigured. Tests cover stale roster and authenticator replies, passkey availability
+  after setup, cancellation, delayed verification and concurrent roster refresh during disable.
+- The combined [Accounts draft #112](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112)
+  stopped at `907eca8c` after [four](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7967657753),
+  [two](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7968924298) and
+  [three](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7969515806) blocking findings.
+  The [checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7969615168)
+  separated account access from camera retirement. The [Owner's camera decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7968605686)
+  and both registry replay cases belong to the second delivery. MS-73 remains open.
+- At the first delivery boundary, Settings offers **Recheck account** after a failed identity
+  check. A synthetic keyboard test holds a retry, attempts repeat activation, fails the check
+  again and then succeeds. Focus stays on Retry until success and returns to Account Management.
+  No account action is automatically repeated.
+- A [late sign-in module](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#discussion_r5024664923)
+  can finish loading while a password request is pending. After a failed attempt the page checks
+  whether passkey sign-in is available without submitting the password again.
+- Account access review found that a foreground check could discard a dispatched change.
+  Tests now hold restore, promotion, demotion and removal across verification in both completion
+  orders. They also cover repeated password and passkey activation while authority is loading.
+  The camera removal notice stays with the separate implementation.
+- The follow-up covered a verified sign-out during self-demotion or self-removal, including
+  when the receipt is delayed. Synthetic timeouts at connection and body read release each
+  dispatched account change and allow the same verified Owner to check the roster again.
 
 ## Original audit
 

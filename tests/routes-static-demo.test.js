@@ -34,6 +34,23 @@ function baseDeps(overrides = {}) {
 }
 
 describe('routes/static.js Arcadia demo branch', () => {
+  test.each([
+    ['malformed', '/timelapse/%XX', 400], ['encoded', '/%74imelapse/garden/clip.mp4', 404],
+    ['normalized', '/folder%2F..%2Ftimelapse/garden/clip.mp4', 404],
+    ['handled', '/timelapse/garden/clip.mp4', 503], ['unknown', '/timelapse/garden/clip.mp4', 404]
+  ])('generated playback never falls through to static delivery: %s', async (mode, url, status) => {
+    const deliver = jest.fn((_req, res) => res.sendStatus(200));
+    const deps = baseDeps({ createStatic: () => deliver,
+      resolveActiveDemoScope: mode === 'unknown' ? undefined : (_req, res) => {
+        if (mode !== 'handled') return { active: true };
+        res.sendStatus(503);
+        return { handled: true };
+      } });
+    await mounted(createStaticRouter(deps), { terrariumId: 'garden' }).get(url).expect(status);
+    expect(deliver).not.toHaveBeenCalled();
+    expect(deps.service.timelapseVideoPath).not.toHaveBeenCalled();
+  });
+
   test('a demo-scoped request serves the real, hash-verified committed clip asset directly', async () => {
     const deps = baseDeps();
     const response = await mounted(createStaticRouter(deps), { terrariumId: 'demo-arcadia' }).get('/timelapse.mp4');

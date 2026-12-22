@@ -5,6 +5,7 @@ const { readAuditLog } = require('../lib/auth-audit');
 const { normalizeRole, ROLES, isActiveKeeper } = require('../lib/authorization');
 const { ARCADIA_DEMO_ACTIVE } = require('../lib/middleware/arcadia-scope-policy');
 const { transitionFor } = require('../lib/owner-authority-schema');
+const { normalizeEmail, normalizeUsername, validatePassword } = require('../lib/local-auth-store');
 
 function authenticatedUserPayload(session) {
   return {
@@ -33,6 +34,7 @@ function createAuthRouter(deps) {
   } = deps;
   const router = (deps.createRouter || express.Router)();
   router.use('/api/auth', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
     const service = getLocalAuthService();
     if (typeof service.humanAuthAvailable === 'function' && !service.humanAuthAvailable()) {
       return res.status(503).json({ error: 'Local Auth is temporarily unavailable.', code: 'AUTH_RECOVERY_REQUIRED' });
@@ -57,8 +59,17 @@ function createAuthRouter(deps) {
   });
 
   router.post('/api/auth/setup', (req, res) => {
+    // Invalid local input must never reach the setup-token limiter or the throwing user factory.
+    const body = req.body || {};
+    const username = Object.hasOwn(body, 'username') ? body.username : normalizeEmail(body.email);
+    if ((username !== null || Object.hasOwn(body, 'username')) && (typeof username !== 'string' || !normalizeUsername(username))) {
+      return res.status(400).json({ error: 'Enter a valid admin username.', code: 'INVALID_USERNAME' });
+    }
+    if ((Object.hasOwn(body, 'password') || username) && !validatePassword(body.password)) {
+      return res.status(400).json({ error: 'Password must be at least 12 characters.', code: 'WEAK_PASSWORD' });
+    }
     const service = getLocalAuthService();
-    const result = service.setup(req.body || {});
+    const result = service.setup(body);
     if (result.token) service.setSessionCookie(res, result.token);
     res.status(result.status).json(result.body);
   });
@@ -328,6 +339,11 @@ function createAuthAccountsRouter(deps) {
     return res.status(result.status).json(result.body);
   }));
 
+  function retirePush(id) {
+    try { deps.revokeDisabledPush?.(id); }
+    catch { logger.error('[auth/accounts] Push cleanup pending before reactivation.'); }
+  }
+
   // Owner-only enable/disable. Body { disabled: boolean } (defaults to true = disable). The service
   // primitive re-checks Owner-actor, refuses to disable an Owner, and revokes the target's sessions.
   router.patch('/api/auth/accounts/:id', asyncRoute(async (req, res) => {
@@ -339,10 +355,7 @@ function createAuthAccountsRouter(deps) {
       targetUserId: req.params.id,
       disabled: req.body?.disabled !== false
     });
-    if (result.status === 200 && result.body.disabled) {
-      try { deps.revokeDisabledPush?.(req.params.id); }
-      catch { logger.error('[auth/accounts] Push cleanup pending before reactivation.'); }
-    }
+    if (result.status === 200 && result.body.disabled) retirePush(req.params.id);
     res.status(result.status).json(result.body);
   }));
 
@@ -361,12 +374,14 @@ function createAuthAccountsRouter(deps) {
         sessionId: ctx.session.session.id, action, finalRole: 'keeper', grant: body.grant,
         authorityRevision: body.authority_revision, actorLabel: body.actor_label, subjectLabel: body.subject_label });
       if (result.actorSessionRevoked) res.setHeader('Set-Cookie', clearSessionCookie());
+      if (action === 'remove_owner_access' && result.pendingCommitted) retirePush(req.params.id);
       if (result.status >= 400) return res.status(result.status).json({ error: 'Owner operation denied.', code: result.code || 'OWNER_MUTATION_DENIED' });
       return res.status(result.status).json({ operation_id: result.operation_id, phase: result.phase, ...(result.status === 202 ? { pending: true } : {}) });
     } catch (error) {
       logger.error('[auth/owner-operation] operation failed:', error?.code || error?.name || 'UNKNOWN_ERROR');
       if (error?.actorSessionRevoked) res.setHeader('Set-Cookie', clearSessionCookie());
       if (error?.pendingCommitted && error?.operationId) {
+        if (action === 'remove_owner_access') retirePush(req.params.id);
         return res.status(202).json({ operation_id: error.operationId, phase: error.phase || 'pending_committed', pending: true });
       }
       return res.status(500).json({ error: 'Owner operation could not be confirmed.', code: 'OWNER_OPERATION_FAILED' });
@@ -379,6 +394,13 @@ function createAuthAccountsRouter(deps) {
     const ctx = requireOwner(req, res); if (!ctx) return;
     try {
       const result = await ctx.service.retryOwnerAuthority({ operationId: req.params.id, actorId: ctx.session.user.id, sessionId: ctx.session.session.id });
+      if (result.status === 200 && deps.revokeDisabledPush) {
+        // The operation receipt deliberately omits account IDs. Reconcile from current authority,
+        // never a caller-supplied target or a stale operation that may since have been reversed.
+        try {
+          for (const account of ctx.service.listAccounts()) if (account.removed) retirePush(account.id);
+        } catch { logger.error('[auth/accounts] Push cleanup pending before reactivation.'); }
+      }
       return res.status(result.status).json(result);
     } catch (error) {
       logger.error('[auth/owner-operation] retry failed:', error?.code || error?.name || 'UNKNOWN_ERROR');

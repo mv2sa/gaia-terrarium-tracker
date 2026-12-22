@@ -17,6 +17,7 @@ describe('domain/passkey-registration: fetchPasskeyCapability', () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, {
       secureContextEligible: true,
       registrationEnabled: true,
+      signinEnabled: true,
       code: 'PASSKEY_SECURE_CONTEXT_ELIGIBLE',
       message: 'eligible message'
     }));
@@ -28,6 +29,7 @@ describe('domain/passkey-registration: fetchPasskeyCapability', () => {
       available: true,
       secureContextEligible: true,
       registrationEnabled: true,
+      signinEnabled: true,
       message: 'eligible message',
       code: 'PASSKEY_SECURE_CONTEXT_ELIGIBLE'
     });
@@ -40,7 +42,7 @@ describe('domain/passkey-registration: fetchPasskeyCapability', () => {
       message: 'eligible message'
     }));
     const result = await fetchPasskeyCapability({ fetchImpl });
-    expect(result).toMatchObject({ available: true, secureContextEligible: true, registrationEnabled: false });
+    expect(result).toMatchObject({ available: true, secureContextEligible: true, registrationEnabled: false, signinEnabled: false });
   });
 
   it('reports available + ineligible with the server message when secureContextEligible is false', async () => {

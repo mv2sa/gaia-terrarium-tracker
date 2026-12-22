@@ -7,6 +7,7 @@ import { syncBuzz } from './buzz/index.js';
 import { syncLiveCameraAccess } from './overview/live-camera.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 import { syncHardwareCardsSurface } from './settings/hardware-cards.js';
+import { holdAccountScope, invalidateAccountScope, settleAccountReceipt } from './settings/account-workflow.js';
 
 const SETTINGS_URL = '/api/experimental-features';
 const ROWS = {
@@ -146,6 +147,31 @@ function workStatus(ctx) {
 function render(ctx) {
   renderControls(ctx);
   renderSurfaces(ctx, workStatus(ctx));
+  renderAccountCheck(ctx);
+}
+
+function renderAccountCheck(ctx) {
+  const s = state(ctx), panel = node(ctx, 'account-verification');
+  if (!panel) return;
+  const auth = ctx.state.auth;
+  const checking = Boolean(s.recordProbe || s.suspended);
+  const retry = node(ctx, 'btn-account-verification-retry');
+  const focused = doc(ctx).activeElement === retry;
+  panel.hidden = !auth?.enabled || !auth.authenticated || auth.role !== 'owner' || ctx.state.demoModeActive ||
+    !(checking || s.recordCheckRequired || s.scopeChanged);
+  // A native disabled button loses keyboard focus. Keep this retry in place
+  // while its read is pending; the click handler also checks the probe.
+  retry.hidden = panel.hidden || (checking && retry.hidden) || Boolean(s.scopeChanged);
+  retry.setAttribute('aria-disabled', String(checking));
+  node(ctx, 'account-verification-status').textContent = panel.hidden ? '' : s.scopeChanged
+    ? 'Your account or workspace changed. Reload this page.' : checking
+      ? 'Checking your account and workspace…' : 'Couldn’t verify your account and workspace. Check your connection and try again.';
+  if (focused && retry.hidden) {
+    const section = node(ctx, 'account-management-section');
+    const heading = section?.querySelector('.settings-section-toggle') || section?.querySelector('h3');
+    if (heading && heading.tabIndex < 0) heading.tabIndex = -1;
+    heading?.focus();
+  }
 }
 
 async function decode(response) {
@@ -162,9 +188,12 @@ async function decode(response) {
   return Object.fromEntries(Object.entries(features).filter(([key]) => !RETIRED_FLAGS.has(key)));
 }
 
+const SIGNED_OUT = Symbol('verified sign-out');
+
 async function probeIdentity(ctx, fetchImpl, signal) {
   const auth = await readAuthState(fetchImpl, { signal });
   if (signal.aborted) throw new Error('Account check interrupted');
+  if (auth.enabled && !auth.authenticated && ctx.state.auth?.authenticated) return SIGNED_OUT;
   // An account change is already conclusive. A delayed Demo read must not
   // extend the lifetime of the previous keeper's record editors.
   const account = experimentalIdentityKey({ state: { auth, demoModeActive: ctx.state.demoModeActive } });
@@ -191,13 +220,18 @@ async function probeIdentity(ctx, fetchImpl, signal) {
   return experimentalIdentityKey({ state: { auth, demoModeActive } });
 }
 
-function closeKeeperScope(ctx) {
+function closeKeeperScope(ctx, signedOut = false) {
   ctx.state.changedLiveCameras?.clear();
   syncLiveCameraAccess(ctx);
   ctx.deps?.stopLiveCameraFeeds?.();
   ctx.actions?.resetCameraLiveConfig?.();
   ctx.actions?.resetLiveMonitorModeSetting?.({ accessLost: true });
-  if (state(ctx).scopeChanged) ctx.deps?.stopOverviewLivePoll?.();
+  if (state(ctx).scopeChanged) {
+    invalidateAccountScope({ signedOut });
+    const passkeys = node(ctx, 'passkeys-section');
+    if (passkeys) passkeys.hidden = true;
+    ctx.deps?.stopOverviewLivePoll?.();
+  }
   ctx.actions?.invalidateEvidenceViews?.({ accessLost: state(ctx).scopeChanged === true });
   ctx.actions?.invalidateKeeperCare?.();
   ctx.actions?.invalidateKeeperReview?.({ reason: 'auth', refresh: false });
@@ -217,11 +251,14 @@ function checkRecordIdentity(ctx) {
   const s = state(ctx);
   if (!s?.bound || s.suspended || s.scopeChanged || doc(ctx)?.visibilityState === 'hidden') return Promise.resolve(false);
   if (s.recordProbe) return s.recordProbe.result;
+  const returning = s.recordCheckRequired;
   const probe = { controller: new AbortController() };
   // A camera test begun before a fresh foreground check cannot authorize a
   // follow-up write, even if the same account has already been verified again.
   s.recordCheckGeneration = (s.recordCheckGeneration || 0) + 1;
   s.recordProbe = probe;
+  s.recordCheckRequired = true;
+  renderAccountCheck(ctx);
   syncLiveCameraAccess(ctx);
   const timer = setTimeout(() => probe.controller.abort(), 30000);
   const current = () => s.recordProbe === probe && s.bound && !s.suspended && !s.scopeChanged &&
@@ -232,11 +269,10 @@ function checkRecordIdentity(ctx) {
     if (verified !== s.identity) {
       s.scopeChanged = true;
       setReadError(s, SCOPE_CHANGE, 'blocked');
-      closeKeeperScope(ctx);
+      closeKeeperScope(ctx, verified === SIGNED_OUT);
       render(ctx);
       return false;
     }
-    const returning = s.recordCheckRequired;
     s.recordCheckRequired = false;
     // Only this probe can release the foreground hold. The camera listener may
     // already have run, or an earlier return may have been superseded.
@@ -248,7 +284,15 @@ function checkRecordIdentity(ctx) {
     clearTimeout(timer);
     if (s.recordProbe === probe) {
       s.recordProbe = null;
+      renderAccountCheck(ctx);
       syncLiveCameraAccess(ctx);
+      if (!s.recordCheckRequired && !s.scopeChanged && !s.suspended) {
+        const reconciled = settleAccountReceipt();
+        if (node(ctx, 'tab-settings')?.classList.contains('active')) {
+          if (!reconciled) void ctx.actions?.loadAccountRoster?.();
+          void ctx.actions?.loadPasskeyCapability?.();
+        }
+      }
     }
   });
   return probe.result;
@@ -420,6 +464,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
   let returning = false;
   const refresh = () => {
     if (s.suspended || s.scopeChanged) return;
+    holdAccountScope();
     if (doc(ctx)?.visibilityState === 'hidden') {
       returning = false;
       s.recordCheckRequired = true;
@@ -440,11 +485,15 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
     void requestDecision(ctx);
   };
   ctx.deps?.window?.addEventListener('focus', refresh, options);
+  node(ctx, 'btn-account-verification-retry')?.addEventListener('click', event => {
+    if (event.currentTarget.getAttribute('aria-disabled') !== 'true' && s.recordCheckRequired && !s.recordProbe) refresh();
+  }, options);
   node(ctx, 'btn-overview-camera-recheck')?.addEventListener('click', () => {
     if (s.recordCheckRequired && !s.recordProbe) refresh();
   }, options);
   ctx.deps?.window?.addEventListener('pagehide', event => {
     if (!event.persisted || s.suspended) return;
+    holdAccountScope();
     s.identityGeneration++;
     returning = false;
     Object.assign(s, { suspended: true, features: UNKNOWN, authorityVerified: false, needsRefresh: false, recordCheckRequired: true });
