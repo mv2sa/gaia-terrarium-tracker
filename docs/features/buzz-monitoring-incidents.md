@@ -253,8 +253,8 @@ support separately, including Home Screen requirements on iOS. [Notifications AP
 Opening an alert waits for initial routing to finish, even if the loading screen has timed out.
 If startup never completes, the pending click expires after one minute. Incident polling can
 then resume without opening that alert. An account check cancels outstanding Web Push requests
-immediately while retaining a same-account inbox click. An interrupted opt-in rolls back only a
-newly created browser subscription. A reused subscription stays in place.
+immediately while retaining a same-account inbox click. After verification, Gaia can check
+the result of an interrupted change without repeating the permission prompt or the change.
 While a Settings discard prompt is open, monitoring continues. A newer alert shares that prompt.
 Only the latest verified, unexpired request can discard the edits and open the inbox. A new
 edit, including adding a schedule row, or a pending settings write cancels that approval. If the
@@ -272,16 +272,21 @@ A browser lookup, endpoint digest or lock failure cannot lift a restriction the 
 reported. A verified endpoint and application key can still establish who should display an
 alert even when changes are unavailable. Only a registration older than the opening qualifies.
 
-If a fresh server check fails, the keeper can still confirm **Remove all my browsers**. That
-confirmation applies to the signed-in account and starts a new action. A removal can succeed
-without a signing key. Enrollment stays disabled until a usable key is available.
+If a server check fails, **Remove all my browsers** requires a verified account observation
+from the same session and request lifetime. Without one, wait for a fresh check. Confirmation
+starts a new action for the signed-in account. A removal can succeed without a signing key.
+Enrollment stays disabled until a usable key is available.
 
 The browser waits up to three seconds each for a queued lock, subscription lookup or endpoint
-digest. Late results cannot start a new action. If another tab still holds the lock, a timed-out
-removal requires a fresh confirmation. Before turning off one browser, Gaia verifies
-that the endpoint still matches the switch the keeper used. If local cleanup takes longer than
-ten seconds, the browser keeps its lock and offers separately confirmed account-wide removal.
-The lock stays held until cleanup and any confirmed server removal have both finished.
+digest. Late results cannot start a new action. If another tab still holds the lock, a timeout
+sends no removal. Wait for that tab to finish and try again. If the browser denies access to
+the lock service, Gaia can still revoke verified account records. Before turning off one
+browser, Gaia checks that its endpoint still matches the switch the keeper used.
+
+If cleanup in this tab takes longer than ten seconds, Gaia can check the account while keeping
+the browser lock. Once the account is verified, **Remove all my browsers** requires a separate
+confirmation. Returning to a suspended tab requires a fresh check and a new confirmation.
+The lock stays held until local cleanup and any confirmed server removal and readback finish.
 If removal succeeds while the switch is still disabled, keyboard focus returns to the Web Push
 description in the same section. Finishing cleanup leaves that focus in place.
 The switch stays disabled if the browser cannot hash the endpoint or a fresh status reports
@@ -316,7 +321,8 @@ account alone. Removal still needs a new confirmation. Preparation must present 
 conflicting choice invalidates even an earlier request that has not reached preparation yet.
 The writer keeps up to 512 observations, each tracking up to 512 changed endpoints. Eviction
 requires a fresh observation and action but cannot evict an admitted ticket. Page suspension
-retires outstanding browser requests and gestures; resuming only refreshes status.
+retires outstanding browser requests and gestures. On resume, Gaia may check an uncertain
+request and refresh status. Starting another change requires a new gesture.
 
 `POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions` for a
 verified account and session. A single-browser change includes the SHA-256 `endpointHash` of
@@ -348,13 +354,44 @@ the previous binding verifiably intact, its keeper's pending removal survives. U
 publication invalidates conflicting changes. Restart, restore, signing key regeneration and
 disabling the feature invalidate all pending tickets.
 
-After an interrupted write, the transport can send `settle` to the intent route and then read
-status with `X-Gaia-Buzz-Delivery: 0`. Only the original account and session can retire that
-exact ticket. A strict read or settlement with another change pending returns
-`409 BUZZ_PUSH_PENDING`. A late change after settlement, replacement or expiry returns
-`409 BUZZ_PUSH_STALE`. A fresh login cannot cancel a prior session's ticket by checking status.
-The browser never repeats an uncertain write. Recovery across account switches is separate
-work; a current tab can wait for expiry before it can verify the result.
+### When a Web Push change loses its reply
+
+If a change was sent and its result is uncertain, the verified tab immediately tries to settle
+that exact ticket, then checks the saved subscriptions. This applies to enrollment, turning off
+one browser and confirmed removal of all browsers. Gaia never repeats the uncertain change.
+Settling stops a delayed request from taking effect. It cannot undo a change already saved or
+turn an unprocessed removal into a successful opt-out.
+
+If you switch accounts during removal, the tab keeps the warning and ticket for the original
+account in memory. The other account sees neither. When the original account is verified again,
+the tab can check that ticket. Only the original session can retire it. A fresh login may have
+to wait for the request to finish or expire. A newer action remains protected. Access denial
+stops automatic settlement, including denial during the follow-up read. The next check reads
+status without sending the denied ticket. A pending or read-only response blocks both controls
+even when the server supplies no list of browsers.
+
+If **On** returns with a removal warning, alerts may still arrive. To stop them, turn off the
+verified browser again or confirm **Remove all my browsers**. A warning about one browser
+clears when the verified list excludes that endpoint or you successfully enroll it again.
+Removing one browser cannot clear an unresolved account-wide warning while any entry remains.
+An ordinary delivery-only check cannot clear either warning.
+
+If Gaia cannot verify a new enrollment, it checks the endpoint and application key before
+asking the browser to remove that new subscription. A failed removal gets one immediate
+retry under the same lock after another identity check. A reused subscription stays in place.
+There is no delayed cleanup or browser-storage marker. Even after successful local cleanup,
+a saved entry may remain. If cleanup is uncertain, the warning that alerts may still arrive
+takes priority. A later failure on another browser cannot erase the earlier warning.
+
+If local cleanup stalls, a separately confirmed account removal and its status check share
+the existing browser lock. Returning to the account can settle that removal without another
+browser lookup. A failed server removal does not cancel the local retry. Verified account
+removal stops the retry, and a changed endpoint or key always prevents it.
+
+The browser sends `settle` to the intent route and reads status with `X-Gaia-Buzz-Delivery: 0`.
+A different pending ticket causes `409 BUZZ_PUSH_PENDING`. A late change after settlement,
+replacement or expiry receives `409 BUZZ_PUSH_STALE`. Ordinary polls do not repeat settlement
+under the same account decision.
 
 ## Qualification and later signals
 

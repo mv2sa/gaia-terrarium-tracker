@@ -326,7 +326,9 @@ it.each(['success', 'failure'])('holds the cleanup lock through fallback removal
     tail = next.catch(() => {});
     return next;
   });
-  f.requestPush.mockClear().mockResolvedValueOnce(saved).mockRejectedValueOnce(new Error('offline'))
+  // Offline during preparation: neither interrupted change reached the writer.
+  const offline = () => Object.assign(new Error('offline'), { code: 'BUZZ_PUSH_NOT_SENT' });
+  f.requestPush.mockClear().mockResolvedValueOnce(saved).mockRejectedValueOnce(offline())
     .mockReturnValueOnce(removal.promise);
   f.sub.unsubscribe.mockReturnValueOnce(cleanup.promise);
   const initial = f.controller.toggle();
@@ -338,7 +340,7 @@ it.each(['success', 'failure'])('holds the cleanup lock through fallback removal
   expect(release).not.toHaveBeenCalled();
   expect(f.requestPush.mock.calls.map(([url]) => url)).toEqual(['', '/subscribe', '/subscriptions']);
   if (result === 'success') removal.resolve(empty);
-  else removal.reject(new Error('offline'));
+  else removal.reject(offline());
   await Promise.all([initial, clearing, later]);
   expect(release).toHaveBeenCalledTimes(2);
   expect(f.requestPush.mock.calls.map(([url]) => url)).toEqual(['', '/subscribe', '/subscriptions', '', '/subscribe']);

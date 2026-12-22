@@ -2,8 +2,8 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Browser opt-out has merged. Web Push changes now use a single-use ticket for the verified account, session and browser target."
-next: "Verify the matching browser and writer, then finish Web Push recovery on shared browsers before account retirement and mobile controls."
+current: "Wave 4: Web Push checks interrupted changes and keeps removal warnings with the original account on shared browsers."
+next: "Verify Web Push recovery, then continue with account retirement and mobile controls."
 updated: "2026-12-22"
 availability: "partial"
 availability_note: "65 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
@@ -1087,6 +1087,35 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   reproduced a failed pause write hiding a known access denial. The evaluator retains its
   pause retry while the route reports disabled access. Browser-to-writer tests verify both a
   disabled and an unreadable feature flag, with no removal until a fresh authorized read.
+- [Ordered Web Push #110](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110) merged as
+  `20f01a39` after six signed rounds (2, 2, 2, 1, 1, 0 blockers). [Round 6](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7959313951)
+  approved `b132dd95` with the failed-pause correction. All 44 native checks and public CI passed.
+  The [Owner approved the intermediate merge](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7962636369)
+  with a possible wait of up to 30 seconds plus a successful refresh before another change,
+  even for the original session. Deployment stayed on hold for recovery. No rollout is authorized.
+
+### W4 · Web Push recovery on shared browsers
+
+- This continues MS-55. The accepted count stays at 65 of 88. The
+  [last #107 finding](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7940818675)
+  concerned return to the original account. The
+  [supplemental #110 review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#pullrequestreview-6463936789)
+  also identified the wait for expiry when the same keeper stayed signed in.
+- In matched Chromium checks against the merged `20f01a39` tree, the removal packet was held before it reached
+  the writer. At 15 seconds on the test clock, both Settings and Reports showed Web Push as
+  unavailable. The saved browsers could still receive alerts. With recovery, the original
+  session settled the ticket immediately. Both views showed **On** with a warning and an
+  explicit opt-out. At 30 seconds the lists still held one and two browsers, respectively.
+- The real router and writer handled six lost replies: enrollment and each removal scope,
+  before and after the change reached storage. Each action sent one change and checked its
+  exact ticket under the lock. Both return paths kept another account isolated. A fresh
+  session could not cancel the earlier ticket at 29,999 ms. The next check at 30,000 ms
+  verified the saved binding and retained the warning.
+- The [Owner's warning and removal decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7936600934)
+  keeps account-wide removal separately confirmed. While a confirmed removal or its readback
+  was held, a second tab could not enroll ahead of it, including after a lost reply. A queued
+  timeout sent no removal. These checks used isolated synthetic data and no push provider,
+  hardware or deployment. Device notification qualification remains separate.
 
 ## Original audit
 

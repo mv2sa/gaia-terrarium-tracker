@@ -8,10 +8,11 @@ export async function readPushStatus(requestPush) {
   try {
     return { data: await requestPush(''), mode: 'current' };
   } catch (error) {
-    if (pushAccessDenied(error)) return { data: null, mode: 'read-only' };
-    if (error?.delivery) {
+    if (pushAccessDenied(error)) return { data: null, mode: 'read-only', denied: true };
+    // Strict receipts omit delivery evidence, even on a pending conflict.
+    if (error?.delivery || error?.code === 'BUZZ_PUSH_PENDING' || error?.code === 'BUZZ_PUSH_READ_ONLY') {
       const mode = error.code === 'BUZZ_PUSH_PENDING' ? 'pending' : 'read-only';
-      return { data: error.delivery, mode };
+      return { data: error.delivery ?? null, mode };
     }
     return { data: null, mode: 'unavailable', writeRevision: error?.writeRevision };
   }

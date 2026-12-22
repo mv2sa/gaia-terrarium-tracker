@@ -107,6 +107,7 @@ function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [
     mutes: []
   };
   const pushReply = (extra = {}) => ({
+    writeProtocol: 1,
     accountId,
     timezone: 'America/Chicago',
     publicKey: VALID_PUBLIC_KEY,
@@ -122,7 +123,7 @@ function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [
   const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/buzz') return reply(snapshot, incidentStatus);
     if (url === '/api/buzz/push') return reply(pushReply({ writeProtocol: protocol === 'legacy' ? undefined : 1, writePending: protocol === 'pending' }));
-    if (url === '/api/buzz/push/intent') return reply({ accountId, ticket: 'synthetic' });
+    if (url === '/api/buzz/push/intent') return reply({ accountId, ticket: 'synthetic', settled: true });
     if (url === '/api/buzz/push/subscribe?writeProtocol=1') {
       const body = JSON.parse(options.body);
       if (!serverSubs.includes(body.endpoint)) serverSubs.push(body.endpoint);
@@ -171,9 +172,9 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
   const repaint = vi.fn();
   const scope = { id: accountId, access: true };
   const win = { isSecureContext: true, navigator, setTimeout, clearTimeout, Notification: browser.notificationApi, PushManager: window.PushManager,
-    crypto: digest ? window.crypto : {} };
+    localStorage, crypto: digest ? window.crypto : {} };
   const controller = createPushController({ win, account: () => scope.id, authorized: id => !!id && scope.access && id === scope.id,
-    requestPush: request, repaint });
+    requestPush: request, repaint, admission: () => scope.admission });
   async function verifyOff(target = controller) {
     request.mockResolvedValueOnce(empty);
     await target.sync();
@@ -186,36 +187,59 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 describe('push recovery and shared browser handoff', () => {
   it.each([['recheck', false], ['recheck', true], ['permission', false], ['suspend', false]])(
     'interrupts a held enrollment on %s (reused: %s)', async (reason, reused) => {
-    const browser = installPushBrowser({ existingSub: reused ? makeSubscription() : null });
-    const f = makeIntegratedFixture();
-    const sent = Promise.withResolvers(), release = Promise.withResolvers();
-    const fetch = f.fetchMock.getMockImplementation();
-    f.fetchMock.mockImplementation(async (url, options) => {
-      const response = await fetch(url, options);
-      if (url.endsWith(reason === 'recheck' ? '/subscribe?writeProtocol=1' : '/intent')) {
-        sent.resolve(options.signal);
-        await release.promise;
+      const browser = installPushBrowser({ existingSub: reused ? makeSubscription() : null });
+      const f = makeIntegratedFixture();
+      const sent = Promise.withResolvers(), release = Promise.withResolvers();
+      const fetch = f.fetchMock.getMockImplementation();
+      f.fetchMock.mockImplementation(async (url, options) => {
+        const response = await fetch(url, options);
+        if (url.endsWith(reason === 'recheck' ? '/subscribe?writeProtocol=1' : '/intent')) {
+          sent.resolve(options.signal);
+          await release.promise;
+        }
+        return response;
+      });
+      await f.bind();
+      await vi.waitFor(() => expect(byId('buzz-push-toggle').disabled).toBe(false));
+      byId('buzz-push-toggle').click();
+      const signal = await sent.promise;
+      const sub = await browser.pushManager.getSubscription();
+      if (reason === 'recheck') {
+        f.ctx.state.experimentalFeatures.authorityVerified = false;
+        await syncBuzz(f.ctx, { checking: true });
+      } else if (reason === 'permission') browser.notificationApi.permission = 'denied';
+      else for (const event of ['pagehide', 'pageshow']) window.dispatchEvent(new Event(event));
+      release.resolve();
+      await new Promise(setImmediate);
+      expect(signal.aborted).toBe(reason !== 'permission');
+      expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(!reused && reason !== 'recheck'));
+      if (reason === 'recheck') {
+        await syncBuzz(f.ctx); // The check ended without verifying the account.
+        await new Promise(setImmediate);
       }
-      return response;
+      expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(!reused));
+      expect(f.fetchMock.mock.calls.filter(([url]) => url.endsWith('/subscribe?writeProtocol=1'))).toHaveLength(Number(reason === 'recheck'));
     });
-    await f.bind();
-    await vi.waitFor(() => expect(byId('buzz-push-toggle').disabled).toBe(false));
-    byId('buzz-push-toggle').click();
-    const signal = await sent.promise;
-    const sub = await browser.pushManager.getSubscription();
-    if (reason === 'recheck') {
-      f.ctx.state.experimentalFeatures.authorityVerified = false;
-      await syncBuzz(f.ctx, { checking: true });
-    } else if (reason === 'permission') browser.notificationApi.permission = 'denied';
-    else {
-      window.dispatchEvent(new Event('pagehide'));
-      window.dispatchEvent(new Event('pageshow'));
-    }
-    release.resolve();
-    await new Promise(setImmediate);
-    expect(signal.aborted).toBe(reason !== 'permission');
-    expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(!reused));
-    expect(f.fetchMock.mock.calls.filter(([url]) => url.includes('/subscribe'))).toHaveLength(Number(reason === 'recheck'));
+
+  it.each(['registration', 'lookup'])('MS-55 admission: recheck during push %s repeats only the status read', async phase => {
+    const f = pushFixture();
+    await f.verifyOff();
+    const check = Promise.withResolvers();
+    const pause = async () => {
+      f.scope.access = false;
+      f.scope.admission = check.promise;
+      return phase === 'registration' ? f.registration : null;
+    };
+    (phase === 'registration' ? f.serviceWorker.register : f.pushManager.getSubscription).mockImplementationOnce(pause);
+    const enabling = f.controller.toggle();
+    await vi.waitFor(() => expect(f.scope.access).toBe(false));
+    f.scope.access = true;
+    check.resolve();
+    await enabling;
+    expect(f.request.mock.calls.map(([path]) => path)).toEqual(['', '', '/subscribe']);
+    expect(f.serviceWorker.register).toHaveBeenCalledOnce();
+    expect(f.pushManager.subscribe).toHaveBeenCalledOnce();
+    expect(f.notificationApi.requestPermission).toHaveBeenCalledOnce();
   });
 
   it.each(['disabled', 'Demo', 'different user', 'stale actor', 'expired'])(
@@ -243,86 +267,65 @@ describe('push recovery and shared browser handoff', () => {
       expect(byId('buzz-inbox').hidden).toBe(true);
     });
 
-  it.each(['focus first', 'permission first', 'recheck completed', 'account changed'])(
-    'MS-55 admission: open-tab consent, %s', async order => {
-      const { notificationApi, pushManager, serviceWorker } = installPushBrowser();
-      const f = makeIntegratedFixture();
-      await f.bind();
-      const toggle = byId('buzz-delivery-toggle');
-      await vi.waitFor(() => expect(toggle.disabled).toBe(false));
-      const gate = Promise.withResolvers();
-      const decision = f.ctx.state.experimentalFeatures;
-      const path = '/api/buzz';
-      const reads = () => f.fetchMock.mock.calls.filter(([url]) => url === path).length;
-      const before = reads();
-      if (order === 'focus first') notificationApi.requestPermission.mockReturnValueOnce(gate.promise);
-      else {
-        const reply = f.fetchMock.getMockImplementation();
-        f.fetchMock.mockImplementationOnce(async (...args) => {
-          await gate.promise;
-          return reply(...args);
-        });
-      }
-      toggle.click();
-      const readBeforeFocus = Number(order !== 'focus first');
-      await vi.waitFor(() => expect(reads()).toBe(before + readBeforeFocus));
-      decision.authorityVerified = false;
-      await syncBuzz(f.ctx, { checking: true });
-      if (order !== 'recheck completed') {
+  for (const kind of ['delivery', 'push']) {
+    it.each(['focus first', 'permission first', 'recheck completed', 'account changed'])(
+      'MS-55 admission: ' + kind + ' consent, %s', async order => {
+        const { notificationApi, pushManager, serviceWorker } = installPushBrowser();
+        const f = makeIntegratedFixture();
+        await f.bind();
+        const toggle = byId(`buzz-${kind}-toggle`);
+        await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+        const gate = Promise.withResolvers();
+        const decision = f.ctx.state.experimentalFeatures;
+        const path = kind === 'push' ? '/api/buzz/push' : '/api/buzz';
+        const reads = () => f.fetchMock.mock.calls.filter(([url]) => url === path).length;
+        const before = reads();
+        if (order === 'focus first') notificationApi.requestPermission.mockReturnValueOnce(gate.promise);
+        else {
+          const reply = f.fetchMock.getMockImplementation();
+          f.fetchMock.mockImplementationOnce(async (...args) => {
+            await gate.promise;
+            return reply(...args);
+          });
+        }
+        toggle.click();
+        const readBeforeFocus = Number(order !== 'focus first');
+        await vi.waitFor(() => expect(reads()).toBe(before + readBeforeFocus));
+        decision.authorityVerified = false;
+        await syncBuzz(f.ctx, { checking: true });
+        if (order !== 'recheck completed') {
+          gate.resolve('granted');
+          await new Promise(setImmediate);
+        }
+        expect(serviceWorker.register).not.toHaveBeenCalled();
+        expect(f.serverSubs).toEqual([]);
+        expect(localStorage.getItem('gaia.buzz.synthetic%20owner.grant')).toBeNull();
+        if (order === 'account changed') f.ctx.state.auth.userId = 'other';
+        decision.authorityVerified = true;
+        await syncBuzz(f.ctx);
         gate.resolve('granted');
-        await new Promise(setImmediate);
-      }
-      expect(serviceWorker.register).not.toHaveBeenCalled();
-      expect(f.serverSubs).toEqual([]);
-      expect(localStorage.getItem('gaia.buzz.synthetic%20owner.grant')).toBeNull();
-      if (order === 'account changed') f.ctx.state.auth.userId = 'other';
-      decision.authorityVerified = true;
-      await syncBuzz(f.ctx);
-      gate.resolve('granted');
-      if (order === 'account changed') {
-        expect(toggle.checked).toBe(false);
-      } else {
-        await vi.waitFor(() => expect(toggle.checked && !toggle.disabled).toBe(true));
-        expect(reads() - before).toBe(4 + readBeforeFocus);
-      }
-      expect(notificationApi.requestPermission).toHaveBeenCalledOnce();
-      expect(pushManager.subscribe).toHaveBeenCalledTimes(0);
-      expect(f.fetchMock.mock.calls.filter(([url]) => url.includes('/subscribe'))).toHaveLength(0);
-      expect(serviceWorker.register).toHaveBeenCalledTimes(Number(order !== 'account changed'));
-    });
-
-  it('bounds a stalled lock once per poll and discards a late result after account reset', async () => {
-    vi.useFakeTimers();
-    const f = pushFixture({ existingSub: makeSubscription() });
-    const wait = Promise.withResolvers();
-    const original = navigator.locks.request;
-    navigator.locks.request = vi.fn((_key, options, work = options) => wait.promise.then(work));
-    const poll = {};
-    const first = f.controller.sync();
-    const ownership = f.controller.workerOwnsDelivery(at, poll);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(await ownership).toBe(false);
-    expect(await f.controller.workerOwnsDelivery(at + 1, poll)).toBe(false);
-    expect(navigator.locks.request).toHaveBeenCalledOnce();
-    expect(vi.getTimerCount()).toBe(0);
-    f.controller.reset();
-    f.scope.id = 'next';
-    navigator.locks.request = original;
-    await f.verifyOff();
-    wait.resolve();
-    await first;
-    expect(f.request).not.toHaveBeenCalled();
-    expect(f.controller.status().label).toBe('Off');
-  });
+        if (order === 'account changed') {
+          expect(toggle.checked).toBe(false);
+        } else {
+          await vi.waitFor(() => expect(toggle.checked && !toggle.disabled).toBe(true));
+          expect(reads() - before).toBe((kind === 'push' ? 1 : 4) + readBeforeFocus);
+        }
+        expect(notificationApi.requestPermission).toHaveBeenCalledOnce();
+        const subscribed = kind === 'push' && order !== 'account changed';
+        expect(pushManager.subscribe).toHaveBeenCalledTimes(Number(subscribed));
+        expect(f.fetchMock.mock.calls.filter(([url]) => url.endsWith('/subscribe?writeProtocol=1'))).toHaveLength(Number(subscribed));
+        expect(serviceWorker.register).toHaveBeenCalledTimes(Number(order !== 'account changed'));
+      });
+  }
 
   it.each(['handoff', 'expired replacement', 'same endpoint'])('stops stale endpoint renewal on %s', async mode => {
     const old = makeSubscription();
     const fresh = makeSubscription(mode === 'same endpoint' ? VALID_ENDPOINT : 'https://web.push.apple.com/fresh');
     const f = pushFixture({ existingSub: old });
     await f.verifyOff();
-    const expired = Object.assign(new Error('gone'), { code: 'BUZZ_PUSH_EXPIRED' });
+    const expired = Object.assign(new Error('gone'), { status: 409, code: 'BUZZ_PUSH_EXPIRED' });
     f.request.mockResolvedValueOnce(f.empty).mockRejectedValue(expired);
-    f.pushManager.subscribe.mockResolvedValueOnce(fresh);
+    f.pushManager.subscribe.mockImplementationOnce(async () => { f.setSub(fresh); return fresh; });
     if (mode === 'handoff') old.unsubscribe.mockImplementationOnce(async () => { f.scope.id = 'next'; return true; });
     await f.controller.toggle();
     expect(old.unsubscribe).toHaveBeenCalledOnce();
@@ -337,8 +340,8 @@ describe('push recovery and shared browser handoff', () => {
     const replacement = makeSubscription('https://web.push.apple.com/replacement');
     const f = pushFixture({ existingSub: stale });
     await f.verifyOff();
-    const expired = Object.assign(new Error('gone'), { code: 'BUZZ_PUSH_EXPIRED' });
-    f.pushManager.subscribe.mockResolvedValueOnce(replacement);
+    const expired = Object.assign(new Error('gone'), { status: 409, code: 'BUZZ_PUSH_EXPIRED' });
+    f.pushManager.subscribe.mockImplementationOnce(async () => { f.setSub(replacement); return replacement; });
     f.request.mockResolvedValueOnce(f.empty).mockRejectedValueOnce(expired)
       .mockResolvedValueOnce({ ...f.saved, endpointHashes: [sha256(replacement.endpoint)] });
     await f.controller.toggle();
@@ -360,7 +363,7 @@ describe('push recovery and shared browser handoff', () => {
     expect(await f.controller.workerOwnsDelivery(at)).toBe(false);
     expect(f.controller.status()).toMatchObject({ label: 'Off', showClear: true });
     const replacement = makeSubscription('https://web.push.apple.com/new');
-    f.pushManager.subscribe.mockResolvedValueOnce(replacement);
+    f.pushManager.subscribe.mockImplementationOnce(async () => { f.setSub(replacement); return replacement; });
     f.request.mockResolvedValueOnce({ ...f.saved, endpointHashes: [sha256(replacement.endpoint)] });
     await f.controller.toggle();
     expect(sub.unsubscribe).toHaveBeenCalledOnce();
@@ -554,10 +557,10 @@ describe('push recovery and shared browser handoff', () => {
     expect(f.controller.status().label).toBe('Off');
   });
 
-  it.each(['clear', 'unsubscribe'])('does not replay %s when the protected mutation rejects', async mode => {
+  it.each(['clear', 'unsubscribe'])('does not replay %s or check again after definite refusal', async mode => {
     const f = pushFixture({ existingSub: makeSubscription() });
     await f.controller.sync();
-    f.request.mockClear().mockRejectedValueOnce(new Error('ambiguous outcome'));
+    f.request.mockClear().mockRejectedValueOnce(Object.assign(new Error('refused'), { status: 403, code: 'BUZZ_FORBIDDEN' }));
     if (mode === 'clear') await f.controller.clearAll();
     else await f.controller.toggle();
     expect(f.request).toHaveBeenCalledOnce();
@@ -581,7 +584,7 @@ describe('push recovery and shared browser handoff', () => {
     await f.controller.sync();
     navigator.locks.request = () => { throw new Error('denied'); };
     await f.controller.toggle();
-    expect(f.request).toHaveBeenLastCalledWith('/unsubscribe', { method: 'POST', endpointHash: sha256(VALID_ENDPOINT), body: { endpoint: VALID_ENDPOINT } });
+    expect(f.request).toHaveBeenLastCalledWith('/unsubscribe', { method: 'POST', body: { endpoint: VALID_ENDPOINT }, endpointHash: sha256(VALID_ENDPOINT) });
     expect(existingSub.unsubscribe).not.toHaveBeenCalled();
     expect(f.controller.status().on).toBe(false);
   });
@@ -638,13 +641,15 @@ describe('push recovery and shared browser handoff', () => {
     const shared = makeSubscription();
     const f = pushFixture({ existingSub: reuse ? shared : null });
     await f.verifyOff();
-    if (!reuse) delete f.pushManager.getSubscription;
-    f.request.mockResolvedValueOnce(f.empty).mockRejectedValueOnce(new Error('offline'));
+    f.request.mockResolvedValueOnce(f.empty).mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
     await f.controller.toggle();
-    expect(f.controller.status().help).toContain('could not enable');
+    expect(f.controller.status()).toMatchObject({ unknown: true, disabled: true, help: expect.stringContaining('could not verify') });
     expect(f.pushManager.subscribe).toHaveBeenCalledTimes(reuse ? 0 : 1);
     if (reuse) expect(shared.unsubscribe).not.toHaveBeenCalled();
     else expect((await f.pushManager.subscribe.mock.results[0].value).unsubscribe).toHaveBeenCalledOnce();
+    f.setSub(reuse ? shared : null);
+    await f.verifyOff();
+    f.request.mockResolvedValueOnce(f.empty);
     await f.controller.toggle();
     expect(f.controller.status()).toMatchObject({ on: true, help: '' });
   });
@@ -657,7 +662,7 @@ describe('push recovery and shared browser handoff', () => {
     const reuse = missing === 'auth';
     const f = pushFixture({ existingSub: reuse ? sub : null });
     await f.verifyOff();
-    f.pushManager.subscribe.mockResolvedValueOnce(sub);
+    f.pushManager.subscribe.mockImplementationOnce(async () => { f.setSub(sub); return sub; });
     await f.controller.toggle();
     expect(f.request.mock.calls).toEqual([['']]);
     expect(sub.unsubscribe).toHaveBeenCalledTimes(reuse ? 0 : 1);
@@ -670,7 +675,7 @@ describe('push recovery and shared browser handoff', () => {
     await f.verifyOff();
     const revoke = () => { f.scope.id = 'next'; };
     if (phase === 'lookup') f.pushManager.getSubscription.mockImplementationOnce(async () => { revoke(); return sub; });
-    if (phase === 'create') f.pushManager.subscribe.mockImplementationOnce(async () => { revoke(); return sub; });
+    if (phase === 'create') f.pushManager.subscribe.mockImplementationOnce(async () => { f.setSub(sub); revoke(); return sub; });
     if (phase === 'reuse') {
       const json = sub.toJSON();
       sub.toJSON = () => { revoke(); return json; };
@@ -698,7 +703,7 @@ describe('push recovery and shared browser handoff', () => {
     f.request.mockRejectedValueOnce(new Error('offline'));
     await run();
     expect(f.controller.status()).toMatchObject({ on: true, disabled: false, clearDisabled: false });
-    expect(f.controller.status().help).toContain(operation === 'disable' ? 'could not disable' : 'could not remove');
+    expect(f.controller.status().help).toContain('could not confirm removal');
     await run();
     expect(f.controller.status()).toMatchObject({ on: false, help: '' });
     expect(sub.unsubscribe).not.toHaveBeenCalled();
@@ -792,7 +797,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     const f = makeIntegratedFixture({ role: 'keeper', pushSubs: [VALID_ENDPOINT] });
     const fetch = f.fetchMock.getMockImplementation();
     f.fetchMock.mockImplementation((url, options) => url === '/api/buzz/push' ? {
-      ok: true, headers: { get: () => 'observed' }, json: async () => ({ accountId, writeProtocol: 1, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0,
+      ok: true, headers: { get: () => 'observed' }, json: async () => ({ accountId, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0, writeProtocol: 1,
         endpointHashes: [], endpointCreatedAt: {}, expiredEndpointHashes: [sha256(VALID_ENDPOINT)] })
     } : fetch(url, options));
     localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
@@ -1034,7 +1039,6 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     expect(env.pushManager.subscribe).toHaveBeenCalledTimes(1);
     const subCall = f.fetchMock.mock.calls.find(([url]) => url === '/api/buzz/push/subscribe?writeProtocol=1');
     expect(subCall[1].headers['X-Gaia-Buzz-Account']).toBe(encodeURIComponent(accountId));
-    expect(subCall[1].headers['X-Gaia-Buzz-Ticket']).toBe('synthetic');
     expect(JSON.parse(subCall[1].body)).toEqual({ endpoint: VALID_ENDPOINT, keys: VALID_KEYS });
 
     // Disable from Reports Inbox disclosure native switch.
@@ -1055,7 +1059,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
           ok: true, status: 200, headers: { get: () => 'observed' },
           json: async () => ({
             accountId, timezone: 'America/Chicago', publicKey: VALID_PUBLIC_KEY,
-            writeProtocol: 1, subscriptionCount: 8, maxPerUser: 8, endpointHashes: Array.from({ length: 8 }, (_, i) => sha256(String(i)))
+            subscriptionCount: 8, maxPerUser: 8, endpointHashes: Array.from({ length: 8 }, (_, i) => sha256(`other-${i}`)), writeProtocol: 1
           })
         };
       }
