@@ -188,6 +188,14 @@ describe('Active demo session terrarium scoping contract', () => {
     const exit = await request(app).delete('/api/demo').set('Cookie', cookie)
       .set('X-Gaia-Demo-Generation', reset.body.generation);
     expect(exit.ok).toBe(true);
+    const retainedId = reset.body.terrariumId;
+    const retainedWorkspace = `demo:${reset.body.generation}`;
+    const missing = await send(retainedId, retainedWorkspace);
+    expect(missing.status).toBe(409);
+    expect(missing.body.code).toBe('DEMO_WORKSPACE_STALE');
+    expect((await request(app).get(`/api/config?terrarium=${retainedId}`).set('Cookie', cookie)
+      .set('X-Gaia-Workspace', retainedWorkspace)).status).toBe(404);
+    expect((await request(app).post(`/api/caretaker-note?terrarium=${retainedId}`).set('Cookie', cookie)).status).toBe(404);
     expect((await send('primary', demo)).status).toBe(409);
     expect((await send('primary', 'real')).status).toBe(200);
     // Restore the suite's active session even when cases run in shuffled order.

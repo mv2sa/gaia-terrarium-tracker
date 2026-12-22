@@ -992,6 +992,10 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   returned a conflict on the stale save, kept the typed note and left the replacement unchanged.
   The shared Settings save also checks the generation under lock when revisions happen to match.
   Desktop and mobile tests verify that Add cannot replace the only care-profile reload action.
+- The fourth review found that a delayed Exit left the editor holding the old Demo enclosure ID.
+  The server and browser tests reproduced a generic failure. A save from that editor now asks
+  the keeper to copy the note before reloading. The deleted Demo stays absent and the real note
+  stays unchanged. Reads and authentication errors keep their existing responses.
 
 ## Original audit
 

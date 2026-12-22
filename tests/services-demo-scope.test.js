@@ -49,6 +49,20 @@ function makeDeps(overrides = {}) {
 }
 
 describe('createDemoScopeResolver / resolveDemoScope', () => {
+  test.each([
+    ['POST', false, 'session-a', 403, 'DEMO_REQUIRES_LOCAL_AUTH'],
+    ['POST', true, null, 401, 'DEMO_AUTH_REQUIRED'],
+    ['GET', true, 'session-a', 404, 'DEMO_WORKSPACE_NOT_PROVISIONED'],
+    ...['POST', 'PUT', 'PATCH', 'DELETE'].map(method => [method, true, 'session-a', 409, 'DEMO_WORKSPACE_STALE'])
+  ])('missing workspace with a reviewed generation: %s, auth=%s, session=%s returns %i', (method, enabled, id, status, code) => {
+    const deps = makeDeps({ localAuthEnabled: () => enabled, sessionWorkspaceStatus: () => ({ provisioned: false }) });
+    const req = { method, auth: { session: { id } }, headers: { 'x-gaia-workspace': `demo:${'a'.repeat(32)}` } };
+    const res = makeRes();
+    expect(createDemoScopeResolver(deps).resolveDemoScope(req, res)).toEqual({ handled: true });
+    expect(res).toMatchObject({ statusCode: status, body: { code, available: false } });
+    expect(deps.touchWorkspaceActivity).not.toHaveBeenCalled();
+  });
+
   test('fails closed with 403 when Local Auth is disabled, before touching the session at all', () => {
     const deps = makeDeps({ localAuthEnabled: () => false });
     const { resolveDemoScope } = createDemoScopeResolver(deps);

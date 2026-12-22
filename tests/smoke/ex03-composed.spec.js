@@ -179,10 +179,11 @@ test('composed Keeper reads and demo reset keep workspace-only registry, cursors
   expect(await fixture.command('pi-count')).toBe(piBefore);
 });
 
-for (const action of ['provision', 'reset']) {
+for (const action of ['provision', 'reset', 'exit']) {
   test(`reload before a late Demo ${action} cannot redirect an open day note`, async () => {
-    const demo = action === 'reset' ? await (await context.request.post('/api/demo/provision')).json() : null;
-    const path = `/api/demo/${action}`;
+    const demo = action === 'provision' ? null : await (await context.request.post('/api/demo/provision')).json();
+    const exit = action === 'exit';
+    const path = exit ? '/api/demo' : `/api/demo/${action}`;
     const enclosure = demo?.terrariumId || 'fern-house';
     const date = demo?.anchorDate || fixture.day;
     await page.goto(`/?tab=tab-timeline&terrarium=${enclosure}&date=${date}`);
@@ -194,8 +195,8 @@ for (const action of ['provision', 'reset']) {
       changes.push(route.request().headers()['x-gaia-demo-generation']);
       return route.fulfill({ status: 504, json: {} });
     });
-    await page.locator(demo ? '#btn-reset-demo-mode' : '#btn-start-demo-mode').dispatchEvent('click');
-    if (demo) await page.locator('#system-dialog-confirm').click();
+    await page.locator(demo ? `#btn-${action}-demo-mode` : '#btn-start-demo-mode').dispatchEvent('click');
+    if (action === 'reset') await page.locator('#system-dialog-confirm').click();
     const retry = page.locator('#app-loading-splash-retry');
     await expect(retry).toBeFocused();
     await Promise.all([page.waitForEvent('domcontentloaded'), retry.click()]);
@@ -207,20 +208,30 @@ for (const action of ['provision', 'reset']) {
     const draft = 'Synthetic unsaved note from the previous workspace';
     await note.fill(draft);
     expect(changes).toEqual([demo?.generation]);
-    const late = await context.request.post(path, { headers: demo ? { 'X-Gaia-Demo-Generation': changes[0] } : {} });
+    const late = await context.request.fetch(path, { method: exit ? 'DELETE' : 'POST',
+      headers: demo ? { 'X-Gaia-Demo-Generation': changes[0] } : {} });
     expect(late.ok()).toBe(true);
     const replacement = await late.json();
     expect(replacement.generation).not.toBe(demo?.generation);
-    const read = async () => (await context.request.get(`/api/caretaker-note?terrarium=${replacement.terrariumId}&date=${date}`)).json();
+    const read = async () => {
+      const status = await (await context.request.get('/api/demo/status')).json();
+      expect(status.provisioned).toBe(!exit);
+      const target = exit ? 'fern-house' : replacement.terrariumId;
+      const response = await context.request.get(`/api/caretaker-note?terrarium=${target}&date=${date}`);
+      expect(response.ok()).toBe(true);
+      return response.json();
+    };
     const before = await read();
     const posted = page.waitForResponse(r => r.url().includes('/api/caretaker-note?') && r.request().method() === 'POST');
     await page.locator('#btn-save-note').click();
     if (overwriting) await page.locator('#system-dialog-confirm').click();
     const response = await posted;
+    expect(new URL(response.url()).searchParams.get('terrarium')).toBe(enclosure);
+    expect(response.request().headers()['x-gaia-workspace']).toBe(demo ? `demo:${demo.generation}` : 'real');
     expect(response.status()).toBe(409);
     expect(await response.json()).toMatchObject({ code: 'DEMO_WORKSPACE_STALE' });
     await expect(note).toHaveValue(draft);
-    await expect(page.locator('#toast-container')).toContainText('workspace changed');
+    await expect(page.locator('#toast-container')).toContainText('The workspace changed. Copy your note before reloading.');
     expect(await read()).toEqual(before);
   });
 }
