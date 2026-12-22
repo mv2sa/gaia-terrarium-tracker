@@ -51,7 +51,7 @@ async function boot(search = '') {
 }
 
 function enableLocalAuthOwner() {
-  appState.auth = { enabled: true, authenticated: true, role: 'owner' };
+  appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'u-owner' };
 }
 
 describe('settings account management card', () => {
@@ -216,6 +216,65 @@ describe('settings account management card', () => {
     pending.resolve(true);
     await pending.promise;
     expect(lastLoadedFetchMock.mock.calls.some(([, opts]) => opts?.method === 'PATCH')).toBe(false);
+  });
+
+  it.each(['confirmed', 'offline'])('reconciles a disable reply after another roster read: %s', async outcome => {
+    await boot();
+    enableLocalAuthOwner();
+    const receipt = Promise.withResolvers();
+    global.showConfirmDialog = vi.fn().mockResolvedValue(true);
+    const roster = fullRoster();
+    const view = () => ({ ok: true, json: async () => ({ accounts: structuredClone(roster) }) });
+    lastLoadedFetchMock.mockImplementation(async (_url, opts) => opts?.method === 'PATCH' ? receipt.promise : view());
+    accountManagementModule.setupAccountManagementControls();
+    await accountManagementModule.loadAccountRoster();
+    document.querySelector('.account-management-toggle').click();
+    await vi.waitFor(() => expect(lastLoadedFetchMock).toHaveBeenCalledTimes(2));
+    await accountManagementModule.loadAccountRoster();
+    roster[1].disabled = true;
+    if (outcome === 'confirmed') receipt.resolve({ ok: true, json: async () => ({ disabled: true, user: roster[1] }) });
+    else receipt.reject(new Error('offline'));
+    await new Promise(setImmediate);
+    expect(lastLoadedFetchMock).toHaveBeenCalledTimes(outcome === 'confirmed' ? 4 : 3);
+    expect(document.getElementById('account-management-fault').hidden).toBe(outcome === 'confirmed');
+    expect(document.querySelector('.account-management-toggle')).toBeNull();
+  });
+
+  it.each(['verified', 'failed'])('a foreground check closes disable and requires a new choice after %s status', async mode => {
+    await boot();
+    enableLocalAuthOwner();
+    const { initializeExperimentalFeatures } = await import('../../public/app/features/experimental-features.js');
+    const { enrollPasskeyFromSettings } = await import('../../public/app/features/settings/passkeys.js');
+    const status = Promise.withResolvers(), confirm = Promise.withResolvers(), lifecycle = new AbortController();
+    const answer = body => ({ ok: true, json: async () => body });
+    const account = answer({ enabled: true, authenticated: true, user: { role: 'owner', id: 'u-owner' } });
+    let returning = false;
+    const check = async path => {
+      if (path === '/api/auth/status') return returning ? status.promise : account;
+      if (path === '/api/demo/status') return answer({ provisioned: false });
+      return answer({ features: { keeper_ai: false, blue_whale: false } });
+    };
+    try {
+      await initializeExperimentalFeatures({ state: appState, deps: { window, document, fetch: check }, actions: {} }, { signal: lifecycle.signal });
+      lastLoadedFetchMock.mockResolvedValue(answer({ accounts: fullRoster() }));
+      global.showConfirmDialog = vi.fn(() => confirm.promise);
+      accountManagementModule.setupAccountManagementControls();
+      await accountManagementModule.loadAccountRoster();
+      const btn = document.querySelector('.account-management-toggle');
+      btn.click();
+      returning = true;
+      window.dispatchEvent(new Event('focus'));
+      expect(global.showConfirmDialog.mock.calls[0][0].signal?.aborted).toBe(true);
+      confirm.resolve(true);
+      await accountManagementModule.loadAccountRoster();
+      await enrollPasskeyFromSettings();
+      expect(lastLoadedFetchMock).toHaveBeenCalledOnce();
+      status.resolve(mode === 'verified' ? account : { ok: false });
+      await vi.waitFor(() => expect(appState.experimentalFeatures.recordProbe).toBeNull());
+      await accountManagementModule.loadAccountRoster();
+      expect(lastLoadedFetchMock).toHaveBeenCalledTimes(mode === 'verified' ? 2 : 1);
+      expect(lastLoadedFetchMock.mock.calls.some(([, opts]) => opts?.method === 'PATCH')).toBe(false);
+    } finally { lifecycle.abort(); }
   });
 
   it('shows a fault banner with a retry control when the roster fails to load', async () => {

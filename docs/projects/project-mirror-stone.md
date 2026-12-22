@@ -1151,6 +1151,11 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   or unconfigured. Other regressions cover late roster and authenticator responses, stalled
   sign-in requests and committed removal with incomplete file cleanup. The switcher reflects
   the committed registry and the warning identifies which storage still needs attention.
+- [Accounts review 1](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7967657753)
+  requested recoverable camera staging, preservation of weekly consent on storage refusal,
+  an account-action hold during foreground checks, and passkey checks after a mode change.
+  The correction also covers restored IDs, late camera test results, roster reloads during
+  disable, same-Owner enrollment cancellation and generated media routing.
 
 ## Original audit
 

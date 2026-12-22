@@ -6,7 +6,7 @@ const path = require('node:path');
 const { writeFileAtomicDurable } = require('../lib/atomic-write');
 const { cameraCredentialFile, readCameraLiveConfig, writeCameraLiveConfig } = require('../lib/camera-credentials');
 const { stageCameraRemoval } = require('../lib/camera-retirement-store');
-const { createCameraRetirement } = require('../lib/camera-retirement');
+const { createCameraRetirement, protectRestoreMutation } = require('../lib/camera-retirement');
 const { createRegistryService } = require('../lib/services/registry');
 const { createTerrariumsService } = require('../lib/services/terrariums');
 const { trackTempDir, cleanupTempDirs } = require('./temp-dir-cleanup')(fs);
@@ -30,7 +30,7 @@ function fixture({ inject = {}, write = writeFileAtomicDurable, configure = true
   if (configure) configureCamera();
   const read = () => readCameraLiveConfig(options);
   const storage = Object.assign(Object.create(fs), inject);
-  const stage = () => stageCameraRemoval({ ...options, fs: storage });
+  const stage = (_id, cleanupOnly) => stageCameraRemoval({ ...options, fs: storage, cleanupOnly });
   const start = (writer = writeFileAtomicDurable) => {
     const service = createRegistryService({ fs, path, notesDir, registryFile, logger, writeFileAtomicDurable: writer });
     const cameras = createCameraRetirement({ loadRegistry: service.loadRegistry, stageConfig: stage });
@@ -93,6 +93,60 @@ describe.each([true, false])('automatic camera disconnection (preserve data: %s)
     expect(restarted.remove(preserve).body.removed).toBe(id);
     expect(fs.readdirSync(f.directory)).toEqual([]);
   });
+});
+
+test.each(['stage', 'rollback'])('restart can retire the exact two-name intermediate after interrupted %s', phase => {
+  const f = fixture();
+  if (phase === 'rollback') fs.renameSync(f.target, f.staged);
+  fs.linkSync(phase === 'stage' ? f.target : f.staged, phase === 'stage' ? f.staged : f.target);
+  const restarted = f.start();
+  expect(restarted.remove(true).body.removed).toBe(id);
+  expect(f.read()).toBeNull();
+  expect(fs.existsSync(f.staged)).toBe(false);
+});
+
+test('a fresh configuration cleans up an inactive leftover without reviving it', () => {
+  const f = fixture();
+  f.stage()('hold');
+  const restarted = f.start();
+  restarted.cameras.prepareSave(id);
+  expect(f.read()).toBeNull();
+  expect(fs.existsSync(f.staged)).toBe(false);
+  f.configureCamera();
+  expect(restarted.remove(false).body.removed).toBe(id);
+  expect(fs.readdirSync(f.directory)).toEqual([]);
+});
+
+test('a valid fresh config beside an earlier inactive file can be retired after restart', () => {
+  const f = fixture();
+  f.stage()('hold');
+  f.configureCamera();
+  expect(f.start().remove(true).body.removed).toBe(id);
+  expect(fs.readdirSync(f.directory)).toEqual([]);
+});
+
+test.each(['typed', 'ordinary'])('a %s restore retires only new registry IDs before publication', async mode => {
+  const f = fixture();
+  const current = { ...f.registry, default_terrarium: 'orchid', terrariums: [{ id: 'orchid' }] };
+  fs.writeFileSync(f.registryFile, JSON.stringify(current));
+  const other = path.join(f.directory, 'orchid.json');
+  fs.writeFileSync(other, 'unrelated', { mode: 0o600 });
+  const options = { buildParticipant: hashes => ({ jobId: '12345678-1234-4123-8123-123456789abc', archiveSha256: 'a'.repeat(64),
+    mode: 'additive', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64), repairSha256: 'd'.repeat(64), ...hashes }),
+    verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt: () => {} };
+  const mutate = mode === 'typed' ? f.service.mutateRestoreRegistryDurably : f.service.mutateRegistryDurably;
+  const restore = protectRestoreMutation(mutate, f.cameras);
+  f.storage.linkSync = failure;
+  await expect(restore(() => f.registry, options)).rejects.toMatchObject({ code: 'CAMERA_RETIREMENT_FAILED' });
+  expect(f.service.loadRegistry({ strict: true })).toEqual(current);
+  f.storage.linkSync = fs.linkSync;
+  await restore(() => f.registry, options);
+  expect(f.service.loadRegistry({ strict: true })).toEqual(f.registry);
+  expect(f.read()).toBeNull();
+  expect(fs.readFileSync(other, 'utf8')).toBe('unrelated');
+  f.configureCamera();
+  await protectRestoreMutation(async update => update(f.registry), f.cameras)(registry => registry);
+  expect(f.read().configured).toBe(true);
 });
 
 test('a replacement file wins over rollback and neither copy is overwritten', () => {

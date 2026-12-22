@@ -366,7 +366,9 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
 
       // The capability check runs right when the modal opens (there is no labels step to advance
-      // past first), so the fake capability response queues immediately after the roster fetch.
+      // past). This fixture supplies a browser that supports passkey authentication.
+      Object.defineProperty(window, 'PublicKeyCredential', { value: class {}, configurable: true });
+      Object.defineProperty(navigator, 'credentials', { value: { get: vi.fn() }, configurable: true });
       mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
       fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true }) });
       await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
@@ -662,14 +664,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
 
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
 
-      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
-      fetchMock.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
-      });
-      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
-      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
-
       Object.defineProperty(window, 'PublicKeyCredential', { value: class PublicKeyCredential {}, configurable: true, writable: true });
       Object.defineProperty(navigator, 'credentials', {
         value: {
@@ -687,6 +681,14 @@ describe('Evergreen EV-03B account restore-access modal', () => {
         },
         configurable: true
       });
+
+      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
+      });
+      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
+      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
 
       fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision on passkey submit
       fetchMock.mockResolvedValueOnce({
@@ -758,14 +760,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
 
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
 
-      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
-      fetchMock.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
-      });
-      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
-      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
-
       Object.defineProperty(window, 'PublicKeyCredential', { value: class PublicKeyCredential {}, configurable: true, writable: true });
       Object.defineProperty(navigator, 'credentials', {
         value: {
@@ -783,6 +777,14 @@ describe('Evergreen EV-03B account restore-access modal', () => {
         },
         configurable: true
       });
+
+      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
+      });
+      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
+      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
 
       fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision on passkey submit
       fetchMock.mockResolvedValueOnce({

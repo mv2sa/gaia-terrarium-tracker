@@ -95,32 +95,35 @@ describe('domain/passkey-signin: fetchPasskeySigninCapability', () => {
 
 describe('domain/passkey-signin: shouldRevealPasskeySigninButton', () => {
   const eligibleCapability = { available: true, signinEnabled: true, secureContextEligible: true };
+  const browser = { PublicKeyCredential: class {}, navigator: { credentials: { get: vi.fn() } } };
 
   it('reveals the button when the server capability is fully eligible AND the browser is a secure context', () => {
-    expect(shouldRevealPasskeySigninButton(eligibleCapability, true)).toBe(true);
+    expect(shouldRevealPasskeySigninButton(eligibleCapability, true, browser)).toBe(true);
+    expect(shouldRevealPasskeySigninButton(eligibleCapability, true, {})).toBe(false);
+    expect(shouldRevealPasskeySigninButton(eligibleCapability, true, { ...browser, navigator: {} })).toBe(false);
   });
 
   it('hides the button when window.isSecureContext is false, even though the server reports eligible', () => {
     // This is the exact live-testing bug: the server's secureContextEligible is derived from its
     // configured BETTER_AUTH_BASE_URL (loopback), not the keeper's actual LAN/Tailscale HTTP origin.
-    expect(shouldRevealPasskeySigninButton(eligibleCapability, false)).toBe(false);
+    expect(shouldRevealPasskeySigninButton(eligibleCapability, false, browser)).toBe(false);
   });
 
   it('hides the button when the server capability is not available, even on a secure context', () => {
-    expect(shouldRevealPasskeySigninButton({ available: false }, true)).toBe(false);
+    expect(shouldRevealPasskeySigninButton({ available: false }, true, browser)).toBe(false);
   });
 
   it('hides the button when signinEnabled is false, even on a secure context', () => {
-    expect(shouldRevealPasskeySigninButton({ available: true, signinEnabled: false, secureContextEligible: true }, true)).toBe(false);
+    expect(shouldRevealPasskeySigninButton({ available: true, signinEnabled: false, secureContextEligible: true }, true, browser)).toBe(false);
   });
 
   it('hides the button when the server reports secureContextEligible: false, even on a secure context', () => {
-    expect(shouldRevealPasskeySigninButton({ available: true, signinEnabled: true, secureContextEligible: false }, true)).toBe(false);
+    expect(shouldRevealPasskeySigninButton({ available: true, signinEnabled: true, secureContextEligible: false }, true, browser)).toBe(false);
   });
 
   it('hides the button for a null/undefined capability', () => {
-    expect(shouldRevealPasskeySigninButton(null, true)).toBe(false);
-    expect(shouldRevealPasskeySigninButton(undefined, true)).toBe(false);
+    expect(shouldRevealPasskeySigninButton(null, true, browser)).toBe(false);
+    expect(shouldRevealPasskeySigninButton(undefined, true, browser)).toBe(false);
   });
 });
 

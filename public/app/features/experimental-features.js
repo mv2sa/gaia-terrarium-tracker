@@ -7,7 +7,7 @@ import { syncBuzz } from './buzz/index.js';
 import { syncLiveCameraAccess } from './overview/live-camera.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 import { syncHardwareCardsSurface } from './settings/hardware-cards.js';
-import { invalidateAccountScope } from './settings/account-workflow.js';
+import { holdAccountScope, invalidateAccountScope } from './settings/account-workflow.js';
 
 const SETTINGS_URL = '/api/experimental-features';
 const ROWS = {
@@ -223,6 +223,7 @@ function checkRecordIdentity(ctx) {
   const s = state(ctx);
   if (!s?.bound || s.suspended || s.scopeChanged || doc(ctx)?.visibilityState === 'hidden') return Promise.resolve(false);
   if (s.recordProbe) return s.recordProbe.result;
+  const returning = s.recordCheckRequired;
   const probe = { controller: new AbortController() };
   // A camera test begun before a fresh foreground check cannot authorize a
   // follow-up write, even if the same account has already been verified again.
@@ -242,7 +243,6 @@ function checkRecordIdentity(ctx) {
       render(ctx);
       return false;
     }
-    const returning = s.recordCheckRequired;
     s.recordCheckRequired = false;
     // Only this probe can release the foreground hold. The camera listener may
     // already have run, or an earlier return may have been superseded.
@@ -255,6 +255,10 @@ function checkRecordIdentity(ctx) {
     if (s.recordProbe === probe) {
       s.recordProbe = null;
       syncLiveCameraAccess(ctx);
+      if (returning && !s.recordCheckRequired && !s.scopeChanged && !s.suspended && node(ctx, 'tab-settings')?.classList.contains('active')) {
+        void ctx.actions?.loadAccountRoster?.();
+        void ctx.actions?.loadPasskeyCapability?.();
+      }
     }
   });
   return probe.result;
@@ -426,6 +430,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
   let returning = false;
   const refresh = () => {
     if (s.suspended || s.scopeChanged) return;
+    holdAccountScope();
     if (doc(ctx)?.visibilityState === 'hidden') {
       returning = false;
       s.recordCheckRequired = true;
@@ -451,6 +456,7 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
   }, options);
   ctx.deps?.window?.addEventListener('pagehide', event => {
     if (!event.persisted || s.suspended) return;
+    holdAccountScope();
     s.identityGeneration++;
     returning = false;
     Object.assign(s, { suspended: true, features: UNKNOWN, authorityVerified: false, needsRefresh: false, recordCheckRequired: true });

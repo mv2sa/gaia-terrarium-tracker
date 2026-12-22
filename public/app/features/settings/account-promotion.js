@@ -398,7 +398,7 @@ async function refreshPasskeyAvailability(session) {
   passkeyBtn.hidden = true;
   try {
     const capability = await fetchPasskeySigninCapability({ fetchImpl: fetch });
-    if (!isStaleSession(session) && shouldRevealPasskeySigninButton(capability, window.isSecureContext)) {
+    if (!isStaleSession(session) && shouldRevealPasskeySigninButton(capability, window.isSecureContext, window)) {
       passkeyBtn.hidden = false;
     }
   } catch (_err) {

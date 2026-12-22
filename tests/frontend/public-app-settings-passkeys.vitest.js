@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lastLoadedFetchMock, loadApp } from './helpers/load-app.js';
+import { passkeyBrowser } from './helpers/passkey-browser.js';
 
 const CARD_HTML = `
   <div id="passkeys-section">
@@ -21,6 +22,7 @@ let passkeysModule;
 
 async function boot(search = '') {
   const app = await loadApp(search);
+  passkeyBrowser();
   const { appState } = await import('../../public/app/app-state.js');
   appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-a' };
   document.body.innerHTML += CARD_HTML;

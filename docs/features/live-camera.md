@@ -122,6 +122,13 @@ within that directory. A refusal before publication restores the original file o
 registry is unchanged, no publication is pending and the original location is free. Old editors
 and delayed snapshots cannot cross a committed removal.
 
+Camera staging precedes weekly consent revocation. If staging fails, consent and the registry
+stay unchanged. A retry recognizes an interrupted hard link only when the two expected names
+account for both links to the same private file. An unrelated extra link blocks removal. A
+fresh camera save clears any validated inactive leftover without restoring it. Adding or
+restoring a previously absent enclosure ID retires any orphaned live camera configuration
+before registry publication. Restoring an existing registration leaves its credentials alone.
+
 If publication is uncertain, recover the registry first. The inactive file never reconnects
 automatically, including after restore. A successful receipt with `cameraCleanupPending: true`
 means removal committed and the camera is disconnected, but private storage needs attention.

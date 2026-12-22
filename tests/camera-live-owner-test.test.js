@@ -52,6 +52,34 @@ function createApp(depsOverrides = {}) {
 }
 
 describe('POST /api/cameras/:terrariumId/test (OWNER)', () => {
+  test.each(['read', 'host', 'probe', 'snapshot'])('retirement during %s suppresses the result and later camera calls', async phase => {
+    const started = Promise.withResolvers(), release = Promise.withResolvers();
+    const steps = [];
+    const step = async (name, result) => {
+      steps.push(name);
+      if (phase === name) { started.resolve(); await release.promise; }
+      return result;
+    };
+    const cameras = require('../lib/camera-retirement').createCameraRetirement({
+      loadRegistry: () => ({ terrariums: [{ id: 'garden' }] }), stageConfig: () => null
+    });
+    const { app } = createApp({ cameraRetirement: cameras,
+      readConfig: () => step('read', { host: 'fixture.invalid', username: 'sample', password: 'fixture' }),
+      assertCameraHostAllowed: () => step('host', []),
+      tlsConnect: () => step('probe', { fingerprint256: VALID_HEX64 }),
+      createClient: () => ({ getSnapshot: () => step('snapshot', VALID_JPEG) }) });
+    const body = phase === 'snapshot' ? { pinnedFingerprint: VALID_HEX64 } : {};
+    const pending = request(app).post('/api/cameras/garden/test').send(body).then(res => res);
+    await started.promise;
+    cameras.stage('garden', { terrariums: [{ id: 'garden' }] }).commit();
+    release.resolve();
+    const result = await pending;
+    expect(result.status).toBe(404);
+    expect(result.body).toEqual({ code: 'CAMERA_NOT_CONFIGURED' });
+    expect(steps).toEqual({ read: ['read'], host: ['read', 'host'], probe: ['read', 'host', 'probe'],
+      snapshot: ['read', 'host', 'snapshot'] }[phase]);
+  });
+
   describe('Probe mode (no candidate pin)', () => {
     test('performs TLS-only probe with NO credentials sent and returns requiresPinApproval', async () => {
       const { app, defaultCreateClient, defaultTlsConnect } = createApp();

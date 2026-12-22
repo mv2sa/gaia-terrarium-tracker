@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lastLoadedFetchMock, loadApp } from './helpers/load-app.js';
+import { passkeyBrowser } from './helpers/passkey-browser.js';
 
 vi.mock('../../public/vendor/simplewebauthn-browser/index.js', () => ({
   startAuthentication: vi.fn(async () => ({ id: 'test-credential', type: 'public-key' }))
@@ -84,6 +85,7 @@ let ownerActionsModule;
 
 async function boot(search = '') {
   const app = await loadApp(search);
+  passkeyBrowser();
   idleReturn = await import('../../public/app/core/idle-return.js');
   unloadGuard = await import('../../public/app/core/unload-guard.js');
   appState = (await import('../../public/app/app-state.js')).appState;

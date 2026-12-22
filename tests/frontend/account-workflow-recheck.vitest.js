@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { lastLoadedFetchMock, loadApp } from './helpers/load-app.js';
+import { passkeyBrowser } from './helpers/passkey-browser.js';
 
 const fragment = readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
 const el = id => document.getElementById(id);
@@ -10,6 +11,7 @@ vi.mock('../../public/vendor/simplewebauthn-browser/index.js', () => ({ startAut
 
 async function boot() {
   await loadApp();
+  passkeyBrowser();
   document.body.insertAdjacentHTML('beforeend', fragment);
   const { appState } = await import('../../public/app/app-state.js');
   appState.auth = { role: 'owner', authenticated: true, enabled: true, userId: 'owner-a' };
@@ -173,6 +175,42 @@ for (const source of ['another Owner', 'Demo in another tab', 'Demo here']) {
     } finally { lifecycle.abort(); }
   });
 }
+
+it('restores the passkey card when an account dialog supersedes enrollment for the same Owner', async () => {
+  const f = await dialog('reenable');
+  const { loadPasskeyCapability, enrollPasskeyFromSettings } = await import('../../public/app/features/settings/passkeys.js');
+  lastLoadedFetchMock.mockResolvedValueOnce(response({ secureContextEligible: true, registrationEnabled: true }));
+  await loadPasskeyCapability();
+  const pending = Promise.withResolvers();
+  lastLoadedFetchMock.mockReturnValueOnce(pending.promise);
+  const work = enrollPasskeyFromSettings();
+  await vi.waitFor(() => expect(lastLoadedFetchMock.mock.calls.some(([url]) => url.includes('/registration/options'))).toBe(true));
+  await f.openTarget();
+  f.button('cancel').click();
+  pending.resolve(response({ options: {}, ceremonyHandle: 'old' }));
+  await work;
+  expect(el('passkeys-section').hidden).toBe(false);
+  expect(el('btn-passkeys-enroll').disabled).toBe(false);
+  expect(el('btn-passkeys-enroll').textContent).toContain('Enroll a passkey');
+  expect(navigator.credentials.create).not.toHaveBeenCalled();
+});
+
+it('a secure browser without WebAuthn offers neither enrollment nor passkey confirmation', async () => {
+  const f = await dialog('reenable');
+  const { loadPasskeyCapability, enrollPasskeyFromSettings } = await import('../../public/app/features/settings/passkeys.js');
+  Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: undefined });
+  lastLoadedFetchMock.mockImplementation(async url => url.startsWith('/api/auth/accounts')
+    ? response({ accounts: f.accounts, authority_revision: 3 })
+    : response({ secureContextEligible: true, signinEnabled: true, registrationEnabled: true }));
+  await loadPasskeyCapability();
+  expect(el('passkeys-enroll-panel').hidden).toBe(true);
+  await enrollPasskeyFromSettings();
+  await f.openTarget();
+  await new Promise(setImmediate);
+  expect(f.button('passkey').hidden).toBe(true);
+  expect(lastLoadedFetchMock.mock.calls.some(([url]) => url.includes('/registration/options'))).toBe(false);
+  f.button('cancel').click();
+});
 
 it.each(['owner', 'demo'])('does not invoke enrollment after %s changes during options', async reason => {
   const state = await boot();

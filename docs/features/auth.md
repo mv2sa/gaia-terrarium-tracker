@@ -210,6 +210,11 @@ dead "Sign in with a passkey" button visible either. Any import/network/capabili
 the button hidden with no error shown — there is nothing actionable for the keeper to do, and the
 password form is entirely unaffected.
 
+Each successful status recheck reevaluates sign-in availability, including a transition from
+first setup to sign-in. The browser must expose `PublicKeyCredential` and the corresponding
+credential operation (`get` for sign-in and confirmation, `create` for enrollment). A secure
+context alone cannot establish support.
+
 Clicking the button disables it, sets `aria-busy="true"`, and shows `Waiting for your device…`
 (matching the enrollment card's ceremony-in-progress copy) while
 `public/app/domain/passkey-signin.js` runs the sign-in ceremony against the unauthenticated
@@ -353,6 +358,12 @@ next dialog usable. Opening a different dialog supersedes the earlier roster req
 of Owner or entry into Demo retires the pending action. Late options cannot start a device
 prompt, cancel a newer prompt or submit verification. An uncertain disable offers a roster
 read before another explicit action.
+
+A pending or failed foreground identity check holds account actions and cancels outstanding
+confirmations. A successful check refreshes the Settings controls and requires a new choice.
+If another account dialog replaces enrollment for the same verified Owner, the passkey card
+remains available. A concurrent roster refresh cannot replace the result of a disable action
+with an older active row.
 
 Disabling an account or committing Owner removal signs out its sessions and retires its closed-tab
 alert subscriptions. Startup reconciles verified account eligibility even while monitoring is

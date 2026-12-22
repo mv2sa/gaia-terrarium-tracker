@@ -150,7 +150,8 @@ function cameras(overrides = {}) {
   const getSnapshot = jest.fn(() => Buffer.from([255, 216, 255]));
   const createClient = jest.fn(() => ({ getSnapshot }));
   const renderStates = new Map();
-  const stageConfig = jest.fn(id => {
+  const stageConfig = jest.fn((id, cleanupOnly) => {
+    if (cleanupOnly) return null;
     const existing = configs.get(id);
     if (!existing) return null;
     deleteConfig(id);
@@ -235,7 +236,7 @@ for (const preserveData of [true, false]) {
       const editor = await f.client.get(configPath).expect(200);
       expect(f.terrariums.deleteTerrarium('garden', { preserveData }).status).toBe(hook === 'changed target' ? 409 : 500);
       expect(f.loadRegistry().terrariums).toHaveLength(2);
-      expect(f.deleteConfig).toHaveBeenCalledTimes(Number(hook === 'before publication'));
+    expect(f.deleteConfig).toHaveBeenCalledTimes(Number(['before publication', 'onBeforeDeleteTerrarium'].includes(hook)));
       const current = await f.client.get(configPath).expect(200);
       expect(current.headers['x-camera-revision']).toBe(editor.headers['x-camera-revision']);
       expect(current.body.configured).toBe(true);

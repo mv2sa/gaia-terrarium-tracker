@@ -336,17 +336,11 @@ function createCameraLiveRouter(deps = {}) {
     }
 
     try {
-      const saved = await mutate(req, () => writeConfig({
-        authDir: deps.authDir,
-        terrariumId,
-        host,
-        port,
-        channel,
-        username,
-        password,
-        pinnedFingerprint,
-        snapshotQuality
-      }));
+      const saved = await mutate(req, () => {
+        deps.cameraRetirement?.prepareSave(terrariumId);
+        return writeConfig({ authDir: deps.authDir, terrariumId, host, port, channel,
+          username, password, pinnedFingerprint, snapshotQuality });
+      });
       return sendMutation(res, req.cameraRegistration ?? terrariumId, saved, {
         configured: true,
         host,

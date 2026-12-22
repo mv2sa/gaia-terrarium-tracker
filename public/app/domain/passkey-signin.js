@@ -59,13 +59,17 @@ export async function fetchPasskeySigninCapability({ fetchImpl = fetch } = {}) {
 // button that can never complete a WebAuthn ceremony from that origin. `isSecureContext` is a
 // plain injected value (mirroring `fetchImpl`) rather than read from `window` directly, so this
 // stays testable without a real browser origin.
-export function shouldRevealPasskeySigninButton(capability, isSecureContext) {
+export function browserSupportsPasskey(browser, method) {
+  return typeof browser?.PublicKeyCredential === 'function' && typeof browser.navigator?.credentials?.[method] === 'function';
+}
+
+export function shouldRevealPasskeySigninButton(capability, isSecureContext, browser) {
   return !!(
     capability &&
     capability.available &&
     capability.signinEnabled &&
     capability.secureContextEligible &&
-    isSecureContext
+    isSecureContext && browserSupportsPasskey(browser, 'get')
   );
 }
 

@@ -894,7 +894,10 @@ describe('KA-03 weekly AI enrichment runtime', () => {
           { id: 'other', name: 'Other', role: 'enclosure' }
         ]
       };
-      let revokedBeforeRegistryMutation = false;
+      let revokedBeforePublication = false;
+      const cameraRetirement = { assertIdle: jest.fn(), stage: jest.fn().mockImplementationOnce(() => {
+        throw Object.assign(new Error('Storage unavailable'), { code: 'CAMERA_RETIREMENT_FAILED' });
+      }) };
       const terrariumsService = createTerrariumsService({
         fs, path, notesDir: h.dir,
         loadRegistry: () => registry,
@@ -903,18 +906,25 @@ describe('KA-03 weekly AI enrichment runtime', () => {
         getTerrariumTimelapseOutputDir: id => path.join(h.dir, 'timelapse', id),
         renderStates: new Map(),
         onBeforeDeleteTerrarium: (id, info) => h.service.revokeScopeConsent(id, info),
+        cameraRetirement,
         mutateRegistryDurablySync: mutator => {
-          revokedBeforeRegistryMutation = !fs.existsSync(bindingPath) &&
+          const next = mutator(registry);
+          revokedBeforePublication = !fs.existsSync(bindingPath) &&
             h.service.getWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id) }).policy.enabled === false;
-          registry = mutator(registry);
+          registry = next;
           return registry;
         },
         logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn() }
       });
 
+      const refused = terrariumsService.deleteTerrarium(h.canopy.id, { preserveData: true });
+      expect(refused.body.code).toBe('CAMERA_RETIREMENT_FAILED');
+      expect(registry.terrariums).toHaveLength(2);
+      expect(fs.existsSync(bindingPath)).toBe(true);
+      expect(h.service.getWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id) }).policy.enabled).toBe(true);
       const deleted = terrariumsService.deleteTerrarium(h.canopy.id, { preserveData: true });
       expect(deleted.status).toBeUndefined();
-      expect(revokedBeforeRegistryMutation).toBe(true);
+      expect(revokedBeforePublication).toBe(true);
       expect(fs.existsSync(bindingPath)).toBe(false);
       // Recreating the same ID while preserved data remains on disk NEVER inherits consent or notes!
       const recreated = h.service.getWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id) });

@@ -17,21 +17,33 @@ export function invalidateAccountScope() {
   clearRoster?.();
 }
 
+export function holdAccountScope() {
+  // Retire the confirmation now. A disable that was already sent can still
+  // reconcile its receipt after the same Owner is verified again.
+  invalidateAccountWorkflow();
+  clearRoster?.({ checking: true });
+}
+
+export function accountScopeHeld() {
+  const state = appState.experimentalFeatures;
+  return Boolean(state?.scopeChanged || state?.recordCheckRequired || state?.recordProbe || state?.suspended);
+}
+
 function owner() {
-  if (appState.experimentalFeatures?.scopeChanged) return null;
+  if (accountScopeHeld()) return null;
   const auth = appState.auth;
   return auth?.enabled === true && auth.authenticated === true && currentRole() === 'owner' && !appState.demoModeActive
     ? currentUserId() : null;
 }
 
 export function invalidateAccountWorkflow() {
-  active?.cancel();
+  active?.cancel('scope');
 }
 
 export function beginAccountWorkflow(dismiss, busy = () => false) {
   const id = owner();
   if (!id || active?.busy()) return null;
-  invalidateAccountWorkflow();
+  active?.cancel('superseded');
   const abort = new AbortController();
   let owned;
   const current = () => active === workflow && id === owner();
@@ -41,10 +53,10 @@ export function beginAccountWorkflow(dismiss, busy = () => false) {
     abort.abort();
     if (owned && owned === WebAuthnAbortService.controller) WebAuthnAbortService.cancelCeremony();
   }
-  function cancel() {
+  function cancel(reason) {
     if (active !== workflow) return;
     release();
-    dismiss();
+    dismiss(reason);
   }
   function check() {
     if (!current()) throw new Error('Account action cancelled.');
@@ -62,7 +74,7 @@ export function beginAccountWorkflow(dismiss, busy = () => false) {
     try { return await result; }
     finally { if (owned === controller) owned = null; }
   }
-  const workflow = active = { busy, current, cancel, release, fetchImpl, ceremony };
+  const workflow = active = { busy, current, cancel, release, fetchImpl, ceremony, signal: abort.signal };
   subscribeAuthState(() => { if (!current()) cancel(); }, { signal: abort.signal });
   return workflow;
 }

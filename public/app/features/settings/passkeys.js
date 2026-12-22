@@ -17,7 +17,8 @@
 // none of it weighs down the app's main bundle chunk. The importer is an injectable seam so tests
 // can deterministically exercise the chunk-load-failure paths.
 import { currentRole, currentUserId } from '../auth/role.js';
-import { beginAccountWorkflow } from './account-workflow.js';
+import { accountScopeHeld, beginAccountWorkflow } from './account-workflow.js';
+import { browserSupportsPasskey } from '../../domain/passkey-signin.js';
 
 const importDomainDefault = () => import('../../domain/passkey-registration.js');
 
@@ -74,7 +75,7 @@ function hideSection() {
 function ownerAvailable() {
   const auth = activeCtx?.state?.auth;
   return currentRole() === 'owner' && auth?.enabled === true && auth.authenticated === true &&
-    !activeCtx?.state?.experimentalFeatures?.scopeChanged;
+    !accountScopeHeld();
 }
 
 function showIneligible(message) {
@@ -162,7 +163,8 @@ export async function loadPasskeyCapability({ importDomain = importDomainDefault
     if (isCurrent()) showIneligible(CLIENT_INSECURE_MESSAGE);
     return;
   }
-  if (isCurrent()) showEnrollReady(capability.signinEnabled);
+  if (!browserSupportsPasskey(window, 'create')) return;
+  if (isCurrent()) showEnrollReady(capability.signinEnabled && browserSupportsPasskey(window, 'get'));
 }
 
 function setResultMessage(message, variant) {
@@ -195,10 +197,18 @@ function setResultMessage(message, variant) {
 }
 
 export async function enrollPasskeyFromSettings({ importDomain = importDomainDefault } = {}) {
-  if (!ownerAvailable() || activeCtx?.state?.demoModeActive) return;
+  if (!ownerAvailable() || activeCtx?.state?.demoModeActive || !window.isSecureContext || !browserSupportsPasskey(window, 'create')) return;
   const { enrollBtn } = elements();
   if (enrollBtn?.disabled) return;
-  const workflow = beginAccountWorkflow(hideSection);
+  const restoreButton = () => {
+    if (!enrollBtn) return;
+    enrollBtn.disabled = false;
+    enrollBtn.innerHTML = '<span class="icon ph ph-key" aria-hidden="true"></span> Enroll a passkey';
+  };
+  const workflow = beginAccountWorkflow(reason => {
+    if (reason === 'superseded' && ownerAvailable() && !activeCtx.state.demoModeActive) restoreButton();
+    else hideSection();
+  });
   if (!workflow) return;
   enrollment = workflow;
   const isCurrent = workflow.current;
@@ -233,10 +243,7 @@ export async function enrollPasskeyFromSettings({ importDomain = importDomainDef
     setResultMessage('\u26a0\ufe0f Passkey enrollment is unavailable right now. Try again.', 'error');
     showToast('Passkey enrollment is unavailable right now. Try again.', 'error');
   } finally {
-    if (isCurrent() && enrollBtn) {
-      enrollBtn.disabled = false;
-      enrollBtn.innerHTML = '<span class="icon ph ph-key" aria-hidden="true"></span> Enroll a passkey';
-    }
+    if (isCurrent()) restoreButton();
     workflow.release();
     if (enrollment === workflow) enrollment = null;
   }

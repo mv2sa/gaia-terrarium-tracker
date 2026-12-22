@@ -19,21 +19,23 @@
 import { appState } from '../../app-state.js';
 import { appContext } from '../../runtime-context.js';
 import { currentRole, subscribeAuthState } from '../auth/role.js';
-import { bindRosterCleanup, invalidateAccountScope } from './account-workflow.js';
+import { accountScopeHeld, beginAccountWorkflow, bindRosterCleanup, invalidateAccountScope } from './account-workflow.js';
 
 let activeCtx = appContext;
 // Cache of the last successfully loaded roster, keyed for the toggle handler to look up the
 // account being acted on without re-fetching or parsing it back out of the DOM.
 let lastAccounts = [];
 let rosterGeneration = 0;
+let scopeGeneration = 0;
 let watchingAuth = false;
 
 function canManageAccounts() {
   return appState.auth?.enabled === true && appState.auth.authenticated === true &&
-    isOwnerRole(currentRole()) && !appState.demoModeActive && !appState.experimentalFeatures?.scopeChanged;
+    isOwnerRole(currentRole()) && !appState.demoModeActive && !accountScopeHeld();
 }
 
-function clearAccountDetails() {
+function clearAccountDetails({ checking = false } = {}) {
+  if (!checking) scopeGeneration++;
   rosterGeneration++;
   showUnavailable();
   for (const dialog of ['promotion', 'owner-action', 'reenable']) {
@@ -250,6 +252,8 @@ function accountManagementErrorMessage(status, data) {
 // re-auth-gated action owned by account-reenable.js.
 async function disableAccount(account, btn) {
   const owner = appState.auth.userId;
+  const scope = scopeGeneration;
+  const current = () => scope === scopeGeneration && canManageAccounts() && appState.auth.userId === owner;
   const originalText = btn ? btn.textContent : '';
   let denial;
   if (btn) {
@@ -263,17 +267,25 @@ async function disableAccount(account, btn) {
       body: JSON.stringify({ disabled: true })
     });
     const data = await resp.json().catch(() => ({}));
-    if (!canManageAccounts() || appState.auth.userId !== owner || !lastAccounts.includes(account)) return;
+    if (!current()) return;
     if (!resp.ok && resp.status < 500) denial = accountManagementErrorMessage(resp.status, data);
     if (!resp.ok || data?.disabled !== true || data.user?.id !== account.id) throw new Error();
-    account.disabled = true;
-    renderAccountRoster(lastAccounts);
+    if (lastAccounts.includes(account)) {
+      account.disabled = true;
+      renderAccountRoster(lastAccounts);
+    } else {
+      // Another read may have replaced the row with a pre-mutation snapshot.
+      await loadAccountRoster();
+      if (!current()) return;
+    }
     showToast(`${accountDisplayName(account)} disabled.`, 'success');
   } catch {
-    if (!canManageAccounts() || appState.auth.userId !== owner || !lastAccounts.includes(account)) return;
+    if (!current()) return;
     const message = denial || 'Could not confirm the change. Reload accounts to check.';
     showToast(message, 'error');
     if (!denial) {
+      rosterGeneration++;
+      showUnavailable();
       showFault(message);
       document.getElementById('btn-account-management-retry')?.focus();
     }
@@ -290,17 +302,20 @@ async function handleAccountToggleClick(event) {
   const accountId = btn.dataset.accountId;
   const account = lastAccounts.find(acc => String(acc.id) === accountId);
   if (!account || !canManageAccounts()) return;
-  const owner = appState.auth.userId;
+  const review = beginAccountWorkflow(() => {});
+  if (!review) return;
   const restore = account.role === 'demo' ? 'Demo access cannot be restored here.' : 'Restoring access needs fresh confirmation.';
-  const confirmed = await showConfirmDialog({
-    title: 'Disable this account?',
-    message: `Disabling ${accountDisplayName(account)} immediately revokes their active sessions, stops browser alerts and blocks sign-in. ${restore}`,
-    icon: '⚠️',
-    confirmLabel: 'Disable account',
-    cancelLabel: 'Cancel',
-    variant: 'danger'
-  });
-  if (!confirmed || !canManageAccounts() || owner !== appState.auth.userId || !lastAccounts.includes(account)) return;
+  try {
+    const confirmed = await showConfirmDialog({
+      title: 'Disable this account?',
+      message: `Disabling ${accountDisplayName(account)} immediately revokes their active sessions, stops browser alerts and blocks sign-in. ${restore}`,
+      icon: '⚠️',
+      confirmLabel: 'Disable account',
+      cancelLabel: 'Cancel',
+      variant: 'danger', signal: review.signal
+    });
+    if (!confirmed || !review.current() || !lastAccounts.includes(account)) return;
+  } finally { review.release(); }
   await disableAccount(account, btn);
 }
 
