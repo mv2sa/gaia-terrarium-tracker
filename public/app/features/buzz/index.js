@@ -252,7 +252,8 @@ export function refreshBuzzAfterReview(ctx) {
 }
 
 async function confirmBrowserRemoval(model, button) {
-  if (model.confirming) return;
+  if (model.confirming || !model.displayedPushRevision) return;
+  model.beginPushChange('all');
   const lifetime = model.lifetime;
   const review = model.confirming = new AbortController();
   try {
@@ -304,7 +305,10 @@ function handle(model, button) {
   }
   if (!snapshot) return;
   if (action === 'delivery') return model.alerts.toggle().then(() => refreshAfterAction(model));
-  if (action === 'push') return model.push?.toggle();
+  if (action === 'push') {
+    model.beginPushChange('browser');
+    return model.push?.toggle();
+  }
   if (action === 'list') {
     model.showDetail = false;
     renderBuzz(model);
@@ -412,10 +416,19 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     fresh: () => requestBuzz(model) });
   // A queued inbox click can survive a same-account check. Push requests must
   // still abort immediately so the existing controller can roll back a new endpoint.
-  const pushRequests = { ctx, win, lifetime: new AbortController(), get account() { return model.account; } };
+  const pushRequests = {
+    ctx, win, choices: {}, lifetime: new AbortController(), get account() { return model.account; },
+    canWrite: (id, path) => authorized(id) && (path !== '/subscribe' || win.Notification?.permission === 'granted')
+  };
+  // A separate removal confirmation can open while enrollment is cleaning
+  // up. Its observation must not replace the enrollment's original one.
+  model.beginPushChange = scope => { pushRequests.choices[scope] = { revision: model.displayedPushRevision }; };
   model.resetPush = () => {
     pushRequests.lifetime.abort();
     pushRequests.lifetime = new AbortController();
+    pushRequests.choices = {};
+    pushRequests.revision = undefined;
+    model.displayedPushRevision = undefined;
     model.push.reset();
   };
   model.push = createPushController({
@@ -452,6 +465,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   }, events);
   const suspend = () => {
     model.frozen = true;
+    model.resetPush();
     cancelConfirmation(model);
     model.serial++;
     model.reading = false;

@@ -22,7 +22,7 @@ function fixture({ role = 'owner', flag = true, verified = true, demo = false, c
   const snapshot = { accountId, timezone: 'America/Chicago', monitoring: true, everStarted: true, epoch: 'e',
     coverage: 'available', checkedAt: at, episodes: [episode()], waiting: [], mutes: [], ...config };
   const fetch = vi.fn(async () => reply(snapshot));
-  const pushStatus = vi.fn(async () => reply({ accountId, publicKey: null, maxPerUser: 8, subscriptionCount: 0, endpointHashes: [] }));
+  const pushStatus = vi.fn(async () => reply({ accountId, writeProtocol: 1, publicKey: null, maxPerUser: 8, subscriptionCount: 0, endpointHashes: [] }));
   const showConfirmDialog = vi.fn(async () => true);
   const openReports = vi.fn(async () => { byId('tab-reports').classList.add('active'); return true; });
   const ctx = { deps: { window, document, fetch: (path, options) =>

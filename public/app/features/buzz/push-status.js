@@ -1,14 +1,19 @@
+export function pushAccessDenied(error) {
+  return error?.status === 401 || error?.status === 403 || error?.code === 'BUZZ_DISABLED' || error?.accessDenied === true;
+}
+
 // A server response decides whether a change may be offered. A local lookup
 // can verify ownership for display, but cannot change that decision.
 export async function readPushStatus(requestPush) {
   try {
     return { data: await requestPush(''), mode: 'current' };
   } catch (error) {
+    if (pushAccessDenied(error)) return { data: null, mode: 'read-only' };
     if (error?.delivery) {
       const mode = error.code === 'BUZZ_PUSH_PENDING' ? 'pending' : 'read-only';
       return { data: error.delivery, mode };
     }
-    return { data: null, mode: 'unavailable' };
+    return { data: null, mode: 'unavailable', writeRevision: error?.writeRevision };
   }
 }
 

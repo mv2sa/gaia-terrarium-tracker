@@ -91,7 +91,7 @@ function installPushBrowser({ secure = true, pushManagerSupport = true, permissi
   };
 }
 
-function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [], incidentStatus = 200 } = {}) {
+function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [], incidentStatus = 200, protocol = 'current' } = {}) {
   document.body.innerHTML = reportHtml + settingsHtml;
   const serverSubs = [...pushSubs];
   const snapshot = {
@@ -117,22 +117,24 @@ function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [
     monitoring: snapshot.monitoring,
     ...extra
   });
-  const reply = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
+  const reply = (data, status = 200) => ({ ok: status >= 200 && status < 300, status,
+    headers: { get: () => 'observed' }, json: async () => data });
   const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/buzz') return reply(snapshot, incidentStatus);
-    if (url === '/api/buzz/push') return reply(pushReply());
-    if (url === '/api/buzz/push/subscribe') {
+    if (url === '/api/buzz/push') return reply(pushReply({ writeProtocol: protocol === 'legacy' ? undefined : 1, writePending: protocol === 'pending' }));
+    if (url === '/api/buzz/push/intent') return reply({ accountId, ticket: 'synthetic' });
+    if (url === '/api/buzz/push/subscribe?writeProtocol=1') {
       const body = JSON.parse(options.body);
       if (!serverSubs.includes(body.endpoint)) serverSubs.push(body.endpoint);
       return reply(pushReply({ subscribed: true }));
     }
-    if (url === '/api/buzz/push/unsubscribe') {
+    if (url === '/api/buzz/push/unsubscribe?writeProtocol=1') {
       const body = JSON.parse(options.body);
       const idx = serverSubs.indexOf(body.endpoint);
       if (idx >= 0) serverSubs.splice(idx, 1);
       return reply(pushReply({ subscribed: false }));
     }
-    if (url === '/api/buzz/push/subscriptions' && options.method === 'DELETE') {
+    if (url === '/api/buzz/push/subscriptions?writeProtocol=1' && options.method === 'DELETE') {
       serverSubs.length = 0;
       return reply(pushReply({ subscribed: false }));
     }
@@ -182,14 +184,15 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 }
 
 describe('push recovery and shared browser handoff', () => {
-  it.each([false, true])('cancels a held enrollment when access is rechecked (reused: %s)', async reused => {
+  it.each([['recheck', false], ['recheck', true], ['permission', false], ['suspend', false]])(
+    'interrupts a held enrollment on %s (reused: %s)', async (reason, reused) => {
     const browser = installPushBrowser({ existingSub: reused ? makeSubscription() : null });
     const f = makeIntegratedFixture();
     const sent = Promise.withResolvers(), release = Promise.withResolvers();
     const fetch = f.fetchMock.getMockImplementation();
     f.fetchMock.mockImplementation(async (url, options) => {
       const response = await fetch(url, options);
-      if (url.endsWith('/subscribe')) {
+      if (url.endsWith(reason === 'recheck' ? '/subscribe?writeProtocol=1' : '/intent')) {
         sent.resolve(options.signal);
         await release.promise;
       }
@@ -200,13 +203,19 @@ describe('push recovery and shared browser handoff', () => {
     byId('buzz-push-toggle').click();
     const signal = await sent.promise;
     const sub = await browser.pushManager.getSubscription();
-    f.ctx.state.experimentalFeatures.authorityVerified = false;
-    await syncBuzz(f.ctx, { checking: true });
+    if (reason === 'recheck') {
+      f.ctx.state.experimentalFeatures.authorityVerified = false;
+      await syncBuzz(f.ctx, { checking: true });
+    } else if (reason === 'permission') browser.notificationApi.permission = 'denied';
+    else {
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(new Event('pageshow'));
+    }
     release.resolve();
     await new Promise(setImmediate);
-    expect(signal.aborted).toBe(true);
+    expect(signal.aborted).toBe(reason !== 'permission');
     expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(!reused));
-    expect(f.fetchMock.mock.calls.filter(([url]) => url.endsWith('/subscribe'))).toHaveLength(1);
+    expect(f.fetchMock.mock.calls.filter(([url]) => url.includes('/subscribe'))).toHaveLength(Number(reason === 'recheck'));
   });
 
   it.each(['disabled', 'Demo', 'different user', 'stale actor', 'expired'])(
@@ -278,7 +287,7 @@ describe('push recovery and shared browser handoff', () => {
       }
       expect(notificationApi.requestPermission).toHaveBeenCalledOnce();
       expect(pushManager.subscribe).toHaveBeenCalledTimes(0);
-      expect(f.fetchMock.mock.calls.filter(([url]) => url.endsWith('/subscribe'))).toHaveLength(0);
+      expect(f.fetchMock.mock.calls.filter(([url]) => url.includes('/subscribe'))).toHaveLength(0);
       expect(serviceWorker.register).toHaveBeenCalledTimes(Number(order !== 'account changed'));
     });
 
@@ -287,7 +296,7 @@ describe('push recovery and shared browser handoff', () => {
     const f = pushFixture({ existingSub: makeSubscription() });
     const wait = Promise.withResolvers();
     const original = navigator.locks.request;
-    navigator.locks.request = vi.fn((_key, _options, work) => wait.promise.then(work));
+    navigator.locks.request = vi.fn((_key, options, work = options) => wait.promise.then(work));
     const poll = {};
     const first = f.controller.sync();
     const ownership = f.controller.workerOwnsDelivery(at, poll);
@@ -376,7 +385,7 @@ describe('push recovery and shared browser handoff', () => {
   it.each(['unsubscribe', 'clear', 'handoff', 'opening'])('orders %s after a pending registration in another tab', async mode => {
     const f = pushFixture({ existingSub: makeSubscription() });
     let tail = Promise.resolve();
-    navigator.locks.request = (key, _options, work) => {
+    navigator.locks.request = (key, options, work = options) => {
       expect(key).toBe('gaia.buzz.subscription');
       tail = tail.then(work);
       return tail;
@@ -432,7 +441,7 @@ describe('push recovery and shared browser handoff', () => {
     const saving = Promise.withResolvers();
     const started = Promise.withResolvers();
     let tail = Promise.resolve();
-    navigator.locks.request = (key, _options, fn) => {
+    navigator.locks.request = (key, options, fn = options) => {
       expect(key).toBe('gaia.buzz.subscription');
       const task = tail.then(fn);
       tail = task.catch(() => {});
@@ -505,7 +514,7 @@ describe('push recovery and shared browser handoff', () => {
     const sub = makeSubscription('https://FCM.GOOGLEAPIS.COM:443/fcm/send/browser-token-1');
     const f = pushFixture({ existingSub: sub });
     let tail = Promise.resolve();
-    navigator.locks.request = (name, _options, work) => {
+    navigator.locks.request = (name, options, work = options) => {
       expect(name).toBe('gaia.buzz.subscription');
       tail = tail.then(work);
       return tail;
@@ -580,7 +589,7 @@ describe('push recovery and shared browser handoff', () => {
   it('discards a queued status read if the account changes before lock acquisition', async () => {
     const f = pushFixture();
     const lock = Promise.withResolvers();
-    navigator.locks.request = (_name, _options, work) => lock.promise.then(work);
+    navigator.locks.request = (_name, options, work = options) => lock.promise.then(work);
     const queued = f.controller.sync();
     f.scope.id = 'other';
     f.controller.reset();
@@ -783,7 +792,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     const f = makeIntegratedFixture({ role: 'keeper', pushSubs: [VALID_ENDPOINT] });
     const fetch = f.fetchMock.getMockImplementation();
     f.fetchMock.mockImplementation((url, options) => url === '/api/buzz/push' ? {
-      ok: true, json: async () => ({ accountId, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0,
+      ok: true, headers: { get: () => 'observed' }, json: async () => ({ accountId, writeProtocol: 1, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0,
         endpointHashes: [], endpointCreatedAt: {}, expiredEndpointHashes: [sha256(VALID_ENDPOINT)] })
     } : fetch(url, options));
     localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
@@ -886,7 +895,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     expect(f.serverSubs).toEqual([]);
     const writes = f.fetchMock.mock.calls.filter(([, options]) => options.method === 'DELETE');
     expect(writes).toHaveLength(1);
-    expect(writes[0][0]).toBe('/api/buzz/push/subscriptions');
+    expect(writes[0][0]).toBe('/api/buzz/push/subscriptions?writeProtocol=1');
     expect(writes[0][1].headers['X-Gaia-Buzz-Account']).toBe(encodeURIComponent(accountId));
   });
 
@@ -915,9 +924,10 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').checked).toBe(false));
     expect(byId('buzz-push-toggle').checked).toBe(false);
   });
-  it.each(['poll', 'push'])('elects one worker display with two tabs when %s arrives first', async first => {
+  it.each([['poll', 'current'], ['push', 'current'], ['poll', 'pending'], ['push', 'legacy']])(
+    'elects one worker display with two tabs when %s arrives first with %s status', async (first, protocol) => {
     const env = installPushBrowser({ existingSub: makeSubscription() });
-    const tabs = [makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] }), makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT] })];
+    const tabs = [makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT], protocol }), makeIntegratedFixture({ pushSubs: [VALID_ENDPOINT], protocol })];
     const now = Date.now();
     localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
     for (const tab of tabs) {
@@ -1022,8 +1032,9 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     expect(byId('buzz-push-toggle').checked).toBe(true);
     expect(byId('buzz-settings-push-state').hidden).toBe(true);
     expect(env.pushManager.subscribe).toHaveBeenCalledTimes(1);
-    const subCall = f.fetchMock.mock.calls.find(([url]) => url === '/api/buzz/push/subscribe');
+    const subCall = f.fetchMock.mock.calls.find(([url]) => url === '/api/buzz/push/subscribe?writeProtocol=1');
     expect(subCall[1].headers['X-Gaia-Buzz-Account']).toBe(encodeURIComponent(accountId));
+    expect(subCall[1].headers['X-Gaia-Buzz-Ticket']).toBe('synthetic');
     expect(JSON.parse(subCall[1].body)).toEqual({ endpoint: VALID_ENDPOINT, keys: VALID_KEYS });
 
     // Disable from Reports Inbox disclosure native switch.
@@ -1041,14 +1052,15 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
       if (url === '/api/buzz') return { ok: true, status: 200, json: async () => f.snapshot };
       if (url === '/api/buzz/push') {
         return {
-          ok: true, status: 200,
+          ok: true, status: 200, headers: { get: () => 'observed' },
           json: async () => ({
             accountId, timezone: 'America/Chicago', publicKey: VALID_PUBLIC_KEY,
-            subscriptionCount: 8, maxPerUser: 8, endpointHashes: []
+            writeProtocol: 1, subscriptionCount: 8, maxPerUser: 8, endpointHashes: Array.from({ length: 8 }, (_, i) => sha256(String(i)))
           })
         };
       }
-      if (url === '/api/buzz/push/subscribe') {
+      if (url === '/api/buzz/push/intent') return { ok: true, json: async () => ({ accountId, ticket: 'synthetic' }) };
+      if (url === '/api/buzz/push/subscribe?writeProtocol=1') {
         return { ok: false, status: 409, json: async () => ({ code: 'BUZZ_PUSH_LIMIT' }) };
       }
       return { ok: true, status: 200, json: async () => f.snapshot };

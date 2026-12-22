@@ -9,7 +9,7 @@ const check = (method, path, extra = {}) => decideApplicationAccess({
 
 test.each([
   ['GET', '/api/buzz'], ['HEAD', '/api/buzz'], ['POST', '/api/buzz/review'],
-  ['GET', '/api/buzz/push'], ['HEAD', '/api/buzz/push'],
+  ['GET', '/api/buzz/push'], ['HEAD', '/api/buzz/push'], ['POST', '/api/buzz/push/intent'],
   ['POST', '/api/buzz/push/subscribe'], ['POST', '/api/buzz/push/unsubscribe'],
   ['DELETE', '/api/buzz/push/subscriptions']
 ])(

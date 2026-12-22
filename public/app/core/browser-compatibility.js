@@ -27,7 +27,7 @@ const INSTALL_WIDE_API_PATHS = new Set(['/api/version', '/api/sensors/map', '/ap
   '/api/keeper-ai/troubleshooter/explain', '/api/keeper-ai/troubleshooter/evidence',
   '/api/keeper-ai/troubleshooter/close',
   '/api/buzz', '/api/buzz/monitoring', '/api/buzz/review', '/api/buzz/mute', '/api/buzz/unmute',
-  '/api/buzz/push', '/api/buzz/push/subscribe', '/api/buzz/push/unsubscribe', '/api/buzz/push/subscriptions',
+  '/api/buzz/push', '/api/buzz/push/intent', '/api/buzz/push/subscribe', '/api/buzz/push/unsubscribe', '/api/buzz/push/subscriptions',
   '/api/fleet-review', '/api/fleet-review/review',
   '/api/experimental-features', '/api/keeper-ai/care/test', '/api/smart-plug-sync', '/api/smart-plug-sync/plugs',
   '/api/smart-plug-sync/plugs/probe', '/api/smart-plug-sync/audit', '/api/smart-plug-sync/audit/download',

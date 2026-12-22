@@ -80,8 +80,14 @@ export function renderDelivery(model) {
   applyDeliveryControls(model, 'buzz-settings-delivery', alertState, ready);
   if (model.push) {
     const pushState = model.push.status(model.snapshot?.monitoring);
+    const revision = model.push.revision();
+    if (!revision) {
+      pushState.disabled = true;
+      pushState.clearDisabled = true;
+    }
     applyDeliveryControls(model, 'buzz-push', pushState, ready);
     applyDeliveryControls(model, 'buzz-settings-push', pushState, ready);
+    model.displayedPushRevision = revision;
   }
 }
 

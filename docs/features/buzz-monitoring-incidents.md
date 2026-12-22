@@ -287,6 +287,75 @@ description in the same section. Finishing cleanup leaves that focus in place.
 The switch stays disabled if the browser cannot hash the endpoint or a fresh status reports
 that the signing key is missing. Confirmed account-wide removal does not need either capability.
 
+### Ordering subscription changes
+
+Include older tabs in the future save-first upgrade window. Existing subscriptions and
+ordinary status reads continue to work. Reload before turning Web Push on or off or choosing
+**Remove all my browsers**. A changed binding or an expired request requires a fresh action.
+The upgrade does not change the saved subscription format, delivery content or browser limits.
+
+`GET /api/buzz/push` returns the signed-in account's committed bindings and `writeProtocol: 1`.
+The current browser uses `X-Gaia-Buzz-Delivery: 1` for display. Older tabs omit this header and
+can still verify worker ownership. While a change is outstanding, `writePending: true` means
+the result is for delivery only. The current browser also treats an older server's status as
+read-only. Neither result confirms a change or authorizes a write.
+
+Status and change responses supply an opaque `X-Gaia-Buzz-Revision` for the verified account
+and session. The browser keeps each gesture's original revision, including while permission
+or confirmation is pending. A separate confirmation cannot change the enrollment's revision.
+If the first read failed without a revision, Gaia waits for a fresh observation before offering
+confirmation. A network failure after a verified read can retain that observation for opt-out
+within the same account and request lifetime. A pending or read-only response, access denial
+or suspension cannot supply an earlier observation. Disabling Monitoring invalidates observations
+and tickets. A disabled response supplies no revision, even if saving the monitoring pause
+fails and has to retry. Even after re-enabling, the keeper must
+see fresh status before confirming a new action. The controls and their revision update together after
+the browser check. A newer reply still awaiting local verification cannot authorize an action
+on the old display. If cleanup holds the browser lock when a tab resumes, Gaia can refresh the
+account alone. Removal still needs a new confirmation. Preparation must present the original revision. A later
+conflicting choice invalidates even an earlier request that has not reached preparation yet.
+The writer keeps up to 512 observations, each tracking up to 512 changed endpoints. Eviction
+requires a fresh observation and action but cannot evict an admitted ticket. Page suspension
+retires outstanding browser requests and gestures; resuming only refreshes status.
+
+`POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions` for a
+verified account and session. A single-browser change includes the SHA-256 `endpointHash` of
+the canonical URL. Enrollment also supplies the endpoint, the application `publicKey`, the
+browser's subscription keys and the reuse choice to Gaia. Preparation keeps only a digest of
+the canonical browser keys and reuse choice. A ticket cannot be used with different keys or
+to switch between reuse and a new enrollment. Before superseding another keeper's enrollment,
+Gaia checks eligibility, the signing key, the target, expiry and saved capacity. Preparation
+excludes bindings due for eligibility pruning without writing the store. The writer checks
+again at the change. If reuse is
+definitively refused as expired, the one permitted replacement keeps the original gesture's
+revision. A later cleanup check cannot carry an earlier opt-in past a newer removal.
+A retained hash alone cannot supersede another keeper's enrollment. Single-browser and
+account-wide removal fence older enrollments only for the requesting account's current
+bindings. After checking that
+the action is still authorized, the browser sends the existing change body with
+`X-Gaia-Buzz-Ticket` and `?writeProtocol=1`. The previous writer rejects query fields, so a
+delayed request cannot change saved bindings after rollback. The current writer verifies the
+account, session, operation and target and consumes the ticket synchronously with the change.
+Enrollment rechecks the application key. Revocation needs no signing key.
+
+Each account can have one in-memory ticket for 30 seconds. The writer reserves separate
+allowances for 64 pending enrollments and 64 pending removals. Both removal scopes share the
+second allowance. A new accepted preparation replaces the prior one for that account and
+supersedes older enrollments for the same browser. A transfer invalidates pending changes to
+that endpoint and account-wide removals for the affected accounts. Other browsers' changes
+survive. Provider expiry alone preserves an account-wide removal. If a failed transfer leaves
+the previous binding verifiably intact, its keeper's pending removal survives. Uncertain
+publication invalidates conflicting changes. Restart, restore, signing key regeneration and
+disabling the feature invalidate all pending tickets.
+
+After an interrupted write, the transport can send `settle` to the intent route and then read
+status with `X-Gaia-Buzz-Delivery: 0`. Only the original account and session can retire that
+exact ticket. A strict read or settlement with another change pending returns
+`409 BUZZ_PUSH_PENDING`. A late change after settlement, replacement or expiry returns
+`409 BUZZ_PUSH_STALE`. A fresh login cannot cancel a prior session's ticket by checking status.
+The browser never repeats an uncertain write. Recovery across account switches is separate
+work; a current tab can wait for expiry before it can verify the result.
+
 ## Qualification and later signals
 
 - Drive opening, updating, grouping and recovery through one deterministic evaluator with an

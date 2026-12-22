@@ -58,9 +58,16 @@ async function install(page, started = false, role = 'owner') {
   await page.route(url => url.pathname.startsWith('/api/buzz'), async route => {
     const req = route.request(), url = new URL(req.url());
     expect(flag).toBe(true);
-    expect(url.search).toBe('');
+    const change = ['/api/buzz/push/subscribe', '/api/buzz/push/unsubscribe', '/api/buzz/push/subscriptions'].includes(url.pathname);
+    expect(url.search).toBe(change ? '?writeProtocol=1' : '');
     expect(req.headers()['x-gaia-buzz-account']).toBe(accountId);
     if (url.pathname.startsWith('/api/buzz/push')) {
+      if (url.pathname === '/api/buzz/push/intent') {
+        expect(req.method()).toBe('POST');
+        expect(req.headers()['x-gaia-buzz-revision']).toBe('observed');
+        return route.fulfill({ headers: { 'X-Gaia-Buzz-Revision': 'observed' }, json: { accountId, ticket: `synthetic-${req.postDataJSON().operation}` } });
+      }
+      if (req.method() !== 'GET') expect(req.headers()['x-gaia-buzz-ticket']).toBe(`synthetic-${url.pathname.split('/').pop()}`);
       if (url.pathname === '/api/buzz/push/subscribe' && req.method() === 'POST') {
         const body = req.postDataJSON();
         writes.push({ path: url.pathname, body });
@@ -75,10 +82,12 @@ async function install(page, started = false, role = 'owner') {
         pushSubs.length = 0;
       }
       return route.fulfill({
+        headers: { 'X-Gaia-Buzz-Revision': 'observed' },
         json: {
           accountId,
           timezone: snapshot.timezone,
           publicKey: validPubKey,
+          writeProtocol: 1,
           subscriptionCount: pushSubs.length,
           maxPerUser: 8,
           endpointHashes: pushSubs.map(hashHex),
@@ -792,6 +801,7 @@ for (const view of ['Settings', 'Reports']) {
     await expect(toggle).toBeEnabled();
     await toggle.click();
     await expect(page.locator(`${prefix}-help`)).toContainText('Alerts may still arrive', { timeout: 18000 });
+    await expect(clear).toBeEnabled();
     await clear.focus();
     await expect(clear).toBeFocused();
     await page.keyboard.press('Enter');

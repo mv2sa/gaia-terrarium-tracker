@@ -2,8 +2,8 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Settings and drafts have merged. Browser checks now separate Web Push alert ownership from permission to change saved browsers."
-next: "Verify browser opt-out, then add ordered Web Push changes and recovery on shared browsers before account retirement and mobile controls."
+current: "Wave 4: Browser opt-out has merged. Web Push changes now use a single-use ticket for the verified account, session and browser target."
+next: "Verify the matching browser and writer, then finish Web Push recovery on shared browsers before account retirement and mobile controls."
 updated: "2026-12-22"
 availability: "partial"
 availability_note: "65 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
@@ -1033,6 +1033,60 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
 - The second review identified lost keyboard focus after confirmation while cleanup was still
   running. Synthetic Chromium checks in Settings and Reports reproduce the loss and verify
   that focus stays on the Web Push description through cleanup when both actions are unavailable.
+- [Browser checks and opt-out #109](https://github.com/mv2sa/gaia-terrarium-tracker/pull/109)
+  merged at `64c829bb` after the [third review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/109#issuecomment-7949254050)
+  approved both keyboard paths. All 44 native commands passed on the delivered tree. The earlier
+  filesystem-root test failure remains tracked separately. The accepted total stays at 65 of 88.
+
+### W4 · Ordered Web Push changes and matching client
+
+- The second replacement after the #108 split pairs the single writer with the browser
+  transport. It retains #109's status, opt-out, cleanup and keyboard behavior. The
+  [upgrade decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7936811749)
+  preserves existing subscriptions and ordinary reads. Older tabs must reload before changes
+  in the future save-first window. There is no deployment or real notification delivery.
+- The [scope decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7938021876)
+  keeps unrelated accounts and endpoints independent. The [capacity decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7939048877)
+  reserves 64 pending removals alongside 64 enrollments, with one action per account. Synthetic
+  tests cover shared browsers, stale changes, failed transfers, restart, expiry and key loss.
+- An isolated replay with the actual previous client and writer reproduced a missed worker
+  ownership check when another device had a pending change. Ordinary reads now preserve the
+  committed delivery evidence. Strict receipt reads still require settlement. The previous
+  writer rejects marked changes after rollback and the current writer rejects unticketed changes.
+- MS-55 continues with browser recovery. The [warning and removal decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7936600934)
+  and the [last #107 finding](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7940818675)
+  require retaining the warning and exact uncertain ticket on return to the original account.
+  A new session cannot settle that ticket. Never repeat a mutation or remove all browsers
+  without a separate confirmation.
+- [The first protocol review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7950070115)
+  identified requests delayed before preparation and actions surviving suspension. The browser
+  now pins a server observation before the gesture can wait. Two-device tests delay preparation
+  itself in both directions. Removal covers the account's current endpoints, and a retained
+  hash cannot cancel another keeper's enrollment. Freeze and resume tests cover all three writes.
+- [The second review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7952405266)
+  exposed two timing gaps. A held browser lookup must leave the controls paired with their
+  displayed revision. A returning tab can refresh the account while local cleanup still holds
+  the browser lock, then accept a fresh confirmation. Both histories reproduced before correction.
+- [Supplemental review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#pullrequestreview-6461095006)
+  found that an expired browser's replacement could adopt an observation made after another
+  device turned alerts off. The replacement now keeps the original observation. A rejected
+  signing key, expired target or full account cannot displace a competing enrollment at preparation.
+  The two removal scopes still share their separate 64-ticket allowance.
+- [The third review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7954790964)
+  identified a lost opt-out observation after network failure and competing proposals with
+  invalid browser keys or an ineligible prior owner. The button tests now cover both sides
+  of suspension and the first failed read. Admission validates the effective eligible bindings
+  and ties the ticket to the exact browser keys and reuse mode before displacing another request.
+- The [fourth review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7956374207)
+  found one remaining denial case. [The continuation decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7956444270)
+  keeps this already-split work on the same PR for targeted verification. The writer now omits
+  observations when Monitoring is disabled. The button tests cover status, preparation, a
+  rejected change and a confirmation spanning disable and re-enable. A signing-key failure
+  on an enabled account still permits a newly confirmed removal.
+- [Round 5](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7957908537)
+  reproduced a failed pause write hiding a known access denial. The evaluator retains its
+  pause retry while the route reports disabled access. Browser-to-writer tests verify both a
+  disabled and an unreadable feature flag, with no removal until a fresh authorized read.
 
 ## Original audit
 
