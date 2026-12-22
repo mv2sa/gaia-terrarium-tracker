@@ -270,8 +270,14 @@ async function confirmBrowserRemoval(model, button) {
       model.confirming = null;
       renderDelivery(model);
       if (model.doc.activeElement === model.doc.body || model.doc.activeElement?.closest('#system-dialog-modal[hidden]')) {
-        const toggle = get(model, button.id.replace(/-clear$/, '-toggle'));
-        (button.hidden ? toggle : button)?.focus();
+        const prefix = button.id.replace(/-clear$/, '');
+        const description = get(model, `${prefix}-desc`);
+        // The switch can remain disabled after the removal button disappears.
+        // The description stays visible even when the cleanup message clears.
+        const target = [button, get(model, `${prefix}-toggle`), description].find(el =>
+          el && !el.disabled && !el.closest('[hidden], details:not([open])'));
+        if (target && target === description) target.tabIndex = -1;
+        target?.focus();
       }
     }
   }

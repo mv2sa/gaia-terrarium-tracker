@@ -1030,6 +1030,9 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   found that local cleanup could release the lock ahead of a confirmed account removal. Two-tab
   tests now cover both completion orders. A restricted response blocks further changes before
   rollback, and missing hashing support or a missing signing key prevents unusable enrollment.
+- The second review identified lost keyboard focus after confirmation while cleanup was still
+  running. Synthetic Chromium checks in Settings and Reports reproduce the loss and verify
+  that focus stays on the Web Push description through cleanup when both actions are unavailable.
 
 ## Original audit
 

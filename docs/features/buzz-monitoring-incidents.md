@@ -282,6 +282,8 @@ removal requires a fresh confirmation. Before turning off one browser, Gaia veri
 that the endpoint still matches the switch the keeper used. If local cleanup takes longer than
 ten seconds, the browser keeps its lock and offers separately confirmed account-wide removal.
 The lock stays held until cleanup and any confirmed server removal have both finished.
+If removal succeeds while the switch is still disabled, keyboard focus returns to the Web Push
+description in the same section. Finishing cleanup leaves that focus in place.
 The switch stays disabled if the browser cannot hash the endpoint or a fresh status reports
 that the signing key is missing. Confirmed account-wide removal does not need either capability.
 
