@@ -291,8 +291,11 @@ repeat the account change.
 
 Gaia checks each removal against the verified account list even when browser status is unavailable.
 Turning off one browser leaves any unresolved **Remove all my browsers** warning in place until
-the verified account is empty. Enrolling a different browser cannot clear a warning about an
-earlier subscription. A confirmed refusal cannot create a warning about the rejected enrollment.
+the verified account is empty. Gaia tracks interrupted enrollments separately for each account
+and endpoint. A retry cannot erase an earlier warning. Each warning clears when the verified list
+excludes that endpoint or the keeper successfully re-enrolls it. If any local removal is uncertain,
+the warning that alerts may still arrive takes priority. A confirmed refusal cannot create a
+warning about the rejected enrollment.
 
 ### Ordering Web Push changes during an upgrade
 
@@ -307,8 +310,10 @@ the application key used by the browser. The browser sends `X-Gaia-Buzz-Ticket` 
 Gaia verifies the account, session, operation and target, then checks the signing key again before
 saving an enrollment. A changed key requires a fresh action. Revocation needs no signing key.
 
-The single Buzz writer checks the ticket and changes the binding synchronously. It holds up to
-64 tickets in memory, one per account, for 30 seconds. At capacity a new account must retry.
+The single Buzz writer checks the ticket and changes the binding synchronously. Each account
+can have one ticket in memory for 30 seconds. Up to 64 enrollments and 64 removals may be pending
+at once. Both removal scopes share the removal allowance. If one allowance fills, a new account
+must retry that kind of change. Enrollment traffic cannot use the removal allowance.
 Another preparation on the same account supersedes its ticket. A transfer invalidates pending
 changes for both accounts and the shared endpoint. Separate accounts on unrelated browsers can
 proceed independently. Restart, restore, signing key regeneration and disabling the feature

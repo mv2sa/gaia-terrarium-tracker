@@ -316,6 +316,94 @@ function bindings(...subscriptions) {
   return { publicKey: key, subscriptionCount: subscriptions.length, endpointHashes: subscriptions.map(sub => digest(sub.endpoint)) };
 }
 
+async function interruptedEnrollments({ switchAccount = false, firstRemoved = true, secondRemoved = true } = {}) {
+  const f = await readyBrowser('new');
+  let local = null;
+  f.manager.getSubscription = async () => local;
+  async function interrupt(sub, removed, previous) {
+    f.manager.subscribe.mockImplementationOnce(async () => { local = sub; return sub; });
+    sub.unsubscribe.mockImplementation(async () => {
+      if (removed) local = null;
+      return removed;
+    });
+    f.requestPush.mockResolvedValueOnce(previous)
+      .mockRejectedValueOnce(Object.assign(new Error('lost reply'), { ticket: 'synthetic' }))
+      .mockRejectedValueOnce(new Error('offline'));
+    await f.controller.toggle();
+    expect(sub.unsubscribe).toHaveBeenCalledTimes(removed ? 1 : 2);
+  }
+  await interrupt(f.fresh, firstRemoved, bindings());
+  // A browser can replace its own local subscription between attempts.
+  local = null;
+  if (switchAccount) {
+    f.controller.reset();
+    f.state.id = 'other';
+  }
+  const previous = switchAccount ? bindings() : bindings(f.fresh);
+  f.requestPush.mockResolvedValueOnce(previous);
+  await f.controller.sync();
+  expect(f.controller.status().help === '').toBe(switchAccount);
+  await interrupt(f.old, secondRemoved, previous);
+  expect(f.requestPush.mock.calls.filter(([path]) => path)).toHaveLength(2);
+  return f;
+}
+
+it.each([true, false])('keeps the first interrupted enrollment after the second disappears (first stopped: %s)', async firstRemoved => {
+  const f = await interruptedEnrollments({ firstRemoved, secondRemoved: !firstRemoved });
+  f.requestPush.mockResolvedValueOnce(bindings(f.fresh, f.old));
+  await f.controller.sync();
+  expect(f.controller.status().help).toContain('Alerts may still arrive');
+  f.requestPush.mockResolvedValueOnce(bindings(f.fresh));
+  await f.controller.sync();
+  expect(f.controller.status().help).toContain(firstRemoved ? 'A saved entry may remain' : 'Alerts may still arrive');
+  expect(f.controller.status().showClear).toBe(true);
+  f.requestPush.mockResolvedValueOnce(bindings());
+  await f.controller.sync();
+  expect(f.controller.status()).toMatchObject({ help: '', showClear: false });
+});
+
+it('keeps both stopped enrollment notices until the respective saved entry disappears', async () => {
+  const f = await interruptedEnrollments();
+  f.requestPush.mockResolvedValueOnce(bindings(f.fresh));
+  await f.controller.sync();
+  expect(f.controller.status()).toMatchObject({ meta: '1 saved browser', help: expect.stringContaining('A saved entry may remain') });
+  f.requestPush.mockResolvedValueOnce(bindings(f.old));
+  await f.controller.sync();
+  expect(f.controller.status().help).toBe('');
+});
+
+it.each([true, false])('only clears the explicitly re-enrolled endpoint (other browser stopped: %s)', async secondRemoved => {
+  const f = await interruptedEnrollments({ firstRemoved: !secondRemoved, secondRemoved });
+  f.manager.getSubscription = async () => null;
+  f.requestPush.mockResolvedValue(bindings(f.fresh, f.old));
+  await f.controller.sync();
+  f.manager.getSubscription = async () => f.fresh;
+  await f.controller.toggle();
+  expect(f.requestPush.mock.calls.filter(([path]) => path === '/subscribe')).toHaveLength(3);
+  const remaining = secondRemoved ? 'A saved entry may remain from an earlier enrollment.' : 'Alerts may still arrive';
+  expect(f.controller.status()).toMatchObject({ on: true, help: expect.stringContaining(remaining) });
+  expect(f.controller.status().help).not.toContain('Turn on Web Push again');
+  f.requestPush.mockResolvedValueOnce(bindings(f.fresh));
+  await f.controller.sync();
+  expect(f.controller.status().help).toBe('');
+});
+
+it('cannot lose or reveal a previous account’s rollback notice across a second interrupted enrollment', async () => {
+  const f = await interruptedEnrollments({ switchAccount: true, secondRemoved: false });
+  expect(f.controller.status().help).toContain('Alerts may still arrive');
+  f.controller.reset();
+  f.state.id = 'synthetic';
+  f.requestPush.mockResolvedValueOnce(bindings(f.fresh));
+  await f.controller.sync();
+  expect(f.controller.status().help).toContain('A saved entry may remain');
+  expect(f.controller.status().help).not.toContain('Alerts may still arrive');
+  f.controller.reset();
+  f.state.id = 'other';
+  f.requestPush.mockResolvedValueOnce(bindings(f.old));
+  await f.controller.sync();
+  expect(f.controller.status().help).toContain('Alerts may still arrive');
+});
+
 it('preserves an unconfirmed account-wide removal after a confirmed single-browser opt-out', async () => {
   const f = await readyBrowser('clear');
   const both = bindings(f.old, f.fresh);

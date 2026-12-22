@@ -178,6 +178,42 @@ test('bounded admission protects existing changes at capacity and reclaims expir
   await call('get', '', 'B').expect(200);
 });
 
+test.each(['unsubscribe', 'subscriptions'])('64 pending enrollments leave room for %s without evicting another keeper', async operation => {
+  await enroll('A');
+  const other = endpoint + '-independent';
+  const target = { endpointHash: hashEndpoint(other), publicKey };
+  const first = await prepare('subscribe', 'B', other);
+  for (let i = 0; i < 63; i++) {
+    service.pushIntent(`pending-${i}`, 'first', 'subscribe', null, { publicKey, endpointHash: hashEndpoint(`${other}-${i}`) });
+  }
+  await call('post', '/intent', 'C').send({ operation: 'subscribe', ...target }).expect(503);
+  const ticket = await prepare(operation);
+  expect((await write(operation, ticket, 'A', { endpoint })).status).toBe(200);
+  expect(JSON.parse(records()).subscriptions).toHaveLength(0);
+  expect((await write('subscribe', first, 'B', { ...payload(), endpoint: other })).status).toBe(200);
+});
+
+test('single and account-wide removals share their own limit and still supersede the same account', async () => {
+  const first = await prepare('unsubscribe');
+  for (let i = 0; i < 63; i++) service.pushIntent(`pending-${i}`, 'first', 'subscriptions');
+  await call('post', '/intent', 'B').send({ operation: 'unsubscribe', endpointHash: hashEndpoint(endpoint) }).expect(503);
+  const enrollment = await prepare('subscribe', 'B');
+  const replacement = await prepare('subscriptions');
+  expect((await write('unsubscribe', first, 'A', { endpoint })).status).toBe(409);
+  expect((await write('subscriptions', replacement)).status).toBe(200);
+  expect((await write('subscribe', enrollment, 'B', payload())).status).toBe(200);
+});
+
+test('switching action type at capacity keeps only the newest ticket for that account', async () => {
+  const original = await prepare('subscribe');
+  for (let i = 0; i < 63; i++) service.pushIntent(`pending-${i}`, 'first', 'subscriptions');
+  const removal = await prepare('subscriptions');
+  expect((await write('subscribe', original, 'A', payload())).status).toBe(409);
+  await call('post', '/intent', 'B').send({ operation: 'subscriptions' }).expect(503);
+  expect((await write('subscriptions', removal)).status).toBe(200);
+  await prepare('subscriptions', 'B');
+});
+
 test.each(['before preparation', 'after preparation'])('enrollment discovering a key replacement %s saves no obsolete binding', async when => {
   const keyFile = path.join(notesDir, 'auth', 'buzz-push-vapid.json');
   if (when === 'before preparation') fs.unlinkSync(keyFile);

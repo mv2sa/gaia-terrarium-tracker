@@ -1040,6 +1040,10 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   cleared by unrelated actions. Chromium showed three timed-out reads still queued behind one
   stalled removal. The correction checks the enrollment key before saving, cancels queued reads
   and tracks individual and account-wide removal warnings separately.
+- [Removal capacity](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7939048877)
+  remains available when 64 enrollments are pending. The saved subscription cap is unchanged.
+  Two consecutive interrupted enrollments previously lost the first warning. Recovery now retains
+  each affected endpoint across retries and account switches.
 
 ## Original audit
 

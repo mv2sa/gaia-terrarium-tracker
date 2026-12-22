@@ -109,18 +109,31 @@ export function createPushController({ win, account, authorized, requestPush, re
   let verificationFailed = false;
   let statusRead = null;
   let enrollment = null;
-  let recovery = null;
-  // A single-browser opt-out cannot supersede removal on other browsers.
-  // Within each account, null denotes an unresolved account-wide removal.
+  // Key both types of notice by account and endpoint. A retry can leave
+  // another saved entry. Only an account-wide removal has a null target.
+  const recoveries = new Map();
   const removals = new Map();
 
   function settleNotices(id, data, enrolledHash) {
-    const settled = target => bindingAbsent(data, target) || (target && target === enrolledHash);
-    if (recovery?.id === id && settled(recovery.hash)) recovery = null;
-    const targets = removals.get(id);
-    if (!targets) return;
-    for (const target of targets) if (settled(target)) targets.delete(target);
-    if (!targets.size) removals.delete(id);
+    for (const notices of [recoveries, removals]) {
+      const targets = notices.get(id);
+      if (!targets) continue;
+      for (const target of targets.keys()) {
+        if (bindingAbsent(data, target) || (target && target === enrolledHash)) targets.delete(target);
+      }
+      if (!targets.size) notices.delete(id);
+    }
+  }
+
+  function recoveryNotice(id) {
+    const attempts = recoveries.get(id);
+    if (!attempts) return '';
+    // Keep the higher-risk warning visible while any local removal is uncertain.
+    if ([...attempts.values()].includes(false)) {
+      return 'This browser could not confirm removal. Alerts may still arrive. Check Web Push or use Remove all my browsers to stop alerts for this account.';
+    }
+    if (localSubscribed) return 'A saved entry may remain from an earlier enrollment.';
+    return 'This browser stopped the unverified subscription. Turn on Web Push again to retry. A saved entry may remain.';
   }
 
   function removalNotice(id) {
@@ -158,7 +171,7 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   function status(monitoring) {
-    const notice = [recovery && recovery.id === account() && recovery.message, removalNotice(account())].filter(Boolean).join(' ');
+    const notice = [recoveryNotice(account()), removalNotice(account())].filter(Boolean).join(' ');
     const count = serverStatus?.subscriptionCount || 0;
     const hasExpired = Boolean(serverStatus?.expiredEndpointHashes?.length);
     if (enrollment?.stalled && enrollment.id === account()) {
@@ -434,9 +447,8 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   function warnUnverified({ id, hash }, removed) {
-    recovery = { id, hash, message: removed
-      ? 'This browser stopped the unverified subscription. Turn on Web Push again to retry. A saved entry may remain.'
-      : 'This browser could not confirm removal. Alerts may still arrive. Check Web Push or use Remove all my browsers to stop alerts for this account.' };
+    if (!recoveries.has(id)) recoveries.set(id, new Map());
+    recoveries.get(id).set(hash, removed);
   }
 
   async function removeBrowser(sub, attempt, current, lookup) {
