@@ -738,8 +738,7 @@ test('Keeper manages personal alerts outside Owner setup with persistent live re
   expect(f.writes).toEqual([{ path: '/api/buzz/push/subscriptions', body: null }]);
 });
 
-test('Settings and Reports expose closed-tab Web Push opt-in, unsubscribe, and responsive 320px/200% layout', async ({ page, context }, info) => {
-  await context.grantPermissions(['notifications']);
+async function mockPushBrowser(page) {
   await page.addInitScript(() => {
     let activeSub = null;
     const endpoint = 'https://fcm.googleapis.com/fcm/send/smoke-browser-token';
@@ -751,7 +750,11 @@ test('Settings and Reports expose closed-tab Web Push opt-in, unsubscribe, and r
       endpoint,
       options: { applicationServerKey: appKey },
       toJSON: () => ({ endpoint, keys }),
-      unsubscribe: async () => { activeSub = null; return true; }
+      unsubscribe: async () => {
+        if (window.cleanupPending) await window.cleanupPending;
+        activeSub = null;
+        return true;
+      }
     });
     Object.defineProperty(PushManager.prototype, 'getSubscription', {
       configurable: true,
@@ -765,7 +768,48 @@ test('Settings and Reports expose closed-tab Web Push opt-in, unsubscribe, and r
       }
     });
   });
+}
 
+for (const view of ['Settings', 'Reports']) {
+  test(`${view} keeps keyboard focus after confirmed Web Push removal during local cleanup`, async ({ page, context }) => {
+    await context.grantPermissions(['notifications']);
+    await mockPushBrowser(page);
+    const f = await install(page, true);
+    f.pushSubs.push('https://web.push.apple.com/other-browser');
+    await page.route(url => url.pathname === '/api/buzz/push/subscribe', route =>
+      route.fulfill({ status: 503, json: { code: 'BUZZ_UNAVAILABLE' } }));
+    await page.goto('/?tab=tab-settings&settings=setup-hardware');
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await page.evaluate(() => {
+      window.cleanupPending = new Promise(resolve => { window.finishCleanup = resolve; });
+    });
+    if (view === 'Reports') {
+      await page.locator('#buzz-open-inbox').click();
+      await page.locator('#buzz-delivery > summary').click();
+    }
+    const prefix = view === 'Reports' ? '#buzz-push' : '#buzz-settings-push';
+    const toggle = page.locator(`${prefix}-toggle`), clear = page.locator(`${prefix}-clear`);
+    await expect(toggle).toBeEnabled();
+    await toggle.click();
+    await expect(page.locator(`${prefix}-help`)).toContainText('Alerts may still arrive', { timeout: 18000 });
+    await clear.focus();
+    await expect(clear).toBeFocused();
+    await page.keyboard.press('Enter');
+    await page.locator('#system-dialog-confirm').press('Enter');
+    await expect(clear).toBeHidden();
+    await expect(toggle).toBeDisabled();
+    await expect(page.locator(`${prefix}-desc`)).toBeFocused();
+    await page.evaluate(() => window.finishCleanup());
+    await expect(toggle).toBeEnabled();
+    await expect(page.locator(`${prefix}-desc`)).toBeFocused();
+    expect(f.writes).toEqual([{ path: '/api/buzz/push/subscriptions', body: null }]);
+    expect(f.errors).toEqual([]);
+  });
+}
+
+test('Settings and Reports expose closed-tab Web Push opt-in, unsubscribe, and responsive 320px/200% layout', async ({ page, context }, info) => {
+  await context.grantPermissions(['notifications']);
+  await mockPushBrowser(page);
   const f = await install(page, true);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/?tab=tab-settings&settings=setup-hardware');

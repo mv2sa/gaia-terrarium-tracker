@@ -265,6 +265,28 @@ Fleet Review can finish marking a different incident reviewed while a notificati
 verification. Its receipt refreshes the inbox only when access is current. During a check, the
 account result decides whether to open the requested inbox or discard the click.
 
+### Browser verification and opt-out
+
+Gaia checks browser ownership separately from the server's decision about subscription changes.
+A browser lookup, endpoint digest or lock failure cannot lift a restriction the server just
+reported. A verified endpoint and application key can still establish who should display an
+alert even when changes are unavailable. Only a registration older than the opening qualifies.
+
+If a fresh server check fails, the keeper can still confirm **Remove all my browsers**. That
+confirmation applies to the signed-in account and starts a new action. A removal can succeed
+without a signing key. Enrollment stays disabled until a usable key is available.
+
+The browser waits up to three seconds each for a queued lock, subscription lookup or endpoint
+digest. Late results cannot start a new action. If another tab still holds the lock, a timed-out
+removal requires a fresh confirmation. Before turning off one browser, Gaia verifies
+that the endpoint still matches the switch the keeper used. If local cleanup takes longer than
+ten seconds, the browser keeps its lock and offers separately confirmed account-wide removal.
+The lock stays held until cleanup and any confirmed server removal have both finished.
+If removal succeeds while the switch is still disabled, keyboard focus returns to the Web Push
+description in the same section. Finishing cleanup leaves that focus in place.
+The switch stays disabled if the browser cannot hash the endpoint or a fresh status reports
+that the signing key is missing. Confirmed account-wide removal does not need either capability.
+
 ## Qualification and later signals
 
 - Drive opening, updating, grouping and recovery through one deterministic evaluator with an

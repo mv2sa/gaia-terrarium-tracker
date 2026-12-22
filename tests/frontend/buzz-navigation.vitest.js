@@ -32,7 +32,7 @@ async function setup({ boot = false } = {}) {
   const dialog = vi.fn(() => confirm.promise);
   const showNotification = vi.fn(async () => {});
   const worker = Object.assign(new EventTarget(), { register: async () => ({ active: {}, showNotification }) });
-  vi.stubGlobal('navigator', { serviceWorker: worker, locks: { request: (_, run) => run() } });
+  vi.stubGlobal('navigator', { serviceWorker: worker, locks: { request: (_, options, run = options) => run() } });
   vi.stubGlobal('isSecureContext', true);
   vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn() });
   localStorage.setItem('gaia.buzz.keeper.grant', JSON.stringify('synthetic'));
