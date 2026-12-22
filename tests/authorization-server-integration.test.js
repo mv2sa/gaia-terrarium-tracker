@@ -142,20 +142,24 @@ describe('authorization server integration', () => {
       auth: crypto.randomBytes(16).toString('base64url')
     };
     const accountPin = encodeURIComponent(pushMeta.body.accountId);
-    const ticket = async (operation, cookie = ownerCookie, pin = accountPin) => {
+    const subEndpoint = 'https://fcm.googleapis.com/fcm/send/owner-int-sub';
+    const keeperEndpoint = 'https://updates.push.services.mozilla.com/wpush/v2/keeper-int';
+    const ticket = async (operation, endpoint = subEndpoint, cookie = ownerCookie, pin = accountPin) => {
+      const body = { operation };
+      if (operation !== 'subscriptions') body.endpointHash = crypto.createHash('sha256').update(endpoint).digest('hex');
+      if (operation === 'subscribe') body.publicKey = pushMeta.body.publicKey;
       const intent = await request(app).post('/api/buzz/push/intent').set('Cookie', cookie)
-        .set('X-Gaia-Buzz-Account', pin).send({ operation }).expect(200);
+        .set('X-Gaia-Buzz-Account', pin).send(body).expect(200);
       return intent.body.ticket;
     };
 
     // Reject SSRF endpoint.
     await request(app).post('/api/buzz/push/subscribe').set('Cookie', ownerCookie)
-      .set('X-Gaia-Buzz-Ticket', await ticket('subscribe'))
+      .set('X-Gaia-Buzz-Ticket', await ticket('subscribe', 'https://127.0.0.1/ssrf'))
       .set('X-Gaia-Buzz-Account', accountPin)
       .send({ endpoint: 'https://127.0.0.1/ssrf', keys }).expect(400);
 
     // Valid Owner subscribe + unsubscribe.
-    const subEndpoint = 'https://fcm.googleapis.com/fcm/send/owner-int-sub';
     const sub = await request(app).post('/api/buzz/push/subscribe').set('Cookie', ownerCookie)
       .set('X-Gaia-Buzz-Ticket', await ticket('subscribe'))
       .set('X-Gaia-Buzz-Account', accountPin)
@@ -175,9 +179,9 @@ describe('authorization server integration', () => {
     const keeperCookie = login.headers['set-cookie'][0];
     const keeperPin = encodeURIComponent(keeper.id);
     const keeperSub = await request(app).post('/api/buzz/push/subscribe').set('Cookie', keeperCookie)
-      .set('X-Gaia-Buzz-Ticket', await ticket('subscribe', keeperCookie, keeperPin))
+      .set('X-Gaia-Buzz-Ticket', await ticket('subscribe', keeperEndpoint, keeperCookie, keeperPin))
       .set('X-Gaia-Buzz-Account', keeperPin)
-      .send({ endpoint: 'https://updates.push.services.mozilla.com/wpush/v2/keeper-int', keys }).expect(200);
+      .send({ endpoint: keeperEndpoint, keys }).expect(200);
     expect(keeperSub.body.subscriptionCount).toBe(1);
 
     // Disable keeper account via Owner account management route.

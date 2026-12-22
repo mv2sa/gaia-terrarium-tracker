@@ -63,7 +63,13 @@ async function install(page, started = false, role = 'owner', userId = accountId
     expect(req.headers()['x-gaia-buzz-account']).toBe(userId);
     if (url.pathname.startsWith('/api/buzz/push')) {
       if (url.pathname.endsWith('/intent')) {
-        const operation = req.postDataJSON().operation;
+        const { operation } = req.postDataJSON();
+        const expected = { operation };
+        if (operation === 'subscribe' || operation === 'unsubscribe') {
+          expected.endpointHash = hashHex('https://fcm.googleapis.com/fcm/send/smoke-browser-token');
+        }
+        if (operation === 'subscribe') expected.publicKey = validPubKey;
+        expect(req.postDataJSON()).toEqual(expected);
         return route.fulfill({ json: { accountId: userId, ticket: `synthetic-${operation}`, settled: true } });
       }
       if (req.method() !== 'GET') expect(req.headers()['x-gaia-buzz-ticket']).toBe(`synthetic-${url.pathname.split('/').at(-1)}`);

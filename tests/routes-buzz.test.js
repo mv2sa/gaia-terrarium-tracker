@@ -4,6 +4,7 @@ const express = require('express');
 const request = require('supertest');
 const { createBuzzRouter } = require('../routes/buzz');
 const { createPushIntents } = require('../lib/buzz-push-intents');
+const { hashEndpoint } = require('../lib/buzz-push-validation');
 
 const root = '/api/buzz';
 const mutations = [
@@ -18,7 +19,8 @@ function fixture({ role = 'owner', authorize, demo = false, session = 'session',
   const pushState = { publicKey: 'B'.repeat(87), subscriptionCount: 1, maxPerUser: 8, endpointHashes: ['a'.repeat(64)] };
   const intents = createPushIntents();
   const service = Object.fromEntries([
-    ['pushIntent', jest.fn(intents.prepare)], ['consumePushIntent', jest.fn(intents.consume)],
+    ['pushIntent', jest.fn((id, session, action, _ticket, target) => intents.prepare(id, session, action, target))],
+    ['consumePushIntent', jest.fn(intents.consume)],
     ['snapshot', jest.fn(() => snapshot)],
     ...mutations.map(entry => [entry[2], jest.fn(() => snapshot)]),
     ['pushStatus', jest.fn(() => ({ ...pushState, monitoring: true }))],
@@ -120,7 +122,12 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
   expect(getRes.headers['cache-control']).toBe('no-store');
   expect(getRes.body).toEqual({ ...pushState, writeProtocol: 1, monitoring: true, accountId: account, timezone: 'America/Chicago' });
   expect(service.pushStatus).toHaveBeenCalledWith(account);
-  const prepare = async operation => (await client.post(`${root}/push/intent`).set(header, pin).send({ operation }).expect(200)).body.ticket;
+  const prepare = async operation => {
+    const input = { operation };
+    if (operation !== 'subscriptions') input.endpointHash = hashEndpoint(subBody.endpoint);
+    if (operation === 'subscribe') input.publicKey = pushState.publicKey;
+    return (await client.post(`${root}/push/intent`).set(header, pin).send(input).expect(200)).body.ticket;
+  };
   await client.post(`${root}/push/intent`).send({ operation: 'subscribe' }).expect(403);
   await client.post(`${root}/push/intent`).set(header, pin).send({ operation: 'subscribe', unknown: true }).expect(400);
 
@@ -130,12 +137,12 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
   const subRes = await client.post(`${root}/push/subscribe`).set(header, pin)
     .set('X-Gaia-Buzz-Ticket', await prepare('subscribe')).send(subBody).expect(200);
   expect(subRes.body.subscribed).toBe(true);
-  expect(service.subscribePush).toHaveBeenCalledWith(account, subBody);
+  expect(service.subscribePush).toHaveBeenCalledWith(account, subBody, pushState.publicKey);
   await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: 'true' }).expect(400);
   await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: true, extra: 1 }).expect(400);
   await client.post(`${root}/push/subscribe`).set(header, pin)
     .set('X-Gaia-Buzz-Ticket', await prepare('subscribe')).send({ ...subBody, reuse: true }).expect(200);
-  expect(service.subscribePush).toHaveBeenLastCalledWith(account, { ...subBody, reuse: true });
+  expect(service.subscribePush).toHaveBeenLastCalledWith(account, { ...subBody, reuse: true }, pushState.publicKey);
 
   await client.post(`${root}/push/unsubscribe`).send({ endpoint: subBody.endpoint }).expect(403);
   const unsubRes = await client.post(`${root}/push/unsubscribe`).set(header, pin)

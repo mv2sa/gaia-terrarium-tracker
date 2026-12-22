@@ -1034,6 +1034,12 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   retains the warning and separately confirmed account-wide removal. Chromium verified that a
   stalled browser removal keeps its lock while Cancel preserves all subscriptions and explicit
   confirmation sends one account removal. No delivery service was contacted.
+- The [concurrency decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7938021876)
+  keeps changes on unrelated accounts and browsers independent. A synthetic replay reproduced
+  a rejected second opt-in, an enrollment saved after signing key loss, and removal warnings
+  cleared by unrelated actions. Chromium showed three timed-out reads still queued behind one
+  stalled removal. The correction checks the enrollment key before saving, cancels queued reads
+  and tracks individual and account-wide removal warnings separately.
 
 ## Original audit
 

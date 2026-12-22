@@ -110,14 +110,32 @@ export function createPushController({ win, account, authorized, requestPush, re
   let statusRead = null;
   let enrollment = null;
   let recovery = null;
-  let unresolvedRemoval = null;
+  // A single-browser opt-out cannot supersede removal on other browsers.
+  // Within each account, null denotes an unresolved account-wide removal.
+  const removals = new Map();
+
+  function settleNotices(id, data, enrolledHash) {
+    const settled = target => bindingAbsent(data, target) || (target && target === enrolledHash);
+    if (recovery?.id === id && settled(recovery.hash)) recovery = null;
+    const targets = removals.get(id);
+    if (!targets) return;
+    for (const target of targets) if (settled(target)) targets.delete(target);
+    if (!targets.size) removals.delete(id);
+  }
+
+  function removalNotice(id) {
+    const targets = removals.get(id);
+    if (!targets) return '';
+    return targets.has(null)
+      ? 'Gaia could not confirm removal of every browser. Some may still receive alerts.'
+      : 'Gaia could not confirm removal of a browser. It may still receive alerts.';
+  }
 
   function publishStatus(id, data, hash, enrolled = false) {
     serverStatus = data;
     verificationFailed = false;
     localSubscribed = Boolean(hash);
-    if (recovery?.id === id && (bindingAbsent(data, recovery.hash) || (enrolled && hash === recovery.hash))) recovery = null;
-    if (unresolvedRemoval?.id === id && (bindingAbsent(data, unresolvedRemoval.hash) || enrolled)) unresolvedRemoval = null;
+    if (enrolled) settleNotices(id, data, hash);
   }
 
   function reset({ revoked = true } = {}) {
@@ -140,7 +158,7 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   function status(monitoring) {
-    const notice = [recovery, unresolvedRemoval].filter(item => item && item.id === account()).map(item => item.message).join(' ');
+    const notice = [recovery && recovery.id === account() && recovery.message, removalNotice(account())].filter(Boolean).join(' ');
     const count = serverStatus?.subscriptionCount || 0;
     const hasExpired = Boolean(serverStatus?.expiredEndpointHashes?.length);
     if (enrollment?.stalled && enrollment.id === account()) {
@@ -217,15 +235,14 @@ export function createPushController({ win, account, authorized, requestPush, re
     if (!locks?.request) return work();
     // Only bound the wait for entry. An already started browser mutation must
     // hold its lock through settlement, even when the browser stops responding.
-    let timer, expired = false;
-    const deadline = new Promise((_, reject) => {
-      timer = win.setTimeout(() => { expired = true; reject(new Error('Push lock unavailable')); }, OWNERSHIP_WAIT_MS);
-    });
+    const queued = new AbortController();
+    const timer = win.setTimeout(() => queued.abort(), OWNERSHIP_WAIT_MS);
     try {
-      return await Promise.race([locks.request(SUBSCRIPTION_LOCK, () => {
+      return await locks.request(SUBSCRIPTION_LOCK, { signal: queued.signal }, () => {
         win.clearTimeout(timer);
-        if (!expired) return work();
-      }), deadline]);
+        if (queued.signal.aborted) throw new Error('Push lock unavailable');
+        return work();
+      });
     } finally { win.clearTimeout(timer); }
   }
 
@@ -259,9 +276,13 @@ export function createPushController({ win, account, authorized, requestPush, re
     return read.promise;
   }
 
-  async function localEndpointHash(data, current, attempt) {
+  async function localEndpointHash(id, data, current, attempt) {
+    // The verified server list settles removals even if the separate browser
+    // lookup fails and we cannot decide whether this switch should show On.
+    if (!current()) return null;
+    settleNotices(id, data);
     // An empty account proves removal even if the browser lookup cannot finish.
-    if (data.subscriptionCount === 0 && !data.endpointHashes.length) return null;
+    if (bindingAbsent(data, attempt?.hash)) return null;
     if (!supportsWebPush(win) || !data.publicKey || !current()) return null;
     const sub = await existingBrowserSubscription(win);
     if (!current() || !sub?.endpoint || subscriptionKey(sub) !== data.publicKey ||
@@ -277,7 +298,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         if (!current() || pending) return;
         const data = await requestPush('');
         if (!current()) return;
-        const hash = await localEndpointHash(data, current);
+        const hash = await localEndpointHash(id, data, current);
         if (!current()) return;
         publishStatus(id, data, hash);
         if (localSubscribed) return data.endpointCreatedAt?.[hash];
@@ -438,12 +459,12 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   // Only a read may repeat when a whole foreground check overlaps a read.
   // The request timeout and readForConsent bound recovery inside this lock.
-  async function verifyReceipt(current, attempt, settle) {
+  async function verifyReceipt(id, current, attempt, settle) {
     return readForConsent(win, admission, current, async () => {
       const check = admission?.();
       try {
         const data = settle ? await requestPush('', { settle }) : await requestPush('');
-        const hash = await localEndpointHash(data, () => current() && check === admission?.(), attempt);
+        const hash = await localEndpointHash(id, data, () => current() && check === admission?.(), attempt);
         return { check, data, hash };
       } catch { return null; }
     });
@@ -456,11 +477,11 @@ export function createPushController({ win, account, authorized, requestPush, re
       let data = saved;
       let hash;
       if (data && validReply()) {
-        try { hash = await localEndpointHash(data, validReply, attempt); }
+        try { hash = await localEndpointHash(id, data, validReply, attempt); }
         catch { data = null; } // Verify once before undoing a possibly committed enrollment.
       }
       if (!data || (attempt && !hash) || !validReply()) {
-        const result = await verifyReceipt(current, attempt, settle);
+        const result = await verifyReceipt(id, current, attempt, settle);
         if (!result || !current() || result.check !== admission?.()) return false;
         data = result.data;
         hash = result.hash;
@@ -501,6 +522,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     try {
       saved = await requestPush('/subscribe', {
         method: 'POST',
+        endpointHash: attempt.hash, publicKey: attempt.key,
         body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
           ...(reusable ? { reuse: true } : {}) }
       });
@@ -518,15 +540,17 @@ export function createPushController({ win, account, authorized, requestPush, re
     if (ticket !== generation || !authorized(id)) return;
     const decision = admission?.();
     let saved, settle;
-    try { saved = options ? await requestPush(path, options) : await requestPush(path); }
+    const change = endpoint ? { ...options, endpointHash: hash } : options;
+    try { saved = change ? await requestPush(path, change) : await requestPush(path); }
     catch (failure) {
       if (!path || refused(failure)) throw failure;
       settle = failure?.ticket;
     }
     if (ticket !== generation) return;
-    if (path) unresolvedRemoval = { id, hash, message: endpoint
-      ? 'Gaia could not confirm removal of this browser. It may still receive alerts.'
-      : 'Gaia could not confirm removal of every browser. Some may still receive alerts.' };
+    if (path) {
+      if (!removals.has(id)) removals.set(id, new Set());
+      removals.get(id).add(hash);
+    }
     await reconcile(id, ticket, decision, saved, null, settle);
   }
 
@@ -594,8 +618,9 @@ export function createPushController({ win, account, authorized, requestPush, re
       };
       if (stalled) await remove();
       else await withRevocationLock(remove);
-    } catch {
+    } catch (failure) {
       if (ticket === generation) {
+        if (failure?.code === 'BUZZ_PUSH_STALE') verificationFailed = true;
         error = 'Gaia could not remove saved push subscriptions. Try again.';
       }
     } finally {

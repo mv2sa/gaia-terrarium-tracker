@@ -34,7 +34,7 @@ async function setup({ boot = false, push } = {}) {
   const showNotification = vi.fn(async () => {});
   const registration = { active: {}, showNotification, pushManager: push?.manager };
   const worker = Object.assign(new EventTarget(), { register: async () => registration, getRegistration: async () => registration });
-  vi.stubGlobal('navigator', { serviceWorker: worker, locks: push?.locks || { request: (_, run) => run() } });
+  vi.stubGlobal('navigator', { serviceWorker: worker, locks: push?.locks || { request: (_, options, run = options) => run() } });
   vi.stubGlobal('isSecureContext', true);
   vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn(async () => 'granted') });
   localStorage.setItem('gaia.buzz.keeper.grant', JSON.stringify('synthetic'));
@@ -130,7 +130,7 @@ it.each(['disabled', 'changed account', 'rotated key', 'reused', 'same account',
     const newer = { ...sub, endpoint: 'https://push.invalid/newer', unsubscribe: vi.fn() };
     const manager = { getSubscription: async () => local, subscribe: vi.fn(async () => { local = sub; return sub; }) };
     let queue = Promise.resolve();
-    const locks = { request: (_, run) => {
+    const locks = { request: (_, options, run = options) => {
       const work = queue.then(async () => { locked = true; try { return await run(); } finally { locked = false; } });
       queue = work.catch(() => {});
       return work;

@@ -19,7 +19,7 @@ function setup(replacing) {
   const registration = { active: {}, showNotification: vi.fn(), pushManager: { getSubscription: async () => local, subscribe } };
   const win = { localStorage, crypto, setTimeout, clearTimeout, isSecureContext: true, PushManager: {},
     Notification: { permission: 'granted', requestPermission }, navigator: {
-      locks: { request: async (_, work) => work() },
+      locks: { request: async (_, options, work = options) => work() },
       serviceWorker: { register: async () => registration, getRegistration: async () => registration }
     } };
   const state = { user: 'keeper', checking: null, ready: true, publicKey };

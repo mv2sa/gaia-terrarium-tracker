@@ -33,9 +33,14 @@ it.each(['subscribe', 'unsubscribe', 'subscriptions'])('settles the exact %s tic
     .mockResolvedValueOnce(reply(status));
   const ctx = model(fetch);
   const method = operation === 'subscriptions' ? 'DELETE' : 'POST';
-  const error = await requestBuzzPush(ctx, `/${operation}`, { method }).catch(err => err);
+  const target = {};
+  if (operation !== 'subscriptions') target.endpointHash = 'a'.repeat(64);
+  if (operation === 'subscribe') target.publicKey = status.publicKey;
+  const error = await requestBuzzPush(ctx, `/${operation}`, { method, ...target }).catch(err => err);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ operation, ...target });
   expect(error.ticket).toBe('synthetic-ticket');
   expect(await requestBuzzPush(ctx, '', { settle: error.ticket })).toEqual(status);
+  expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ operation: 'settle' });
   expect(fetch.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
     ['/api/buzz/push/intent', 'POST'], [`/api/buzz/push/${operation}`, method], ['/api/buzz/push/intent', 'POST'], ['/api/buzz/push', 'GET']
   ]);

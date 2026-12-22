@@ -66,7 +66,7 @@ function installPushBrowser({ secure = true, pushManagerSupport = true, permissi
   const patches = [
     [window, 'isSecureContext', secure],
     [window, 'Notification', notificationApi],
-    [navigator, 'locks', { request: (_k, fn) => fn() }],
+    [navigator, 'locks', { request: (_k, options, fn = options) => fn() }],
     [navigator, 'serviceWorker', serviceWorker]
   ];
   if (pushManagerSupport) {
@@ -286,7 +286,7 @@ describe('push recovery and shared browser handoff', () => {
     const f = pushFixture({ existingSub: makeSubscription() });
     const wait = Promise.withResolvers();
     const original = navigator.locks.request;
-    navigator.locks.request = vi.fn((_key, work) => wait.promise.then(work));
+    navigator.locks.request = vi.fn((_key, options, work = options) => wait.promise.then(work));
     const poll = {};
     const first = f.controller.sync();
     const ownership = f.controller.workerOwnsDelivery(at, poll);
@@ -336,7 +336,8 @@ describe('push recovery and shared browser handoff', () => {
     expect(f.pushManager.subscribe).toHaveBeenCalledOnce();
     expect(f.request.mock.calls.map(([path]) => path)).toEqual(['', '/subscribe', '/subscribe']);
     expect(f.request.mock.calls[1][1].body).toEqual({ ...stale.toJSON(), reuse: true });
-    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON() });
+    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON(),
+      endpointHash: sha256(replacement.endpoint), publicKey: VALID_PUBLIC_KEY });
     expect(f.controller.status().on).toBe(true);
     expect(f.notificationApi.requestPermission).toHaveBeenCalledOnce();
   });
@@ -353,7 +354,8 @@ describe('push recovery and shared browser handoff', () => {
     f.request.mockResolvedValueOnce({ ...f.saved, endpointHashes: [sha256(replacement.endpoint)] });
     await f.controller.toggle();
     expect(sub.unsubscribe).toHaveBeenCalledOnce();
-    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON() });
+    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON(),
+      endpointHash: sha256(replacement.endpoint), publicKey: VALID_PUBLIC_KEY });
     expect(f.controller.status()).toMatchObject({ on: true, showClear: false });
   });
 
@@ -373,7 +375,7 @@ describe('push recovery and shared browser handoff', () => {
   it.each(['unsubscribe', 'clear', 'handoff', 'opening'])('orders %s after a pending registration in another tab', async mode => {
     const f = pushFixture({ existingSub: makeSubscription() });
     let tail = Promise.resolve();
-    navigator.locks.request = (key, work) => {
+    navigator.locks.request = (key, options, work = options) => {
       expect(key).toBe('gaia.buzz.subscription');
       tail = tail.then(work);
       return tail;
@@ -429,7 +431,7 @@ describe('push recovery and shared browser handoff', () => {
     const saving = Promise.withResolvers();
     const started = Promise.withResolvers();
     let tail = Promise.resolve();
-    navigator.locks.request = (key, fn) => {
+    navigator.locks.request = (key, options, fn = options) => {
       expect(key).toBe('gaia.buzz.subscription');
       const task = tail.then(fn);
       tail = task.catch(() => {});
@@ -502,7 +504,7 @@ describe('push recovery and shared browser handoff', () => {
     const sub = makeSubscription('https://FCM.GOOGLEAPIS.COM:443/fcm/send/browser-token-1');
     const f = pushFixture({ existingSub: sub });
     let tail = Promise.resolve();
-    navigator.locks.request = (name, work) => {
+    navigator.locks.request = (name, options, work = options) => {
       expect(name).toBe('gaia.buzz.subscription');
       tail = tail.then(work);
       return tail;
@@ -569,7 +571,7 @@ describe('push recovery and shared browser handoff', () => {
     await f.controller.sync();
     navigator.locks.request = () => { throw new Error('denied'); };
     await f.controller.toggle();
-    expect(f.request).toHaveBeenLastCalledWith('/unsubscribe', { method: 'POST', body: { endpoint: VALID_ENDPOINT } });
+    expect(f.request).toHaveBeenLastCalledWith('/unsubscribe', { method: 'POST', body: { endpoint: VALID_ENDPOINT }, endpointHash: sha256(VALID_ENDPOINT) });
     expect(existingSub.unsubscribe).not.toHaveBeenCalled();
     expect(f.controller.status().on).toBe(false);
   });
@@ -577,7 +579,7 @@ describe('push recovery and shared browser handoff', () => {
   it('discards a queued status read if the account changes before lock acquisition', async () => {
     const f = pushFixture();
     const lock = Promise.withResolvers();
-    navigator.locks.request = (_name, work) => lock.promise.then(work);
+    navigator.locks.request = (_name, options, work = options) => lock.promise.then(work);
     const queued = f.controller.sync();
     f.scope.id = 'other';
     f.controller.reset();
@@ -735,7 +737,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     const env = installPushBrowser();
     const queues = new Map();
     let depth = 0, peak = 0, timeouts = 0;
-    navigator.locks.request = (name, work) => {
+    navigator.locks.request = (name, options, work = options) => {
       const subscription = name === 'gaia.buzz.subscription';
       if (subscription) peak = Math.max(peak, ++depth);
       const task = (queues.get(name) || Promise.resolve()).then(work).finally(() => {

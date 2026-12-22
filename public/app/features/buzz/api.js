@@ -88,7 +88,7 @@ function validPushStatus(payload) {
   );
 }
 
-export async function requestBuzzPush(model, path = '', { method = 'GET', body, settle } = {}) {
+export async function requestBuzzPush(model, path = '', { method = 'GET', body, settle, endpointHash, publicKey } = {}) {
   const lifetime = model.lifetime.signal;
   const account = model.account;
   const controller = new AbortController();
@@ -126,7 +126,7 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
     if (method !== 'GET') {
       // A lost preparation reply cannot result in a binding change. Only the
       // verified account may use the returned ticket, exactly once.
-      const intent = await send('/intent', 'POST', { operation: path.slice(1) });
+      const intent = await send('/intent', 'POST', { operation: path.slice(1), endpointHash, publicKey });
       if (!current() || !string(intent.ticket)) throw new Error('Push status unavailable');
       ticket = intent.ticket;
     }

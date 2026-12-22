@@ -285,11 +285,14 @@ every browser on that account and asks for confirmation.
 
 A slow browser removal keeps its lock until it actually finishes. After ten seconds Gaia shows
 the warning for a potentially active subscription and allows confirmed account-wide removal.
-An account removal that cannot enter the lock within three seconds can proceed on the server.
-It never cancels the local browser subscription. A late result cannot repeat the account change.
-Keep the warning while the affected endpoint is still listed, even if a different endpoint is now
-active in the browser. A verified empty account clears it. A confirmed enrollment refusal cannot
-create a warning that the rejected subscription might deliver alerts.
+Gaia cancels requests still waiting for the lock after three seconds. A confirmed account removal
+can then proceed on the server without cancelling the local subscription. A late result cannot
+repeat the account change.
+
+Gaia checks each removal against the verified account list even when browser status is unavailable.
+Turning off one browser leaves any unresolved **Remove all my browsers** warning in place until
+the verified account is empty. Enrolling a different browser cannot clear a warning about an
+earlier subscription. A confirmed refusal cannot create a warning about the rejected enrollment.
 
 ### Ordering Web Push changes during an upgrade
 
@@ -298,14 +301,18 @@ Reload before changing Web Push, including **Remove all my browsers**. An older 
 change saved subscriptions. A current client checks for `writeProtocol: 1` in push status and
 requires a ticket before sending a change. No browser storage marker is needed.
 
-`POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions`. The current
-single Buzz writer holds at most 64 short-lived tickets in memory, one per account. The browser
-sends `X-Gaia-Buzz-Ticket` on the change. Every request still requires the signed-in account,
-the matching session, the correct operation and the usual permissions. Checking the ticket and
-changing the binding are synchronous. No ticket is persisted. Expiry after 30 seconds, restart,
-another preparation on the same account or capacity eviction can require a fresh user action.
-An accepted change invalidates outstanding tickets across accounts because an endpoint can
-transfer between accounts. Independent simultaneous changes can therefore conflict.
+`POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions`. For a single
+browser, include `endpointHash` for the canonical endpoint. Enrollment also includes `publicKey`,
+the application key used by the browser. The browser sends `X-Gaia-Buzz-Ticket` on the change.
+Gaia verifies the account, session, operation and target, then checks the signing key again before
+saving an enrollment. A changed key requires a fresh action. Revocation needs no signing key.
+
+The single Buzz writer checks the ticket and changes the binding synchronously. It holds up to
+64 tickets in memory, one per account, for 30 seconds. At capacity a new account must retry.
+Another preparation on the same account supersedes its ticket. A transfer invalidates pending
+changes for both accounts and the shared endpoint. Separate accounts on unrelated browsers can
+proceed independently. Restart, restore, signing key regeneration and disabling the feature
+invalidate all pending changes.
 
 When a reply is lost, `settle` on the intent route retires only the supplied ticket before the
 browser reads status. An earlier change that reaches the server later is refused with
