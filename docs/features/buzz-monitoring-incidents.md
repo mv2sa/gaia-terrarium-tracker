@@ -362,19 +362,26 @@ one browser and confirmed removal of all browsers. Gaia never repeats the uncert
 Settling stops a delayed request from taking effect. It cannot undo a change already saved or
 turn an unprocessed removal into a successful opt-out.
 
-If you switch accounts during removal, the tab keeps the warning and ticket for the original
-account in memory. The other account sees neither. When the original account is verified again,
+If you switch accounts during enrollment or removal, the tab keeps the warning and ticket for
+the original account in memory. The other account sees neither. On verified return,
 the tab can check that ticket. Only the original session can retire it. A fresh login may have
 to wait for the request to finish or expire. A newer action remains protected. Access denial
 stops automatic settlement, including denial during the follow-up read. The next check reads
 status without sending the denied ticket. A pending or read-only response blocks both controls
-even when the server supplies no list of browsers.
+even when the server supplies no list of browsers. Definitive denial by the incident route or
+the Monitoring feature check also retires that account's ticket, including a late reply.
+
+**Proposed scope, awaiting Owner approval:** Recovery survives suspension and account changes
+in the same open tab. Reloading or closing the tab loses its warning and ticket. Reopening Gaia
+can require waiting for expiry (up to 30 seconds) and a successful status check. The original
+request might still take effect during that interval. Check saved browsers before acting again.
 
 If **On** returns with a removal warning, alerts may still arrive. To stop them, turn off the
 verified browser again or confirm **Remove all my browsers**. A warning about one browser
 clears when the verified list excludes that endpoint or you successfully enroll it again.
 Removing one browser cannot clear an unresolved account-wide warning while any entry remains.
-An ordinary delivery-only check cannot clear either warning.
+An ordinary delivery-only check cannot clear either warning. A verified list supplies the next
+removal revision even if the local browser cannot identify its own subscription.
 
 If Gaia cannot verify a new enrollment, it checks the endpoint and application key before
 asking the browser to remove that new subscription. A failed removal gets one immediate

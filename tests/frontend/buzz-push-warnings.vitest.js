@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { requestBuzzPush } from '../../public/app/features/buzz/api.js';
 import { base64UrlToUint8Array, createPushController } from '../../public/app/features/buzz/push.js';
 import { bindings, digest, key, pendingMutation, readyBrowser } from './buzz-push-fixture.js';
 
@@ -196,7 +197,7 @@ it.each(['clear', 'disable'])('enrolling a different endpoint preserves the earl
 
 it.each(['receipt', 'readback', 'poll'])('uses verified absence from %s while local browser state is unavailable', async source => {
   const f = await readyBrowser('disable');
-  const remaining = bindings(f.fresh);
+  const remaining = { ...bindings(f.fresh), writeRevision: 'after-removal' };
   const unavailable = async () => { throw new Error('browser unavailable'); };
   f.requestPush.mockImplementationOnce(async () => {
     if (source !== 'poll') f.manager.getSubscription = unavailable;
@@ -211,6 +212,15 @@ it.each(['receipt', 'readback', 'poll'])('uses verified absence from %s while lo
   expect(f.requestPush.mock.calls.filter(([path]) => path === '/unsubscribe')).toHaveLength(1);
   expect(f.controller.status()).toMatchObject({ disabled: true, unknown: true, help: expect.stringContaining('could not verify') });
   expect(f.controller.status().help).not.toContain('could not confirm removal');
+  expect(f.controller.revision()).toBe('after-removal');
+  const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ accountId: f.state.id, ...bindings(), maxPerUser: 8 }) }))
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ accountId: f.state.id, ticket: 'remove-all' }) });
+  const model = { account: f.state.id, win: f.win, ctx: { deps: { fetch } }, canWrite: () => true,
+    lifetime: new AbortController(), choices: { all: { revision: f.controller.revision() } } };
+  f.requestPush.mockImplementationOnce((...args) => requestBuzzPush(model, ...args));
+  await f.controller.clearAll();
+  expect(fetch.mock.calls[0][1].headers['X-Gaia-Buzz-Revision']).toBe('after-removal');
+  expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(['POST', 'DELETE']);
 });
 
 it('preserves both individual warnings until each endpoint is absent from the account', async () => {

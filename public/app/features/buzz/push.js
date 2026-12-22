@@ -1,6 +1,6 @@
 import { SCOPE, activeRegistration, readForConsent } from './notifications.js';
 import { bindingAbsent, createPushRecovery } from './push-recovery.js';
-import { boundedBrowserRead, OWNERSHIP_WAIT_MS, pushAccessDenied, readPushStatus } from './push-status.js';
+import { boundedBrowserRead, OWNERSHIP_WAIT_MS, pushAccessDenied } from './push-status.js';
 
 const SUBSCRIPTION_LOCK = 'gaia.buzz.subscription';
 
@@ -112,13 +112,15 @@ export function createPushController({ win, account, authorized, requestPush, re
     deliveryOnly = false;
     verificationFailed = false;
     localHash = hash;
+    if (hash) recovery.confirmedAdoption(id, hash);
     if (enrolled) recovery.verified(id, data, hash);
   }
 
-  function reset({ revoked = true } = {}) {
+  function reset({ revoked = true, denied } = {}) {
     // A transient reset can be followed by verified return before the POST
     // completes. A definitive denial always invalidates that attempt.
     if (revoked) enrollment = null;
+    if (denied) recovery.deny(denied);
     generation += 1;
     pending = false;
     deliveryOnly = false;
@@ -287,6 +289,9 @@ export function createPushController({ win, account, authorized, requestPush, re
     // lookup fails and we cannot decide whether this switch should show On.
     if (!current()) return null;
     recovery.verified(id, data);
+    // A verified removal can replace the revision even if the browser
+    // cannot tell us which of the remaining endpoints it owns.
+    if (!attempt && pending) publishStatus(id, data, null);
     return matchEndpoint(data, current, attempt);
   }
 
@@ -556,14 +561,11 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   // Only a read may repeat when a whole foreground check overlaps a read.
   // The request timeout and readForConsent bound recovery inside this lock.
-  async function verifyReceipt(id, current, attempt, settle) {
+  async function verifyReceipt(id, current, attempt) {
     return readForConsent(win, admission, current, async () => {
       const check = admission?.();
       try {
-        const observed = attempt && settle
-          ? await readPushStatus(() => requestPush('', { settle }))
-          : await recovery.read(id, attempt ? undefined : generation, check);
-        if (observed.denied) settle = undefined;
+        const observed = await recovery.read(id, generation, check);
         if (!current() || check !== admission?.()) return null;
         if (!attempt || attempt.ticket === generation) acceptServerStatus(observed);
         if (observed.mode !== 'current') return null;
@@ -574,7 +576,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     });
   }
 
-  async function reconcile(id, ticket, decision, saved, attempt, settle) {
+  async function reconcile(id, ticket, decision, saved, attempt) {
     const current = () => (attempt ? enrollment === attempt : ticket === generation) && authorized(id);
     const validReply = () => decision === admission?.() && ticket === generation && current();
     try {
@@ -585,7 +587,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         catch { data = null; } // Verify once before undoing a possibly committed enrollment.
       }
       if (!data || (attempt && !hash) || !validReply()) {
-        const result = await verifyReceipt(id, current, attempt, settle);
+        const result = await verifyReceipt(id, current, attempt);
         if (!result || !current() || result.check !== admission?.()) return false;
         data = result.data;
         hash = result.hash;
@@ -623,6 +625,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     if (!attempt.hash) throw new Error('Push endpoint unavailable');
     if (!await readmit() || !stillValid()) return false;
     const decision = admission?.();
+    const change = recovery.beginEnrollment(attempt.id, attempt.hash, reusable);
     let saved, settle;
     try {
       saved = await requestChange('/subscribe', {
@@ -632,17 +635,22 @@ export function createPushController({ win, account, authorized, requestPush, re
           ...(reusable ? { reuse: true } : {}) }
       });
     } catch (saveError) {
-      if (saveError?.delivery || refused(saveError)) throw saveError;
+      if (saveError?.delivery || refused(saveError)) {
+        change.refused(saveError);
+        throw saveError;
+      }
       // A response without a definitive refusal can hide a committed change.
       // Keep rollback conservative, but never settle under denied authority.
       if (saveError?.ticket && pushAccessDenied(saveError)) {
         attempt.uncertain = true;
+        change.received();
         throw saveError;
       }
       settle = saveError?.ticket;
     }
     attempt.uncertain = true;
-    return reconcile(attempt.id, attempt.ticket, decision, saved, attempt, settle);
+    change.received(settle);
+    return reconcile(attempt.id, attempt.ticket, decision, saved, attempt);
   }
 
   async function reconcileRemoval(id, ticket, path, options) {
@@ -664,7 +672,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     try { saved = await requestChange(path, change); }
     catch (failure) {
       if (failure?.delivery || refused(failure)) {
-        removal.refused(failure?.ticket);
+        removal.refused(failure);
         throw failure;
       }
       if (pushAccessDenied(failure)) {

@@ -366,6 +366,44 @@ it('can confirm account removal after the first verified server read but failed 
   expect(clear.hidden).toBe(true);
 });
 
+it.each(['incident', 'feature'].flatMap(source => [true, false].map(late => [source, late])))(
+  'retires the ticket on definitive %s denial, including late replies: %s', async (source, late) => {
+    vi.stubGlobal('PushManager', {});
+    vi.stubGlobal('crypto', webcrypto);
+    const reply = Promise.withResolvers();
+    const fetch = vi.fn(async () => pushStatusReply('verified'))
+      .mockResolvedValueOnce(pushStatusReply('initial'))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ accountId: 'keeper', ticket: 'issued' }) })
+      .mockReturnValueOnce(reply.promise);
+    const f = await setup({ push: { fetch, manager: { getSubscription: async () => null } } });
+    await tick();
+    byId('buzz-push-clear').click();
+    f.confirm.resolve(true);
+    await tick();
+    expect(fetch.mock.calls.at(-1)[1].method).toBe('DELETE');
+    if (!late) {
+      fetch.mockRejectedValueOnce(new Error('offline'));
+      reply.reject(new Error('lost'));
+    }
+    await tick();
+    if (source === 'feature') {
+      f.decision.features.monitoring_incidents = false;
+      await syncBuzz(f.ctx);
+    } else {
+      f.reads.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({}) });
+      f.click();
+      await tick();
+    }
+    if (late) reply.reject(new Error('lost'));
+    await tick();
+    fetch.mockClear();
+    f.decision.features.monitoring_incidents = true;
+    await syncBuzz(f.ctx);
+    await tick();
+    expect(fetch.mock.calls.map(([, o]) => o.method)).toEqual(['GET']);
+    expect(byId('buzz-push-help').textContent).toContain('every browser');
+  });
+
 it.each(['before rollback', 'during cleanup'].flatMap(phase =>
   ['status', 'stamped error', 'offline then status'].map(outcome => [phase, outcome])))(
   'refreshes the account after suspension %s without reentering the lock: %s', async (phase, outcome) => {
@@ -374,7 +412,7 @@ it.each(['before rollback', 'during cleanup'].flatMap(phase =>
   const cleanup = Promise.withResolvers(), resumed = Promise.withResolvers();
   const interrupted = Promise.withResolvers();
   const endpoint = 'https://web.push.apple.com/stalled';
-  let local = null;
+  let local = null, returning = false;
   const manager = { getSubscription: vi.fn(async () => local), subscribe: async options => {
     local = { endpoint, options, toJSON: () => ({ endpoint, keys: { auth: 'fixture', p256dh: 'fixture' } }),
       unsubscribe: () => cleanup.promise };
@@ -384,6 +422,7 @@ it.each(['before rollback', 'during cleanup'].flatMap(phase =>
     if (url.endsWith('/intent')) return { ok: true, json: async () => ({ accountId: 'keeper', ticket: 'admitted', settled: true }) };
     if (options.method === 'DELETE') return pushStatusReply('cleared', []);
     if (options.method === 'POST') return interrupted.promise;
+    if (returning) return resumed.promise;
     if (options.headers['X-Gaia-Buzz-Delivery'] === '0') throw new Error('receipt unavailable');
     return pushStatusReply('before');
   });
@@ -409,7 +448,7 @@ it.each(['before rollback', 'during cleanup'].flatMap(phase =>
   expect(f.dialog).toHaveBeenCalledTimes(Number(!late));
   const before = fetch.mock.calls.length;
   const lookups = manager.getSubscription.mock.calls.length;
-  fetch.mockReturnValueOnce(resumed.promise);
+  returning = true;
   document.dispatchEvent(new Event('freeze'));
   document.dispatchEvent(new Event('resume'));
   f.confirm.resolve(true);
@@ -440,7 +479,7 @@ it.each(['before rollback', 'during cleanup'].flatMap(phase =>
   expect(navigator.locks.request).toHaveBeenCalledTimes(late ? 2 : 1);
   expect(manager.getSubscription).toHaveBeenCalledTimes(lookups + Number(late));
   const refreshes = fetch.mock.calls.slice(before).map(([, opts]) => opts.method);
-  expect(refreshes).toEqual(offline ? ['GET', 'GET'] : ['GET']);
+  expect(refreshes).toEqual([...(late ? ['POST'] : []), 'GET', ...(offline ? ['GET'] : [])]);
   expect(fetch.mock.calls.filter(([, opts]) => opts.method === 'DELETE')).toHaveLength(0);
   clear.click();
   await tick();

@@ -62,7 +62,7 @@ function unavailable(model, error = {}) {
     model.pendingOpen = null;
     model.navigation = null;
     model.incidentFocus = null;
-    model.resetPush();
+    model.resetPush({ denied: model.account });
     model.blocked = true;
     model.inbox = false;
     model.win.clearInterval(model.timer);
@@ -367,8 +367,9 @@ export function syncBuzz(ctx, { checking = false } = {}) {
   }
   const disabled = decision?.authorityVerified && !decision.request && !decision.errors?.keeper_ai
     && !decision.errors?.monitoring_incidents && decision.features?.monitoring_incidents !== true;
+  const denied = disabled && decision.identity === identity && signedIn(ctx) && !decision.suspended ? ctx.state.auth.userId : null;
   if (!model.account && !next) {
-    if (!same || disabled) model.resetPush();
+    if (!same || disabled) model.resetPush({ denied });
     // Binding can land before or inside the initial GET. Once settled,
     // an omitted optional flag is a denial too.
     const reading = !decision || checking || (decision.request && !decision.request.feature);
@@ -387,7 +388,7 @@ export function syncBuzz(ctx, { checking = false } = {}) {
   finishCheck(model);
   cancelConfirmation(model);
   model.alerts.reset();
-  model.resetPush({ revoked: !same || Boolean(disabled) });
+  model.resetPush({ revoked: !same || Boolean(disabled), denied });
   model.win.clearInterval(model.timer);
   model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;
   model.identity = identity;

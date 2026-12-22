@@ -1,4 +1,4 @@
-import { readPushStatus } from './push-status.js';
+import { pushAccessDenied, readPushStatus } from './push-status.js';
 
 export function bindingAbsent(data, target) {
   return (data.subscriptionCount === 0 && data.endpointHashes.length === 0) ||
@@ -10,6 +10,7 @@ export function bindingAbsent(data, target) {
 export function createPushRecovery(requestPush) {
   const rollbacks = new Map();
   const removals = new Map();
+  const adoptions = new Map();
   const outstanding = new Map();
 
   function warnUnverified({ id, hash }, removed) {
@@ -19,24 +20,26 @@ export function createPushRecovery(requestPush) {
 
   // A server-only revocation can proceed without a browser lock. Reserve its
   // place before dispatch so a late failure cannot replace a newer ticket.
-  function beginRemoval(id, hash) {
+  function beginChange(id, hash, notices = removals) {
     const previous = outstanding.get(id);
     const change = { inFlight: true };
     outstanding.set(id, change);
     return {
-      refused(ticket) {
+      refused(failure) {
         change.inFlight = false;
         if (outstanding.get(id) !== change) return;
         // Failed preparation did not supersede the earlier request, whose
         // interrupted reply can arrive on either side of this refusal.
-        if (!ticket && (previous?.inFlight || previous?.ticket)) outstanding.set(id, previous);
+        if (!pushAccessDenied(failure) && !failure?.ticket && (previous?.inFlight || previous?.ticket)) outstanding.set(id, previous);
         else outstanding.delete(id);
       },
       received(ticket) {
         change.inFlight = false;
         change.ticket = ticket;
-        if (!removals.has(id)) removals.set(id, new Set());
-        removals.get(id).add(hash);
+        if (notices) {
+          if (!notices.has(id)) notices.set(id, new Set());
+          notices.get(id).add(hash);
+        }
         if (!ticket && outstanding.get(id) === change) outstanding.delete(id);
       }
     };
@@ -65,7 +68,7 @@ export function createPushRecovery(requestPush) {
 
   function verified(id, data, enrolledHash) {
     if (outstanding.get(id)?.ticket) outstanding.delete(id);
-    for (const notices of [rollbacks, removals]) {
+    for (const notices of [rollbacks, removals, adoptions]) {
       const targets = notices.get(id);
       if (!targets) continue;
       for (const target of targets.keys()) {
@@ -73,6 +76,11 @@ export function createPushRecovery(requestPush) {
       }
       if (!targets.size) notices.delete(id);
     }
+  }
+
+  function confirmedAdoption(id, hash) {
+    const targets = adoptions.get(id);
+    if (targets?.delete(hash) && !targets.size) adoptions.delete(id);
   }
 
   function rollbackNotice(id, localSubscribed) {
@@ -94,8 +102,13 @@ export function createPushRecovery(requestPush) {
   }
 
   function notice(id, localSubscribed) {
-    return [rollbackNotice(id, localSubscribed), removalNotice(id)].filter(Boolean).join(' ');
+    const adopted = adoptions.has(id) && 'Gaia could not confirm enrollment. Alerts may still arrive.';
+    return [rollbackNotice(id, localSubscribed), adopted, removalNotice(id)].filter(Boolean).join(' ');
   }
 
-  return { warnUnverified, beginRemoval, read, verified, notice };
+  // Retiring the reservation also fences late replies: received() can still
+  // warn the original account but never reinstalls a removed reservation.
+  return { warnUnverified, beginRemoval: beginChange, read, verified, confirmedAdoption, notice,
+    deny: id => outstanding.delete(id),
+    beginEnrollment: (id, hash, reused) => beginChange(id, hash, reused ? adoptions : null) };
 }

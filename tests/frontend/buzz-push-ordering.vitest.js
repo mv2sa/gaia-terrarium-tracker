@@ -1,71 +1,9 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
-import { createRequire } from 'node:module';
-import { createECDH, randomBytes, webcrypto } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { requestBuzzPush } from '../../public/app/features/buzz/api.js';
 import { createPushController } from '../../public/app/features/buzz/push.js';
-
-const require = createRequire(import.meta.url);
-const express = require('express');
-const request = require('supertest');
-const { createBuzzService } = require('../../lib/services/buzz');
-const { createBuzzRouter } = require('../../routes/buzz');
-
-// Exercise the actual controller, transport, Express router and single writer.
-// Only the authenticated identity, browser and incident dependencies are synthetic.
-function fixture(runtime = {}) {
-  const notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buzz-order-'));
-  onTestFinished(() => fs.rmSync(notesDir, { recursive: true, force: true }));
-  const clock = { now: 1 };
-  const session = { id: 'original' };
-  const service = createBuzzService({ fs, path, notesDir, featureEnabled: () => true, pushClock: () => clock.now,
-    store: { snapshot: () => ({ monitoring: true }) }, acquire: {}, pushSender: {}, ...runtime });
-  const app = express();
-  app.use(express.json());
-  app.use((req, _res, next) => {
-    req.auth = { session, user: { id: model.account } };
-    next();
-  });
-  app.use(createBuzzRouter({ service, authorizeBuzz: () => true, timezone: 'UTC' }));
-  const changes = [];
-  const fetch = vi.fn(async (url, { method, headers, body }) => {
-    if (method !== 'GET' && !url.endsWith('/intent')) changes.push(url);
-    const req = request(app)[method.toLowerCase()](url).set(headers);
-    const res = await (body ? req.send(body) : req);
-    return { ok: res.ok, status: res.status, headers: { get: name => res.headers[name.toLowerCase()] }, json: async () => res.body };
-  });
-  const keys = { p256dh: createECDH('prime256v1').generateKeys().toString('base64url'), auth: randomBytes(16).toString('base64url') };
-  const endpoint = 'https://WEB.push.apple.com/synthetic';
-  let sub = null;
-  const pushManager = {
-    getSubscription: async () => sub,
-    subscribe: vi.fn(async options => {
-      sub = { endpoint, options, toJSON: () => ({ endpoint, keys }), unsubscribe: vi.fn(async () => true) };
-      return sub;
-    })
-  };
-  const register = async () => ({ active: true, pushManager, showNotification: vi.fn() });
-  const win = { setTimeout, clearTimeout, crypto: webcrypto, isSecureContext: true, PushManager: {},
-    Notification: { permission: 'granted', requestPermission: vi.fn(async () => 'granted') },
-    navigator: { locks: { request: (_key, options, run = options) => run() }, serviceWorker: { register, getRegistration: register } } };
-  const authorized = id => id === model.account;
-  const model = { account: 'keeper', lifetime: new AbortController(), ctx: { deps: { fetch } }, win,
-    canWrite: (id, operation) => authorized(id) && (operation !== '/subscribe' || win.Notification.permission === 'granted') };
-  const controller = createPushController({ win, account: () => model.account, authorized,
-    requestPush: (...args) => requestBuzzPush(model, ...args), repaint: vi.fn() });
-  function enter(account, nextSession) {
-    model.lifetime.abort();
-    model.lifetime = new AbortController();
-    model.choices = {};
-    model.revision = undefined;
-    controller.reset();
-    model.account = account;
-    session.id = nextSession;
-  }
-  return { model, controller, changes, pushManager, fetch, service, enter, clock, notesDir, session, keys };
-}
+import { fixture } from './buzz-writer-fixture.js';
 
 it.each(['disabled', 'unreadable'])('a failed pause preserves %s feature denial and retries separately', async reason => {
   let enabled = true, monitoring = true;
@@ -507,6 +445,64 @@ it('keeps the cleanup lock but permits one confirmed account removal after a has
   expect(release).toHaveBeenCalledOnce();
   expect(fetch.mock.calls.filter(([url]) => url.endsWith('/intent'))).toHaveLength(1);
 });
+
+for (const existing of [false, true]) {
+  it.each(['freeze', 'switch', 'failed settlement', 'fresh session'])(
+    `settles a withheld enrollment after %s without replay (reused: ${existing})`, async interruption => {
+      const { model, controller, fetch, enter, clock, pushManager, service } = fixture();
+      if (existing) {
+        enter('previous', 'previous-session');
+        await controller.sync();
+        await controller.toggle();
+        enter('keeper', 'original');
+      }
+      await controller.sync();
+      const route = fetch.getMockImplementation(), dispatched = Promise.withResolvers(), lost = Promise.withResolvers();
+      const target = '/api/buzz/push/subscribe?writeProtocol=1';
+      const settlements = [];
+      fetch.mockClear().mockImplementation(async (url, options) => {
+        if (url === target) { dispatched.resolve(options); return lost.promise; }
+        if (url.endsWith('/intent') && JSON.parse(options.body).operation === 'settle') {
+          settlements.push([model.account, options.headers['X-Gaia-Buzz-Ticket']]);
+          if (interruption === 'failed settlement' && settlements.length === 1) throw new Error('offline');
+        }
+        return route(url, options);
+      });
+      const action = controller.toggle(), packet = await dispatched.promise;
+      if (interruption === 'freeze') controller.reset();
+      else if (interruption !== 'failed settlement') enter('other', 'other-session');
+      lost.reject(new Error('withheld'));
+      await action;
+      expect(() => service.pushStatus('keeper')).toThrow('pending');
+      if (model.account === 'other') await controller.sync();
+      expect(controller.status().help === '').toBe(model.account === 'other');
+      const fresh = interruption === 'fresh session';
+      enter('keeper', fresh ? 'fresh' : 'original');
+      expect(controller.status().help).toContain(existing ? 'confirm enrollment' : 'stopped the unverified');
+      await controller.sync();
+      const expected = ['keeper', packet.headers['X-Gaia-Buzz-Ticket']];
+      expect(settlements).toEqual(interruption === 'failed settlement' ? [expected, expected] : [expected]);
+      expect(controller.status().disabled).toBe(fresh);
+      clock.now += 29999;
+      let pending;
+      try { service.pushStatus('keeper'); } catch (failure) { pending = failure.code; }
+      expect(pending).toBe(fresh ? 'BUZZ_PUSH_PENDING' : undefined);
+      if (fresh) {
+        enter('keeper', 'original');
+        await controller.sync();
+      }
+      expect(service.pushStatus('keeper').subscriptionCount).toBe(0);
+      expect(controller.status()).toMatchObject({ on: false, help: '' });
+      const late = await route(target, packet);
+      expect(late.status).toBe(409);
+      expect(await late.json()).toEqual({ code: 'BUZZ_PUSH_STALE' });
+      expect(service.pushStatus('previous').subscriptionCount).toBe(Number(existing));
+      expect(fetch.mock.calls.filter(([url]) => url === target)).toHaveLength(1);
+      expect(model.win.Notification.requestPermission).toHaveBeenCalledTimes(existing ? 2 : 1);
+      expect(pushManager.subscribe).toHaveBeenCalledOnce();
+      expect((await pushManager.getSubscription()).unsubscribe).toHaveBeenCalledTimes(Number(!existing));
+    });
+}
 
 for (const operation of ['unsubscribe', 'subscriptions']) {
   it.each(['original', 'fresh'])(`${operation} returns with a pending ticket in the %s session`, async session => {

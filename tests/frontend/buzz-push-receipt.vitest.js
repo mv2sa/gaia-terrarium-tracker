@@ -441,6 +441,56 @@ it.each([
   expect(f.requestPush.mock.calls.filter(([path]) => path).map(([path]) => path)).toEqual(['/unsubscribe', '/subscriptions']);
 });
 
+it.each([401, 403, 404])('does not restore an earlier ticket after denied preparation: %i', async status => {
+  const f = await readyBrowser('clear');
+  f.requestPush.mockRejectedValueOnce(Object.assign(new Error('lost'), { ticket: 'earlier' }))
+    .mockRejectedValueOnce(new Error('settlement unavailable'));
+  await f.controller.clearAll();
+  const fetch = vi.fn(async () => ({ ok: false, status, json: async () => status === 404 ? { code: 'BUZZ_DISABLED' } : {} }));
+  const model = { account: f.state.id, win: f.win, ctx: { deps: { fetch } }, canWrite: () => true, lifetime: new AbortController() };
+  f.requestPush.mockImplementationOnce((...args) => requestBuzzPush(model, ...args));
+  await f.controller.clearAll();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/buzz/push/intent']);
+  expect(f.controller.status().clearDisabled).toBe(true);
+  f.requestPush.mockClear().mockResolvedValueOnce(bindings(f.old));
+  await f.controller.sync();
+  expect(f.requestPush.mock.calls).toEqual([['']]);
+  expect(f.controller.status().help).toContain('every browser');
+});
+
+it('clears a reused enrollment warning after the original account verifies its committed endpoint', async () => {
+  const f = await pendingMutation('reused');
+  f.controller.reset();
+  f.settle();
+  f.receipt.reject(Object.assign(new Error('lost'), { ticket: 'adoption' }));
+  await f.work;
+  expect(f.controller.status().help).toContain('confirm enrollment');
+  await f.controller.sync();
+  expect(f.requestPush).toHaveBeenLastCalledWith('', { settle: 'adoption' });
+  expect(f.controller.status()).toMatchObject({ on: true, help: '' });
+  expect(f.old.unsubscribe).not.toHaveBeenCalled();
+  f.once();
+});
+
+it.each(['new', 'replacement', 'reused'])('checks the withheld %s ticket only for the returning account', async mode => {
+  const f = await pendingMutation(mode);
+  f.controller.reset();
+  f.state.id = 'other';
+  f.settle();
+  f.receipt.reject(Object.assign(new Error('lost'), { ticket: 'original' }));
+  await f.work;
+  expect(f.controller.status().help).toBe('');
+  f.state.id = 'synthetic';
+  f.controller.reset();
+  f.requestPush.mockResolvedValueOnce(bindings());
+  await f.controller.sync();
+  expect(f.requestPush).toHaveBeenLastCalledWith('', { settle: 'original' });
+  expect(f.controller.status()).toMatchObject({ on: false, help: '' });
+  expect(f.old.unsubscribe).toHaveBeenCalledTimes(Number(mode === 'replacement'));
+  expect(f.fresh.unsubscribe).toHaveBeenCalledTimes(Number(mode !== 'reused'));
+  f.once();
+});
+
 it.each([401, 403, 404])('retires the earlier ticket when an ordinary status poll is denied (%i)', async status => {
   const f = await readyBrowser('clear');
   const work = f.controller.clearAll();
