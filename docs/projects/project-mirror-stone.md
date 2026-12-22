@@ -1083,6 +1083,10 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   observations when Monitoring is disabled. The button tests cover status, preparation, a
   rejected change and a confirmation spanning disable and re-enable. A signing-key failure
   on an enabled account still permits a newly confirmed removal.
+- [Round 5](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7957908537)
+  reproduced a failed pause write hiding a known access denial. The evaluator retains its
+  pause retry while the route reports disabled access. Browser-to-writer tests verify both a
+  disabled and an unreadable feature flag, with no removal until a fresh authorized read.
 
 ## Original audit
 

@@ -15,14 +15,14 @@ const { createBuzzRouter } = require('../../routes/buzz');
 
 // Exercise the actual controller, transport, Express router and single writer.
 // Only the authenticated identity, browser and incident dependencies are synthetic.
-function fixture() {
+function fixture(runtime = {}) {
   const notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buzz-order-'));
   onTestFinished(() => fs.rmSync(notesDir, { recursive: true, force: true }));
   const account = 'keeper';
   const session = { id: 'original' };
   const clock = { now: 1 };
   const service = createBuzzService({ fs, path, notesDir, featureEnabled: () => true, pushClock: () => clock.now,
-    store: { snapshot: () => ({ monitoring: true }) }, acquire: {}, pushSender: {} });
+    store: { snapshot: () => ({ monitoring: true }) }, acquire: {}, pushSender: {}, ...runtime });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -58,6 +58,53 @@ function fixture() {
     requestPush: (...args) => requestBuzzPush(model, ...args), repaint: vi.fn() });
   return { model, controller, changes, pushManager, fetch, service, clock, notesDir, session };
 }
+
+it.each(['disabled', 'unreadable'])('a failed pause preserves %s feature denial and retries separately', async reason => {
+  let enabled = true, monitoring = true;
+  const timers = new Set();
+  const setMonitoring = vi.fn(value => { monitoring = value; }).mockImplementationOnce(() => {
+    throw Object.assign(new Error('pause storage offline'), { code: 'BUZZ_UNAVAILABLE' });
+  });
+  const logger = { warn: vi.fn() };
+  const { controller, changes, fetch, service } = fixture({
+    logger, store: { snapshot: () => ({ monitoring }), setMonitoring },
+    featureEnabled: () => {
+      if (!enabled && reason === 'unreadable') throw new Error('flag unavailable');
+      return enabled;
+    },
+    acquire: signal => new Promise(resolve => signal.addEventListener('abort', resolve, { once: true })),
+    setIntervalFn: fn => { timers.add(fn); return fn; }, clearIntervalFn: fn => timers.delete(fn)
+  });
+  onTestFinished(() => service.stop());
+  service.start();
+  await controller.sync();
+  await controller.toggle();
+  expect(controller.revision()).toEqual(expect.any(String));
+  expect(timers.size).toBe(1);
+  enabled = false;
+  await controller.sync();
+  const denied = await fetch.mock.results.at(-1).value;
+  expect(denied.status).toBe(404);
+  expect(await denied.json()).toEqual({ code: 'BUZZ_DISABLED' });
+  expect(denied.headers.get('X-Gaia-Buzz-Revision')).toBeUndefined();
+  expect(controller.revision()).toBeUndefined();
+  expect(controller.status()).toMatchObject({ disabled: true, clearDisabled: true });
+  expect(logger.warn).toHaveBeenCalledWith('[buzz] Could not persist the monitoring pause.');
+  expect(setMonitoring).toHaveBeenCalledTimes(1);
+  expect(timers.size).toBe(1);
+  const [retry] = timers;
+  retry();
+  expect(setMonitoring.mock.calls).toEqual([[false], [false]]);
+  expect(monitoring).toBe(false);
+  expect(timers.size).toBe(0);
+  service.withFlagMutation(true, () => { enabled = true; });
+  await controller.clearAll();
+  expect(changes).toEqual(['/api/buzz/push/subscribe?writeProtocol=1']);
+  await controller.sync();
+  expect(controller.status()).toMatchObject({ on: true, clearDisabled: false });
+  await controller.clearAll();
+  expect(changes).toEqual(['/api/buzz/push/subscribe?writeProtocol=1', '/api/buzz/push/subscriptions?writeProtocol=1']);
+});
 
 it.each(['unsubscribe', 'subscriptions'])('orders enrollment and %s through the real Buzz writer', async operation => {
   const { model, controller, changes, pushManager, fetch } = fixture();

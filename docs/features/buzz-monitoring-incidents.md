@@ -307,7 +307,8 @@ If the first read failed without a revision, Gaia waits for a fresh observation 
 confirmation. A network failure after a verified read can retain that observation for opt-out
 within the same account and request lifetime. A pending or read-only response, access denial
 or suspension cannot supply an earlier observation. Disabling Monitoring invalidates observations
-and tickets. A disabled response supplies no revision. Even after re-enabling, the keeper must
+and tickets. A disabled response supplies no revision, even if saving the monitoring pause
+fails and has to retry. Even after re-enabling, the keeper must
 see fresh status before confirming a new action. The controls and their revision update together after
 the browser check. A newer reply still awaiting local verification cannot authorize an action
 on the old display. If cleanup holds the browser lock when a tab resumes, Gaia can refresh the
