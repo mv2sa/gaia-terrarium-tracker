@@ -19,7 +19,8 @@ function fixture({ role = 'owner', authorize, demo = false, session = 'session',
   const pushState = { publicKey: 'B'.repeat(87), subscriptionCount: 1, maxPerUser: 8, endpointHashes: ['a'.repeat(64)] };
   const intents = createPushIntents();
   const service = Object.fromEntries([
-    ['pushIntent', jest.fn((id, session, action, _ticket, target) => intents.prepare(id, session, action, target))],
+    ['pushRevision', intents.observe],
+    ['pushIntent', jest.fn((id, session, action, _ticket, target, revision) => intents.prepare(id, session, action, target, revision))],
     ['consumePushIntent', jest.fn(intents.consume)],
     ['snapshot', jest.fn(() => snapshot)],
     ...mutations.map(entry => [entry[2], jest.fn(() => snapshot)]),
@@ -127,8 +128,10 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
   const prepare = async operation => {
     const input = { operation };
     if (operation !== 'subscriptions') input.endpointHash = hashEndpoint(subBody.endpoint);
-    if (operation === 'subscribe') input.publicKey = pushState.publicKey;
-    return (await client.post(`${root}/push/intent`).set(header, pin).send(input).expect(200)).body.ticket;
+    if (operation === 'subscribe') Object.assign(input, { publicKey: pushState.publicKey, endpoint: subBody.endpoint });
+    const read = await client.get(`${root}/push`).set(header, pin).expect(200);
+    return (await client.post(`${root}/push/intent`).set(header, pin)
+      .set('X-Gaia-Buzz-Revision', read.headers['x-gaia-buzz-revision']).send(input).expect(200)).body.ticket;
   };
   await client.post(`${root}/push/intent`).send({ operation: 'subscribe' }).expect(403);
   await client.post(`${root}/push/intent`).set(header, pin).send({ operation: 'subscribe', unknown: true }).expect(400);

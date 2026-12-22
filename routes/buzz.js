@@ -24,7 +24,7 @@ function validInput(req, fields, pushAction) {
 }
 
 function intentFields(body) {
-  if (body?.operation === 'subscribe') return ['operation', 'endpointHash', 'publicKey'];
+  if (body?.operation === 'subscribe') return ['operation', 'endpointHash', 'endpoint', 'publicKey'];
   if (body?.operation === 'unsubscribe') return ['operation', 'endpointHash'];
   return ['operation'];
 }
@@ -47,18 +47,24 @@ function createBuzzRouter({ service, authorizeBuzz, timezone, createRouter = exp
       const expected = typeof fields === 'function' ? fields(req.body) : [...fields];
       if (pushAction === 'subscribe' && req.body?.reuse === true) expected.push('reuse');
       if (!validInput(req, expected, pushAction)) return res.status(400).json({ code: 'BUZZ_INVALID' });
+      const session = req.auth.session.id;
+      const revision = req.get('X-Gaia-Buzz-Revision');
+      const stamp = () => res.set('X-Gaia-Buzz-Revision', service.pushRevision(user.id, session));
       try {
         const actor = user.display_label || user.username || user.id;
         const ticket = req.get('X-Gaia-Buzz-Ticket');
-        const session = req.auth.session.id;
         const key = pushAction ? service.consumePushIntent(user.id, session, pushAction, ticket, req.body?.endpoint) : undefined;
         // Older tabs omit the header. They still need the committed binding
         // to avoid a duplicate alert. Receipt reads explicitly opt out.
         const preference = req.get('X-Gaia-Buzz-Delivery');
         const delivery = preference === undefined || preference === '1';
-        return res.json({ ...operation(req.body, actor, user, { session, ticket, key, delivery }), accountId: user.id, timezone });
+        const data = operation(req.body, actor, user, { session, ticket, key, delivery, revision });
+        if (pushAction || fields === intentFields || data.writeProtocol === 1) stamp();
+        return res.json({ ...data, accountId: user.id, timezone });
       } catch (error) {
         const code = Object.hasOwn(STATUS, error?.code) ? error.code : 'BUZZ_UNAVAILABLE';
+        // An unreadable signing key must not prevent a new confirmed removal.
+        if (req.path === '/api/buzz/push' || pushAction || fields === intentFields) stamp();
         return res.status(STATUS[code]).json({ code });
       }
     };
@@ -70,8 +76,8 @@ function createBuzzRouter({ service, authorizeBuzz, timezone, createRouter = exp
   router.post('/api/buzz/mute', handle(true, ['id'], (body, actor) => service.mute(body, actor)));
   router.post('/api/buzz/unmute', handle(true, ['rule'], (body, actor) => service.unmute(body, actor)));
   router.get('/api/buzz/push', handle(false, [], (_body, _actor, user, { delivery }) => ({ ...service.pushStatus(user.id, delivery), writeProtocol: 1 })));
-  router.post('/api/buzz/push/intent', handle(false, intentFields, (body, _actor, user, { session, ticket }) =>
-    service.pushIntent(user.id, session, body.operation, ticket, body)));
+  router.post('/api/buzz/push/intent', handle(false, intentFields, (body, _actor, user, { session, ticket, revision }) =>
+    service.pushIntent(user.id, session, body.operation, ticket, body, revision)));
   router.post('/api/buzz/push/subscribe', handle(false, ['endpoint', 'keys'], (body, _actor, user, { key }) =>
     service.subscribePush(user.id, body, key), 'subscribe'));
   router.post('/api/buzz/push/unsubscribe', handle(false, ['endpoint'], (body, _actor, user) => service.unsubscribePush(user.id, body), 'unsubscribe'));

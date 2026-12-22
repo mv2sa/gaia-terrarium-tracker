@@ -98,24 +98,37 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
   const timer = model.win.setTimeout(abort, REQUEST_TIMEOUT_MS);
   const headers = { 'X-Gaia-Buzz-Account': encodeURIComponent(account) };
   const current = () => !controller.signal.aborted && !lifetime.aborted && account === model.account &&
-    Date.now() >= started && Date.now() - started <= REQUEST_TIMEOUT_MS;
+    Date.now() >= started && Date.now() - started < REQUEST_TIMEOUT_MS;
   async function send(suffix, verb, payload, ticket) {
     const options = { method: verb, cache: 'no-store', signal: controller.signal, headers: { ...headers } };
     if (verb === 'GET') options.headers['X-Gaia-Buzz-Delivery'] = settle ? '0' : '1';
+    if (suffix === '/intent' && !settle) {
+      // The enrollment preflight may itself be delayed. Do not silently move
+      // the keeper's original choice to the state seen by a later read.
+      const scope = path === '/subscriptions' ? 'all' : 'browser';
+      const choice = model.choices?.[scope];
+      const revision = choice ? choice.revision : model.revision;
+      if (choice) delete model.choices[scope];
+      if (choice && !revision) throw new Error('Refresh before changing Web Push');
+      if (revision) options.headers['X-Gaia-Buzz-Revision'] = revision;
+    }
     if (ticket) options.headers['X-Gaia-Buzz-Ticket'] = ticket;
     if (payload !== undefined) {
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(payload);
     }
     const response = await model.ctx.deps.fetch('/api/buzz/push' + suffix, options);
+    const revision = response.headers?.get('X-Gaia-Buzz-Revision');
     if (!response.ok) {
       const detail = await response.json().catch(() => null);
       if (!current()) throw new Error('Push status unavailable');
+      if (revision) model.revision = revision;
       throw Object.assign(new Error('Push request failed'), { status: response.status, code: detail?.code });
     }
     const data = await response.json();
     if (data?.accountId !== account) throw Object.assign(new Error('Account changed'), { status: 403 });
     if (!current()) throw new Error('Push status unavailable');
+    if (revision) model.revision = revision;
     return data;
   }
   let ticket;
@@ -130,7 +143,8 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
     if (method !== 'GET') {
       // A lost preparation reply cannot result in a binding change. Only the
       // verified account may use the returned ticket, exactly once.
-      const intent = await send('/intent', 'POST', { operation: path.slice(1), endpointHash, publicKey });
+      const endpoint = path === '/subscribe' ? body?.endpoint : undefined;
+      const intent = await send('/intent', 'POST', { operation: path.slice(1), endpointHash, publicKey, endpoint });
       if (!current() || !string(intent.ticket) || !model.canWrite(account, path)) throw new Error('Push status unavailable');
       ticket = intent.ticket;
     }

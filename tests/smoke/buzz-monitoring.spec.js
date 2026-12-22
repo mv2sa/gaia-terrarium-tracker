@@ -64,7 +64,8 @@ async function install(page, started = false, role = 'owner') {
     if (url.pathname.startsWith('/api/buzz/push')) {
       if (url.pathname === '/api/buzz/push/intent') {
         expect(req.method()).toBe('POST');
-        return route.fulfill({ json: { accountId, ticket: `synthetic-${req.postDataJSON().operation}` } });
+        expect(req.headers()['x-gaia-buzz-revision']).toBe('observed');
+        return route.fulfill({ headers: { 'X-Gaia-Buzz-Revision': 'observed' }, json: { accountId, ticket: `synthetic-${req.postDataJSON().operation}` } });
       }
       if (req.method() !== 'GET') expect(req.headers()['x-gaia-buzz-ticket']).toBe(`synthetic-${url.pathname.split('/').pop()}`);
       if (url.pathname === '/api/buzz/push/subscribe' && req.method() === 'POST') {
@@ -81,6 +82,7 @@ async function install(page, started = false, role = 'owner') {
         pushSubs.length = 0;
       }
       return route.fulfill({
+        headers: { 'X-Gaia-Buzz-Revision': 'observed' },
         json: {
           accountId,
           timezone: snapshot.timezone,

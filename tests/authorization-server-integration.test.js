@@ -147,8 +147,10 @@ describe('authorization server integration', () => {
     const ticket = async (operation, endpoint = subEndpoint, cookie = ownerCookie, pin = accountPin) => {
       const body = { operation };
       if (operation !== 'subscriptions') body.endpointHash = crypto.createHash('sha256').update(endpoint).digest('hex');
-      if (operation === 'subscribe') body.publicKey = pushMeta.body.publicKey;
+      if (operation === 'subscribe') Object.assign(body, { publicKey: pushMeta.body.publicKey, endpoint });
+      const view = await request(app).get('/api/buzz/push').set('Cookie', cookie).set('X-Gaia-Buzz-Account', pin).expect(200);
       const intent = await request(app).post('/api/buzz/push/intent').set('Cookie', cookie)
+        .set('X-Gaia-Buzz-Revision', view.headers['x-gaia-buzz-revision'])
         .set('X-Gaia-Buzz-Account', pin).send(body).expect(200);
       return intent.body.ticket;
     };

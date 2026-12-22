@@ -117,7 +117,8 @@ function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [
     monitoring: snapshot.monitoring,
     ...extra
   });
-  const reply = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
+  const reply = (data, status = 200) => ({ ok: status >= 200 && status < 300, status,
+    headers: { get: () => 'observed' }, json: async () => data });
   const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/buzz') return reply(snapshot, incidentStatus);
     if (url === '/api/buzz/push') return reply(pushReply({ writeProtocol: protocol === 'legacy' ? undefined : 1, writePending: protocol === 'pending' }));
@@ -206,10 +207,13 @@ describe('push recovery and shared browser handoff', () => {
       f.ctx.state.experimentalFeatures.authorityVerified = false;
       await syncBuzz(f.ctx, { checking: true });
     } else if (reason === 'permission') browser.notificationApi.permission = 'denied';
-    else window.dispatchEvent(new Event('pagehide'));
+    else {
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(new Event('pageshow'));
+    }
     release.resolve();
     await new Promise(setImmediate);
-    expect(signal.aborted).toBe(reason === 'recheck');
+    expect(signal.aborted).toBe(reason !== 'permission');
     expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(!reused));
     expect(f.fetchMock.mock.calls.filter(([url]) => url.includes('/subscribe'))).toHaveLength(Number(reason === 'recheck'));
   });
@@ -788,7 +792,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     const f = makeIntegratedFixture({ role: 'keeper', pushSubs: [VALID_ENDPOINT] });
     const fetch = f.fetchMock.getMockImplementation();
     f.fetchMock.mockImplementation((url, options) => url === '/api/buzz/push' ? {
-      ok: true, json: async () => ({ accountId, writeProtocol: 1, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0,
+      ok: true, headers: { get: () => 'observed' }, json: async () => ({ accountId, writeProtocol: 1, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0,
         endpointHashes: [], endpointCreatedAt: {}, expiredEndpointHashes: [sha256(VALID_ENDPOINT)] })
     } : fetch(url, options));
     localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
@@ -1048,7 +1052,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
       if (url === '/api/buzz') return { ok: true, status: 200, json: async () => f.snapshot };
       if (url === '/api/buzz/push') {
         return {
-          ok: true, status: 200,
+          ok: true, status: 200, headers: { get: () => 'observed' },
           json: async () => ({
             accountId, timezone: 'America/Chicago', publicKey: VALID_PUBLIC_KEY,
             writeProtocol: 1, subscriptionCount: 8, maxPerUser: 8, endpointHashes: Array.from({ length: 8 }, (_, i) => sha256(String(i)))

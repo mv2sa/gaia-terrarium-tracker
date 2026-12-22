@@ -117,3 +117,18 @@ it.each(['timeout', 'abort', 'account'])('does not renew an endpoint from an exp
   expect(await change).toMatchObject({ ticket: 'original', code: undefined });
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it('keeps the original choice revision when a later preflight read observes a newer binding', async () => {
+  const stamped = revision => ({ ...reply(status), headers: { get: () => revision } });
+  const fetch = vi.fn().mockResolvedValueOnce(stamped('original')).mockResolvedValueOnce(stamped('newer'))
+    .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ code: 'BUZZ_PUSH_STALE' }) });
+  const ctx = model(fetch);
+  await requestBuzzPush(ctx);
+  ctx.choices = { browser: { revision: ctx.revision } };
+  await requestBuzzPush(ctx);
+  await expect(requestBuzzPush(ctx, '/subscribe', { method: 'POST', body: { endpoint: 'https://web.push.apple.com/synthetic' },
+    endpointHash: 'a'.repeat(64), publicKey: 'test' })).rejects.toMatchObject({ code: 'BUZZ_PUSH_NOT_SENT' });
+  expect(fetch.mock.calls[2][1].headers['X-Gaia-Buzz-Revision']).toBe('original');
+  expect(JSON.parse(fetch.mock.calls[2][1].body).endpoint).toBe('https://web.push.apple.com/synthetic');
+  expect(fetch).toHaveBeenCalledTimes(3);
+});

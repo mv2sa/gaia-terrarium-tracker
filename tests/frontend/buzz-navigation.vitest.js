@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { createHash, webcrypto } from 'node:crypto';
 import { bindBuzz, syncBuzz } from '../../public/app/features/buzz/index.js';
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 import { APP_SHELL_READY_EVENT } from '../../public/app/core/loading-splash.js';
@@ -25,13 +26,14 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-async function setup({ boot = false } = {}) {
+async function setup({ boot = false, push } = {}) {
   vi.useFakeTimers();
   lifecycle = new AbortController();
   const confirm = Promise.withResolvers();
   const dialog = vi.fn(() => confirm.promise);
   const showNotification = vi.fn(async () => {});
-  const worker = Object.assign(new EventTarget(), { register: async () => ({ active: {}, showNotification }) });
+  const register = async () => ({ active: {}, showNotification, pushManager: push?.manager });
+  const worker = Object.assign(new EventTarget(), { register, getRegistration: register });
   vi.stubGlobal('navigator', { serviceWorker: worker, locks: { request: (_, options, run = options) => run() } });
   vi.stubGlobal('isSecureContext', true);
   vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn() });
@@ -52,7 +54,7 @@ async function setup({ boot = false } = {}) {
   const state = createInitialAppState();
   state.auth = { authenticated: true, enabled: true, userId: 'keeper', role: 'owner' };
   const ctx = { state, deps: { window, document, showConfirmDialog: dialog, confirmDiscardSettingsChanges: settings.confirmDiscardSettingsChanges,
-    fetch: path => path === '/api/buzz' ? reads() : { ok: true, json: async () => ({
+    fetch: (path, options) => path === '/api/buzz' ? reads() : push ? push.fetch(path, options) : { ok: true, json: async () => ({
       accountId: 'keeper', writeProtocol: 1, publicKey: null, endpointHashes: [], subscriptionCount: 0, maxPerUser: 8
     }) } } };
   const decision = state.experimentalFeatures = { identity: experimentalIdentityKey(ctx), authorityVerified: true,
@@ -72,6 +74,101 @@ async function setup({ boot = false } = {}) {
   }
   return { click, confirm, dialog, openReports, recheck, reads, snapshot, showNotification, incident, state, decision, ctx };
 }
+
+it.each(['subscribe', 'unsubscribe', 'subscriptions'])('retires %s preparation across freeze and resume', async operation => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const endpoint = 'https://web.push.apple.com/synthetic';
+  const hash = createHash('sha256').update(endpoint).digest('hex');
+  const sub = { endpoint, options: { applicationServerKey: new Uint8Array([1, 2, 3]) },
+    toJSON: () => ({ endpoint, keys: { auth: 'fixture', p256dh: 'fixture' } }), unsubscribe: vi.fn(async () => true) };
+  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  const manager = { getSubscription: async () => operation === 'subscribe' ? null : sub, subscribe: vi.fn(async () => sub) };
+  const hashes = operation === 'subscribe' ? [] : operation === 'unsubscribe' ? [hash] : [hash, 'd'.repeat(64)];
+  let reads = 0;
+  const fetch = vi.fn(async (path, options) => {
+    if (path.endsWith('/intent')) {
+      started.resolve(options);
+      await gate.promise;
+      return { ok: true, json: async () => ({ accountId: 'keeper', ticket: 'stale' }) };
+    }
+    const revision = `view-${++reads}`;
+    return { ok: true, headers: { get: () => revision }, json: async () => ({ accountId: 'keeper', writeProtocol: 1,
+      publicKey: 'AQID', endpointHashes: hashes, subscriptionCount: hashes.length, maxPerUser: 8 }) };
+  });
+  const f = await setup({ push: { manager, fetch } });
+  window.Notification.requestPermission.mockResolvedValue('granted');
+  await vi.waitFor(() => expect(byId('buzz-push-toggle').disabled).toBe(false));
+  const original = `view-${reads}`;
+  byId(operation === 'subscriptions' ? 'buzz-push-clear' : 'buzz-push-toggle').click();
+  f.confirm.resolve(true);
+  const prepared = await started.promise;
+  expect(JSON.parse(prepared.body).operation).toBe(operation);
+  expect(prepared.headers['X-Gaia-Buzz-Revision']).toBe(original);
+  document.dispatchEvent(new Event('freeze'));
+  document.dispatchEvent(new Event('resume'));
+  gate.resolve();
+  await tick();
+  expect(prepared.signal.aborted).toBe(true);
+  expect(fetch.mock.calls.filter(([, options]) => options.method !== 'GET')).toHaveLength(1);
+  expect(manager.subscribe).toHaveBeenCalledTimes(Number(operation === 'subscribe'));
+  expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(operation === 'subscribe'));
+});
+
+function pushStatusReply(revision) {
+  return { ok: true, headers: { get: () => revision }, json: async () => ({ accountId: 'keeper', writeProtocol: 1,
+    publicKey: 'AQID', endpointHashes: ['d'.repeat(64)], subscriptionCount: 1, maxPerUser: 8 }) };
+}
+
+it('does not borrow a newer poll for a removal confirmed after the initial status failed', async () => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const fetch = vi.fn(async () => pushStatusReply('new-binding')).mockRejectedValueOnce(new Error('offline'));
+  const f = await setup({ push: { manager: { getSubscription: async () => null }, fetch } });
+  await tick();
+  const clear = byId('buzz-push-clear');
+  expect(clear.disabled).toBe(false);
+  clear.click();
+  expect(f.dialog).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET']);
+  f.confirm.resolve(true);
+  await tick();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  clear.click();
+  await tick();
+  expect(f.dialog).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls.at(-1)[1].headers['X-Gaia-Buzz-Revision']).toBe('new-binding');
+});
+
+it('cancelling a separate removal does not repin the older enrollment during stalled cleanup', async () => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const cleanup = Promise.withResolvers();
+  const endpoint = 'https://web.push.apple.com/original';
+  const manager = {
+    getSubscription: async () => ({ endpoint, options: { applicationServerKey: new Uint8Array([4]) }, unsubscribe: () => cleanup.promise }),
+    subscribe: async options => ({ endpoint, options, unsubscribe: async () => true,
+      toJSON: () => ({ endpoint, keys: { auth: 'fixture', p256dh: 'fixture' } }) })
+  };
+  const fetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ code: 'BUZZ_PUSH_STALE' }) }))
+    .mockResolvedValueOnce(pushStatusReply('before')).mockResolvedValueOnce(pushStatusReply('after-opt-out'));
+  const f = await setup({ push: { manager, fetch } });
+  window.Notification.requestPermission.mockResolvedValue('granted');
+  await vi.waitFor(() => expect(byId('buzz-push-toggle').disabled).toBe(false));
+  byId('buzz-push-toggle').click();
+  await vi.advanceTimersByTimeAsync(10000);
+  byId('buzz-push-clear').click();
+  expect(f.dialog).toHaveBeenCalledOnce();
+  f.confirm.resolve(false);
+  await tick();
+  cleanup.resolve(true);
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  const [url, intent] = fetch.mock.calls.at(-1);
+  expect(url).toBe('/api/buzz/push/intent');
+  expect(intent.headers['X-Gaia-Buzz-Revision']).toBe('before');
+  expect(JSON.parse(intent.body).operation).toBe('subscribe');
+});
 
 it('does not start routing on the ten-second splash failsafe before real startup', async () => {
   const f = await setup({ boot: true });

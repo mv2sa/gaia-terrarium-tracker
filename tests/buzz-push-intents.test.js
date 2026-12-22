@@ -18,6 +18,7 @@ const payload = () => {
 };
 let notesDir, app, service, time, publicKey;
 const root = '/api/buzz/push';
+const revisionHeader = 'X-Gaia-Buzz-Revision';
 const file = () => path.join(notesDir, 'auth', 'buzz-push-subscriptions.json');
 const records = () => fs.readFileSync(file());
 function start(storage = fs) {
@@ -43,11 +44,14 @@ function call(method, suffix, user = 'A', ticket) {
   if (ticket) req.set('X-Gaia-Buzz-Ticket', ticket);
   return req;
 }
-async function prepare(operation, user = 'A', target = endpoint) {
+function preparation(operation, user = 'A', target = endpoint, revision = service.pushRevision(user, 'first')) {
   const body = { operation };
   if (operation !== 'subscriptions') body.endpointHash = hashEndpoint(new URL(target).href);
-  if (operation === 'subscribe') body.publicKey = publicKey;
-  const result = await call('post', '/intent', user).send(body).expect(200);
+  if (operation === 'subscribe') Object.assign(body, { publicKey, endpoint: target });
+  return call('post', '/intent', user).set(revisionHeader, revision).send(body);
+}
+async function prepare(operation, user = 'A', target = endpoint) {
+  const result = await preparation(operation, user, target).expect(200);
   expect(result.body.ticket).toEqual(expect.any(String));
   return result.body.ticket;
 }
@@ -61,6 +65,100 @@ async function enroll(user, reuse = false) {
   expect(result.status).toBe(200);
   return result.body;
 }
+
+async function observe(user = 'A', session = 'first') {
+  const result = await call('get', '', user).set('Fixture-Session', session).expect(200);
+  expect(result.headers['x-gaia-buzz-revision']).toEqual(expect.any(String));
+  return result.headers['x-gaia-buzz-revision'];
+}
+
+test.each(['subscribe', 'unsubscribe', 'subscriptions'])('rejects a %s delayed before preparation on another device', async operation => {
+  if (operation !== 'subscribe') await enroll('A');
+  const revision = await observe('A', 'other-device');
+  // Even an empty-account removal is an explicit choice to stay off.
+  const newer = operation === 'subscribe' ? 'subscriptions' : 'subscribe';
+  const ticket = await prepare(newer);
+  expect((await write(newer, ticket, 'A', payload())).status).toBe(200);
+  const before = service.pushStatus('A');
+  await preparation(operation, 'A', endpoint, revision).set('Fixture-Session', 'other-device').expect(409, { code: 'BUZZ_PUSH_STALE' });
+  expect(service.pushStatus('A')).toEqual(before);
+});
+
+test('a revision belongs to one session and installation lifetime and is required even for opt-out', async () => {
+  const revision = await observe();
+  await call('post', '/intent').send({ operation: 'subscriptions' }).expect(409);
+  await preparation('subscriptions', 'B', endpoint, revision).expect(409);
+  await preparation('subscriptions', 'A', endpoint, revision).set('Fixture-Session', 'other-device').expect(409);
+  start();
+  await preparation('subscriptions', 'A', endpoint, revision).expect(409);
+  const fresh = await observe();
+  service.notifyRestoreMutation();
+  await preparation('subscriptions', 'A', endpoint, fresh).expect(409);
+});
+
+test('account-wide removal fences prior enrollment of its own endpoint only, before and after preparation', async () => {
+  await enroll('B');
+  const before = await observe('C');
+  const old = await prepare('subscribe', 'A');
+  const other = endpoint + '-other';
+  const independent = await prepare('subscribe', 'D', other);
+  const removal = await prepare('subscriptions', 'B');
+  expect((await write('subscribe', old, 'A', { ...payload(), reuse: true })).status).toBe(409);
+  await preparation('subscribe', 'C', endpoint, before).expect(409);
+  await preparation('subscribe', 'C', endpoint + '-third', before).expect(200);
+  expect((await write('subscriptions', removal, 'B')).status).toBe(200);
+  expect((await write('subscribe', independent, 'D', { ...payload(), endpoint: other })).status).toBe(200);
+  expect(service.pushStatus('B').subscriptionCount).toBe(0);
+});
+
+test('a former keeper’s retained hash cannot cancel the current keeper’s prepared enrollment', async () => {
+  await enroll('A');
+  await enroll('B', true);
+  const live = await prepare('subscribe', 'B');
+  const hash = hashEndpoint(endpoint);
+  const revision = await observe('A');
+  await call('post', '/intent').set(revisionHeader, revision)
+    .send({ operation: 'subscribe', publicKey, endpointHash: hash }).expect(400);
+  await call('post', '/intent').set(revisionHeader, revision)
+    .send({ operation: 'subscribe', publicKey, endpointHash: hash, endpoint: endpoint + '-other' }).expect(400);
+  const removal = await prepare('unsubscribe', 'A');
+  expect((await write('unsubscribe', removal, 'A', { endpoint })).status).toBe(200);
+  expect((await write('subscribe', live, 'B', { ...payload(), reuse: true })).status).toBe(200);
+  expect(service.pushStatus('B').endpointHashes).toEqual([hash]);
+});
+
+test.each([true, false])('a delayed remove-all checks currently owned endpoints (shared: %s)', async shared => {
+  await enroll('A');
+  const old = await observe();
+  const target = shared ? endpoint : endpoint + '-independent';
+  const newer = await prepare('subscribe', 'B', target);
+  const removal = await preparation('subscriptions', 'A', endpoint, old);
+  expect(removal.status).toBe(shared ? 409 : 200);
+  expect((await write('subscribe', newer, 'B', { ...payload(), endpoint: target })).status).toBe(200);
+  expect(service.pushStatus('B').endpointHashes).toEqual([hashEndpoint(target)]);
+});
+
+test('bounded observation eviction never displaces an admitted ticket', async () => {
+  const old = await observe('B');
+  const admitted = await prepare('subscriptions');
+  for (let i = 0; i < 513; i++) service.pushRevision('synthetic', `session-${i}`);
+  await preparation('subscriptions', 'B', endpoint, old).expect(409);
+  expect((await write('subscriptions', admitted)).status).toBe(200);
+});
+
+test('before preparation a transfer fences the affected scope but preserves a different browser removal', async () => {
+  await enroll('A');
+  const other = endpoint + '-other';
+  const setup = await prepare('subscribe', 'A', other);
+  expect((await write('subscribe', setup, 'A', { ...payload(), endpoint: other })).status).toBe(200);
+  const view = await observe('A');
+  await enroll('B', true);
+  await preparation('subscriptions', 'A', endpoint, view).expect(409);
+  await preparation('unsubscribe', 'A', endpoint, view).expect(409);
+  const result = await preparation('unsubscribe', 'A', other, view).expect(200);
+  expect((await write('unsubscribe', result.body.ticket, 'A', { endpoint: other })).status).toBe(200);
+  expect(service.pushStatus('B').endpointHashes).toEqual([hashEndpoint(endpoint)]);
+});
 
 for (const order of ['settle first', 'newer write first', 'restart']) {
   test.each(['new', 'reuse', 'unsubscribe', 'subscriptions'])(`${order}: a delayed %s cannot change the new binding`, async kind => {
@@ -218,10 +316,14 @@ test('a newer confirmed removal cancels delayed opt-in even without an existing 
   expect(fs.existsSync(file())).toBe(false);
 });
 
+function fill(user, operation = 'subscriptions', target) {
+  service.pushIntent(user, 'first', operation, null, target, service.pushRevision(user, 'first'));
+}
+
 test('bounded admission protects existing changes at capacity and reclaims expired tickets', async () => {
   const first = await prepare('subscriptions');
-  for (let i = 0; i < 63; i++) service.pushIntent(`synthetic-${i}`, 'first', 'subscriptions');
-  await call('post', '/intent', 'B').send({ operation: 'subscriptions' }).expect(503);
+  for (let i = 0; i < 63; i++) fill(`synthetic-${i}`);
+  await preparation('subscriptions', 'B').expect(503);
   expect((await write('subscriptions', first)).status).toBe(200);
   await prepare('subscriptions', 'B');
   time += 30000;
@@ -232,12 +334,11 @@ test('bounded admission protects existing changes at capacity and reclaims expir
 test.each(['unsubscribe', 'subscriptions'])('64 pending enrollments leave room for %s without evicting another keeper', async operation => {
   await enroll('A');
   const other = endpoint + '-independent';
-  const target = { endpointHash: hashEndpoint(other), publicKey };
   const first = await prepare('subscribe', 'B', other);
   for (let i = 0; i < 63; i++) {
-    service.pushIntent(`pending-${i}`, 'first', 'subscribe', null, { publicKey, endpointHash: hashEndpoint(`${other}-${i}`) });
+    fill(`pending-${i}`, 'subscribe', { publicKey, endpoint: `${other}-${i}`, endpointHash: hashEndpoint(`${other}-${i}`) });
   }
-  await call('post', '/intent', 'C').send({ operation: 'subscribe', ...target }).expect(503);
+  await preparation('subscribe', 'C', other).expect(503);
   const ticket = await prepare(operation);
   expect((await write(operation, ticket, 'A', { endpoint })).status).toBe(200);
   expect(JSON.parse(records()).subscriptions).toHaveLength(0);
@@ -246,8 +347,8 @@ test.each(['unsubscribe', 'subscriptions'])('64 pending enrollments leave room f
 
 test('single and account-wide removals share their own limit and still supersede the same account', async () => {
   const first = await prepare('unsubscribe');
-  for (let i = 0; i < 63; i++) service.pushIntent(`pending-${i}`, 'first', 'subscriptions');
-  await call('post', '/intent', 'B').send({ operation: 'unsubscribe', endpointHash: hashEndpoint(endpoint) }).expect(503);
+  for (let i = 0; i < 63; i++) fill(`pending-${i}`);
+  await preparation('unsubscribe', 'B').expect(503);
   const enrollment = await prepare('subscribe', 'B');
   const replacement = await prepare('subscriptions');
   expect((await write('unsubscribe', first, 'A', { endpoint })).status).toBe(409);
@@ -257,10 +358,10 @@ test('single and account-wide removals share their own limit and still supersede
 
 test('switching action type at capacity keeps only the newest ticket for that account', async () => {
   const original = await prepare('subscribe');
-  for (let i = 0; i < 63; i++) service.pushIntent(`pending-${i}`, 'first', 'subscriptions');
+  for (let i = 0; i < 63; i++) fill(`pending-${i}`);
   const removal = await prepare('subscriptions');
   expect((await write('subscribe', original, 'A', payload())).status).toBe(409);
-  await call('post', '/intent', 'B').send({ operation: 'subscriptions' }).expect(503);
+  await preparation('subscriptions', 'B').expect(503);
   expect((await write('subscriptions', removal)).status).toBe(200);
   await prepare('subscriptions', 'B');
 });
@@ -350,7 +451,7 @@ test.each(['unsubscribe', 'subscriptions'])('provider pruning preserves a prepar
   store.subscribe('A', payload());
   store.subscribe('A', { ...payload(), endpoint: other });
   const target = operation === 'unsubscribe' ? { endpointHash: hashEndpoint(other) } : {};
-  const { ticket } = intents.prepare('A', 'first', operation, target);
+  const { ticket } = intents.prepare('A', 'first', operation, target, intents.observe('A', 'first'));
   expect(store.pruneByHashes([hashEndpoint(endpoint)])).toBe(1);
   expect(store.statusForUser('A').endpointHashes).toEqual([hashEndpoint(other)]);
   expect(() => intents.consume('A', 'first', operation, ticket, other)).not.toThrow();
@@ -360,16 +461,19 @@ test.each(['subscribe', 'unsubscribe'])('a %s ticket only permits its canonical 
   await enroll('A');
   const ticket = await prepare(operation);
   const input = operation === 'subscribe' ? payload() : { endpoint };
-  for (const different of [null, 'not a URL', endpoint + '-different']) {
+  const before = records();
+  for (const different of [null, 'not a URL', endpoint + '-different', endpoint + 'x'.repeat(2100)]) {
     const result = await write(operation, ticket, 'A', { ...input, endpoint: different });
     expect(result.status).toBe(409);
+    expect(result.body.code).toBe('BUZZ_PUSH_STALE');
+    expect(records()).toEqual(before);
   }
   expect((await write(operation, ticket, 'A', { ...input, endpoint: endpoint.replace('web.', 'WEB.') })).status).toBe(200);
 });
 
 test('invalid target or key is refused without superseding a pending action', async () => {
   const ticket = await prepare('subscriptions');
-  const target = { operation: 'subscribe', endpointHash: hashEndpoint(endpoint), publicKey };
+  const target = { operation: 'subscribe', endpoint, endpointHash: hashEndpoint(endpoint), publicKey };
   for (const fields of [{ endpointHash: null }, { endpointHash: 'short' }, { publicKey: null }, { publicKey: 'short' }]) {
     await call('post', '/intent').send({ ...target, ...fields }).expect(400);
   }

@@ -1058,6 +1058,11 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   require retaining the warning and exact uncertain ticket on return to the original account.
   A new session cannot settle that ticket. Never repeat a mutation or remove all browsers
   without a separate confirmation.
+- [The first protocol review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7950070115)
+  identified requests delayed before preparation and actions surviving suspension. The browser
+  now pins a server observation before the gesture can wait. Two-device tests delay preparation
+  itself in both directions. Removal covers the account's current endpoints, and a retained
+  hash cannot cancel another keeper's enrollment. Freeze and resume tests cover all three writes.
 
 ## Original audit
 

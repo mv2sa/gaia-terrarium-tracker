@@ -300,9 +300,22 @@ can still verify worker ownership. While a change is outstanding, `writePending:
 the result is for delivery only. The current browser also treats an older server's status as
 read-only. Neither result confirms a change or authorizes a write.
 
+Status and change responses supply an opaque `X-Gaia-Buzz-Revision` for the verified account
+and session. The browser keeps each gesture's original revision, including while permission
+or confirmation is pending. A separate confirmation cannot change the enrollment's revision.
+If the first read failed without a revision, a later poll cannot authorize that older gesture.
+Wait for a fresh read and confirm again. Preparation must present the original revision. A later
+conflicting choice invalidates even an earlier request that has not reached preparation yet.
+The writer keeps up to 512 observations, each tracking up to 512 changed endpoints. Eviction
+requires a fresh observation and action but cannot evict an admitted ticket. Page suspension
+retires outstanding browser requests and gestures; resuming only refreshes status.
+
 `POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions` for a
 verified account and session. A single-browser change includes the SHA-256 `endpointHash` of
-the canonical URL. Enrollment also supplies the application `publicKey`. After checking that
+the canonical URL. Enrollment also supplies the endpoint itself and the application `publicKey`.
+A retained hash alone cannot supersede another keeper's enrollment. Single-browser and
+account-wide removal fence older enrollments only for the requesting account's current
+bindings. After checking that
 the action is still authorized, the browser sends the existing change body with
 `X-Gaia-Buzz-Ticket` and `?writeProtocol=1`. The previous writer rejects query fields, so a
 delayed request cannot change saved bindings after rollback. The current writer verifies the

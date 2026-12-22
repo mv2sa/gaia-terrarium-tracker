@@ -35,7 +35,7 @@ function fixture() {
     if (method !== 'GET' && !url.endsWith('/intent')) changes.push(url);
     const req = request(app)[method.toLowerCase()](url).set(headers);
     const res = await (body ? req.send(body) : req);
-    return { ok: res.ok, status: res.status, json: async () => res.body };
+    return { ok: res.ok, status: res.status, headers: { get: name => res.headers[name.toLowerCase()] }, json: async () => res.body };
   });
   const keys = { p256dh: createECDH('prime256v1').generateKeys().toString('base64url'), auth: randomBytes(16).toString('base64url') };
   const endpoint = 'https://WEB.push.apple.com/synthetic';
@@ -110,7 +110,7 @@ it.each(['pending', 'older server'])('keeps display with the worker for a verifi
   await controller.toggle();
   const status = service.pushStatus(model.account);
   const [created] = Object.values(status.endpointCreatedAt);
-  if (reason === 'pending') service.pushIntent(model.account, 'other-device', 'subscriptions');
+  if (reason === 'pending') service.pushIntent(model.account, 'other-device', 'subscriptions', null, {}, service.pushRevision(model.account, 'other-device'));
   else fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ ...status, accountId: model.account }) }));
   controller.reset();
   expect(await controller.workerOwnsDelivery(created + 1)).toBe(true);
@@ -131,7 +131,7 @@ it.each(['unreadable key', 'unavailable status', 'server upgrade'])('permits con
   if (reason === 'server upgrade') {
     const legacy = { ...service.pushStatus(model.account), accountId: model.account };
     fetch.mockResolvedValueOnce({ ok: true, json: async () => legacy });
-  } else service.pushIntent(model.account, 'other-device', 'subscriptions');
+  } else service.pushIntent(model.account, 'other-device', 'subscriptions', null, {}, service.pushRevision(model.account, 'other-device'));
   await controller.sync();
   expect(controller.status()).toMatchObject({ disabled: true, clearDisabled: true });
   clock.now += 30000;
@@ -179,7 +179,7 @@ it.each([['pending', 'lookup'], ['pending', 'hash'], ['legacy', 'lookup'], ['leg
     await controller.sync();
     await controller.toggle();
     const status = { ...service.pushStatus(model.account), accountId: model.account };
-    if (server === 'pending') service.pushIntent(model.account, 'other-device', 'subscriptions');
+    if (server === 'pending') service.pushIntent(model.account, 'other-device', 'subscriptions', null, {}, service.pushRevision(model.account, 'other-device'));
     else fetch.mockResolvedValueOnce({ ok: true, json: async () => status });
     if (failure === 'lookup') pushManager.getSubscription = async () => { throw new Error('lookup failed'); };
     else model.win.crypto = { subtle: { digest: async () => { throw new Error('digest failed'); } } };
