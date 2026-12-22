@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Overview and alert navigation have merged. Settings now keeps drafts across section changes and identifies every section in the enclosure save."
-next: "Verify draft recovery and the shared Save action, then finish Web Push, account retirement and mobile controls."
-updated: "2026-12-21"
+current: "Wave 4: Settings and drafts have merged. Browser checks now separate Web Push alert ownership from permission to change saved browsers."
+next: "Verify browser opt-out, then add ordered Web Push changes and recovery on shared browsers before account retirement and mobile controls."
+updated: "2026-12-22"
 availability: "partial"
-availability_note: "55 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "65 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -1003,6 +1003,29 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   The day log offers it for copying only for the matching account, enclosure and date. The
   browser checks compare every synthetic observation log before and after rejected writes and
   verify that a successful write changes the log snapshot.
+- [Settings and drafts #105](https://github.com/mv2sa/gaia-terrarium-tracker/pull/105) merged at
+  `0c99529c` after all 44 commands passed. Ten findings closed, bringing the merged total to 65.
+
+### W4 · Web Push browser checks and opt-out
+
+- [Draft #107](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107) stopped after four
+  reviews with 3, 3, 1 and 1 blockers. The Owner separated ordering from recovery. The
+  [ordering checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/108#issuecomment-7944985162)
+  paused #108 after 2, 1 and 1 blockers. The replacements continue MS-55 without increasing
+  the accepted count. Each requires independent verification.
+- Four isolated cases reproduced the last finding: a fresh pending or read-only response
+  followed by a failed subscription lookup or digest incorrectly enabled account removal.
+  The controller now records the server decision before consulting the browser. A failed
+  server refresh still permits a separately confirmed removal. The matrix injects restricted
+  responses at the controller boundary. The existing HTTP requests and server remain unchanged.
+- Browser reads and queued lock requests have deadlines. A stalled cleanup keeps its lock,
+  while an explicit confirmation can remove the account's saved browsers. Tests cover late
+  completions, changed endpoints, account and permission changes, and a missing signing key.
+- The next change pairs the versioned writer with its browser transport and cross-version
+  router tests. Preserve the [future save-first reload window](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7936811749),
+  independent accounts and endpoints, and separate allowances of 64 pending enrollments and
+  64 removals with one pending action per account. The following recovery work retains the
+  warning and exact ticket across account changes. No rollout or real delivery is included.
 
 ## Original audit
 

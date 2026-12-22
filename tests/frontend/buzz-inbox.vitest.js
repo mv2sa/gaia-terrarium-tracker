@@ -490,7 +490,7 @@ function browserFixture() {
   serviceWorker.register = vi.fn(async () => ({ active: {}, showNotification }));
   for (const [target, name, value] of [[window, 'isSecureContext', true],
     [window, 'Notification', { permission: 'granted', requestPermission: vi.fn(async () => 'granted') }],
-    [navigator, 'locks', { request: (_key, fn) => fn() }], [navigator, 'serviceWorker', serviceWorker]]) {
+    [navigator, 'locks', { request: (_key, options, fn = options) => fn() }], [navigator, 'serviceWorker', serviceWorker]]) {
     const original = Object.getOwnPropertyDescriptor(target, name);
     Object.defineProperty(target, name, { value, configurable: true });
     cleanups.push(() => original ? Object.defineProperty(target, name, original) : delete target[name]);

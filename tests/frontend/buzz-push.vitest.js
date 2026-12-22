@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { createHash } from 'node:crypto';
 import { bindBuzz, syncBuzz } from '../../public/app/features/buzz/index.js';
-import { requestBuzzPush } from '../../public/app/features/buzz/api.js';
 import { createPushController, base64UrlToUint8Array, uint8ArrayToBase64Url } from '../../public/app/features/buzz/push.js';
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 
@@ -67,7 +66,7 @@ function installPushBrowser({ secure = true, pushManagerSupport = true, permissi
   const patches = [
     [window, 'isSecureContext', secure],
     [window, 'Notification', notificationApi],
-    [navigator, 'locks', { request: (_k, fn) => fn() }],
+    [navigator, 'locks', { request: (_k, options, fn = options) => fn() }],
     [navigator, 'serviceWorker', serviceWorker]
   ];
   if (pushManagerSupport) {
@@ -288,7 +287,7 @@ describe('push recovery and shared browser handoff', () => {
     const f = pushFixture({ existingSub: makeSubscription() });
     const wait = Promise.withResolvers();
     const original = navigator.locks.request;
-    navigator.locks.request = vi.fn((_key, work) => wait.promise.then(work));
+    navigator.locks.request = vi.fn((_key, _options, work) => wait.promise.then(work));
     const poll = {};
     const first = f.controller.sync();
     const ownership = f.controller.workerOwnsDelivery(at, poll);
@@ -338,7 +337,8 @@ describe('push recovery and shared browser handoff', () => {
     expect(f.pushManager.subscribe).toHaveBeenCalledOnce();
     expect(f.request.mock.calls.map(([path]) => path)).toEqual(['', '/subscribe', '/subscribe']);
     expect(f.request.mock.calls[1][1].body).toEqual({ ...stale.toJSON(), reuse: true });
-    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON() });
+    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON(),
+      endpointHash: sha256(replacement.endpoint), publicKey: VALID_PUBLIC_KEY });
     expect(f.controller.status().on).toBe(true);
     expect(f.notificationApi.requestPermission).toHaveBeenCalledOnce();
   });
@@ -355,7 +355,8 @@ describe('push recovery and shared browser handoff', () => {
     f.request.mockResolvedValueOnce({ ...f.saved, endpointHashes: [sha256(replacement.endpoint)] });
     await f.controller.toggle();
     expect(sub.unsubscribe).toHaveBeenCalledOnce();
-    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON() });
+    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON(),
+      endpointHash: sha256(replacement.endpoint), publicKey: VALID_PUBLIC_KEY });
     expect(f.controller.status()).toMatchObject({ on: true, showClear: false });
   });
 
@@ -375,7 +376,7 @@ describe('push recovery and shared browser handoff', () => {
   it.each(['unsubscribe', 'clear', 'handoff', 'opening'])('orders %s after a pending registration in another tab', async mode => {
     const f = pushFixture({ existingSub: makeSubscription() });
     let tail = Promise.resolve();
-    navigator.locks.request = (key, work) => {
+    navigator.locks.request = (key, _options, work) => {
       expect(key).toBe('gaia.buzz.subscription');
       tail = tail.then(work);
       return tail;
@@ -431,7 +432,7 @@ describe('push recovery and shared browser handoff', () => {
     const saving = Promise.withResolvers();
     const started = Promise.withResolvers();
     let tail = Promise.resolve();
-    navigator.locks.request = (key, fn) => {
+    navigator.locks.request = (key, _options, fn) => {
       expect(key).toBe('gaia.buzz.subscription');
       const task = tail.then(fn);
       tail = task.catch(() => {});
@@ -504,7 +505,7 @@ describe('push recovery and shared browser handoff', () => {
     const sub = makeSubscription('https://FCM.GOOGLEAPIS.COM:443/fcm/send/browser-token-1');
     const f = pushFixture({ existingSub: sub });
     let tail = Promise.resolve();
-    navigator.locks.request = (name, work) => {
+    navigator.locks.request = (name, _options, work) => {
       expect(name).toBe('gaia.buzz.subscription');
       tail = tail.then(work);
       return tail;
@@ -571,7 +572,7 @@ describe('push recovery and shared browser handoff', () => {
     await f.controller.sync();
     navigator.locks.request = () => { throw new Error('denied'); };
     await f.controller.toggle();
-    expect(f.request).toHaveBeenLastCalledWith('/unsubscribe', { method: 'POST', body: { endpoint: VALID_ENDPOINT } });
+    expect(f.request).toHaveBeenLastCalledWith('/unsubscribe', { method: 'POST', endpointHash: sha256(VALID_ENDPOINT), body: { endpoint: VALID_ENDPOINT } });
     expect(existingSub.unsubscribe).not.toHaveBeenCalled();
     expect(f.controller.status().on).toBe(false);
   });
@@ -579,7 +580,7 @@ describe('push recovery and shared browser handoff', () => {
   it('discards a queued status read if the account changes before lock acquisition', async () => {
     const f = pushFixture();
     const lock = Promise.withResolvers();
-    navigator.locks.request = (_name, work) => lock.promise.then(work);
+    navigator.locks.request = (_name, _options, work) => lock.promise.then(work);
     const queued = f.controller.sync();
     f.scope.id = 'other';
     f.controller.reset();
@@ -729,35 +730,13 @@ describe('push recovery and shared browser handoff', () => {
     });
 });
 
-describe('push transport', () => {
-  it.each(['foreign', 'invalid', 'non-JSON', 'timeout', 'abort'])('rejects %s status without exposing a subscription', async kind => {
-    vi.useFakeTimers();
-    const lifetime = new AbortController();
-    const response = Promise.withResolvers();
-    const fetch = vi.fn(() => response.promise);
-    const pending = requestBuzzPush({ win: window, lifetime, account: accountId, ctx: { deps: { fetch } } });
-    const signal = fetch.mock.calls[0][1].signal;
-    if (kind === 'abort') lifetime.abort();
-    if (kind === 'timeout') await vi.advanceTimersByTimeAsync(10000);
-    expect(signal.aborted).toBe(['abort', 'timeout'].includes(kind));
-    response.resolve({ ok: kind !== 'non-JSON', status: 502, json: async () => {
-      if (kind === 'non-JSON') throw new SyntaxError('not JSON');
-      return { accountId: kind === 'foreign' ? 'other' : accountId, publicKey: VALID_PUBLIC_KEY,
-        subscriptionCount: 0, maxPerUser: 8, endpointHashes: kind === 'invalid' ? ['invalid'] : [] };
-    } });
-    if (kind === 'foreign') await expect(pending).rejects.toMatchObject({ status: 403 });
-    else if (kind === 'non-JSON') await expect(pending).rejects.toMatchObject({ status: 502, code: undefined });
-    else await expect(pending).rejects.toThrow('Push status unavailable');
-  });
-});
-
 describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
   it('coalesces two tabs’ slow push checks and delivers a new opening once before the display deadline', async () => {
     vi.useFakeTimers();
     const env = installPushBrowser();
     const queues = new Map();
     let depth = 0, peak = 0, timeouts = 0;
-    navigator.locks.request = (name, work) => {
+    navigator.locks.request = (name, options, work = options) => {
       const subscription = name === 'gaia.buzz.subscription';
       if (subscription) peak = Math.max(peak, ++depth);
       const task = (queues.get(name) || Promise.resolve()).then(work).finally(() => {

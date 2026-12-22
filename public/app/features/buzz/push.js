@@ -1,7 +1,7 @@
 import { SCOPE, activeRegistration } from './notifications.js';
+import { boundedBrowserRead, OWNERSHIP_WAIT_MS, readPushStatus } from './push-status.js';
 
 const SUBSCRIPTION_LOCK = 'gaia.buzz.subscription';
-const OWNERSHIP_WAIT_MS = 3000;
 
 function pushUnavailableReason(win) {
   if (!win?.isSecureContext) {
@@ -34,11 +34,11 @@ export function uint8ArrayToBase64Url(bytes) {
 async function sha256Hex(win, value) {
   const subtle = win?.crypto?.subtle;
   if (typeof subtle?.digest !== 'function' || typeof TextEncoder !== 'function') return null;
-  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(value));
+  const digest = await boundedBrowserRead(win, () => subtle.digest('SHA-256', new TextEncoder().encode(value)));
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function existingBrowserSubscription(win) {
+async function lookupSubscription(win) {
   const sw = win?.navigator?.serviceWorker;
   if (typeof sw?.getRegistration !== 'function') return null;
   const registration = await sw.getRegistration(SCOPE);
@@ -46,28 +46,56 @@ async function existingBrowserSubscription(win) {
   return registration.pushManager.getSubscription();
 }
 
+function existingBrowserSubscription(win) {
+  return boundedBrowserRead(win, () => lookupSubscription(win));
+}
+
+function subscriptionKey(sub) {
+  const key = sub?.options?.applicationServerKey;
+  return key ? uint8ArrayToBase64Url(new Uint8Array(key)) : null;
+}
+
+async function verifyBrowser(win, data, current) {
+  if (!supportsWebPush(win)) return null;
+  const sub = await existingBrowserSubscription(win);
+  if (!current() || !sub?.endpoint) return null;
+  const hash = await sha256Hex(win, new URL(sub.endpoint).href);
+  if (!current() || !hash || !data.publicKey || win.Notification.permission !== 'granted' ||
+      subscriptionKey(sub) !== data.publicKey || !data.endpointHashes.includes(hash)) return null;
+  return hash;
+}
+
 export function createPushController({ win, account, authorized, requestPush, repaint }) {
   let generation = 0;
   let pending = false;
   let error = '';
   let serverStatus = null;
-  let localSubscribed = false;
+  let localHash = null;
   let verificationFailed = false;
+  let deliveryOnly = false;
   let statusRead = null;
+  let stalledCleanup = null;
 
   function reset() {
     generation += 1;
     pending = false;
     error = '';
     serverStatus = null;
-    localSubscribed = false;
+    localHash = null;
     verificationFailed = false;
+    deliveryOnly = false;
     statusRead = null;
   }
 
   function status(monitoring) {
     const count = serverStatus?.subscriptionCount || 0;
     const hasExpired = Boolean(serverStatus?.expiredEndpointHashes?.length);
+    const locked = pending || deliveryOnly;
+    if (stalledCleanup !== null) {
+      return { label: 'Unavailable', meta: 'Unavailable', unknown: true, on: false, disabled: true,
+        help: error || 'Browser cleanup is taking longer than expected.', showClear: true,
+        clearDisabled: deliveryOnly || (pending && stalledCleanup !== generation) };
+    }
     const reason = verificationFailed
       ? 'Gaia could not verify saved push subscriptions. Status will refresh automatically.'
       : pushUnavailableReason(win);
@@ -80,7 +108,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         disabled: true,
         help: error || reason,
         showClear: verificationFailed || hasExpired || count > 0,
-        clearDisabled: pending
+        clearDisabled: locked
       };
     }
     if (win.Notification.permission === 'denied') {
@@ -91,14 +119,14 @@ export function createPushController({ win, account, authorized, requestPush, re
         disabled: true,
         help: error || 'Notifications are blocked. Allow notifications for Gaia in your browser settings to enable closed-tab Web Push.',
         showClear: hasExpired || count > 0,
-        clearDisabled: pending
+        clearDisabled: locked
       };
     }
     if (!serverStatus) {
       return { label: 'Checking…', meta: 'Checking…', unknown: true, on: false, disabled: true,
         help: '', showClear: false, clearDisabled: true };
     }
-    const on = Boolean(localSubscribed && win.Notification.permission === 'granted');
+    const on = Boolean(localHash && win.Notification.permission === 'granted');
     let label = 'Off';
     let meta = '';
     if (on) {
@@ -111,7 +139,8 @@ export function createPushController({ win, account, authorized, requestPush, re
       label = `Off · ${count} other browsers`;
       meta = `${count} other browsers subscribed`;
     }
-    let help = error;
+    let help = error || (deliveryOnly ? 'Web Push status is read-only. Reload after the upgrade to make changes.' : '');
+    if (!help && serverStatus.publicKey === null) help = 'Gaia cannot enable Web Push until the signing key is available.';
     if (!help && monitoring === false) {
       help = on
         ? 'Subscribed on this browser. Push delivery stays quiet while incident monitoring is paused.'
@@ -121,20 +150,38 @@ export function createPushController({ win, account, authorized, requestPush, re
       label,
       meta,
       on,
-      disabled: pending,
+      disabled: locked || serverStatus.publicKey === null,
       help,
       showClear: hasExpired || count > 1 || (!on && count > 0),
-      clearDisabled: pending
+      clearDisabled: locked
     };
   }
 
-  function withSubscriptionLock(work) {
+  async function withSubscriptionLock(work) {
     const locks = win.navigator?.locks;
-    return locks?.request ? locks.request(SUBSCRIPTION_LOCK, work) : work();
+    if (!locks?.request) return work();
+    // Cancel a queued request only. A browser mutation that already started
+    // keeps exclusive ownership until it finishes, including during rollback.
+    const queued = new AbortController();
+    const started = Date.now();
+    const expired = () => queued.signal.aborted || Date.now() < started || Date.now() - started >= OWNERSHIP_WAIT_MS;
+    let waiting = true;
+    const timer = win.setTimeout(() => queued.abort(), OWNERSHIP_WAIT_MS);
+    try {
+      return await locks.request(SUBSCRIPTION_LOCK, { signal: queued.signal }, () => {
+        win.clearTimeout(timer);
+        if (expired()) throw new Error('Push lock unavailable');
+        waiting = false;
+        return work();
+      });
+    } catch (failure) {
+      if (waiting && expired()) throw Object.assign(new Error('Push lock unavailable'), { code: 'BUZZ_LOCK_TIMEOUT' });
+      throw failure;
+    } finally { win.clearTimeout(timer); }
   }
 
-  // Only account-scoped server removals can proceed without the browser lock.
-  // A rejection after entry may be a failed write; never dispatch it twice.
+  // Retain fallback for an unavailable lock API, but never bypass a busy
+  // browser or retry after entry: another tab may still be enrolling.
   async function withRevocationLock(remove) {
     let entered = false;
     try {
@@ -143,7 +190,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         return remove();
       });
     } catch (error) {
-      if (entered) throw error;
+      if (entered || error?.code === 'BUZZ_LOCK_TIMEOUT') throw error;
       await remove();
     }
   }
@@ -167,27 +214,30 @@ export function createPushController({ win, account, authorized, requestPush, re
     try {
       return await withSubscriptionLock(async () => {
         if (!current() || pending) return;
-        const data = await requestPush('');
+        const { data, mode } = await readPushStatus(requestPush);
         if (!current()) return;
-        const sub = supportsWebPush(win) ? await existingBrowserSubscription(win) : null;
+        deliveryOnly = mode === 'pending' || mode === 'read-only';
+        if (!data || deliveryOnly) {
+          serverStatus = null;
+          localHash = null;
+          verificationFailed = true;
+          if (!data) return;
+          repaint();
+        }
+        const hash = await verifyBrowser(win, data, current);
         if (!current()) return;
-        const hash = sub?.endpoint ? await sha256Hex(win, new URL(sub.endpoint).href) : null;
-        if (!current()) return;
-        const key = sub?.options?.applicationServerKey;
-        serverStatus = data;
-        verificationFailed = false;
-        localSubscribed = Boolean(
-          sub?.endpoint &&
-          key && uint8ArrayToBase64Url(new Uint8Array(key)) === data.publicKey &&
-          win.Notification.permission === 'granted' &&
-          hash && data.endpointHashes.includes(hash)
-        );
-        if (localSubscribed) return data.endpointCreatedAt?.[hash];
+        if (mode !== 'pending') {
+          serverStatus = data;
+          localHash = hash;
+          verificationFailed = false;
+        }
+        if (hash) return data.endpointCreatedAt?.[hash];
       });
     } catch {
       if (!current() || pending) return;
+      // A denied lock or failed local lookup says nothing about write access.
       verificationFailed = true;
-      localSubscribed = false;
+      localHash = null;
     } finally {
       if (current() && !pending) repaint();
     }
@@ -210,7 +260,8 @@ export function createPushController({ win, account, authorized, requestPush, re
       poll.since = verifyOwnership();
     }
     const since = await poll.since;
-    return poll.ticket === generation && Number.isSafeInteger(since) && since >= 0 && since < openedAt;
+    return poll.ticket === generation && authorized(account()) && win.Notification.permission === 'granted' &&
+      Number.isSafeInteger(since) && since >= 0 && since < openedAt;
   }
 
   async function subscribeFlow(id, ticket) {
@@ -220,7 +271,8 @@ export function createPushController({ win, account, authorized, requestPush, re
     if (permission !== 'granted' || !stillValid()) return;
     // A subscription is origin-wide. Hold the lock through persistence and any rollback,
     // so a second account cannot adopt an endpoint that is about to be removed.
-    await win.navigator.locks.request(SUBSCRIPTION_LOCK, () => saveSubscription(stillValid));
+    if (!win.navigator.locks?.request) return;
+    await withSubscriptionLock(() => saveSubscription(stillValid));
   }
 
   async function saveSubscription(stillValid) {
@@ -232,18 +284,16 @@ export function createPushController({ win, account, authorized, requestPush, re
       throw new Error('Push manager unavailable');
     }
     const existing = typeof registration.pushManager.getSubscription === 'function'
-      ? await registration.pushManager.getSubscription()
+      ? await boundedBrowserRead(win, () => registration.pushManager.getSubscription())
       : null;
     if (!stillValid()) return;
-    const existingKey = existing?.options?.applicationServerKey
-      ? uint8ArrayToBase64Url(new Uint8Array(existing.options.applicationServerKey))
-      : null;
+    const existingKey = subscriptionKey(existing);
     const expired = meta.expiredEndpointHashes;
     const hash = existing?.endpoint && expired?.length ? await sha256Hex(win, new URL(existing.endpoint).href) : null;
     if (!stillValid()) return;
     const reusable = existingKey === meta.publicKey && !expired?.includes(hash);
     if (existing && !reusable && typeof existing.unsubscribe === 'function') {
-      await existing.unsubscribe();
+      await removeBrowser(existing);
       if (!stillValid()) return;
     }
     const create = () => registration.pushManager.subscribe({
@@ -251,53 +301,65 @@ export function createPushController({ win, account, authorized, requestPush, re
       applicationServerKey: base64UrlToUint8Array(meta.publicKey)
     });
     try {
-      await persistSubscription(reusable ? existing : await create(), reusable, stillValid);
+      await persistSubscription(reusable ? existing : await create(), reusable, stillValid, meta.publicKey);
     } catch (error) {
       // A successfully pruned endpoint no longer appears in account status.
       // Only a definitive expired/unbound response permits replacing a matching key.
       if (!reusable || error?.code !== 'BUZZ_PUSH_EXPIRED' || !stillValid()) throw error;
-      await existing.unsubscribe();
+      await removeBrowser(existing);
       if (!stillValid()) return;
       const replacement = await create();
       if (replacement?.endpoint === existing.endpoint) {
-        await replacement.unsubscribe();
+        await removeBrowser(replacement);
         throw error;
       }
-      await persistSubscription(replacement, false, stillValid);
+      await persistSubscription(replacement, false, stillValid, meta.publicKey);
     }
   }
 
-  async function persistSubscription(sub, reusable, stillValid) {
+  async function removeBrowser(sub) {
+    const ticket = generation;
+    const timer = win.setTimeout(() => { stalledCleanup = ticket; repaint(); }, 10000);
+    try { await sub?.unsubscribe?.(); }
+    finally {
+      win.clearTimeout(timer);
+      if (stalledCleanup === ticket) { stalledCleanup = null; repaint(); }
+    }
+  }
+
+  async function persistSubscription(sub, reusable, stillValid, publicKey) {
     const json = sub?.toJSON?.();
-    if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) {
-      if (!reusable) await sub?.unsubscribe?.().catch(() => {});
+    if (!json?.endpoint || json.endpoint !== sub.endpoint || subscriptionKey(sub) !== publicKey || !json.keys?.p256dh || !json.keys?.auth) {
+      if (!reusable) await removeBrowser(sub).catch(() => {});
       throw new Error('Invalid browser push subscription');
     }
-    if (!stillValid()) {
-      if (!reusable) await sub?.unsubscribe?.().catch(() => {});
-      return;
-    }
-    let saved;
+    let saved, endpointHash;
     try {
+      endpointHash = await sha256Hex(win, new URL(json.endpoint).href);
+      if (!endpointHash) throw new Error('Push endpoint unavailable');
+      if (!stillValid()) {
+        if (!reusable) await removeBrowser(sub).catch(() => {});
+        return;
+      }
       saved = await requestPush('/subscribe', {
-        method: 'POST',
+        method: 'POST', endpointHash, publicKey,
         body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
           ...(reusable ? { reuse: true } : {}) }
       });
     } catch (saveError) {
-      if (!reusable) await sub?.unsubscribe?.().catch(() => {});
+      if (!reusable) await removeBrowser(sub).catch(() => {});
       throw saveError;
     }
     if (!stillValid()) return;
     serverStatus = saved;
-    localSubscribed = true;
+    localHash = endpointHash;
   }
 
   function applyRemoval(id, ticket, saved) {
     if (ticket !== generation || !authorized(id)) return;
     serverStatus = saved;
     verificationFailed = false;
-    localSubscribed = false;
+    localHash = null;
     // Publish completion inside the lock, before a queued resume read enters.
     pending = false;
   }
@@ -309,7 +371,11 @@ export function createPushController({ win, account, authorized, requestPush, re
     if (sub?.endpoint) {
       // Rely on server-side account-scoped revocation; avoid browser-level sub.unsubscribe()
       // so a concurrent account handoff on a shared device cannot lose its browser endpoint.
-      const saved = await requestPush('/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
+      const endpoint = sub.endpoint;
+      const endpointHash = await sha256Hex(win, new URL(endpoint).href);
+      if (ticket !== generation || !authorized(id)) return;
+      if (!endpointHash || endpointHash !== localHash) throw new Error('Push endpoint changed');
+      const saved = await requestPush('/unsubscribe', { method: 'POST', endpointHash, body: { endpoint } });
       applyRemoval(id, ticket, saved);
       return;
     }
@@ -330,6 +396,11 @@ export function createPushController({ win, account, authorized, requestPush, re
       else await subscribeFlow(id, ticket);
     } catch (err) {
       if (ticket === generation) {
+        if (err?.delivery) {
+          deliveryOnly = true;
+          verificationFailed = true;
+          localHash = null;
+        }
         if (err?.code === 'BUZZ_PUSH_LIMIT') {
           error = 'Push subscription limit reached. Turn off push on another browser, or remove all your browsers here.';
         } else {
@@ -348,18 +419,22 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   async function clearAll() {
     const id = account();
-    if (!authorized(id) || pending) return;
+    if (!authorized(id) || deliveryOnly || (pending && stalledCleanup !== generation)) return;
     const ticket = ++generation;
     error = '';
     pending = true;
     repaint();
     try {
-      await withRevocationLock(async () => {
+      const remove = async () => {
         if (ticket !== generation || !authorized(id)) return;
         // Revoke only the verified account's records, preserving the shared browser endpoint.
         const saved = await requestPush('/subscriptions', { method: 'DELETE' });
         applyRemoval(id, ticket, saved);
-      });
+      };
+      // A stalled rollback keeps the browser lock until it finishes. The
+      // separately confirmed removal changes only this account on the server.
+      if (stalledCleanup !== null) await remove();
+      else await withRevocationLock(remove);
     } catch {
       if (ticket === generation) {
         error = 'Gaia could not remove saved push subscriptions. Try again.';
