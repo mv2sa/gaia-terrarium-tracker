@@ -226,3 +226,37 @@ it.each(['unsubscribe', 'subscriptions'])('only the original session can settle 
   expect(fetch.mock.calls.filter(([url]) => url.endsWith('/intent')).map(([, opts]) => JSON.parse(opts.body).operation))
     .toEqual([operation, 'settle', 'settle']);
 });
+
+it.each([false, true])('keeps replacement on the original gesture through a cleanup refresh (new opt-out: %s)', async revoke => {
+  const { model, controller, service, pushManager, fetch, changes } = fixture();
+  const { publicKey } = service.pushStatus(model.account);
+  const options = { applicationServerKey: Buffer.from(publicKey, 'base64url') };
+  const old = await pushManager.subscribe(options);
+  const endpoint = 'https://web.push.apple.com/replacement';
+  const replacement = { endpoint, options, toJSON: () => ({ ...old.toJSON(), endpoint }), unsubscribe: vi.fn(async () => true) };
+  const held = Promise.withResolvers(), started = Promise.withResolvers();
+  old.unsubscribe.mockImplementationOnce(() => { started.resolve(); return held.promise; });
+  pushManager.subscribe.mockResolvedValueOnce(replacement);
+  await controller.sync();
+  const revision = controller.revision();
+  model.choices = { browser: { revision } };
+  const job = controller.toggle();
+  await started.promise;
+  if (revoke) {
+    const id = model.account, session = 'newer-device';
+    const { ticket } = service.pushIntent(id, session, 'subscriptions', null, {}, service.pushRevision(id, session));
+    service.consumePushIntent(id, session, 'subscriptions', ticket);
+    service.revokeUserPush(id);
+  }
+  await requestBuzzPush(model);
+  expect(model.revision === revision).toBe(!revoke);
+  held.resolve(true);
+  await job;
+  const preparations = fetch.mock.calls.filter(([url]) => url.endsWith('/intent')).map(([, opts]) => opts);
+  expect(preparations.map(opts => opts.headers['X-Gaia-Buzz-Revision'])).toEqual([revision, revision]);
+  expect(preparations.map(opts => JSON.parse(opts.body).reuse)).toEqual([true, undefined]);
+  expect(service.pushStatus(model.account).subscriptionCount).toBe(Number(!revoke));
+  expect(changes).toHaveLength(Number(!revoke));
+  expect(replacement.unsubscribe).toHaveBeenCalledTimes(Number(revoke));
+  expect(model.win.Notification.requestPermission).toHaveBeenCalledOnce();
+});

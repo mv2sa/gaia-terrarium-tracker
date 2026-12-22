@@ -155,11 +155,17 @@ describe('authorization server integration', () => {
       return intent.body.ticket;
     };
 
-    // Reject SSRF endpoint.
+    // Reject the endpoint before issuing a ticket; a substituted target cannot
+    // consume a valid ticket either.
+    const invalid = 'https://127.0.0.1/ssrf';
+    await request(app).post('/api/buzz/push/intent').set('Cookie', ownerCookie)
+      .set('X-Gaia-Buzz-Account', accountPin).set('X-Gaia-Buzz-Revision', pushMeta.headers['x-gaia-buzz-revision'])
+      .send({ operation: 'subscribe', endpoint: invalid, publicKey: pushMeta.body.publicKey,
+        endpointHash: crypto.createHash('sha256').update(invalid).digest('hex') }).expect(400);
     await request(app).post('/api/buzz/push/subscribe').set('Cookie', ownerCookie)
-      .set('X-Gaia-Buzz-Ticket', await ticket('subscribe', 'https://127.0.0.1/ssrf'))
+      .set('X-Gaia-Buzz-Ticket', await ticket('subscribe'))
       .set('X-Gaia-Buzz-Account', accountPin)
-      .send({ endpoint: 'https://127.0.0.1/ssrf', keys }).expect(400);
+      .send({ endpoint: invalid, keys }).expect(409, { code: 'BUZZ_PUSH_STALE' });
 
     // Valid Owner subscribe + unsubscribe.
     const sub = await request(app).post('/api/buzz/push/subscribe').set('Cookie', ownerCookie)

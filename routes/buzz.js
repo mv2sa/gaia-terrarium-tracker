@@ -24,7 +24,7 @@ function validInput(req, fields, pushAction) {
 }
 
 function intentFields(body) {
-  if (body?.operation === 'subscribe') return ['operation', 'endpointHash', 'endpoint', 'publicKey'];
+  if (body?.operation === 'subscribe') return ['operation', 'endpointHash', 'endpoint', 'publicKey', ...(body.reuse === true ? ['reuse'] : [])];
   if (body?.operation === 'unsubscribe') return ['operation', 'endpointHash'];
   return ['operation'];
 }

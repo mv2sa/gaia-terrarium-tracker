@@ -316,6 +316,10 @@ retires outstanding browser requests and gestures; resuming only refreshes statu
 `POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions` for a
 verified account and session. A single-browser change includes the SHA-256 `endpointHash` of
 the canonical URL. Enrollment also supplies the endpoint itself and the application `publicKey`.
+Before superseding another keeper's enrollment, Gaia checks eligibility, the signing key,
+the target, expiry and saved capacity. The writer checks again at the change. If reuse is
+definitively refused as expired, the one permitted replacement keeps the original gesture's
+revision. A later cleanup check cannot carry an earlier opt-in past a newer removal.
 A retained hash alone cannot supersede another keeper's enrollment. Single-browser and
 account-wide removal fence older enrollments only for the requesting account's current
 bindings. After checking that

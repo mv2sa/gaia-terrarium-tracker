@@ -99,6 +99,7 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
   const headers = { 'X-Gaia-Buzz-Account': encodeURIComponent(account) };
   const current = () => !controller.signal.aborted && !lifetime.aborted && account === model.account &&
     Date.now() >= started && Date.now() - started < REQUEST_TIMEOUT_MS;
+  let preparedFrom;
   async function send(suffix, verb, payload, ticket) {
     const options = { method: verb, cache: 'no-store', signal: controller.signal, headers: { ...headers } };
     if (verb === 'GET') options.headers['X-Gaia-Buzz-Delivery'] = settle ? '0' : '1';
@@ -108,6 +109,7 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
       const scope = path === '/subscriptions' ? 'all' : 'browser';
       const choice = model.choices?.[scope];
       const revision = choice ? choice.revision : model.revision;
+      preparedFrom = revision;
       if (choice) delete model.choices[scope];
       if (choice && !revision) throw new Error('Refresh before changing Web Push');
       if (revision) options.headers['X-Gaia-Buzz-Revision'] = revision;
@@ -144,7 +146,8 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
       // A lost preparation reply cannot result in a binding change. Only the
       // verified account may use the returned ticket, exactly once.
       const endpoint = path === '/subscribe' ? body?.endpoint : undefined;
-      const intent = await send('/intent', 'POST', { operation: path.slice(1), endpointHash, publicKey, endpoint });
+      const intent = await send('/intent', 'POST', { operation: path.slice(1), endpointHash, publicKey, endpoint,
+        ...(body?.reuse === true ? { reuse: true } : {}) });
       if (!current() || !string(intent.ticket) || !model.canWrite(account, path)) throw new Error('Push status unavailable');
       ticket = intent.ticket;
     }
@@ -160,6 +163,14 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
     }
     return data;
   } catch (error) {
+    if (path === '/subscribe' && body?.reuse && error?.status === 409 && error.code === 'BUZZ_PUSH_EXPIRED' && current()) {
+      // Reuse is checked before admission. Its one replacement is part of the
+      // original gesture, never a later status poll during browser cleanup.
+      model.choices ??= {};
+      model.choices.browser = { revision: preparedFrom };
+      if (!ticket && preparedFrom) throw error;
+    }
+    if (!ticket && path === '/subscribe' && error?.status === 409 && error.code === 'BUZZ_PUSH_LIMIT' && current()) throw error;
     if (method !== 'GET' && !ticket) throw Object.assign(new Error('No push change sent'), { code: 'BUZZ_PUSH_NOT_SENT' });
     if (ticket) throw Object.assign(new Error('Push change interrupted'), { status: error?.status, code: error?.code, ticket });
     throw error;

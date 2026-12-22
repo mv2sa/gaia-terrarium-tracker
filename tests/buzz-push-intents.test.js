@@ -368,16 +368,34 @@ test('switching action type at capacity keeps only the newest ticket for that ac
 
 test.each(['before preparation', 'after preparation'])('enrollment discovering a key replacement %s saves no obsolete binding', async when => {
   const keyFile = path.join(notesDir, 'auth', 'buzz-push-vapid.json');
-  if (when === 'before preparation') fs.unlinkSync(keyFile);
-  const ticket = await prepare('subscribe');
-  if (when === 'after preparation') fs.unlinkSync(keyFile);
-  const result = await write('subscribe', ticket, 'A', payload());
+  const ticket = when === 'after preparation' ? await prepare('subscribe') : null;
+  fs.unlinkSync(keyFile);
+  const result = ticket ? await write('subscribe', ticket, 'A', payload()) : await preparation('subscribe');
   expect(result.status).toBe(409);
   expect(result.body.code).toBe('BUZZ_PUSH_STALE');
   const status = (await call('get', '').expect(200)).body;
   expect(status.publicKey).not.toBe(publicKey);
   expect(status.subscriptionCount).toBe(0);
   expect(fs.existsSync(file())).toBe(false);
+});
+
+test.each(['signing key', 'unbound reuse', 'limit'])('refusing enrollment for %s preserves a competing ticket', async reason => {
+  if (reason === 'limit') {
+    for (let i = 0; i < 8; i++) {
+      const other = endpoint + '-' + i;
+      const ticket = await prepare('subscribe', 'B', other);
+      const result = await write('subscribe', ticket, 'B', { ...payload(), endpoint: other });
+      if (result.status !== 200) throw new Error('Could not fill synthetic account');
+    }
+  }
+  const first = await prepare('subscribe', 'A');
+  const proposal = { operation: 'subscribe', publicKey, endpoint, endpointHash: hashEndpoint(endpoint) };
+  if (reason === 'signing key') proposal.publicKey = 'X'.repeat(87);
+  if (reason === 'unbound reuse') proposal.reuse = true;
+  const refused = await call('post', '/intent', 'B').set(revisionHeader, await observe('B')).send(proposal).expect(409);
+  expect(refused.body.code).toBe({ 'signing key': 'BUZZ_PUSH_STALE', 'unbound reuse': 'BUZZ_PUSH_EXPIRED', limit: 'BUZZ_PUSH_LIMIT' }[reason]);
+  expect((await write('subscribe', first, 'A', payload())).status).toBe(200);
+  expect(service.pushStatus('A').endpointHashes).toEqual([hashEndpoint(endpoint)]);
 });
 
 test.each(['subscribe', 'unsubscribe', 'subscriptions', 'disable'])('independent enrollment survives another account’s %s', async operation => {

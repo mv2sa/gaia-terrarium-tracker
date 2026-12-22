@@ -1067,6 +1067,11 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   exposed two timing gaps. A held browser lookup must leave the controls paired with their
   displayed revision. A returning tab can refresh the account while local cleanup still holds
   the browser lock, then accept a fresh confirmation. Both histories reproduced before correction.
+- [Supplemental review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#pullrequestreview-6461095006)
+  found that an expired browser's replacement could adopt an observation made after another
+  device turned alerts off. The replacement now keeps the original observation. A rejected
+  signing key, expired target or full account cannot displace a competing enrollment at preparation.
+  The two removal scopes still share their separate 64-ticket allowance.
 
 ## Original audit
 
