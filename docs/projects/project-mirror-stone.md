@@ -1015,7 +1015,7 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
 - Three synthetic cases reproduced the earlier failures: a previous client taking over the same
   endpoint, a failed rollback when storage was disabled, and a missing marker blocking opt-in.
   The corrected flow finishes rollback under the original browser lock. No delayed removal can
-  disable a subsequent account’s alerts. No API, subscription file or browser storage format changed.
+  disable a subsequent account’s alerts. The first version kept the existing API and storage formats.
 - An isolated replay used the original push and notification modules from `44ba5600`. Both
   previous and current clients kept a verified transfer after the originating browser rejected
   both removal attempts. The test also confirms the warning and the option to remove all saved
@@ -1025,6 +1025,15 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   subscription could change while the browser waited for a receipt. The regression suite also
   covers an endpoint replaced between removal attempts and an empty account whose local browser
   lookup stalls. A verified empty account settles removal without repeating the request.
+- [The Web Push review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7935805858)
+  found that a read could finish before an interrupted write reached the server. A synthetic replay
+  reproduced a later account transfer and a new opt-in being undone. Single-use tickets now order
+  changes without adding persistent state. The [upgrade decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7936811749)
+  requires older tabs to reload before changing Web Push. Existing subscriptions remain in place.
+- The [recovery decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/107#issuecomment-7936600934)
+  retains the warning and separately confirmed account-wide removal. Chromium verified that a
+  stalled browser removal keeps its lock while Cancel preserves all subscriptions and explicit
+  confirmation sends one account removal. No delivery service was contacted.
 
 ## Original audit
 

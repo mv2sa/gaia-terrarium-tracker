@@ -60,7 +60,7 @@ async function setup({ boot = false, push } = {}) {
   state.auth = { authenticated: true, enabled: true, userId: 'keeper', role: 'owner' };
   const ctx = { state, deps: { window, document, showConfirmDialog: dialog, confirmDiscardSettingsChanges: settings.confirmDiscardSettingsChanges,
     fetch: (path, options) => path === '/api/buzz' ? reads() : push ? push.fetch(path, options) : { ok: true, json: async () => ({
-      accountId: 'keeper', publicKey: null, endpointHashes: [], subscriptionCount: 0, maxPerUser: 8
+      accountId: 'keeper', publicKey: null, endpointHashes: [], subscriptionCount: 0, maxPerUser: 8, writeProtocol: 1
     }) } } };
   const decision = state.experimentalFeatures = { identity: experimentalIdentityKey(ctx), authorityVerified: true,
     features: { keeper_ai: false, blue_whale: false, monitoring_incidents: true } };
@@ -90,7 +90,7 @@ it.each([true, false])('hides a previous On=%s in both panels until the same acc
   const fetch = vi.fn(async () => {
     if (saved !== wasOn) await status.promise;
     return { ok: true, json: async () => ({ accountId: 'keeper', publicKey: 'AQID', subscriptionCount: Number(saved),
-      maxPerUser: 8, endpointHashes: saved ? [createHash('sha256').update(endpoint).digest('hex')] : [] }) };
+      maxPerUser: 8, writeProtocol: 1, endpointHashes: saved ? [createHash('sha256').update(endpoint).digest('hex')] : [] }) };
   });
   const f = await setup({ push: { manager, fetch } });
   const controls = ['buzz-push', 'buzz-settings-push'];
@@ -119,7 +119,7 @@ it.each(['disabled', 'changed account', 'rotated key', 'reused', 'same account',
   'reconciles an interrupted push enrollment through syncBuzz: %s', async mode => {
     vi.stubGlobal('PushManager', {});
     vi.stubGlobal('crypto', webcrypto);
-    const receipt = Promise.withResolvers();
+    const receipt = Promise.withResolvers(), submitted = Promise.withResolvers();
     const endpoint = 'https://push.invalid/synthetic';
     const hash = createHash('sha256').update(endpoint).digest('hex');
     let locked = false, saved = false, publicKey = 'AQID';
@@ -136,14 +136,15 @@ it.each(['disabled', 'changed account', 'rotated key', 'reused', 'same account',
       return work;
     } };
     const fetch = vi.fn(async path => {
-      if (path.endsWith('/subscribe')) { saved = true; await receipt.promise; }
+      if (path.endsWith('/intent')) return { ok: true, json: async () => ({ accountId: 'keeper', ticket: 'synthetic', settled: true }) };
+      if (path.endsWith('/subscribe')) { saved = true; submitted.resolve(); await receipt.promise; }
       return { ok: true, json: async () => ({ accountId: 'keeper', publicKey, endpointHashes: saved ? [hash] : [],
-        subscriptionCount: Number(saved), maxPerUser: 8 }) };
+        subscriptionCount: Number(saved), maxPerUser: 8, writeProtocol: 1 }) };
     });
     const f = await setup({ push: { manager, locks, fetch } });
     await tick();
     byId('buzz-push-toggle').click();
-    await tick();
+    await submitted.promise;
     expect(saved).toBe(true);
     await f.recheck(false);
     const subscription = fetch.mock.calls.find(([path]) => path.endsWith('/subscribe'));

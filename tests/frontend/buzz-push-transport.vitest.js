@@ -1,0 +1,66 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { requestBuzzPush } from '../../public/app/features/buzz/api.js';
+
+const accountId = 'synthetic owner';
+const status = { accountId, publicKey: 'AQID', maxPerUser: 8, subscriptionCount: 0, endpointHashes: [], writeProtocol: 1 };
+const reply = data => ({ ok: true, json: async () => data });
+const model = fetch => ({ win: window, lifetime: new AbortController(), account: accountId, ctx: { deps: { fetch } } });
+afterEach(() => vi.useRealTimers());
+
+it.each(['foreign', 'invalid', 'non-JSON', 'timeout', 'abort', 'older server'])('rejects %s status without exposing a subscription', async kind => {
+  vi.useFakeTimers();
+  const response = Promise.withResolvers();
+  const fetch = vi.fn(() => response.promise);
+  const ctx = model(fetch);
+  const pending = requestBuzzPush(ctx);
+  const signal = fetch.mock.calls[0][1].signal;
+  if (kind === 'abort') ctx.lifetime.abort();
+  if (kind === 'timeout') await vi.advanceTimersByTimeAsync(10000);
+  expect(signal.aborted).toBe(['abort', 'timeout'].includes(kind));
+  response.resolve({ ok: kind !== 'non-JSON', status: 502, json: async () => {
+    if (kind === 'non-JSON') throw new SyntaxError('not JSON');
+    return { ...status, accountId: kind === 'foreign' ? 'other' : accountId,
+      writeProtocol: kind === 'older server' ? undefined : 1, endpointHashes: kind === 'invalid' ? ['invalid'] : [] };
+  } });
+  if (kind === 'foreign') await expect(pending).rejects.toMatchObject({ status: 403 });
+  else if (kind === 'non-JSON') await expect(pending).rejects.toMatchObject({ status: 502, code: undefined });
+  else await expect(pending).rejects.toThrow('Push status unavailable');
+});
+
+it.each(['subscribe', 'unsubscribe', 'subscriptions'])('settles the exact %s ticket before reading after a lost reply', async operation => {
+  const fetch = vi.fn().mockResolvedValueOnce(reply({ accountId, ticket: 'synthetic-ticket' }))
+    .mockRejectedValueOnce(new Error('Lost reply')).mockResolvedValueOnce(reply({ accountId, settled: true }))
+    .mockResolvedValueOnce(reply(status));
+  const ctx = model(fetch);
+  const method = operation === 'subscriptions' ? 'DELETE' : 'POST';
+  const error = await requestBuzzPush(ctx, `/${operation}`, { method }).catch(err => err);
+  expect(error.ticket).toBe('synthetic-ticket');
+  expect(await requestBuzzPush(ctx, '', { settle: error.ticket })).toEqual(status);
+  expect(fetch.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
+    ['/api/buzz/push/intent', 'POST'], [`/api/buzz/push/${operation}`, method], ['/api/buzz/push/intent', 'POST'], ['/api/buzz/push', 'GET']
+  ]);
+  expect(fetch.mock.calls.map(([, options]) => options.headers['X-Gaia-Buzz-Ticket'])).toEqual([undefined, error.ticket, error.ticket, undefined]);
+  expect(fetch.mock.calls.map(([, options]) => options.headers['X-Gaia-Buzz-Account'])).toEqual(Array(4).fill(encodeURIComponent(accountId)));
+});
+
+it.each(['absent', 'recheck', 'different account'])('preparation with %s cannot authorize a write', async reason => {
+  const gate = Promise.withResolvers();
+  const fetch = vi.fn(() => gate.promise);
+  const ctx = model(fetch);
+  const work = requestBuzzPush(ctx, '/subscriptions', { method: 'DELETE' });
+  if (reason === 'recheck') ctx.lifetime.abort();
+  gate.resolve(reply({ accountId: reason === 'different account' ? 'other' : accountId, ticket: reason === 'absent' ? null : 'synthetic' }));
+  await expect(work).rejects.toMatchObject({ code: 'BUZZ_PUSH_NOT_SENT' });
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it.each([0, 2])('rejects an inconsistent status with count %i rather than clearing a warning', async subscriptionCount => {
+  const fetch = vi.fn(async () => reply({ ...status, subscriptionCount, endpointHashes: ['a'.repeat(64)] }));
+  await expect(requestBuzzPush(model(fetch))).rejects.toThrow('Push status unavailable');
+});
+
+it('never treats an unsuccessful settlement as proof that an outstanding change stopped', async () => {
+  const fetch = vi.fn(async () => reply({ ...status, settled: false }));
+  await expect(requestBuzzPush(model(fetch), '', { settle: 'expired' })).rejects.toThrow('Push status unavailable');
+  expect(fetch).toHaveBeenCalledOnce();
+});

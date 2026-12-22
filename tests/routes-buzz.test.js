@@ -3,6 +3,7 @@
 const express = require('express');
 const request = require('supertest');
 const { createBuzzRouter } = require('../routes/buzz');
+const { createPushIntents } = require('../lib/buzz-push-intents');
 
 const root = '/api/buzz';
 const mutations = [
@@ -15,7 +16,9 @@ const account = 'account 2', header = 'X-Gaia-Buzz-Account', pin = encodeURIComp
 function fixture({ role = 'owner', authorize, demo = false, session = 'session', user = { id: account, display_label: 'A keeper' } } = {}) {
   const app = express(), snapshot = { monitoring: true, episodes: [], mutes: [], checkedAt: 100 };
   const pushState = { publicKey: 'B'.repeat(87), subscriptionCount: 1, maxPerUser: 8, endpointHashes: ['a'.repeat(64)] };
+  const intents = createPushIntents();
   const service = Object.fromEntries([
+    ['pushIntent', jest.fn(intents.prepare)], ['consumePushIntent', jest.fn(intents.consume)],
     ['snapshot', jest.fn(() => snapshot)],
     ...mutations.map(entry => [entry[2], jest.fn(() => snapshot)]),
     ['pushStatus', jest.fn(() => ({ ...pushState, monitoring: true }))],
@@ -115,28 +118,35 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
   const { client, service, pushState } = fixture({ role: 'keeper' });
   const getRes = await client.get(`${root}/push`).set(header, pin).expect(200);
   expect(getRes.headers['cache-control']).toBe('no-store');
-  expect(getRes.body).toEqual({ ...pushState, monitoring: true, accountId: account, timezone: 'America/Chicago' });
+  expect(getRes.body).toEqual({ ...pushState, writeProtocol: 1, monitoring: true, accountId: account, timezone: 'America/Chicago' });
   expect(service.pushStatus).toHaveBeenCalledWith(account);
+  const prepare = async operation => (await client.post(`${root}/push/intent`).set(header, pin).send({ operation }).expect(200)).body.ticket;
+  await client.post(`${root}/push/intent`).send({ operation: 'subscribe' }).expect(403);
+  await client.post(`${root}/push/intent`).set(header, pin).send({ operation: 'subscribe', unknown: true }).expect(400);
 
   const subBody = { endpoint: 'https://fcm.googleapis.com/fcm/send/a', keys: { p256dh: 'p', auth: 'a' } };
   await client.post(`${root}/push/subscribe`).send(subBody).expect(403);
   await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, extra: 1 }).expect(400);
-  const subRes = await client.post(`${root}/push/subscribe`).set(header, pin).send(subBody).expect(200);
+  const subRes = await client.post(`${root}/push/subscribe`).set(header, pin)
+    .set('X-Gaia-Buzz-Ticket', await prepare('subscribe')).send(subBody).expect(200);
   expect(subRes.body.subscribed).toBe(true);
   expect(service.subscribePush).toHaveBeenCalledWith(account, subBody);
   await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: 'true' }).expect(400);
   await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: true, extra: 1 }).expect(400);
-  await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: true }).expect(200);
+  await client.post(`${root}/push/subscribe`).set(header, pin)
+    .set('X-Gaia-Buzz-Ticket', await prepare('subscribe')).send({ ...subBody, reuse: true }).expect(200);
   expect(service.subscribePush).toHaveBeenLastCalledWith(account, { ...subBody, reuse: true });
 
   await client.post(`${root}/push/unsubscribe`).send({ endpoint: subBody.endpoint }).expect(403);
-  const unsubRes = await client.post(`${root}/push/unsubscribe`).set(header, pin).send({ endpoint: subBody.endpoint }).expect(200);
+  const unsubRes = await client.post(`${root}/push/unsubscribe`).set(header, pin)
+    .set('X-Gaia-Buzz-Ticket', await prepare('unsubscribe')).send({ endpoint: subBody.endpoint }).expect(200);
   expect(unsubRes.body.subscribed).toBe(false);
   expect(service.unsubscribePush).toHaveBeenCalledWith(account, { endpoint: subBody.endpoint });
 
   await client.delete(`${root}/push/subscriptions`).expect(403);
   await client.delete(`${root}/push/subscriptions?terrarium=demo`).set(header, pin).expect(400);
-  const clearRes = await client.delete(`${root}/push/subscriptions`).set(header, pin).expect(200);
+  const clearRes = await client.delete(`${root}/push/subscriptions`).set(header, pin)
+    .set('X-Gaia-Buzz-Ticket', await prepare('subscriptions')).expect(200);
   expect(clearRes.body.subscriptionCount).toBe(0);
   expect(service.revokeUserPush).toHaveBeenCalledWith(account);
 });

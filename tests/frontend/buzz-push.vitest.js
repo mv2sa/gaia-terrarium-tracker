@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { createHash } from 'node:crypto';
 import { bindBuzz, syncBuzz } from '../../public/app/features/buzz/index.js';
-import { requestBuzzPush } from '../../public/app/features/buzz/api.js';
 import { createPushController, base64UrlToUint8Array, uint8ArrayToBase64Url } from '../../public/app/features/buzz/push.js';
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 
@@ -108,6 +107,7 @@ function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [
     mutes: []
   };
   const pushReply = (extra = {}) => ({
+    writeProtocol: 1,
     accountId,
     timezone: 'America/Chicago',
     publicKey: VALID_PUBLIC_KEY,
@@ -122,6 +122,7 @@ function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [
   const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/buzz') return reply(snapshot, incidentStatus);
     if (url === '/api/buzz/push') return reply(pushReply());
+    if (url === '/api/buzz/push/intent') return reply({ accountId, ticket: 'synthetic', settled: true });
     if (url === '/api/buzz/push/subscribe') {
       const body = JSON.parse(options.body);
       if (!serverSubs.includes(body.endpoint)) serverSubs.push(body.endpoint);
@@ -541,10 +542,10 @@ describe('push recovery and shared browser handoff', () => {
     expect(f.controller.status().label).toBe('Off');
   });
 
-  it.each(['clear', 'unsubscribe'])('does not replay %s when the protected mutation rejects', async mode => {
+  it.each(['clear', 'unsubscribe'])('does not replay %s or check again after definite refusal', async mode => {
     const f = pushFixture({ existingSub: makeSubscription() });
     await f.controller.sync();
-    f.request.mockClear().mockRejectedValueOnce(new Error('ambiguous outcome'));
+    f.request.mockClear().mockRejectedValueOnce(Object.assign(new Error('refused'), { status: 403, code: 'BUZZ_FORBIDDEN' }));
     if (mode === 'clear') await f.controller.clearAll();
     else await f.controller.toggle();
     expect(f.request).toHaveBeenCalledOnce();
@@ -682,7 +683,7 @@ describe('push recovery and shared browser handoff', () => {
     f.request.mockRejectedValueOnce(new Error('offline'));
     await run();
     expect(f.controller.status()).toMatchObject({ on: true, disabled: false, clearDisabled: false });
-    expect(f.controller.status().help).toContain(operation === 'disable' ? 'could not disable' : 'could not remove');
+    expect(f.controller.status().help).toContain('could not confirm removal');
     await run();
     expect(f.controller.status()).toMatchObject({ on: false, help: '' });
     expect(sub.unsubscribe).not.toHaveBeenCalled();
@@ -726,28 +727,6 @@ describe('push recovery and shared browser handoff', () => {
       permission.resolve('default');
       await next;
     });
-});
-
-describe('push transport', () => {
-  it.each(['foreign', 'invalid', 'non-JSON', 'timeout', 'abort'])('rejects %s status without exposing a subscription', async kind => {
-    vi.useFakeTimers();
-    const lifetime = new AbortController();
-    const response = Promise.withResolvers();
-    const fetch = vi.fn(() => response.promise);
-    const pending = requestBuzzPush({ win: window, lifetime, account: accountId, ctx: { deps: { fetch } } });
-    const signal = fetch.mock.calls[0][1].signal;
-    if (kind === 'abort') lifetime.abort();
-    if (kind === 'timeout') await vi.advanceTimersByTimeAsync(10000);
-    expect(signal.aborted).toBe(['abort', 'timeout'].includes(kind));
-    response.resolve({ ok: kind !== 'non-JSON', status: 502, json: async () => {
-      if (kind === 'non-JSON') throw new SyntaxError('not JSON');
-      return { accountId: kind === 'foreign' ? 'other' : accountId, publicKey: VALID_PUBLIC_KEY,
-        subscriptionCount: 0, maxPerUser: 8, endpointHashes: kind === 'invalid' ? ['invalid'] : [] };
-    } });
-    if (kind === 'foreign') await expect(pending).rejects.toMatchObject({ status: 403 });
-    else if (kind === 'non-JSON') await expect(pending).rejects.toMatchObject({ status: 502, code: undefined });
-    else await expect(pending).rejects.toThrow('Push status unavailable');
-  });
 });
 
 describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
@@ -798,7 +777,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     const f = makeIntegratedFixture({ role: 'keeper', pushSubs: [VALID_ENDPOINT] });
     const fetch = f.fetchMock.getMockImplementation();
     f.fetchMock.mockImplementation((url, options) => url === '/api/buzz/push' ? {
-      ok: true, json: async () => ({ accountId, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0,
+      ok: true, json: async () => ({ accountId, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0, writeProtocol: 1,
         endpointHashes: [], endpointCreatedAt: {}, expiredEndpointHashes: [sha256(VALID_ENDPOINT)] })
     } : fetch(url, options));
     localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
@@ -1059,10 +1038,11 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
           ok: true, status: 200,
           json: async () => ({
             accountId, timezone: 'America/Chicago', publicKey: VALID_PUBLIC_KEY,
-            subscriptionCount: 8, maxPerUser: 8, endpointHashes: []
+            subscriptionCount: 8, maxPerUser: 8, endpointHashes: Array.from({ length: 8 }, (_, i) => sha256(`other-${i}`)), writeProtocol: 1
           })
         };
       }
+      if (url === '/api/buzz/push/intent') return { ok: true, json: async () => ({ accountId, ticket: 'synthetic' }) };
       if (url === '/api/buzz/push/subscribe') {
         return { ok: false, status: 409, json: async () => ({ code: 'BUZZ_PUSH_LIMIT' }) };
       }

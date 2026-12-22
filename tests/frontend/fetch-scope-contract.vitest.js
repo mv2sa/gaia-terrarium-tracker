@@ -104,6 +104,7 @@ describe('terrarium-scoped window.fetch contract', () => {
       ['/mute', 'POST'],
       ['/unmute', 'POST'],
       ['/push', 'GET'],
+      ['/push/intent', 'POST'],
       ['/push/subscribe', 'POST'],
       ['/push/unsubscribe', 'POST'],
       ['/push/subscriptions', 'DELETE']

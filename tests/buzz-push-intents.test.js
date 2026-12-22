@@ -1,0 +1,166 @@
+'use strict';
+
+const express = require('express');
+const request = require('supertest');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { createBuzzService } = require('../lib/services/buzz');
+const { createBuzzRouter } = require('../routes/buzz');
+const { createBuzzPushStore } = require('../lib/buzz-push-store');
+
+const endpoint = 'https://web.push.apple.com/synthetic';
+const payload = () => {
+  const key = crypto.createECDH('prime256v1');
+  return { endpoint, keys: { p256dh: key.generateKeys().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } };
+};
+let notesDir, app, service, time;
+const root = '/api/buzz/push';
+const file = () => path.join(notesDir, 'auth', 'buzz-push-subscriptions.json');
+const records = () => fs.readFileSync(file());
+function start(storage = fs) {
+  app = express(); app.use(express.json());
+  app.use((req, res, next) => {
+    req.auth = { session: { id: req.get('Fixture-Session') || 'first' }, user: { id: req.get('Fixture-User') || 'A' } };
+    req.tPaths = {};
+    next();
+  });
+  service = createBuzzService({ fs: storage, path, notesDir, featureEnabled: () => true, pushClock: () => time,
+    store: { snapshot: () => ({ monitoring: true }) }, acquire: {}, pushSender: {} });
+  app.use(createBuzzRouter({ service, authorizeBuzz: () => true, timezone: 'UTC' }));
+}
+beforeEach(() => { notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-push-intent-')); time = 1; start(); });
+afterEach(() => fs.rmSync(notesDir, { recursive: true, force: true }));
+function call(method, suffix, user = 'A', ticket) {
+  const req = request(app)[method](root + suffix).set('Fixture-User', user).set('X-Gaia-Buzz-Account', user);
+  if (ticket) req.set('X-Gaia-Buzz-Ticket', ticket);
+  return req;
+}
+async function prepare(operation, user = 'A') {
+  const result = await call('post', '/intent', user).send({ operation }).expect(200);
+  expect(result.body.ticket).toEqual(expect.any(String));
+  return result.body.ticket;
+}
+async function write(operation, ticket, user = 'A', body = {}) {
+  const req = call(operation === 'subscriptions' ? 'delete' : 'post', '/' + operation, user, ticket);
+  return operation === 'subscriptions' ? req : req.send(body);
+}
+async function enroll(user, reuse = false) {
+  const ticket = await prepare('subscribe', user);
+  const result = await write('subscribe', ticket, user, { ...payload(), ...(reuse ? { reuse } : {}) });
+  expect(result.status).toBe(200);
+  return result.body;
+}
+
+for (const order of ['settle first', 'newer write first', 'restart']) {
+  test.each(['new', 'reuse', 'unsubscribe', 'subscriptions'])(`${order}: a delayed %s cannot change the new binding`, async kind => {
+    if (kind !== 'new') await enroll('A');
+    const action = ['new', 'reuse'].includes(kind) ? 'subscribe' : kind;
+    const ticket = await prepare(action);
+    const original = action === 'subscribe' ? { ...payload(), ...(kind === 'reuse' ? { reuse: true } : {}) } : { endpoint };
+    await call('get', '').expect(409);
+    if (order === 'settle first') await settle(ticket);
+    if (order === 'restart') start();
+    const next = action === 'subscribe' ? 'B' : 'A';
+    const status = await enroll(next, kind !== 'new');
+    const before = records();
+    const delayed = await write(action, ticket, 'A', original);
+    expect(delayed.status).toBe(409);
+    expect(delayed.body.code).toBe('BUZZ_PUSH_STALE');
+    expect(records()).toEqual(before);
+    const entry = JSON.parse(before).subscriptions[0];
+    expect(entry.userId).toBe(next);
+    expect(createBuzzPushStore({ notesDir, fs, path }).hasActiveSubscription(entry.id, next, entry.endpointHash)).toBe(true);
+    expect((await call('get', '', next)).body.endpointCreatedAt).toEqual(status.endpointCreatedAt);
+  });
+}
+
+async function settle(ticket) {
+  const result = await call('post', '/intent', 'A', ticket).send({ operation: 'settle' }).expect(200);
+  expect(result.body.settled).toBe(true);
+}
+
+test('settle cancels exactly the observed action even before another browser takes over', async () => {
+  const first = await prepare('subscribe');
+  await settle(first);
+  expect((await write('subscribe', first, 'A', payload())).status).toBe(409);
+  const latest = await prepare('subscribe');
+  await call('post', '/intent', 'A', first).send({ operation: 'settle' }).expect(409);
+  expect((await write('subscribe', latest, 'A', payload())).status).toBe(200);
+  expect((await write('subscribe', latest, 'A', payload())).status).toBe(409);
+});
+
+test('older clients, expired tickets, other sessions, accounts and operations cannot change records', async () => {
+  await enroll('A');
+  const before = records();
+  for (const op of ['subscribe', 'unsubscribe', 'subscriptions']) {
+    const r = await write(op, null, 'A', op === 'subscribe' ? payload() : { endpoint });
+    expect(r.status).toBe(409);
+  }
+  const t = await prepare('subscriptions');
+  await call('delete', '/subscriptions', 'A', t).set('Fixture-Session', 'next').expect(409);
+  await call('delete', '/subscriptions', 'B', t).expect(409);
+  await call('post', '/unsubscribe', 'A', t).send({ endpoint }).expect(409);
+  time += 60000;
+  await call('delete', '/subscriptions', 'A', t).expect(409);
+  await call('post', '/intent').send({ operation: 'unknown' }).expect(400);
+  expect(records()).toEqual(before);
+});
+
+test('revocation stays independent of unreadable signing metadata and invalidates an older enrollment', async () => {
+  await enroll('A');
+  const old = await prepare('subscribe', 'B');
+  fs.writeFileSync(path.join(notesDir, 'auth', 'buzz-push-vapid.json'), 'invalid');
+  await call('get', '').expect(503);
+  const ticket = await prepare('subscriptions');
+  await call('delete', '/subscriptions', 'A', ticket).expect(200);
+  expect((await write('subscribe', old, 'B', payload())).status).toBe(409);
+  expect(JSON.parse(records()).subscriptions).toHaveLength(0);
+});
+
+test('a save followed by a directory sync failure cannot be replayed or overtaken by an older transfer', async () => {
+  const storage = Object.create(fs);
+  start(storage);
+  await enroll('A');
+  const old = await prepare('subscribe', 'A');
+  const current = await prepare('subscribe', 'B');
+  storage.fsyncSync = fd => {
+    if (fs.fstatSync(fd).isDirectory()) throw new Error('Synthetic directory sync failure');
+    fs.fsyncSync(fd);
+  };
+  const input = { ...payload(), reuse: true };
+  expect((await write('subscribe', current, 'B', input)).status).toBe(503);
+  const saved = records();
+  expect(JSON.parse(saved).subscriptions[0].userId).toBe('B');
+  expect((await write('subscribe', old, 'A', input)).status).toBe(409);
+  expect((await write('subscribe', current, 'B', input)).status).toBe(409);
+  expect(records()).toEqual(saved);
+});
+
+test.each(['revocation', 'restore', 'key replacement'])('an intervening %s invalidates a delayed subscription', async mode => {
+  await enroll('A');
+  const original = await prepare('subscribe', 'A');
+  if (mode === 'revocation') service.revokeDisabledPush('A');
+  if (mode === 'restore') service.notifyRestoreMutation();
+  if (mode === 'key replacement') fs.unlinkSync(path.join(notesDir, 'auth', 'buzz-push-vapid.json'));
+  await call('get', '', 'B').expect(200);
+  const before = records();
+  expect((await write('subscribe', original, 'A', payload())).status).toBe(409);
+  expect(records()).toEqual(before);
+});
+
+test('a newer confirmed removal cancels delayed opt-in even without an existing record', async () => {
+  const withheld = await prepare('subscribe', 'A');
+  const clear = await prepare('subscriptions', 'A');
+  expect((await write('subscriptions', clear)).status).toBe(200);
+  expect((await write('subscribe', withheld, 'A', payload())).status).toBe(409);
+  expect(fs.existsSync(file())).toBe(false);
+});
+
+test('bounded admission evicts the oldest unused change without authorizing it', async () => {
+  const first = await prepare('subscribe');
+  for (let i = 0; i < 64; i++) service.pushIntent(`synthetic-${i}`, 'first', 'subscribe');
+  expect((await write('subscribe', first, 'A', payload())).status).toBe(409);
+  expect(fs.existsSync(file())).toBe(false);
+});

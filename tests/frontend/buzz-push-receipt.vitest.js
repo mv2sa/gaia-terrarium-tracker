@@ -146,6 +146,76 @@ it.each(['reject', 'stall'])('an empty account settles a lost removal without a 
   f.once();
 });
 
+it.each(['reject', 'timeout'])('recovers an obsolete initial browser lookup after %s without repeating consent', async failure => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const f = await readyBrowser('new');
+  const lookup = Promise.withResolvers(), started = Promise.withResolvers();
+  f.manager.getSubscription = vi.fn(f.manager.getSubscription).mockImplementationOnce(() => {
+    started.resolve();
+    return lookup.promise;
+  });
+  f.receipt.resolve();
+  const work = f.controller.toggle();
+  await started.promise;
+  f.state.check = Promise.resolve();
+  if (failure === 'timeout') await vi.advanceTimersByTimeAsync(3001);
+  else lookup.reject(new Error('obsolete'));
+  await work;
+  expect(f.controller.status().on).toBe(true);
+  expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
+  expect(f.manager.subscribe).toHaveBeenCalledOnce();
+  expect(f.win.Notification.requestPermission).toHaveBeenCalledOnce();
+  expect(f.writes).toEqual(['/subscribe']);
+});
+
+it.each(['same account', 'key changed', 'denied'])('rechecks a replacement lookup before retiring the old subscription: %s', async mode => {
+  const f = await readyBrowser('replacement');
+  const lookup = Promise.withResolvers(), started = Promise.withResolvers(), check = Promise.withResolvers();
+  f.manager.getSubscription = vi.fn(f.manager.getSubscription).mockResolvedValueOnce(f.old).mockImplementationOnce(() => {
+    started.resolve();
+    return lookup.promise;
+  });
+  f.receipt.resolve();
+  const work = f.controller.toggle();
+  await started.promise;
+  f.state.authorized = false;
+  f.state.check = check.promise;
+  lookup.resolve(f.old);
+  await new Promise(setImmediate);
+  expect(f.old.unsubscribe).not.toHaveBeenCalled();
+  if (mode === 'key changed') f.state.key = 'BAUG';
+  f.state.authorized = mode !== 'denied';
+  check.resolve();
+  await work;
+  const keep = mode === 'same account';
+  expect(f.controller.status().on).toBe(keep);
+  expect(f.old.unsubscribe).toHaveBeenCalledTimes(Number(keep));
+  expect(f.writes).toEqual(keep ? ['/subscribe', '/subscribe'] : ['/subscribe']);
+  expect(f.win.Notification.requestPermission).toHaveBeenCalledOnce();
+});
+
+it.each(['reject', 'timeout'])('verifies a committed enrollment after one current browser lookup fails: %s', async failure => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const f = await readyBrowser('new');
+  const work = f.controller.toggle();
+  await f.entered.promise;
+  const lookup = Promise.withResolvers(), started = Promise.withResolvers();
+  f.manager.getSubscription = vi.fn(f.manager.getSubscription).mockImplementationOnce(() => {
+    started.resolve();
+    return lookup.promise;
+  });
+  f.receipt.resolve();
+  await started.promise;
+  if (failure === 'timeout') await vi.advanceTimersByTimeAsync(3001);
+  else lookup.reject(new Error('Temporary failure'));
+  await work;
+  expect(f.controller.status()).toMatchObject({ on: true, disabled: false, help: '' });
+  expect(f.requestPush.mock.calls.map(([path]) => path)).toEqual(['', '', '/subscribe', '']);
+  expect(f.manager.getSubscription).toHaveBeenCalledTimes(2);
+  expect(f.fresh.unsubscribe).not.toHaveBeenCalled();
+  expect(f.state.locked).toBe(false);
+});
+
 it.each(['reject', 'timeout'])('verifies the same account after an obsolete receipt lookup fails: %s', async failure => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const f = await readyBrowser('new');
@@ -241,6 +311,120 @@ async function failedRollback() {
   expect(f.state.locked).toBe(false);
   return f;
 }
+
+it.each(['clear', 'disable'])('retains an affected endpoint warning after an uncommitted %s until it disappears', async mode => {
+  const f = await failedRollback();
+  await f.controller.sync();
+  expect(f.controller.status()).toMatchObject({ on: true, help: expect.stringContaining('Alerts may still arrive') });
+  const original = digest(f.fresh.endpoint);
+  const changed = { publicKey: key, subscriptionCount: 1, endpointHashes: [original] };
+  f.requestPush.mockImplementationOnce(async () => {
+    f.manager.getSubscription = async () => f.old;
+    throw Object.assign(new Error('lost'), { ticket: 'synthetic' });
+  }).mockResolvedValueOnce(changed);
+  await (mode === 'clear' ? f.controller.clearAll() : f.controller.toggle());
+  expect(f.requestPush).toHaveBeenLastCalledWith('', { settle: 'synthetic' });
+  expect(f.controller.status()).toMatchObject({ on: false, showClear: true, help: expect.stringContaining('Alerts may still arrive') });
+  expect(f.controller.status().help).toContain('could not confirm removal');
+  f.controller.invalidateStatus();
+  f.requestPush.mockResolvedValueOnce(changed);
+  await f.controller.sync();
+  expect(f.controller.status().help).toContain('Alerts may still arrive');
+  f.state.saved = false;
+  await f.controller.sync();
+  expect(f.controller.status()).toMatchObject({ on: false, showClear: false, help: '' });
+  expect(f.requestPush.mock.calls.filter(([path]) => path)).toHaveLength(2);
+});
+
+it('clears only the affected alert warning when another browser remains', async () => {
+  const f = await failedRollback();
+  f.requestPush.mockResolvedValue({ publicKey: key, subscriptionCount: 1, endpointHashes: [digest(f.old.endpoint)] });
+  await f.controller.sync();
+  expect(f.controller.status()).toMatchObject({ showClear: true, on: false, help: '', meta: '1 other browser subscribed' });
+});
+
+it.each(['clear', 'disable'])('reads back a committed %s after losing the response under the same decision', async mode => {
+  const f = await readyBrowser(mode);
+  const action = mode === 'clear' ? f.controller.clearAll() : f.controller.toggle();
+  await f.entered.promise;
+  f.receipt.reject(Object.assign(new Error('lost'), { ticket: 'synthetic' }));
+  await action;
+  expect(f.requestPush).toHaveBeenLastCalledWith('', { settle: 'synthetic' });
+  expect(f.writes).toEqual([mode === 'clear' ? '/subscriptions' : '/unsubscribe']);
+  expect(f.controller.status()).toMatchObject({ label: 'Off', on: false, help: '', disabled: false, showClear: false });
+});
+
+it('a definite refusal does not invent a delivery warning if local cleanup fails', async () => {
+  const f = await readyBrowser('new');
+  f.fresh.unsubscribe.mockResolvedValue(false);
+  const work = f.controller.toggle();
+  await f.entered.promise;
+  f.state.saved = false;
+  f.receipt.reject(Object.assign(new Error('refused'), { code: 'BUZZ_PUSH_LIMIT', status: 409 }));
+  await work;
+  expect(f.controller.status()).toMatchObject({ help: expect.stringContaining('limit reached'), showClear: false });
+  expect(f.controller.status().help).not.toContain('Alerts may still arrive');
+  expect(f.fresh.unsubscribe).toHaveBeenCalledTimes(2);
+  expect(f.writes).toEqual(['/subscribe']);
+});
+
+it('does not claim possible delivery when a lost enrollment is verified absent before rollback', async () => {
+  const f = await readyBrowser('new');
+  f.fresh.unsubscribe.mockResolvedValue(false);
+  const work = f.controller.toggle();
+  await f.entered.promise;
+  f.state.saved = false;
+  f.receipt.reject(Object.assign(new Error('lost'), { ticket: 'synthetic' }));
+  await work;
+  expect(f.controller.status()).toMatchObject({ on: false, disabled: false, showClear: false });
+  expect(f.controller.status().help).not.toContain('Alerts may still arrive');
+  expect(f.writes).toEqual(['/subscribe']);
+});
+
+it('a queued account revocation can finish without a late second write after another tab stalls', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const f = await readyBrowser('clear');
+  const lock = Promise.withResolvers();
+  f.win.navigator.locks.request = (_, work) => lock.promise.then(work);
+  const remove = vi.fn(async () => ({ publicKey: null, subscriptionCount: 0, endpointHashes: [] }));
+  f.requestPush.mockImplementation(remove);
+  const read = f.controller.sync();
+  await vi.advanceTimersByTimeAsync(3001);
+  await read;
+  expect(f.controller.status()).toMatchObject({ disabled: true, clearDisabled: false, showClear: true });
+  const work = f.controller.clearAll();
+  await vi.advanceTimersByTimeAsync(3001);
+  await work;
+  expect(f.controller.status()).toMatchObject({ showClear: false, help: '' });
+  lock.resolve();
+  await new Promise(setImmediate);
+  expect(remove.mock.calls).toEqual([['/subscriptions', { method: 'DELETE' }]]);
+});
+
+it.each(['resolve', 'reject'])('a stalled browser removal retains the lock but allows confirmed account removal: %s', async result => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const f = await pendingMutation('new');
+  const held = Promise.withResolvers(), entered = Promise.withResolvers();
+  f.fresh.unsubscribe.mockResolvedValueOnce(false).mockImplementationOnce(() => { entered.resolve(); return held.promise; });
+  f.requestPush.mockRejectedValueOnce(new Error('status unavailable'));
+  f.settle(); f.receipt.resolve();
+  await entered.promise;
+  await vi.advanceTimersByTimeAsync(10001);
+  expect(f.state.locked).toBe(true);
+  expect(f.controller.status()).toMatchObject({ on: false, showClear: true, clearDisabled: false,
+    help: expect.stringContaining('Alerts may still arrive') });
+  await f.controller.clearAll();
+  expect(f.state.locked).toBe(true);
+  expect(f.writes).toEqual(['/subscribe', '/subscriptions']);
+  expect(f.controller.status()).toMatchObject({ on: false, showClear: false, help: '' });
+  if (result === 'resolve') held.resolve(true);
+  else held.reject(new Error('still unavailable'));
+  await f.work;
+  expect(f.controller.status()).toMatchObject({ on: false, showClear: false, help: '' });
+  expect(f.fresh.unsubscribe).toHaveBeenCalledTimes(2);
+  expect(f.state.locked).toBe(false);
+  expect(f.writes).toHaveLength(2);
+});
 
 it('preserves a successful pre-update transfer that takes the lock without using origin storage', async () => {
   const f = await failedRollback();

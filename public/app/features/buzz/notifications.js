@@ -72,8 +72,12 @@ export async function readForConsent(win, admission, current, read) {
       finally { win.clearTimeout(timer); }
     }
     if (!current()) return;
-    const result = await read();
-    if (decision === admission?.()) return current() ? result : undefined;
+    try {
+      const result = await read();
+      if (decision === admission?.()) return current() ? result : undefined;
+    } catch (error) {
+      if (decision === admission?.()) throw error;
+    }
   }
   throw new Error('Account check did not settle');
 }

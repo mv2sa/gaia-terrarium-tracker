@@ -62,6 +62,11 @@ async function install(page, started = false, role = 'owner', userId = accountId
     expect(url.search).toBe('');
     expect(req.headers()['x-gaia-buzz-account']).toBe(userId);
     if (url.pathname.startsWith('/api/buzz/push')) {
+      if (url.pathname.endsWith('/intent')) {
+        const operation = req.postDataJSON().operation;
+        return route.fulfill({ json: { accountId: userId, ticket: `synthetic-${operation}`, settled: true } });
+      }
+      if (req.method() !== 'GET') expect(req.headers()['x-gaia-buzz-ticket']).toBe(`synthetic-${url.pathname.split('/').at(-1)}`);
       if (url.pathname === '/api/buzz/push/subscribe' && req.method() === 'POST') {
         const body = req.postDataJSON();
         writes.push({ path: url.pathname, body });
@@ -80,6 +85,7 @@ async function install(page, started = false, role = 'owner', userId = accountId
       return route.fulfill({
         json: {
           accountId: userId,
+          writeProtocol: 1,
           timezone: snapshot.timezone,
           publicKey: validPubKey,
           subscriptionCount: pushSubs.length,
@@ -755,6 +761,7 @@ async function mockPushManager(page, existing = false) {
       toJSON: () => ({ endpoint, keys }),
       unsubscribe: async () => {
         window.syntheticRetirements++;
+        if (window.holdPushRemoval) await window.holdPushRemoval;
         if (window.syntheticRemovalBlocked) return false;
         activeSub = null;
         return true;
@@ -836,6 +843,48 @@ async function exerciseTransfer(page, context, refused) {
     expect([...first.errors, ...next.errors]).toEqual([]);
   } finally { await successor.close(); }
 }
+
+test('a stalled local removal allows confirmed account revocation without releasing the browser lock', async ({ page, context }) => {
+  await context.grantPermissions(['notifications']);
+  await mockPushManager(page);
+  const f = await install(page, true);
+  const sent = Promise.withResolvers(), release = Promise.withResolvers();
+  f.push.beforeReceipt = () => { sent.resolve(); return release.promise; };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?tab=tab-settings&settings=setup-hardware');
+  await page.evaluate(() => {
+    window.holdPushRemoval = new Promise(resolve => { window.finishPushRemoval = resolve; });
+  });
+  const toggle = page.locator('#buzz-settings-push-toggle');
+  const help = page.locator('#buzz-settings-push-help');
+  const clear = page.locator('#buzz-settings-push-clear');
+  const locked = () => page.evaluate(async () => (await navigator.locks.query()).held.some(lock => lock.name === 'gaia.buzz.subscription'));
+  await toggle.click();
+  await sent.promise;
+  const reads = f.reads();
+  await page.route(url => url.pathname === '/api/buzz/push', route => route.fulfill({ status: 503, json: {} }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(f.reads).toBeGreaterThan(reads);
+  release.resolve();
+  await expect(help).toContainText('Alerts may still arrive', { timeout: 18000 });
+  await expect(toggle).toBeDisabled();
+  expect(await locked()).toBe(true);
+  await clear.click();
+  await expect(page.locator('#system-dialog-modal')).toContainText('every browser');
+  await page.keyboard.press('Escape');
+  await expect(clear).toBeFocused();
+  expect(f.writes).toHaveLength(1);
+  await clear.click();
+  await page.locator('#system-dialog-confirm').click();
+  await expect(clear).toBeHidden();
+  expect(await locked()).toBe(true);
+  expect(f.pushSubs).toHaveLength(0);
+  await page.evaluate(() => window.finishPushRemoval());
+  await expect.poll(locked).toBe(false);
+  await expect(help).not.toContainText('Alerts may still arrive');
+  expect(f.writes.map(write => write.path)).toEqual(['/api/buzz/push/subscribe', '/api/buzz/push/subscriptions']);
+  expect(f.errors).toEqual([]);
+});
 
 test('an unverified new push enrollment stops inside the lock and requires another gesture', async ({ page, context }) => {
   await context.grantPermissions(['notifications']);

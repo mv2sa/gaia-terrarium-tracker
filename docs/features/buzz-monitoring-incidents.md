@@ -268,9 +268,10 @@ account result decides whether to open the requested inbox or discard the click.
 ### When Web Push enrollment is interrupted
 
 Gaia checks the account, browser permission, application key and endpoint before showing **On**.
-If a reply is lost or an account check overlaps enrollment, Gaia can read status again. It does
-not repeat the permission prompt or resubmit an uncertain request. A confirmed expired endpoint
-can be replaced once during the same opt-in. A fresh account check returns both switches to
+If a reply is lost or an account check overlaps enrollment or removal, Gaia settles the outstanding
+request and checks status again. It never repeats the permission prompt or resubmits an uncertain
+subscription change. A confirmed expired endpoint can be replaced once during the same opt-in.
+A fresh account check returns both switches to
 **Checking** until the result is verified. Even a successful reply must match the browser's
 current endpoint and application key. A verified empty account needs no browser lookup.
 
@@ -282,10 +283,35 @@ removal or provider expiry. If both attempts fail, alerts may still arrive. A ve
 can choose **Remove all my browsers** even when status is unavailable. That action affects
 every browser on that account and asks for confirmation.
 
-An older tab may take over the same subscription once the lock is released. Gaia never schedules
-a later browser removal for the original attempt. Reused subscriptions survive uncertain replies.
-Web Push enrollment does not need a marker in local storage. Open-tab alert consent and incident
-receipts keep their separate storage rules.
+A slow browser removal keeps its lock until it actually finishes. After ten seconds Gaia shows
+the warning for a potentially active subscription and allows confirmed account-wide removal.
+An account removal that cannot enter the lock within three seconds can proceed on the server.
+It never cancels the local browser subscription. A late result cannot repeat the account change.
+Keep the warning while the affected endpoint is still listed, even if a different endpoint is now
+active in the browser. A verified empty account clears it. A confirmed enrollment refusal cannot
+create a warning that the rejected subscription might deliver alerts.
+
+### Ordering Web Push changes during an upgrade
+
+Include older tabs in the save-first upgrade window. Existing subscriptions continue working.
+Reload before changing Web Push, including **Remove all my browsers**. An older client cannot
+change saved subscriptions. A current client checks for `writeProtocol: 1` in push status and
+requires a ticket before sending a change. No browser storage marker is needed.
+
+`POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions`. The current
+single Buzz writer holds at most 64 short-lived tickets in memory, one per account. The browser
+sends `X-Gaia-Buzz-Ticket` on the change. Every request still requires the signed-in account,
+the matching session, the correct operation and the usual permissions. Checking the ticket and
+changing the binding are synchronous. No ticket is persisted. Expiry after 30 seconds, restart,
+another preparation on the same account or capacity eviction can require a fresh user action.
+An accepted change invalidates outstanding tickets across accounts because an endpoint can
+transfer between accounts. Independent simultaneous changes can therefore conflict.
+
+When a reply is lost, `settle` on the intent route retires only the supplied ticket before the
+browser reads status. An earlier change that reaches the server later is refused with
+`409 BUZZ_PUSH_STALE`. While the account has an outstanding ticket, ordinary status reads return
+`409 BUZZ_PUSH_PENDING`. Without connectivity, an admitted request may still complete; the
+browser cannot assume success or cancellation. Keep uncertainty visible until verification.
 
 ## Qualification and later signals
 

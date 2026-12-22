@@ -10,6 +10,8 @@ const STATUS = {
   BUZZ_CONFLICT: 409,
   BUZZ_PUSH_LIMIT: 409,
   BUZZ_PUSH_EXPIRED: 409,
+  BUZZ_PUSH_STALE: 409,
+  BUZZ_PUSH_PENDING: 409,
   BUZZ_UNAVAILABLE: 503
 };
 
@@ -23,7 +25,7 @@ function validInput(req, fields) {
 function createBuzzRouter({ service, authorizeBuzz, timezone, createRouter = express.Router }) {
   const router = createRouter();
 
-  function handle(ownerOnly, fields, operation, allowReuse = false) {
+  function handle(ownerOnly, fields, operation, pushAction = '') {
     return (req, res) => {
       res.set('Cache-Control', 'no-store');
       let user;
@@ -35,11 +37,13 @@ function createBuzzRouter({ service, authorizeBuzz, timezone, createRouter = exp
       if (!user?.id || ((isMutation || fields.length > 0 || account !== undefined) && account !== encodeURIComponent(user.id))) {
         return res.status(403).json({ code: 'BUZZ_FORBIDDEN' });
       }
-      const expected = allowReuse && req.body?.reuse === true ? [...fields, 'reuse'] : fields;
+      const expected = pushAction === 'subscribe' && req.body?.reuse === true ? [...fields, 'reuse'] : fields;
       if (!validInput(req, expected)) return res.status(400).json({ code: 'BUZZ_INVALID' });
       try {
         const actor = user.display_label || user.username || user.id;
-        return res.json({ ...operation(req.body, actor, user), accountId: user.id, timezone });
+        const ticket = req.get('X-Gaia-Buzz-Ticket');
+        if (pushAction) service.consumePushIntent(user.id, req.auth.session.id, pushAction, ticket);
+        return res.json({ ...operation(req.body, actor, user, req.auth.session.id, ticket), accountId: user.id, timezone });
       } catch (error) {
         const code = Object.hasOwn(STATUS, error?.code) ? error.code : 'BUZZ_UNAVAILABLE';
         return res.status(STATUS[code]).json({ code });
@@ -52,10 +56,12 @@ function createBuzzRouter({ service, authorizeBuzz, timezone, createRouter = exp
   router.post('/api/buzz/review', handle(false, ['id', 'revision'], (body, actor) => service.review(body, actor)));
   router.post('/api/buzz/mute', handle(true, ['id'], (body, actor) => service.mute(body, actor)));
   router.post('/api/buzz/unmute', handle(true, ['rule'], (body, actor) => service.unmute(body, actor)));
-  router.get('/api/buzz/push', handle(false, [], (_body, _actor, user) => service.pushStatus(user.id)));
-  router.post('/api/buzz/push/subscribe', handle(false, ['endpoint', 'keys'], (body, _actor, user) => service.subscribePush(user.id, body), true));
-  router.post('/api/buzz/push/unsubscribe', handle(false, ['endpoint'], (body, _actor, user) => service.unsubscribePush(user.id, body)));
-  router.delete('/api/buzz/push/subscriptions', handle(false, [], (_body, _actor, user) => service.revokeUserPush(user.id)));
+  router.get('/api/buzz/push', handle(false, [], (_body, _actor, user) => ({ ...service.pushStatus(user.id), writeProtocol: 1 })));
+  router.post('/api/buzz/push/intent', handle(false, ['operation'], (body, _actor, user, session, ticket) =>
+    service.pushIntent(user.id, session, body.operation, ticket)));
+  router.post('/api/buzz/push/subscribe', handle(false, ['endpoint', 'keys'], (body, _actor, user) => service.subscribePush(user.id, body), 'subscribe'));
+  router.post('/api/buzz/push/unsubscribe', handle(false, ['endpoint'], (body, _actor, user) => service.unsubscribePush(user.id, body), 'unsubscribe'));
+  router.delete('/api/buzz/push/subscriptions', handle(false, [], (_body, _actor, user) => service.revokeUserPush(user.id), 'subscriptions'));
   return router;
 }
 
