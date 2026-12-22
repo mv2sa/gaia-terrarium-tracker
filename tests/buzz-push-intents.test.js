@@ -12,29 +12,31 @@ const { createBuzzPushStore } = require('../lib/buzz-push-store');
 const { hashEndpoint } = require('../lib/buzz-push-validation');
 
 const endpoint = 'https://web.push.apple.com/synthetic';
-const payload = () => {
+function makeKeys() {
   const key = crypto.createECDH('prime256v1');
-  return { endpoint, keys: { p256dh: key.generateKeys().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } };
-};
-let notesDir, app, service, time, publicKey;
+  return { p256dh: key.generateKeys().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') };
+}
+let notesDir, app, service, time, publicKey, keys;
+const payload = () => ({ endpoint, keys });
 const root = '/api/buzz/push';
 const revisionHeader = 'X-Gaia-Buzz-Revision';
 const file = () => path.join(notesDir, 'auth', 'buzz-push-subscriptions.json');
 const records = () => fs.readFileSync(file());
-function start(storage = fs) {
+function start(storage = fs, readPushEligibleUsers) {
   app = express(); app.use(express.json());
   app.use((req, res, next) => {
     req.auth = { session: { id: req.get('Fixture-Session') || 'first' }, user: { id: req.get('Fixture-User') || 'A' } };
     req.tPaths = {};
     next();
   });
-  service = createBuzzService({ fs: storage, path, notesDir, featureEnabled: () => true, pushClock: () => time,
+  service = createBuzzService({ fs: storage, path, notesDir, readPushEligibleUsers, featureEnabled: () => true, pushClock: () => time,
     store: { snapshot: () => ({ monitoring: true }), setMonitoring: () => {} }, acquire: {}, pushSender: {} });
   app.use(createBuzzRouter({ service, authorizeBuzz: () => true, timezone: 'UTC' }));
 }
 beforeEach(() => {
   notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-push-intent-'));
   time = 1;
+  keys = makeKeys();
   start();
   publicKey = service.pushStatus('A').publicKey;
 });
@@ -44,14 +46,14 @@ function call(method, suffix, user = 'A', ticket) {
   if (ticket) req.set('X-Gaia-Buzz-Ticket', ticket);
   return req;
 }
-function preparation(operation, user = 'A', target = endpoint, revision = service.pushRevision(user, 'first')) {
+function preparation(operation, user = 'A', target = endpoint, revision = service.pushRevision(user, 'first'), reuse = false) {
   const body = { operation };
   if (operation !== 'subscriptions') body.endpointHash = hashEndpoint(new URL(target).href);
-  if (operation === 'subscribe') Object.assign(body, { publicKey, endpoint: target });
+  if (operation === 'subscribe') Object.assign(body, { publicKey, endpoint: target, keys, ...(reuse ? { reuse } : {}) });
   return call('post', '/intent', user).set(revisionHeader, revision).send(body);
 }
-async function prepare(operation, user = 'A', target = endpoint) {
-  const result = await preparation(operation, user, target).expect(200);
+async function prepare(operation, user = 'A', target = endpoint, reuse = false) {
+  const result = await preparation(operation, user, target, undefined, reuse).expect(200);
   expect(result.body.ticket).toEqual(expect.any(String));
   return result.body.ticket;
 }
@@ -60,7 +62,7 @@ async function write(operation, ticket, user = 'A', body = {}) {
   return operation === 'subscriptions' ? req : req.send(body);
 }
 async function enroll(user, reuse = false) {
-  const ticket = await prepare('subscribe', user);
+  const ticket = await prepare('subscribe', user, endpoint, reuse);
   const result = await write('subscribe', ticket, user, { ...payload(), ...(reuse ? { reuse } : {}) });
   expect(result.status).toBe(200);
   return result.body;
@@ -99,7 +101,7 @@ test('a revision belongs to one session and installation lifetime and is require
 test('account-wide removal fences prior enrollment of its own endpoint only, before and after preparation', async () => {
   await enroll('B');
   const before = await observe('C');
-  const old = await prepare('subscribe', 'A');
+  const old = await prepare('subscribe', 'A', endpoint, true);
   const other = endpoint + '-other';
   const independent = await prepare('subscribe', 'D', other);
   const removal = await prepare('subscriptions', 'B');
@@ -114,13 +116,13 @@ test('account-wide removal fences prior enrollment of its own endpoint only, bef
 test('a former keeper’s retained hash cannot cancel the current keeper’s prepared enrollment', async () => {
   await enroll('A');
   await enroll('B', true);
-  const live = await prepare('subscribe', 'B');
+  const live = await prepare('subscribe', 'B', endpoint, true);
   const hash = hashEndpoint(endpoint);
   const revision = await observe('A');
   await call('post', '/intent').set(revisionHeader, revision)
-    .send({ operation: 'subscribe', publicKey, endpointHash: hash }).expect(400);
+    .send({ operation: 'subscribe', publicKey, keys, endpointHash: hash }).expect(400);
   await call('post', '/intent').set(revisionHeader, revision)
-    .send({ operation: 'subscribe', publicKey, endpointHash: hash, endpoint: endpoint + '-other' }).expect(400);
+    .send({ operation: 'subscribe', publicKey, keys, endpointHash: hash, endpoint: endpoint + '-other' }).expect(400);
   const removal = await prepare('unsubscribe', 'A');
   expect((await write('unsubscribe', removal, 'A', { endpoint })).status).toBe(200);
   expect((await write('subscribe', live, 'B', { ...payload(), reuse: true })).status).toBe(200);
@@ -146,6 +148,39 @@ test('bounded observation eviction never displaces an admitted ticket', async ()
   expect((await write('subscriptions', admitted)).status).toBe(200);
 });
 
+test('invalid browser keys cannot displace a competing enrollment or change an admitted binding', async () => {
+  await enroll('B');
+  const original = await prepare('subscribe', 'A', endpoint, true);
+  const before = records();
+  const proposal = { operation: 'subscribe', endpoint, endpointHash: hashEndpoint(endpoint), publicKey };
+  for (const invalid of [null, { ...keys, auth: 'short' }, { ...keys, p256dh: 'broken' }, { ...keys, extra: true }]) {
+    await call('post', '/intent', 'B').set(revisionHeader, await observe('B'))
+      .send({ ...proposal, keys: invalid }).expect(400, { code: 'BUZZ_INVALID' });
+  }
+  const replacement = makeKeys();
+  for (const other of [{ ...keys, auth: replacement.auth }, { ...keys, p256dh: replacement.p256dh }, null]) {
+    expect((await write('subscribe', original, 'A', { endpoint, keys: other, reuse: true })).status).toBe(409);
+  }
+  expect((await write('subscribe', original, 'A', payload())).status).toBe(409);
+  expect(records()).toEqual(before);
+  expect((await write('subscribe', original, 'A', { ...payload(), reuse: true })).status).toBe(200);
+  expect(service.pushStatus('A').endpointHashes).toEqual([hashEndpoint(endpoint)]);
+});
+
+test('reuse of a binding due for eligibility pruning leaves a valid competing ticket usable', async () => {
+  const eligibleIds = new Set(['A', 'B', 'former']);
+  start(fs, () => ({ verified: true, eligibleIds }));
+  await enroll('former');
+  const first = await prepare('subscribe', 'A');
+  const view = await observe('B');
+  const before = records();
+  eligibleIds.delete('former');
+  await preparation('subscribe', 'B', endpoint, view, true).expect(409, { code: 'BUZZ_PUSH_EXPIRED' });
+  expect(records()).toEqual(before);
+  expect((await write('subscribe', first, 'A', payload())).status).toBe(200);
+  expect(JSON.parse(records()).subscriptions.map(row => row.userId)).toEqual(['A']);
+});
+
 test('before preparation a transfer fences the affected scope but preserves a different browser removal', async () => {
   await enroll('A');
   const other = endpoint + '-other';
@@ -164,7 +199,7 @@ for (const order of ['settle first', 'newer write first', 'restart']) {
   test.each(['new', 'reuse', 'unsubscribe', 'subscriptions'])(`${order}: a delayed %s cannot change the new binding`, async kind => {
     if (kind !== 'new') await enroll('A');
     const action = ['new', 'reuse'].includes(kind) ? 'subscribe' : kind;
-    const ticket = await prepare(action);
+    const ticket = await prepare(action, 'A', endpoint, kind === 'reuse');
     const original = action === 'subscribe' ? { ...payload(), ...(kind === 'reuse' ? { reuse: true } : {}) } : { endpoint };
     await call('get', '').set('X-Gaia-Buzz-Delivery', '0').expect(409);
     if (order === 'settle first') await settle(ticket);
@@ -249,7 +284,7 @@ test.each(['unsubscribe', 'subscriptions'])('an unpublished transfer preserves a
   await enroll('A');
   const before = records();
   const original = await prepare(operation, 'A');
-  const transfer = await prepare('subscribe', 'B');
+  const transfer = await prepare('subscribe', 'B', endpoint, true);
   storage.writeSync = () => { throw new Error('synthetic temporary file failure'); };
   expect((await write('subscribe', transfer, 'B', { ...payload(), reuse: true })).status).toBe(503);
   delete storage.writeSync;
@@ -264,7 +299,7 @@ test('an unreadable transfer outcome still invalidates a competing ticket', asyn
   start(storage);
   await enroll('A');
   const original = await prepare('subscriptions');
-  const transfer = await prepare('subscribe', 'B');
+  const transfer = await prepare('subscribe', 'B', endpoint, true);
   storage.writeSync = () => {
     storage.readSync = () => { throw new Error('cannot verify result'); };
     throw new Error('synthetic failure');
@@ -281,7 +316,7 @@ test('a save followed by a directory sync failure cannot be replayed or overtake
   start(storage);
   await enroll('A');
   const old = await prepare('subscribe', 'A');
-  const current = await prepare('subscribe', 'B');
+  const current = await prepare('subscribe', 'B', endpoint, true);
   storage.fsyncSync = fd => {
     if (fs.fstatSync(fd).isDirectory()) throw new Error('Synthetic directory sync failure');
     fs.fsyncSync(fd);
@@ -336,7 +371,7 @@ test.each(['unsubscribe', 'subscriptions'])('64 pending enrollments leave room f
   const other = endpoint + '-independent';
   const first = await prepare('subscribe', 'B', other);
   for (let i = 0; i < 63; i++) {
-    fill(`pending-${i}`, 'subscribe', { publicKey, endpoint: `${other}-${i}`, endpointHash: hashEndpoint(`${other}-${i}`) });
+    fill(`pending-${i}`, 'subscribe', { publicKey, keys, endpoint: `${other}-${i}`, endpointHash: hashEndpoint(`${other}-${i}`) });
   }
   await preparation('subscribe', 'C', other).expect(503);
   const ticket = await prepare(operation);
@@ -389,7 +424,7 @@ test.each(['signing key', 'unbound reuse', 'limit'])('refusing enrollment for %s
     }
   }
   const first = await prepare('subscribe', 'A');
-  const proposal = { operation: 'subscribe', publicKey, endpoint, endpointHash: hashEndpoint(endpoint) };
+  const proposal = { operation: 'subscribe', publicKey, keys, endpoint, endpointHash: hashEndpoint(endpoint) };
   if (reason === 'signing key') proposal.publicKey = 'X'.repeat(87);
   if (reason === 'unbound reuse') proposal.reuse = true;
   const refused = await call('post', '/intent', 'B').set(revisionHeader, await observe('B')).send(proposal).expect(409);
@@ -442,7 +477,7 @@ test('a previous tab can verify delivery during a pending change without observi
 
 test.each(['subscribe', 'unsubscribe'])('preparing %s fences an older enrollment on the same browser before either write arrives', async operation => {
   await enroll('B');
-  const older = await prepare('subscribe', 'A');
+  const older = await prepare('subscribe', 'A', endpoint, true);
   const newer = await prepare(operation, 'B');
   expect((await write('subscribe', older, 'A', { ...payload(), reuse: true })).status).toBe(409);
   const body = operation === 'subscribe' ? payload() : { endpoint };
@@ -472,7 +507,7 @@ test.each(['unsubscribe', 'subscriptions'])('provider pruning preserves a prepar
   const { ticket } = intents.prepare('A', 'first', operation, target, intents.observe('A', 'first'));
   expect(store.pruneByHashes([hashEndpoint(endpoint)])).toBe(1);
   expect(store.statusForUser('A').endpointHashes).toEqual([hashEndpoint(other)]);
-  expect(() => intents.consume('A', 'first', operation, ticket, other)).not.toThrow();
+  expect(() => intents.consume('A', 'first', operation, ticket, { endpoint: other })).not.toThrow();
 });
 
 test.each(['subscribe', 'unsubscribe'])('a %s ticket only permits its canonical target', async operation => {
@@ -491,7 +526,7 @@ test.each(['subscribe', 'unsubscribe'])('a %s ticket only permits its canonical 
 
 test('invalid target or key is refused without superseding a pending action', async () => {
   const ticket = await prepare('subscriptions');
-  const target = { operation: 'subscribe', endpoint, endpointHash: hashEndpoint(endpoint), publicKey };
+  const target = { operation: 'subscribe', endpoint, keys, endpointHash: hashEndpoint(endpoint), publicKey };
   for (const fields of [{ endpointHash: null }, { endpointHash: 'short' }, { publicKey: null }, { publicKey: 'short' }]) {
     await call('post', '/intent').send({ ...target, ...fields }).expect(400);
   }

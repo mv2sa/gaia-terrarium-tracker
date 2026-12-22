@@ -303,8 +303,10 @@ read-only. Neither result confirms a change or authorizes a write.
 Status and change responses supply an opaque `X-Gaia-Buzz-Revision` for the verified account
 and session. The browser keeps each gesture's original revision, including while permission
 or confirmation is pending. A separate confirmation cannot change the enrollment's revision.
-If the first read failed without a revision, a later poll cannot authorize that older gesture.
-Wait for a fresh read and confirm again. The controls and their revision update together after
+If the first read failed without a revision, Gaia waits for a fresh observation before offering
+confirmation. A network failure after a verified read can retain that observation for opt-out
+within the same account and request lifetime. A pending or read-only response, access denial
+or suspension cannot supply an earlier observation. The controls and their revision update together after
 the browser check. A newer reply still awaiting local verification cannot authorize an action
 on the old display. If cleanup holds the browser lock when a tab resumes, Gaia can refresh the
 account alone. Removal still needs a new confirmation. Preparation must present the original revision. A later
@@ -315,9 +317,13 @@ retires outstanding browser requests and gestures; resuming only refreshes statu
 
 `POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions` for a
 verified account and session. A single-browser change includes the SHA-256 `endpointHash` of
-the canonical URL. Enrollment also supplies the endpoint itself and the application `publicKey`.
-Before superseding another keeper's enrollment, Gaia checks eligibility, the signing key,
-the target, expiry and saved capacity. The writer checks again at the change. If reuse is
+the canonical URL. Enrollment also supplies the endpoint, the application `publicKey`, the
+browser's subscription keys and the reuse choice to Gaia. Preparation keeps only a digest of
+the canonical browser keys and reuse choice. A ticket cannot be used with different keys or
+to switch between reuse and a new enrollment. Before superseding another keeper's enrollment,
+Gaia checks eligibility, the signing key, the target, expiry and saved capacity. Preparation
+excludes bindings due for eligibility pruning without writing the store. The writer checks
+again at the change. If reuse is
 definitively refused as expired, the one permitted replacement keeps the original gesture's
 revision. A later cleanup check cannot carry an earlier opt-in past a newer removal.
 A retained hash alone cannot supersede another keeper's enrollment. Single-browser and

@@ -120,25 +120,65 @@ function pushStatusReply(revision, hashes = ['d'.repeat(64)]) {
     publicKey: 'AQID', endpointHashes: hashes, subscriptionCount: hashes.length, maxPerUser: 8 }) };
 }
 
-it('does not borrow a newer poll for a removal confirmed after the initial status failed', async () => {
+it('waits for a verified revision before offering removal after an initial status failure', async () => {
   vi.stubGlobal('PushManager', function PushManager() {});
   vi.stubGlobal('crypto', webcrypto);
   const fetch = vi.fn(async () => pushStatusReply('new-binding')).mockRejectedValueOnce(new Error('offline'));
   const f = await setup({ push: { manager: { getSubscription: async () => null }, fetch } });
   await tick();
   const clear = byId('buzz-push-clear');
-  expect(clear.disabled).toBe(false);
+  expect(clear.disabled).toBe(true);
   clear.click();
-  expect(f.dialog).toHaveBeenCalledOnce();
+  expect(f.dialog).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(15000);
   expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(['GET', 'GET']);
+  expect(clear.disabled).toBe(false);
+  clear.click();
   f.confirm.resolve(true);
   await tick();
-  expect(fetch).toHaveBeenCalledTimes(2);
-  clear.click();
-  await tick();
-  expect(f.dialog).toHaveBeenCalledTimes(2);
+  expect(f.dialog).toHaveBeenCalledOnce();
   expect(fetch.mock.calls.at(-1)[1].headers['X-Gaia-Buzz-Revision']).toBe('new-binding');
+});
+
+it('retains the displayed account observation for confirmed opt-out after a failed poll only in that lifetime', async () => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const fetch = vi.fn(async url => url.endsWith('/intent')
+    ? { ok: true, json: async () => ({ accountId: 'keeper', ticket: 'current' }) }
+    : pushStatusReply('cleared', [])).mockResolvedValueOnce(pushStatusReply('verified')).mockRejectedValueOnce(new Error('offline'));
+  const f = await setup({ push: { manager: { getSubscription: async () => null }, fetch } });
+  await tick();
+  await vi.advanceTimersByTimeAsync(15000);
+  const clear = byId('buzz-push-clear');
+  expect(clear.disabled).toBe(false);
+  expect(byId('buzz-push-toggle').disabled).toBe(true);
+  clear.click();
+  f.confirm.resolve(true);
+  await tick();
+  expect(fetch.mock.calls[2][1].headers['X-Gaia-Buzz-Revision']).toBe('verified');
+  expect(fetch.mock.calls.map(([, opts]) => opts.method)).toEqual(['GET', 'GET', 'POST', 'DELETE']);
+  fetch.mockRejectedValueOnce(new Error('offline'));
+  document.dispatchEvent(new Event('freeze'));
+  document.dispatchEvent(new Event('resume'));
+  await tick();
+  expect(clear.disabled).toBe(true);
+  clear.click();
+  expect(f.dialog).toHaveBeenCalledOnce();
+});
+
+it.each([401, 403])('does not carry an old observation through an account refusal (%i)', async status => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const fetch = vi.fn().mockResolvedValueOnce(pushStatusReply('verified'))
+    .mockResolvedValueOnce({ ok: false, status, json: async () => ({}) });
+  const f = await setup({ push: { manager: { getSubscription: async () => null }, fetch } });
+  await tick();
+  expect(byId('buzz-push-clear').disabled).toBe(false);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(byId('buzz-push-clear').disabled).toBe(true);
+  byId('buzz-push-clear').click();
+  expect(f.dialog).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it('cancelling a separate removal does not repin the older enrollment during stalled cleanup', async () => {
@@ -214,17 +254,18 @@ it('can confirm account removal after the first verified server read but failed 
   expect(clear.hidden).toBe(true);
 });
 
-it('refreshes the verified account after resume without reentering the cleanup lock or repeating confirmation', async () => {
+it.each(['before rollback', 'during cleanup'])('refreshes the account after suspension %s without reentering the lock', async phase => {
   vi.stubGlobal('PushManager', function PushManager() {});
   vi.stubGlobal('crypto', webcrypto);
   const cleanup = Promise.withResolvers(), resumed = Promise.withResolvers();
+  const interrupted = Promise.withResolvers();
   const endpoint = 'https://web.push.apple.com/stalled';
   const manager = { getSubscription: async () => null, subscribe: async options => ({ endpoint, options,
     toJSON: () => ({ endpoint, keys: { auth: 'fixture', p256dh: 'fixture' } }), unsubscribe: () => cleanup.promise }) };
   const fetch = vi.fn(async (url, options) => {
     if (url.endsWith('/intent')) return { ok: true, json: async () => ({ accountId: 'keeper', ticket: 'admitted' }) };
     if (options.method === 'DELETE') return pushStatusReply('cleared', []);
-    if (options.method === 'POST') throw new Error('interrupted');
+    if (options.method === 'POST') return interrupted.promise;
     return pushStatusReply('before');
   });
   const f = await setup({ push: { manager, fetch } });
@@ -238,15 +279,22 @@ it('refreshes the verified account after resume without reentering the cleanup l
   });
   byId('buzz-push-toggle').click();
   await vi.waitFor(() => expect(fetch.mock.calls.at(-1)[0]).toContain('/subscribe?'));
-  await vi.advanceTimersByTimeAsync(10000);
   const clear = byId('buzz-push-clear');
-  expect(clear.disabled).toBe(false);
-  clear.click();
+  if (phase === 'during cleanup') {
+    interrupted.reject(new Error('interrupted'));
+    await vi.advanceTimersByTimeAsync(10000);
+    clear.click();
+  }
+  expect(f.dialog).toHaveBeenCalledTimes(Number(phase === 'during cleanup'));
   fetch.mockReturnValueOnce(resumed.promise);
   document.dispatchEvent(new Event('freeze'));
   document.dispatchEvent(new Event('resume'));
   f.confirm.resolve(true);
   await tick();
+  if (phase === 'before rollback') {
+    interrupted.reject(new Error('interrupted'));
+    await vi.advanceTimersByTimeAsync(10000);
+  }
   expect(clear.disabled).toBe(true);
   expect(fetch.mock.calls.at(-1)[1].method).toBe('GET');
   resumed.resolve(pushStatusReply('fresh'));
@@ -256,7 +304,7 @@ it('refreshes the verified account after resume without reentering the cleanup l
   expect(fetch.mock.calls.filter(([, opts]) => opts.method === 'DELETE')).toHaveLength(0);
   clear.click();
   await tick();
-  expect(f.dialog).toHaveBeenCalledTimes(2);
+  expect(f.dialog).toHaveBeenCalledTimes(phase === 'during cleanup' ? 2 : 1);
   expect(fetch.mock.calls.at(-2)[1].headers['X-Gaia-Buzz-Revision']).toBe('fresh');
   expect(fetch.mock.calls.filter(([, opts]) => opts.method === 'DELETE')).toHaveLength(1);
   expect(clear.hidden).toBe(true);

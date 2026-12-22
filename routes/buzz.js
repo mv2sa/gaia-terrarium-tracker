@@ -24,7 +24,7 @@ function validInput(req, fields, pushAction) {
 }
 
 function intentFields(body) {
-  if (body?.operation === 'subscribe') return ['operation', 'endpointHash', 'endpoint', 'publicKey', ...(body.reuse === true ? ['reuse'] : [])];
+  if (body?.operation === 'subscribe') return ['operation', 'endpointHash', 'endpoint', 'publicKey', 'keys', ...(body.reuse === true ? ['reuse'] : [])];
   if (body?.operation === 'unsubscribe') return ['operation', 'endpointHash'];
   return ['operation'];
 }
@@ -53,7 +53,7 @@ function createBuzzRouter({ service, authorizeBuzz, timezone, createRouter = exp
       try {
         const actor = user.display_label || user.username || user.id;
         const ticket = req.get('X-Gaia-Buzz-Ticket');
-        const key = pushAction ? service.consumePushIntent(user.id, session, pushAction, ticket, req.body?.endpoint) : undefined;
+        const key = pushAction ? service.consumePushIntent(user.id, session, pushAction, ticket, req.body) : undefined;
         // Older tabs omit the header. They still need the committed binding
         // to avoid a duplicate alert. Receipt reads explicitly opt out.
         const preference = req.get('X-Gaia-Buzz-Delivery');

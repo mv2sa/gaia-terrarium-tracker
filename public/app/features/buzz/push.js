@@ -223,13 +223,20 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   function acceptServerStatus({ data, mode, writeRevision }) {
+    const previous = revision();
     deliveryOnly = mode === 'pending' || mode === 'read-only';
     if (!data || deliveryOnly || data.publicKey === null) {
       serverStatus = deliveryOnly ? null : data;
-      unavailableRevision = writeRevision;
+      // A failed refresh may retain only the same lifetime's last usable
+      // observation. A pending or read-only response is never a write grant.
+      unavailableRevision = deliveryOnly ? undefined : writeRevision ?? previous;
       localHash = null;
       verificationFailed = !data || deliveryOnly;
     }
+  }
+
+  function revision() {
+    return deliveryOnly ? undefined : serverStatus?.writeRevision ?? unavailableRevision;
   }
 
   // Capture a restriction at the request boundary, before any fallible or
@@ -258,7 +265,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         if (!current() || cleanup !== stalledCleanup) return;
         acceptServerStatus(observed);
         if (observed.mode === 'current') serverStatus = observed.data;
-        cleanup.needsRead = !(observed.data?.writeRevision || observed.writeRevision);
+        cleanup.needsRead = !revision();
         repaint();
         return;
       }
@@ -372,7 +379,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     const cleanup = { ticket: generation, removal: null };
     const timer = win.setTimeout(() => {
       stalledCleanup = cleanup;
-      cleanup.needsRead = Boolean(serverStatus?.writeRevision) || cleanup.ticket !== generation;
+      cleanup.needsRead = !deliveryOnly && (!serverStatus || Boolean(serverStatus.writeRevision) || cleanup.ticket !== generation);
       repaint();
       if (cleanup.needsRead) void sync();
     }, 10000);
@@ -513,7 +520,7 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   return {
     // A transport reply awaiting local verification is not visible yet.
-    revision: () => serverStatus ? serverStatus.writeRevision : unavailableRevision,
+    revision,
     workerOwnsDelivery,
     status,
     sync,

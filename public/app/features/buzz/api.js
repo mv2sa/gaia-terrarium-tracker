@@ -147,6 +147,7 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
       // verified account may use the returned ticket, exactly once.
       const endpoint = path === '/subscribe' ? body?.endpoint : undefined;
       const intent = await send('/intent', 'POST', { operation: path.slice(1), endpointHash, publicKey, endpoint,
+        keys: path === '/subscribe' ? body?.keys : undefined,
         ...(body?.reuse === true ? { reuse: true } : {}) });
       if (!current() || !string(intent.ticket) || !model.canWrite(account, path)) throw new Error('Push status unavailable');
       ticket = intent.ticket;

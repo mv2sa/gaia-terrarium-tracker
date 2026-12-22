@@ -147,7 +147,7 @@ describe('authorization server integration', () => {
     const ticket = async (operation, endpoint = subEndpoint, cookie = ownerCookie, pin = accountPin) => {
       const body = { operation };
       if (operation !== 'subscriptions') body.endpointHash = crypto.createHash('sha256').update(endpoint).digest('hex');
-      if (operation === 'subscribe') Object.assign(body, { publicKey: pushMeta.body.publicKey, endpoint });
+      if (operation === 'subscribe') Object.assign(body, { publicKey: pushMeta.body.publicKey, endpoint, keys });
       const view = await request(app).get('/api/buzz/push').set('Cookie', cookie).set('X-Gaia-Buzz-Account', pin).expect(200);
       const intent = await request(app).post('/api/buzz/push/intent').set('Cookie', cookie)
         .set('X-Gaia-Buzz-Revision', view.headers['x-gaia-buzz-revision'])
@@ -160,7 +160,7 @@ describe('authorization server integration', () => {
     const invalid = 'https://127.0.0.1/ssrf';
     await request(app).post('/api/buzz/push/intent').set('Cookie', ownerCookie)
       .set('X-Gaia-Buzz-Account', accountPin).set('X-Gaia-Buzz-Revision', pushMeta.headers['x-gaia-buzz-revision'])
-      .send({ operation: 'subscribe', endpoint: invalid, publicKey: pushMeta.body.publicKey,
+      .send({ operation: 'subscribe', endpoint: invalid, keys, publicKey: pushMeta.body.publicKey,
         endpointHash: crypto.createHash('sha256').update(invalid).digest('hex') }).expect(400);
     await request(app).post('/api/buzz/push/subscribe').set('Cookie', ownerCookie)
       .set('X-Gaia-Buzz-Ticket', await ticket('subscribe'))

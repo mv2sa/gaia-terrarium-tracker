@@ -252,7 +252,7 @@ export function refreshBuzzAfterReview(ctx) {
 }
 
 async function confirmBrowserRemoval(model, button) {
-  if (model.confirming) return;
+  if (model.confirming || !model.displayedPushRevision) return;
   model.beginPushChange('all');
   const lifetime = model.lifetime;
   const review = model.confirming = new AbortController();

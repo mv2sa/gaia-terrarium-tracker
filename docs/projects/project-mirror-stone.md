@@ -1072,6 +1072,11 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   device turned alerts off. The replacement now keeps the original observation. A rejected
   signing key, expired target or full account cannot displace a competing enrollment at preparation.
   The two removal scopes still share their separate 64-ticket allowance.
+- [The third review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7954790964)
+  identified a lost opt-out observation after network failure and competing proposals with
+  invalid browser keys or an ineligible prior owner. The button tests now cover both sides
+  of suspension and the first failed read. Admission validates the effective eligible bindings
+  and ties the ticket to the exact browser keys and reuse mode before displacing another request.
 
 ## Original audit
 

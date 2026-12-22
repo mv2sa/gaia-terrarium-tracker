@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const crypto = require('node:crypto');
 const request = require('supertest');
 const { createBuzzRouter } = require('../routes/buzz');
 const { createPushIntents } = require('../lib/buzz-push-intents');
@@ -125,10 +126,10 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
   expect(service.pushStatus).toHaveBeenCalledWith(account, true);
   await client.get(`${root}/push`).set(header, pin).set('X-Gaia-Buzz-Delivery', '0').expect(200);
   expect(service.pushStatus).toHaveBeenLastCalledWith(account, false);
-  const prepare = async operation => {
+  const prepare = async (operation, reuse = false) => {
     const input = { operation };
     if (operation !== 'subscriptions') input.endpointHash = hashEndpoint(subBody.endpoint);
-    if (operation === 'subscribe') Object.assign(input, { publicKey: pushState.publicKey, endpoint: subBody.endpoint });
+    if (operation === 'subscribe') Object.assign(input, subBody, { publicKey: pushState.publicKey, ...(reuse ? { reuse } : {}) });
     const read = await client.get(`${root}/push`).set(header, pin).expect(200);
     return (await client.post(`${root}/push/intent`).set(header, pin)
       .set('X-Gaia-Buzz-Revision', read.headers['x-gaia-buzz-revision']).send(input).expect(200)).body.ticket;
@@ -136,7 +137,8 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
   await client.post(`${root}/push/intent`).send({ operation: 'subscribe' }).expect(403);
   await client.post(`${root}/push/intent`).set(header, pin).send({ operation: 'subscribe', unknown: true }).expect(400);
 
-  const subBody = { endpoint: 'https://fcm.googleapis.com/fcm/send/a', keys: { p256dh: 'p', auth: 'a' } };
+  const subBody = { endpoint: 'https://fcm.googleapis.com/fcm/send/a', keys: {
+    p256dh: crypto.createECDH('prime256v1').generateKeys().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } };
   await client.post(`${root}/push/subscribe`).send(subBody).expect(403);
   await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, extra: 1 }).expect(400);
   const subRes = await client.post(`${root}/push/subscribe`).set(header, pin)
@@ -146,7 +148,7 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
   await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: 'true' }).expect(400);
   await client.post(`${root}/push/subscribe`).set(header, pin).send({ ...subBody, reuse: true, extra: 1 }).expect(400);
   await client.post(`${root}/push/subscribe`).set(header, pin)
-    .set('X-Gaia-Buzz-Ticket', await prepare('subscribe')).send({ ...subBody, reuse: true }).expect(200);
+    .set('X-Gaia-Buzz-Ticket', await prepare('subscribe', true)).send({ ...subBody, reuse: true }).expect(200);
   expect(service.subscribePush).toHaveBeenLastCalledWith(account, { ...subBody, reuse: true }, pushState.publicKey);
 
   await client.post(`${root}/push/unsubscribe`).send({ endpoint: subBody.endpoint }).expect(403);
