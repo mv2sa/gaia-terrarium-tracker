@@ -42,7 +42,7 @@ it.each(['subscribe', 'unsubscribe', 'subscriptions'])('settles the exact %s tic
   expect(await requestBuzzPush(ctx, '', { settle: error.ticket })).toEqual(status);
   expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ operation: 'settle' });
   expect(fetch.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
-    ['/api/buzz/push/intent', 'POST'], [`/api/buzz/push/${operation}`, method], ['/api/buzz/push/intent', 'POST'], ['/api/buzz/push', 'GET']
+    ['/api/buzz/push/intent', 'POST'], [`/api/buzz/push/${operation}?writeProtocol=1`, method], ['/api/buzz/push/intent', 'POST'], ['/api/buzz/push', 'GET']
   ]);
   expect(fetch.mock.calls.map(([, options]) => options.headers['X-Gaia-Buzz-Ticket'])).toEqual([undefined, error.ticket, error.ticket, undefined]);
   expect(fetch.mock.calls.map(([, options]) => options.headers['X-Gaia-Buzz-Account'])).toEqual(Array(4).fill(encodeURIComponent(accountId)));
@@ -81,4 +81,12 @@ it('never treats an unsuccessful settlement as proof that an outstanding change 
   const fetch = vi.fn(async () => reply({ ...status, settled: false }));
   await expect(requestBuzzPush(model(fetch), '', { settle: 'expired' })).rejects.toThrow('Push status unavailable');
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+it.each([{ writePending: true }, { writeProtocol: undefined }])('never accepts delivery-only evidence after settlement: %o', async fields => {
+  const fetch = vi.fn().mockResolvedValueOnce(reply({ accountId, settled: true })).mockResolvedValueOnce(reply({ ...status, ...fields }));
+  const failure = await requestBuzzPush(model(fetch), '', { settle: 'original' }).catch(error => error);
+  expect(failure).toBeInstanceOf(Error);
+  expect(failure.delivery).toBeUndefined();
+  expect(fetch.mock.calls[1][1].headers['X-Gaia-Buzz-Delivery']).toBeUndefined();
 });

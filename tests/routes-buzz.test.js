@@ -121,7 +121,7 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
   const getRes = await client.get(`${root}/push`).set(header, pin).expect(200);
   expect(getRes.headers['cache-control']).toBe('no-store');
   expect(getRes.body).toEqual({ ...pushState, writeProtocol: 1, monitoring: true, accountId: account, timezone: 'America/Chicago' });
-  expect(service.pushStatus).toHaveBeenCalledWith(account);
+  expect(service.pushStatus).toHaveBeenCalledWith(account, false);
   const prepare = async operation => {
     const input = { operation };
     if (operation !== 'subscriptions') input.endpointHash = hashEndpoint(subBody.endpoint);
@@ -152,6 +152,11 @@ test('push routes allow Keepers and Owners to manage their own subscriptions wit
 
   await client.delete(`${root}/push/subscriptions`).expect(403);
   await client.delete(`${root}/push/subscriptions?terrarium=demo`).set(header, pin).expect(400);
+  for (const query of ['writeProtocol=2', 'writeProtocol=1&terrarium=demo', 'writeProtocol=1&writeProtocol=1']) {
+    await client.delete(`${root}/push/subscriptions?${query}`).set(header, pin).expect(400);
+  }
+  await client.get(`${root}/push?writeProtocol=1`).set(header, pin).expect(400);
+  await client.delete(`${root}/push/subscriptions?writeProtocol=1`).set(header, pin).expect(409);
   const clearRes = await client.delete(`${root}/push/subscriptions`).set(header, pin)
     .set('X-Gaia-Buzz-Ticket', await prepare('subscriptions')).expect(200);
   expect(clearRes.body.subscriptionCount).toBe(0);

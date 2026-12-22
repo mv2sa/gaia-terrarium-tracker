@@ -274,7 +274,9 @@ before sending a change. A tab without a ticket cannot change saved subscription
 
 `POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions`. For a single
 browser, include `endpointHash` for the canonical endpoint. Enrollment also includes `publicKey`,
-the application key used by the browser. The browser sends `X-Gaia-Buzz-Ticket` on the change.
+the application key used by the browser. The browser sends `X-Gaia-Buzz-Ticket` on the change
+and adds `?writeProtocol=1` to its URL. The previous writer rejects query fields, so a delayed
+change reaching that writer after rollback fails closed even if it ignores the ticket header.
 Gaia verifies the account, session, operation and target, then checks the signing key again before
 saving an enrollment. A changed key requires a fresh action. Revocation needs no signing key.
 
@@ -282,14 +284,22 @@ The single Buzz writer consumes the ticket and changes the binding synchronously
 can have one ticket in memory for 30 seconds. Up to 64 enrollments and 64 removals may be pending
 at once. Both removal scopes share the removal allowance. If one allowance fills, a new account
 must retry that kind of change. Enrollment traffic cannot use the removal allowance.
-Another accepted preparation on the same account supersedes its ticket. A transfer invalidates
-pending changes for both accounts and the shared endpoint. A failed transfer that verifiably
+Another accepted preparation on the same account supersedes its ticket. Preparing a change on
+the same browser also supersedes an older enrollment for that endpoint. Publishing a transfer
+invalidates changes to the shared endpoint and account-wide removals on the affected accounts.
+Changes for other browsers survive. Provider expiry alone preserves a pending account-wide
+removal. A failed transfer that verifiably
 left the previous binding intact preserves the other account's removal. If publication is
 uncertain, Gaia invalidates conflicting tickets. Separate accounts on unrelated browsers can
 proceed independently. Restart, restore, signing key regeneration and disabling the feature
 invalidate all pending changes.
 
-While an account has an outstanding ticket, its status reads return `409 BUZZ_PUSH_PENDING`.
+While an account has an outstanding ticket, ordinary status reads return `409 BUZZ_PUSH_PENDING`.
+For display, `X-Gaia-Buzz-Delivery: 1` requests the committed binding with `writePending: true`
+while a change is pending. A matching key and endpoint that predate the opening keep display
+with the worker. Older servers can also supply read-only status. Neither result can confirm a
+change or enable writes. If a browser cleanup stalls for ten seconds, the browser lock stays
+held, but a separately confirmed **Remove all my browsers** can still revoke server bindings.
 After a lost reply the transport supports `settle` on the intent route followed by a fresh read.
 Only the original account and session can retire that exact ticket. A new session cannot cancel
 it by checking status. An earlier change arriving after settlement or expiry receives

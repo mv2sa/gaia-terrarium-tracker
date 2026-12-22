@@ -53,7 +53,7 @@ function fixture() {
   const model = { account, lifetime: new AbortController(), ctx: { deps: { fetch } }, win, canWrite: authorized };
   const controller = createPushController({ win, account: () => account, authorized,
     requestPush: (...args) => requestBuzzPush(model, ...args), repaint: vi.fn() });
-  return { model, controller, changes, pushManager, fetch };
+  return { model, controller, changes, pushManager, fetch, service };
 }
 
 it.each(['unsubscribe', 'subscriptions'])('orders enrollment and %s through the real Buzz writer', async operation => {
@@ -67,7 +67,7 @@ it.each(['unsubscribe', 'subscriptions'])('orders enrollment and %s through the 
   else await controller.clearAll();
   expect((await requestBuzzPush(model)).subscriptionCount).toBe(0);
   expect(controller.status().on).toBe(false);
-  expect(changes).toEqual(['/api/buzz/push/subscribe', `/api/buzz/push/${operation}`]);
+  expect(changes).toEqual(['/api/buzz/push/subscribe?writeProtocol=1', `/api/buzz/push/${operation}?writeProtocol=1`]);
   expect(fetch.mock.calls.filter(([url]) => url.endsWith('/intent'))).toHaveLength(2);
   expect(model.win.Notification.requestPermission).toHaveBeenCalledOnce();
   expect(pushManager.subscribe).toHaveBeenCalledOnce();
@@ -100,3 +100,49 @@ it.each([['subscribe', 'reset'], ['unsubscribe', 'reset'], ['subscribe', 'timeou
     expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(operation === 'subscribe' ? ['GET'] : []);
     expect((await pushManager.getSubscription()).unsubscribe).toHaveBeenCalledTimes(Number(operation === 'subscribe'));
   });
+
+it.each(['pending', 'older server'])('keeps display with the worker for a verified committed binding during %s', async reason => {
+  const { model, controller, service, changes, fetch } = fixture();
+  await controller.sync();
+  await controller.toggle();
+  const status = service.pushStatus(model.account);
+  const [created] = Object.values(status.endpointCreatedAt);
+  if (reason === 'pending') service.pushIntent(model.account, 'other-device', 'subscriptions');
+  else fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ ...status, accountId: model.account }) }));
+  controller.reset();
+  expect(await controller.workerOwnsDelivery(created + 1)).toBe(true);
+  expect(await controller.workerOwnsDelivery(created)).toBe(false);
+  expect(controller.status()).toMatchObject({ on: reason === 'older server', disabled: true, clearDisabled: true });
+  await controller.toggle();
+  await controller.clearAll();
+  expect(changes).toEqual(['/api/buzz/push/subscribe?writeProtocol=1']);
+  expect(model.win.Notification.requestPermission).toHaveBeenCalledOnce();
+  const result = await Promise.resolve().then(() => service.pushStatus(model.account)).catch(error => error);
+  expect(result.code).toBe(reason === 'pending' ? 'BUZZ_PUSH_PENDING' : undefined);
+});
+
+it('keeps the cleanup lock but permits one confirmed account removal after a hash timeout', async () => {
+  const { model, controller, pushManager, fetch, changes } = fixture();
+  await controller.sync();
+  const started = Promise.withResolvers(), cleanup = Promise.withResolvers();
+  const release = vi.fn();
+  model.win.navigator.locks.request = (_name, run) => run().finally(release);
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  onTestFinished(() => vi.useRealTimers());
+  Object.assign(model.win, { setTimeout, clearTimeout,
+    crypto: { subtle: { digest: () => { started.resolve(); return new Promise(() => {}); } } } });
+  const action = controller.toggle();
+  await started.promise;
+  const sub = await pushManager.getSubscription();
+  sub.unsubscribe.mockReturnValueOnce(cleanup.promise);
+  await vi.advanceTimersByTimeAsync(13000);
+  expect(controller.status()).toMatchObject({ disabled: true, showClear: true, clearDisabled: false });
+  expect(changes).toEqual([]);
+  await Promise.all([controller.clearAll(), controller.clearAll()]);
+  expect(changes).toEqual(['/api/buzz/push/subscriptions?writeProtocol=1']);
+  expect(release).not.toHaveBeenCalled();
+  cleanup.resolve(true);
+  await action;
+  expect(release).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith('/intent'))).toHaveLength(1);
+});

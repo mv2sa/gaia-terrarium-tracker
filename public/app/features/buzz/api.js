@@ -101,6 +101,7 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
     Date.now() >= started && Date.now() - started <= REQUEST_TIMEOUT_MS;
   async function send(suffix, verb, payload, ticket) {
     const options = { method: verb, cache: 'no-store', signal: controller.signal, headers: { ...headers } };
+    if (verb === 'GET' && !settle) options.headers['X-Gaia-Buzz-Delivery'] = '1';
     if (ticket) options.headers['X-Gaia-Buzz-Ticket'] = ticket;
     if (payload !== undefined) {
       options.headers['Content-Type'] = 'application/json';
@@ -130,8 +131,16 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
       if (!current() || !string(intent.ticket) || !model.canWrite(account, path)) throw new Error('Push status unavailable');
       ticket = intent.ticket;
     }
-    const data = await send(path, method, body, ticket);
-    if (!validPushStatus(data) || (method === 'GET' && data.writeProtocol !== 1)) throw new Error('Push status unavailable');
+    // Legacy writers reject query fields. They must not apply a delayed change
+    // after rollback merely because they do not understand the ticket header.
+    const data = await send(ticket ? `${path}?writeProtocol=1` : path, method, body, ticket);
+    if (!validPushStatus(data)) throw new Error('Push status unavailable');
+    if (method === 'GET' && (data.writePending || data.writeProtocol !== 1)) {
+      // Only the display path may use this evidence. Never accept it as a
+      // settled receipt, admission for another write, or proof of removal.
+      const code = data.writePending ? 'BUZZ_PUSH_PENDING' : 'BUZZ_PUSH_READ_ONLY';
+      throw Object.assign(new Error('Push status unavailable'), { code, delivery: settle ? undefined : data });
+    }
     return data;
   } catch (error) {
     if (method !== 'GET' && !ticket) throw Object.assign(new Error('No push change sent'), { code: 'BUZZ_PUSH_NOT_SENT' });

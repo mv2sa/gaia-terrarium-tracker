@@ -1025,6 +1025,12 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   lose a removal ticket. The follow-up must retain the warning and let the verified original
   account attempt settlement without replaying the change. A fresh session cannot settle the
   old session's ticket. Removing all browsers still requires separate confirmation.
+- Independent review of [ordering #108](https://github.com/mv2sa/gaia-terrarium-tracker/pull/108)
+  found that one browser's expiry could cancel another browser's removal. A newer preparation
+  now fences an older enrollment on the same endpoint, while unrelated removals survive.
+  A two-tab test verifies one display during pending changes and older-server reads. In an
+  isolated replay the previous writer rejected all three marked changes after rollback.
+  A stalled local cleanup retains its lock while separately confirmed account removal proceeds.
 
 ## Original audit
 

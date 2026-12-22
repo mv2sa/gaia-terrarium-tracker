@@ -305,6 +305,41 @@ test('a transfer invalidates a pending removal on the old account while a third 
   expect((await call('get', '', 'B')).body.subscriptionCount).toBe(1);
 });
 
+test.each(['subscribe', 'unsubscribe'])('preparing %s fences an older enrollment on the same browser before either write arrives', async operation => {
+  await enroll('B');
+  const older = await prepare('subscribe', 'A');
+  const newer = await prepare(operation, 'B');
+  expect((await write('subscribe', older, 'A', { ...payload(), reuse: true })).status).toBe(409);
+  const body = operation === 'subscribe' ? payload() : { endpoint };
+  expect((await write(operation, newer, 'B', body)).status).toBe(200);
+});
+
+test.each(['unsubscribe', 'subscribe'])('transferring a different browser preserves the original keeper’s %s', async operation => {
+  const other = endpoint + '-other';
+  await enroll('A');
+  const second = await prepare('subscribe', 'A', other);
+  expect((await write('subscribe', second, 'A', { ...payload(), endpoint: other })).status).toBe(200);
+  const ticket = await prepare(operation, 'A', other);
+  await enroll('B', true);
+  const body = operation === 'subscribe' ? { ...payload(), endpoint: other } : { endpoint: other };
+  expect((await write(operation, ticket, 'A', body)).status).toBe(200);
+  expect((await call('get', '', 'B')).body.endpointHashes).toEqual([hashEndpoint(endpoint)]);
+});
+
+test.each(['unsubscribe', 'subscriptions'])('provider pruning preserves a prepared %s for other browsers', async operation => {
+  const { createPushIntents } = require('../lib/buzz-push-intents');
+  const intents = createPushIntents();
+  const store = createBuzzPushStore({ fs, path, notesDir, onBindingChange: intents.invalidate });
+  const other = endpoint + '-other';
+  store.subscribe('A', payload());
+  store.subscribe('A', { ...payload(), endpoint: other });
+  const target = operation === 'unsubscribe' ? { endpointHash: hashEndpoint(other) } : {};
+  const { ticket } = intents.prepare('A', 'first', operation, target);
+  expect(store.pruneByHashes([hashEndpoint(endpoint)])).toBe(1);
+  expect(store.statusForUser('A').endpointHashes).toEqual([hashEndpoint(other)]);
+  expect(() => intents.consume('A', 'first', operation, ticket, other)).not.toThrow();
+});
+
 test.each(['subscribe', 'unsubscribe'])('a %s ticket only permits its canonical target', async operation => {
   await enroll('A');
   const ticket = await prepare(operation);

@@ -58,7 +58,8 @@ async function install(page, started = false, role = 'owner') {
   await page.route(url => url.pathname.startsWith('/api/buzz'), async route => {
     const req = route.request(), url = new URL(req.url());
     expect(flag).toBe(true);
-    expect(url.search).toBe('');
+    const change = ['/api/buzz/push/subscribe', '/api/buzz/push/unsubscribe', '/api/buzz/push/subscriptions'].includes(url.pathname);
+    expect(url.search).toBe(change ? '?writeProtocol=1' : '');
     expect(req.headers()['x-gaia-buzz-account']).toBe(accountId);
     if (url.pathname.startsWith('/api/buzz/push')) {
       if (url.pathname === '/api/buzz/push/intent') {
