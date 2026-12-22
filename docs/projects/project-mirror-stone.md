@@ -1026,6 +1026,10 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   independent accounts and endpoints, and separate allowances of 64 pending enrollments and
   64 removals with one pending action per account. The following recovery work retains the
   warning and exact ticket across account changes. No rollout or real delivery is included.
+- [The first browser review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/109#issuecomment-7945878259)
+  found that local cleanup could release the lock ahead of a confirmed account removal. Two-tab
+  tests now cover both completion orders. A restricted response blocks further changes before
+  rollback, and missing hashing support or a missing signing key prevents unusable enrollment.
 
 ## Original audit
 

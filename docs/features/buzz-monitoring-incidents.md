@@ -281,7 +281,9 @@ digest. Late results cannot start a new action. If another tab still holds the l
 removal requires a fresh confirmation. Before turning off one browser, Gaia verifies
 that the endpoint still matches the switch the keeper used. If local cleanup takes longer than
 ten seconds, the browser keeps its lock and offers separately confirmed account-wide removal.
-This removes server bindings without cancelling browser cleanup or repeating the operation.
+The lock stays held until cleanup and any confirmed server removal have both finished.
+The switch stays disabled if the browser cannot hash the endpoint or a fresh status reports
+that the signing key is missing. Confirmed account-wide removal does not need either capability.
 
 ## Qualification and later signals
 

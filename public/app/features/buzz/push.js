@@ -10,6 +10,9 @@ function pushUnavailableReason(win) {
   if (!win.Notification?.requestPermission || !win.navigator?.serviceWorker?.register || !win.navigator.locks?.request || !('PushManager' in win)) {
     return 'This browser does not support closed-tab Web Push. Incidents remain saved in Gaia. On iPhone or iPad, add Gaia to your Home Screen first.';
   }
+  if (typeof win.crypto?.subtle?.digest !== 'function' || typeof TextEncoder !== 'function') {
+    return 'This browser cannot verify its Web Push address. You can still remove saved browsers from your account.';
+  }
   return '';
 }
 
@@ -92,9 +95,11 @@ export function createPushController({ win, account, authorized, requestPush, re
     const hasExpired = Boolean(serverStatus?.expiredEndpointHashes?.length);
     const locked = pending || deliveryOnly;
     if (stalledCleanup !== null) {
+      const removed = stalledCleanup.cleared === generation;
       return { label: 'Unavailable', meta: 'Unavailable', unknown: true, on: false, disabled: true,
-        help: error || 'Browser cleanup is taking longer than expected.', showClear: true,
-        clearDisabled: deliveryOnly || (pending && stalledCleanup !== generation) };
+        help: error || (removed ? 'Saved browsers removed. Browser cleanup is still running.' :
+          'Browser cleanup is taking longer than expected. Alerts may still arrive.'), showClear: !removed,
+        clearDisabled: removalBlocked() };
     }
     const reason = verificationFailed
       ? 'Gaia could not verify saved push subscriptions. Status will refresh automatically.'
@@ -157,6 +162,11 @@ export function createPushController({ win, account, authorized, requestPush, re
     };
   }
 
+  function removalBlocked() {
+    return deliveryOnly || Boolean(stalledCleanup?.removal) || stalledCleanup?.cleared === generation ||
+      (pending && stalledCleanup?.ticket !== generation);
+  }
+
   async function withSubscriptionLock(work) {
     const locks = win.navigator?.locks;
     if (!locks?.request) return work();
@@ -209,21 +219,39 @@ export function createPushController({ win, account, authorized, requestPush, re
     return read.promise;
   }
 
+  function acceptServerStatus({ data, mode }) {
+    deliveryOnly = mode === 'pending' || mode === 'read-only';
+    if (!data || deliveryOnly || data.publicKey === null) {
+      serverStatus = deliveryOnly ? null : data;
+      localHash = null;
+      verificationFailed = !data || deliveryOnly;
+    }
+  }
+
+  // Capture a restriction at the request boundary, before any fallible or
+  // stalled browser rollback. Only the initiating account may adopt it.
+  async function requestChange(path, options) {
+    const ticket = generation, id = account();
+    try { return await requestPush(path, options); }
+    catch (failure) {
+      if (failure?.delivery && ticket === generation && id === account()) {
+        acceptServerStatus({ data: failure.delivery, mode: 'read-only' });
+      }
+      throw failure;
+    }
+  }
+
   async function readStatus(id, ticket) {
     const current = () => ticket === generation && authorized(id);
     try {
       return await withSubscriptionLock(async () => {
         if (!current() || pending) return;
-        const { data, mode } = await readPushStatus(requestPush);
+        const observed = await readPushStatus(requestPush);
         if (!current()) return;
-        deliveryOnly = mode === 'pending' || mode === 'read-only';
-        if (!data || deliveryOnly) {
-          serverStatus = null;
-          localHash = null;
-          verificationFailed = true;
-          if (!data) return;
-          repaint();
-        }
+        acceptServerStatus(observed);
+        const { data, mode } = observed;
+        if (!data) return;
+        if (deliveryOnly) repaint();
         const hash = await verifyBrowser(win, data, current);
         if (!current()) return;
         if (mode !== 'pending') {
@@ -277,8 +305,11 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   async function saveSubscription(stillValid) {
     if (!stillValid()) return;
-    const meta = await requestPush('');
-    if (!stillValid() || !meta?.publicKey) return;
+    const observed = await readPushStatus(requestPush);
+    if (!stillValid()) return;
+    acceptServerStatus(observed);
+    const meta = observed.data;
+    if (deliveryOnly || !meta?.publicKey) return;
     const registration = await activeRegistration(win);
     if (!stillValid() || typeof registration?.pushManager?.subscribe !== 'function') {
       throw new Error('Push manager unavailable');
@@ -318,12 +349,18 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   async function removeBrowser(sub) {
-    const ticket = generation;
-    const timer = win.setTimeout(() => { stalledCleanup = ticket; repaint(); }, 10000);
+    const cleanup = { ticket: generation, removal: null };
+    const timer = win.setTimeout(() => { stalledCleanup = cleanup; repaint(); }, 10000);
     try { await sub?.unsubscribe?.(); }
     finally {
       win.clearTimeout(timer);
-      if (stalledCleanup === ticket) { stalledCleanup = null; repaint(); }
+      if (stalledCleanup === cleanup) {
+        stalledCleanup = null;
+        // Close admission before waiting. Another tab must not enter the lock
+        // until both local cleanup and any admitted server removal finish.
+        await cleanup.removal?.catch(() => {});
+        repaint();
+      }
     }
   }
 
@@ -341,7 +378,7 @@ export function createPushController({ win, account, authorized, requestPush, re
         if (!reusable) await removeBrowser(sub).catch(() => {});
         return;
       }
-      saved = await requestPush('/subscribe', {
+      saved = await requestChange('/subscribe', {
         method: 'POST', endpointHash, publicKey,
         body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
           ...(reusable ? { reuse: true } : {}) }
@@ -375,12 +412,14 @@ export function createPushController({ win, account, authorized, requestPush, re
       const endpointHash = await sha256Hex(win, new URL(endpoint).href);
       if (ticket !== generation || !authorized(id)) return;
       if (!endpointHash || endpointHash !== localHash) throw new Error('Push endpoint changed');
-      const saved = await requestPush('/unsubscribe', { method: 'POST', endpointHash, body: { endpoint } });
+      const saved = await requestChange('/unsubscribe', { method: 'POST', endpointHash, body: { endpoint } });
       applyRemoval(id, ticket, saved);
       return;
     }
-    const saved = await requestPush('');
-    applyRemoval(id, ticket, saved);
+    const observed = await readPushStatus(requestPush);
+    if (ticket !== generation || !authorized(id)) return;
+    acceptServerStatus(observed);
+    if (observed.mode === 'current') applyRemoval(id, ticket, observed.data);
   }
 
   async function toggle() {
@@ -396,11 +435,6 @@ export function createPushController({ win, account, authorized, requestPush, re
       else await subscribeFlow(id, ticket);
     } catch (err) {
       if (ticket === generation) {
-        if (err?.delivery) {
-          deliveryOnly = true;
-          verificationFailed = true;
-          localHash = null;
-        }
         if (err?.code === 'BUZZ_PUSH_LIMIT') {
           error = 'Push subscription limit reached. Turn off push on another browser, or remove all your browsers here.';
         } else {
@@ -419,22 +453,27 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   async function clearAll() {
     const id = account();
-    if (!authorized(id) || deliveryOnly || (pending && stalledCleanup !== generation)) return;
+    if (!authorized(id) || removalBlocked()) return;
     const ticket = ++generation;
     error = '';
     pending = true;
     repaint();
     try {
+      const cleanup = stalledCleanup;
       const remove = async () => {
         if (ticket !== generation || !authorized(id)) return;
         // Revoke only the verified account's records, preserving the shared browser endpoint.
-        const saved = await requestPush('/subscriptions', { method: 'DELETE' });
+        const saved = await requestChange('/subscriptions', { method: 'DELETE' });
         applyRemoval(id, ticket, saved);
+        if (cleanup && ticket === generation && authorized(id)) cleanup.cleared = ticket;
       };
       // A stalled rollback keeps the browser lock until it finishes. The
       // separately confirmed removal changes only this account on the server.
-      if (stalledCleanup !== null) await remove();
-      else await withRevocationLock(remove);
+      if (cleanup) {
+        cleanup.removal = remove();
+        try { await cleanup.removal; }
+        finally { cleanup.removal = null; }
+      } else await withRevocationLock(remove);
     } catch {
       if (ticket === generation) {
         error = 'Gaia could not remove saved push subscriptions. Try again.';

@@ -615,8 +615,13 @@ describe('push recovery and shared browser handoff', () => {
     else delete f.pushManager.subscribe;
     await f.controller.toggle();
     expect(f.request.mock.calls).toEqual([['']]);
-    expect(f.controller.status()).toMatchObject({ on: false, disabled: false });
-    if (missing === 'key') expect(f.serviceWorker.register).not.toHaveBeenCalled();
+    expect(f.controller.status()).toMatchObject({ on: false, disabled: missing === 'key' });
+    if (missing === 'key') {
+      expect(f.serviceWorker.register).not.toHaveBeenCalled();
+      expect(f.controller.status().help).toContain('signing key');
+      await f.controller.toggle();
+      expect(f.notificationApi.requestPermission).toHaveBeenCalledOnce();
+    }
     else expect(f.controller.status().help).toContain('could not enable');
   });
 

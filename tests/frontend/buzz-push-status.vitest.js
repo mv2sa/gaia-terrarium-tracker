@@ -62,12 +62,13 @@ it.each(modes.flatMap(mode => localChecks.map(check => [mode, check])))(
     expect(await read).toBe(verified ? 100 : undefined);
     expect(f.controller.status()).toMatchObject({
       on: verified && mode !== 'pending', clearDisabled: restricted,
-      disabled: restricted || check.endsWith('failed') || check.endsWith('timeout')
+      disabled: restricted || check === 'no digest' || check.endsWith('failed') || check.endsWith('timeout')
     });
     if (restricted) {
       await f.controller.toggle();
       await f.controller.clearAll();
     }
+    if (check === 'no digest') await f.controller.toggle();
     f.held.resolve(null);
     await vi.advanceTimersByTimeAsync(0);
     expect(f.requestPush.mock.calls).toEqual([['']]);
@@ -266,9 +267,97 @@ it('holds the browser lock through stalled cleanup while allowing a separate acc
   expect(f.requestPush.mock.calls).toEqual([[''], ['']]);
   await Promise.all([f.controller.clearAll(), f.controller.clearAll()]);
   expect(released).not.toHaveBeenCalled();
+  expect(f.controller.status()).toMatchObject({ disabled: true, clearDisabled: true, showClear: false });
+  await f.controller.clearAll();
   cleanup.resolve(true);
   await action;
   expect(released).toHaveBeenCalledOnce();
   expect(f.requestPush.mock.calls.slice(2)).toEqual([['/subscriptions', { method: 'DELETE' }]]);
   expect(f.controller.status()).toMatchObject({ disabled: false, on: false, showClear: false });
+});
+
+it('keeps confirmed removal available without hashing or a permission prompt', async () => {
+  const f = fixture('current', 'no digest');
+  await f.controller.sync();
+  expect(f.controller.status()).toMatchObject({ disabled: true, showClear: true, clearDisabled: false,
+    help: expect.stringContaining('cannot verify') });
+  await f.controller.toggle();
+  expect(f.win.Notification.requestPermission).not.toHaveBeenCalled();
+  expect(f.manager.subscribe).not.toHaveBeenCalled();
+  await f.controller.clearAll();
+  expect(f.requestPush.mock.calls).toEqual([[''], ['/subscriptions', { method: 'DELETE' }]]);
+});
+
+it.each(['pending', 'legacy'].flatMap(mode => ['preflight', 'subscribe', 'unsubscribe', 'subscriptions'].map(path => [mode, path])))(
+  'keeps a fresh %s restriction when %s fails without another sync', async (mode, path) => {
+    const f = fixture('current', path === 'unsubscribe' ? 'verified' : 'no subscription');
+    await f.controller.sync();
+    expect(f.controller.status().disabled).toBe(false);
+    const cleanup = Promise.withResolvers();
+    f.sub.unsubscribe.mockReturnValueOnce(cleanup.promise);
+    if (path === 'subscribe') f.requestPush.mockResolvedValueOnce(saved);
+    const code = mode === 'pending' ? 'BUZZ_PUSH_PENDING' : 'BUZZ_PUSH_READ_ONLY';
+    f.requestPush.mockRejectedValueOnce(Object.assign(new Error('restricted'), { code, delivery: saved }));
+    const action = path === 'subscriptions' ? f.controller.clearAll() : f.controller.toggle();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(f.controller.status()).toMatchObject({ disabled: true, clearDisabled: true });
+    await f.controller.clearAll();
+    cleanup.resolve(true);
+    await action;
+    expect(f.controller.status()).toMatchObject({ disabled: true, clearDisabled: true });
+    await f.controller.toggle();
+    await f.controller.clearAll();
+    expect(f.requestPush.mock.calls.map(([url]) => url)).toEqual(['', ...(path === 'subscribe' ? [''] : []), path === 'preflight' ? '' : `/${path}`]);
+    await f.controller.sync();
+    expect(f.controller.status().disabled).toBe(false);
+  });
+
+it.each(['success', 'failure'])('holds the cleanup lock through fallback removal %s before another tab enrolls', async result => {
+  const f = fixture('current', 'no subscription');
+  const other = createPushController({ win: f.win, requestPush: f.requestPush, account: () => f.scope.id,
+    authorized: id => id === f.scope.id, repaint: vi.fn() });
+  await f.controller.sync();
+  await other.sync();
+  const cleanup = Promise.withResolvers(), removal = Promise.withResolvers();
+  let tail = Promise.resolve();
+  const release = vi.fn();
+  f.locks.request.mockImplementation((_key, _options, work) => {
+    const next = tail.then(work).finally(release);
+    tail = next.catch(() => {});
+    return next;
+  });
+  f.requestPush.mockClear().mockResolvedValueOnce(saved).mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(removal.promise);
+  f.sub.unsubscribe.mockReturnValueOnce(cleanup.promise);
+  const initial = f.controller.toggle();
+  await vi.advanceTimersByTimeAsync(10000);
+  const clearing = f.controller.clearAll();
+  const later = other.toggle();
+  cleanup.resolve(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(release).not.toHaveBeenCalled();
+  expect(f.requestPush.mock.calls.map(([url]) => url)).toEqual(['', '/subscribe', '/subscriptions']);
+  if (result === 'success') removal.resolve(empty);
+  else removal.reject(new Error('offline'));
+  await Promise.all([initial, clearing, later]);
+  expect(release).toHaveBeenCalledTimes(2);
+  expect(f.requestPush.mock.calls.map(([url]) => url)).toEqual(['', '/subscribe', '/subscriptions', '', '/subscribe']);
+  expect(other.status().on).toBe(true);
+});
+
+it.each(['subscribe', 'subscriptions'])('ignores an obsolete %s restriction after an account switch', async path => {
+  const f = fixture('current', 'no subscription');
+  await f.controller.sync();
+  const reply = Promise.withResolvers();
+  if (path === 'subscribe') f.requestPush.mockResolvedValueOnce(saved);
+  f.requestPush.mockReturnValueOnce(reply.promise);
+  const action = path === 'subscribe' ? f.controller.toggle() : f.controller.clearAll();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.requestPush.mock.calls.at(-1)[0]).toBe(`/${path}`);
+  f.controller.reset();
+  f.scope.id = 'other';
+  await f.controller.sync();
+  reply.reject(Object.assign(new Error('old'), { code: 'BUZZ_PUSH_PENDING', delivery: saved }));
+  await action;
+  expect(f.controller.status()).toMatchObject({ disabled: false, clearDisabled: false });
 });
