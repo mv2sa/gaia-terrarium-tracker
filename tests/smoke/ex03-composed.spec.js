@@ -179,14 +179,17 @@ test('composed Keeper reads and demo reset keep workspace-only registry, cursors
   expect(await fixture.command('pi-count')).toBe(piBefore);
 });
 
-for (const action of ['provision', 'reset', 'exit']) {
-  test(`reload before a late Demo ${action} cannot redirect an open day note`, async () => {
+for (const [action, editor] of [['provision', 'enclosure'], ['reset', 'enclosure'], ['exit', 'enclosure'],
+  ['exit', 'resident day log'], ['exit', 'resident Notes']]) {
+  test(`reload before a late Demo ${action} keeps the ${editor} draft in its original workspace`, async () => {
     const demo = action === 'provision' ? null : await (await context.request.post('/api/demo/provision')).json();
     const exit = action === 'exit';
     const path = exit ? '/api/demo' : `/api/demo/${action}`;
     const enclosure = demo?.terrariumId || 'fern-house';
     const date = demo?.anchorDate || fixture.day;
-    await page.goto(`/?tab=tab-timeline&terrarium=${enclosure}&date=${date}`);
+    const dialog = editor === 'resident Notes';
+    const tab = dialog ? 'tab-settings&settings=residents-care' : 'tab-timeline';
+    await page.goto(`/?tab=${tab}&terrarium=${enclosure}&date=${date}`);
     await expect(page.locator('#app-loading-splash')).toBeHidden();
     // Only the timeout is simulated. Deliver the captured operation to the same
     // session after reload and the original editor's canonical read.
@@ -201,9 +204,16 @@ for (const action of ['provision', 'reset', 'exit']) {
     await expect(retry).toBeFocused();
     await Promise.all([page.waitForEvent('domcontentloaded'), retry.click()]);
     await expect(page.locator('#app-loading-splash')).toBeHidden();
-    await page.locator('#btn-caretaker-toggle').click();
-    const note = page.locator('#txt-caretaker-note');
-    await expect(page.locator('#btn-save-note')).toBeEnabled();
+    if (dialog) {
+      await page.locator('#resident-roster [data-resident-notes]').first().click();
+      await page.locator('#notes-add').click();
+    } else {
+      await page.locator('#btn-caretaker-toggle').click();
+      if (editor === 'resident day log') await page.locator('#caretaker-note-target').selectOption({ index: 1 });
+    }
+    const note = page.locator(dialog ? '#notes-text' : '#txt-caretaker-note');
+    const save = page.locator(dialog ? '#notes-save' : '#btn-save-note');
+    await expect(save).toBeEnabled();
     const overwriting = Boolean(await note.inputValue());
     const draft = 'Synthetic unsaved note from the previous workspace';
     await note.fill(draft);
@@ -222,8 +232,9 @@ for (const action of ['provision', 'reset', 'exit']) {
       return response.json();
     };
     const before = await read();
-    const posted = page.waitForResponse(r => r.url().includes('/api/caretaker-note?') && r.request().method() === 'POST');
-    await page.locator('#btn-save-note').click();
+    const endpoint = editor === 'enclosure' ? '/api/caretaker-note?' : '/api/resident-notes';
+    const posted = page.waitForResponse(r => r.url().includes(endpoint) && r.request().method() === 'POST');
+    await save.click();
     if (overwriting) await page.locator('#system-dialog-confirm').click();
     const response = await posted;
     expect(new URL(response.url()).searchParams.get('terrarium')).toBe(enclosure);
@@ -231,7 +242,13 @@ for (const action of ['provision', 'reset', 'exit']) {
     expect(response.status()).toBe(409);
     expect(await response.json()).toMatchObject({ code: 'DEMO_WORKSPACE_STALE' });
     await expect(note).toHaveValue(draft);
-    await expect(page.locator('#toast-container')).toContainText('The workspace changed. Copy your note before reloading.');
+    const status = editor === 'enclosure' ? '#toast-container' : dialog ? '#notes-save-status' : '#caretaker-resident-status';
+    await expect(page.locator(status)).toContainText('The workspace changed. Copy your note before reloading.');
+    await expect(save).not.toHaveText(/Retry/);
+    await expect(save).toBeEnabled({ enabled: editor === 'enclosure' });
+    await expect(note).toHaveJSProperty('readOnly', editor !== 'enclosure');
+    await expect(note).toBeEnabled();
+    expect(await note.evaluate(el => { el.select(); return el.value.slice(el.selectionStart, el.selectionEnd); })).toBe(draft);
     expect(await read()).toEqual(before);
   });
 }

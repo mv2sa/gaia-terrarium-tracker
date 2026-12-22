@@ -114,6 +114,37 @@ it('refetches an unversioned roster and never pairs its cached name with replace
   expect(handlers.post).not.toHaveBeenCalled();
 });
 
+it('keeps an unconfirmed resident draft for copying when its workspace disappears before retry', async () => {
+  const { handlers } = await day();
+  select('animal'); edit('Pending resident note');
+  handlers.post.mockRejectedValueOnce(new Error('Lost reply')).mockResolvedValueOnce(response({ code: 'DEMO_WORKSPACE_STALE' }, 409));
+  await feature.submit(vi.fn());
+  await feature.submit(vi.fn());
+  select(''); select('animal'); await feature.load();
+  expect(el('txt-caretaker-note').value).toBe('Pending resident note');
+  expect(el('txt-caretaker-note').readOnly).toBe(true);
+  expect(el('btn-save-note').disabled).toBe(true);
+  expect(el('caretaker-resident-status').textContent).toMatch(/Copy your note before reloading.*may already be saved/);
+  await feature.submit(vi.fn());
+  expect(handlers.post).toHaveBeenCalledTimes(2);
+});
+
+it('reopening a departed workspace keeps copy guidance until access is lost', async () => {
+  const { ctx, handlers } = await day();
+  select('animal'); edit('Private text');
+  handlers.post.mockResolvedValueOnce(response({ code: 'DEMO_WORKSPACE_STALE' }, 409));
+  await feature.submit(vi.fn());
+  handlers.history.mockResolvedValueOnce(response({ code: 'DEMO_WORKSPACE_NOT_PROVISIONED' }, 404));
+  await feature.load();
+  expect(el('caretaker-resident-status').textContent).toContain('Copy your note before reloading.');
+  expect(el('txt-caretaker-note').value).toBe('Private text');
+  handlers.history.mockResolvedValueOnce(response({}, 403));
+  await feature.load();
+  expect(el('txt-caretaker-note').value).toBe('');
+  expect(ctx.state.caretakerResidentDrafts.size).toBe(0);
+  expect(handlers.post).toHaveBeenCalledOnce();
+});
+
 it.each([true, false])('only retries the original uncertain payload after a roster change (removed: %s)', async removed => {
   const { ctx, handlers, data } = await day(); select('animal'); edit('Uncertain');
   handlers.post.mockRejectedValueOnce(new Error('Lost reply'));

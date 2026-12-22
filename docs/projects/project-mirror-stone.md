@@ -996,6 +996,9 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   The server and browser tests reproduced a generic failure. A save from that editor now asks
   the keeper to copy the note before reloading. The deleted Demo stays absent and the real note
   stays unchanged. Reads and authentication errors keep their existing responses.
+- The follow-up review found that the resident target in the day log and the Notes dialog still
+  offered a retry after Exit. Both editors now keep the text available for copying and disable
+  the rejected save. A refusal on retry preserves the warning about the earlier unconfirmed save.
 
 ## Original audit
 

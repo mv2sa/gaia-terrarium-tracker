@@ -1,3 +1,11 @@
+// A refusal only settles this attempt. An earlier request with a lost reply
+// may have committed before the workspace changed.
+export function workspaceNoteWarning(error, retrying) {
+  if (error.status !== 409 || error.code !== 'DEMO_WORKSPACE_STALE') return '';
+  return 'The workspace changed. Copy your note before reloading.' +
+    (retrying ? ' Your earlier note may already be saved. Check before entering it again.' : '');
+}
+
 export function createNotesRequest(ctx, view, current, invalidate) {
   return async (path, options = {}) => {
     const controller = new AbortController(); view.controllers.add(controller);

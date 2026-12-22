@@ -158,6 +158,20 @@ it.each(['create', 'edit'])('a successful %s hides the form and restores its ope
   expect(document.activeElement).toBe(mode === 'edit' ? document.querySelector(`[data-notes-edit="${id}"]`) : el('notes-add'));
 });
 
+it('keeps the text and uncertainty warning when a note revision retry reaches a departed workspace', async () => {
+  const { handlers } = open(history([item()])); await ready(); click('[data-notes-edit]');
+  edit('notes-text', 'Earlier submission');
+  handlers.post.mockRejectedValueOnce(new Error('Lost reply')).mockResolvedValueOnce(response({ code: 'DEMO_WORKSPACE_STALE' }, 409));
+  submit(); await vi.waitFor(() => expect(el('notes-save-status').textContent).toContain('Lost reply'));
+  await ready();
+  submit(); await vi.waitFor(() => expect(el('notes-save-status').textContent).toMatch(/Copy your note before reloading.*may already be saved/));
+  expect(el('notes-text').value).toBe('Earlier submission');
+  expect(el('notes-text').readOnly).toBe(true);
+  expect(el('notes-save').disabled).toBe(true);
+  submit();
+  expect(handlers.post).toHaveBeenCalledTimes(2);
+});
+
 it.each(['create', 'revise'])('locks uncertain %s writes and replays the byte-identical request/UUID without changing payloads', async mode => {
   const { handlers } = open(history(mode === 'revise' ? [item()] : [])); await ready();
   if (mode === 'revise') { click('[data-notes-edit]'); await vi.waitFor(() => expect(feature.view.draft.mode).toBe('edit')); }
