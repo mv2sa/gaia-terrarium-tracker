@@ -47,7 +47,8 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountDisplayName } from './account-management.js';
+import { beginAccountWorkflow } from './account-workflow.js';
+import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { currentUserId } from '../auth/role.js';
 // The shared appContext singleton (same registry public/app.js populates), matching
@@ -82,18 +83,10 @@ const ACTION_COPY = {
 };
 
 let modalState = null;
-// Bumped every time modalState is (re)assigned -- see account-promotion.js's identical
-// modalSession convention for why this matters for stale-async-operation safety.
-let modalSession = 0;
-
-function setModalState(next) {
-  modalState = next;
-  modalSession += 1;
-  return modalSession;
-}
+let modalSession;
 
 function isStaleSession(session) {
-  return session !== modalSession;
+  return session !== modalSession || !session?.current();
 }
 
 function dep(name) { return appContext?.deps?.[name]; }
@@ -261,15 +254,20 @@ function updateConfirmEnabled() {
 export async function openOwnerActionModal({ account, action: transitionAction } = {}) {
   if (!account || !account.id || !ACTION_COPY[transitionAction]) return;
   const previousFocus = document.activeElement;
-  const roster = await fetchAccountRoster({ fetchImpl: fetch });
+  const opening = beginAccountWorkflow(() => { if (modalState) hideModalOnly(); }, () => modalState?.mutationInFlight);
+  if (!opening) return;
+  modalSession = opening;
+  const roster = await fetchAccountRoster({ fetchImpl: opening.fetchImpl });
+  if (isStaleSession(opening)) { opening.release(); return; }
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(account.id));
   if (!roster.ok || !isActiveOwnerAccount(fresh) || countActiveOwners(roster.accounts) <= 1) {
+    opening.release();
     showToast('This account is no longer available for this change.', 'error');
     return;
   }
   const isSelf = String(fresh.id) === String(currentUserId());
   const copy = ACTION_COPY[transitionAction];
-  setModalState({
+  modalState = {
     account: fresh,
     transitionAction,
     isSelf,
@@ -280,12 +278,13 @@ export async function openOwnerActionModal({ account, action: transitionAction }
     expiresAt: null,
     mutationInFlight: false,
     previousFocus
-  });
+  };
   const {
     modal, title, identity, selfWarning, reauthTarget,
     selfAckRow, selfAck, reviewExplanation, reviewRoleChange, confirmBtn, cancelBtn
   } = elements();
   if (!modal) return;
+  resetAccountReauthControls(elements());
   resetLabelFields();
   releaseFieldDrafts(modal, { owner: 'settings' });
   setMutationPending(false);
@@ -325,7 +324,9 @@ function hideModalOnly() {
   releaseFieldDrafts(modal, { owner: 'settings' });
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-owner-action-modal');
-  setModalState(null);
+  modalSession?.release();
+  modalSession = null;
+  modalState = null;
 }
 
 function setMutationPending(pending) {
@@ -535,8 +536,8 @@ async function handlePasskeySubmit() {
   }
   if (isStaleSession(session)) return;
   const result = await requestPasskeyGrant({
-    fetchImpl: fetch,
-    startAuthenticationImpl,
+    fetchImpl: session.fetchImpl,
+    startAuthenticationImpl: startAuthenticationImpl && (options => session.ceremony(startAuthenticationImpl, options)),
     targetId: modalState.account.id,
     authorityRevision: modalState.authorityRevision,
     action: modalState.transitionAction,

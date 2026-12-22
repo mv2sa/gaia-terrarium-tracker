@@ -109,6 +109,31 @@ destination it was captured from, so **Test connection** runs discovery again. T
 Owner-only: a Keeper/Demo session never renders it and it is never fetched for them, and an Owner
 in Demo Mode sees an explanatory state instead of live controls.
 
+### Removing an enclosure
+
+The removal confirmation covers the live camera even when the keeper preserves notes, photos,
+reports, settings and generated videos. Successful removal disconnects the feed and clears the
+stored credentials. Reusing an enclosure ID requires configuring the camera again. This does
+not change the camera itself or its original recordings.
+
+A camera write in progress blocks removal. During registry publication, Gaia moves the
+credential file out of the active location in its private directory. This requires hard links
+within that directory. A refusal before publication restores the original file only when the
+registry is unchanged, no publication is pending and the original location is free. Old editors
+and delayed snapshots cannot cross a committed removal.
+
+If publication is uncertain, recover the registry first. The inactive file never reconnects
+automatically, including after restore. A successful receipt with `cameraCleanupPending: true`
+means removal committed and the camera is disconnected, but private storage needs attention.
+Check storage and permissions before reusing the ID. Ordinary creation retries cleanup. Never
+rename an inactive credential file onto a new enclosure or include it in a backup.
+
+If deletion was selected, Gaia checks the saved data and generated video directories separately
+after publishing removal. `dataCleanupPending` or `videoCleanupPending` indicates that the
+corresponding deletion did not finish. The switcher still reflects the committed removal. Check
+the affected storage before reusing the ID. Gaia does not schedule a later deletion against an
+ID that may have been reused.
+
 ### Owner endpoints
 
 Ordinary configuration GETs share the enclosure's `X-Camera-Revision`. Opening a second editor

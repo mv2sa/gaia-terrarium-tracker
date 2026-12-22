@@ -9,6 +9,29 @@ rules, and the generic forms/validation contract that Local Auth reproduces belo
 
 The interim Local Auth screen may be server-rendered before the main app shell loads, but it should still use the dark forest/glass visual language, no-store cache headers, a strict per-response nonce-based Content-Security-Policy (`default-src 'none'`; inline script/style authorized only by that per-response nonce with `'strict-dynamic'`; `connect-src 'self'`; `form-action 'none'`; `frame-ancestors 'none'`; `base-uri 'none'`), one primary CTA, and explicit setup-token copy that points users to the local file path without printing the token. First-admin setup collects a validated email, username, password, and password confirmation; password inputs include minimalist inline SVG visibility toggles with accessible open/closed labels, and user-facing password copy only states requirements such as minimum length. Production auth gates protect API, media, and app-shell routes; any `/style-guide` bypass must be test-only.
 
+### Sign-in, first setup and status checks
+
+On `/login`, the brand and heading identify the page. The primary action says **Sign in** for a
+configured installation and **Create account** for first setup. Show the 12-character minimum
+only when choosing a new password. The first-admin username is 3–120 characters, starts with a
+letter or digit and accepts ASCII letters, digits, dots, underscores, `@` and hyphens. Invalid
+usernames are rejected before the server checks the setup token or charges a setup attempt.
+
+`/login` and `/recover` wait for a successful `/api/auth/status` response with boolean
+`configured` and `authenticated` values before accepting a submission. An unavailable status
+cannot switch sign-in to setup. **Recheck sign-in status** repeats only the read, keeps inputs
+for the same form and returns focus to the first enabled field. A change of sign-in mode clears
+the old form. An existing session redirects to `/`. Recovery before setup redirects to `/login`.
+
+The password forms block duplicate submissions while busy. The 15-second request deadline
+includes reading the response body. A lost or unreadable response leaves a way to retry or
+check the result. Gaia never automatically repeats a password write.
+
+Passkey sign-in gives each options and verification request 15 seconds, including reading the
+response. The device prompt has its own timeout. An unsuccessful attempt restores both sign-in
+controls. If verification may have succeeded, **Recheck sign-in status** checks the result
+without repeating the ceremony.
+
 ### Pre-auth passkey sign-in modules
 
 The server-rendered Local Auth page must load its passkey sign-in coordinator and the pinned browser
@@ -44,14 +67,13 @@ is exempt.
 Local Auth forms follow the shared form-validation contract from
 [Forms → Validation and error indication](../../DESIGN.md#validation-and-error-indication) in
 DESIGN.md, but because the strict CSP forbids importing `public/app/core/form-validation.js`, the
-behavior is reproduced by a **nonce-inlined** helper (`authFieldValidationScript` in
-`lib/services/auth.js`). Client-detectable field problems — empty required fields, password shorter
-than the minimum, and password-confirmation mismatch — mark the specific field (`aria-invalid` and
-the `.field-invalid` outline) with an inline `.auth-field-error` message, focus the first, and clear
-live as the keeper types; a confirmation mismatch attaches to the confirmation field. The form-level
-`#auth-error` region stays reserved for **generic** server responses (invalid credentials, expired
-or invalid tokens, and the non-enumerating reset-request confirmation) and never marks a specific
-credential/token field, so field indication cannot leak which value was wrong. Every auth form
+behavior is reproduced by **nonce-inlined** helpers in `lib/services/auth.js` and
+`lib/local-auth-form-scripts.js`. On submit, mark every invalid field (`aria-invalid`, the
+`.field-invalid` outline and a linked `.auth-field-error` message) and focus the first one.
+Validate required fields, the setup username and email, and new password length and confirmation.
+Attach a mismatch to the confirmation field. Recheck on blur and clear each error on correction.
+Preserve password whitespace. Server errors about credentials, accounts and tokens stay generic
+and form-level. A successful reset request uses the separate `#auth-success` status. Every auth form
 (including `/reset-request`) carries `novalidate` so native browser bubbles cannot collide with the
 inline indication.
 
@@ -75,6 +97,8 @@ deterministic build-time rasterizer produces raster derivatives; no runtime gene
 Each file write is atomic, while the whole family is checked for drift; it publishes generated
 public copies, inline markup, and the favicon family.
 
+### Owner recovery on the host
+
 The `/recover` break-glass reset screen is a server-rendered peer of `/login` and shares its
 markup contract, dark forest/glass styling, no-store headers, one-primary-CTA layout, and
 password-visibility toggles rather than a second visual language. It asks for the current
@@ -86,54 +110,52 @@ invalid token or account (matching setup/login's non-enumerating convention rath
 error style), and a success state that hides the form and redirects to `/login`. Like `/login`, it
 must not overflow horizontally on narrow viewports. If credentials committed but marker cleanup is
 still pending, the success state says so without presenting the reset as failed and explains that
-cleanup retries on the next recovery check or server restart.
+cleanup retries on the next recovery check or server restart. Enrolled passkeys remain registered.
+If recovery cannot be confirmed, try signing in with the new password before retrying.
 
-The `/accept-invite` invitation-activation screen is another server-rendered peer of `/login`,
-sharing the same markup contract, dark forest/glass styling, no-store headers, brand mark, and
-one-primary-CTA layout. It is reached from the link in an invitation email. The invite token is
-read client-side from the URL **fragment** (`#token=`) — which browsers never send in an HTTP
-request, so it never reaches server or proxy access logs — and is never server-interpolated into the
-page, so the token cannot be reflected into markup. The screen collects a new password and
-confirmation with the shared password-visibility toggles; a single primary **Activate account** CTA
-POSTs the token and password to `/api/auth/invitations/activate`; on success it hides the form and,
-after a brief confirmation, redirects to `/login`, and on failure it shows a generic, non-enumerating
-message consistent with the other Local Auth surfaces. A link missing its token replaces the
-explanation with a "missing token" note and hides the form. Like `/login`, it must not overflow
-horizontally on narrow viewports.
+### Invitations and email recovery
 
-The `/reset-password` password-reset screen is another server-rendered peer of `/login`,
-sharing the same markup contract, dark forest/glass styling, no-store headers, brand mark, and
-one-primary-CTA layout. It is reached from the link in a password reset email. The reset token is
-read client-side from the URL **fragment** (`#token=`) and never server-interpolated into the page, so the
-token cannot be reflected into markup. A new password and confirmation are collected, with the
-shared password-visibility toggles. A single primary **Reset password** CTA POSTs the token and new
-password to `/api/auth/reset-complete`; on success it hides the form and shows that the password was
-updated and every session signed out, and on failure it shows a generic, non-enumerating message
-consistent with the other Local Auth surfaces. A link missing its token replaces the explanation
-with a "missing token" note and hides the form. Like `/login`, it must not overflow horizontally on
-narrow viewports.
+`/accept-invite`, `/reset-request` and `/reset-password` share the `/login` card, brand mark,
+no-store headers, password visibility controls where applicable, one primary action and narrow
+screen layout. Invitation and reset links carry the token in the URL fragment (`#token=`).
+The browser omits the fragment from the page request. The page reads it locally, attempts to
+remove it from the current history entry with `replaceState`, and sends the token only in the
+activation or reset POST body. Both pages set `Referrer-Policy: no-referrer`. Never interpolate
+the token into HTML. After a reload, reopen the full link from the latest email.
 
-The `/reset-request` screen is the self-service entry point for email password reset — the `/login`
-"Forgot your password?" link points here. It is a server-rendered peer of `/login` with the same
-styling and one-primary-CTA layout, collecting only an email/username and POSTing it to
-`/api/auth/reset-request`. Its response is deliberately **non-enumerating**: after submitting, it
-always shows the identical "If an account with that email exists, a reset link has been sent"
-confirmation regardless of whether the account exists, has an email, or SMTP is configured — the page
-never reveals account existence. It links to the `/recover` setup-token break-glass path as the
-fallback for owners without usable email/SMTP, so the local owner is never locked out.
+**Invitations.** Password activation requires Local Auth, `AUTH_V2_ENABLED=1` and
+`AUTH_V2_INVITED_ACTIVATION=1`. A configured mailer needs the activation bridge before it can
+queue an invitation. The issue receipt separates `activationAvailable` from delivery status;
+legacy pending verification alone does not grant sign-in. The page strips the fragment even when
+activation is unavailable, hides the form and directs the recipient to the Owner. A missing token
+also hides the form. With activation available, **Activate account** submits a new password and
+confirmation to `/api/auth/invitations/activate`. Only a confirmed activation hides the form and
+redirects to `/login`. For an invalid invitation, reopen the latest link or ask the Owner for a
+new one. If the response was lost, try signing in first.
 
-### Passkeys (enrollment only)
+**Requesting a link.** **Forgot your password?** opens `/reset-request`. **Send reset link**
+submits an email or username to `/api/auth/reset-request`. A successful `{ requested: true }`
+receipt says: “Request received. If email recovery is available for this account, check your
+inbox for a reset link.” This response is identical regardless of account existence, email
+configuration or delivery. Offline, timed-out, unsuccessful or malformed responses leave the
+form available for retry, with no confirmation. Owners with host access can use `/recover`.
 
-The Owner-only **Passkeys** card lives in Settings → Data & Support (`#passkeys-section`), behind
-the merged Auth v2 feature flag. It is additive: Local Auth password sign-in remains first-class
-and unchanged, and this card never implements passkey sign-in. Copy must stay truthful about that
-boundary — enrolling a passkey here does not yet let the keeper log in with it; the card explicitly
-says passkey sign-in is coming later and that the password keeps working. See
-`docs/better-auth-passkeys-plan.md` ("A2-09.3 — passkey registration") for why sign-in is a
-separate, later, owner-gated cutover.
+**Using a link.** **Reset password** submits the new password and confirmation to
+`/api/auth/reset-complete`. A missing or expired link hides the password form and focuses
+**Request a new reset link**. Success signs out every session for that account, leaves enrolled
+passkeys registered and directs the user to sign in. If the response was lost, try the new
+password before retrying. Credential and link failures never identify an account.
 
-The card reads its own visibility from `GET /api/auth-v2/passkey/capability`: a 404/error means the
-Auth v2 feature is off and the whole section hides (there is nothing actionable to show), while a
+### Passkey enrollment in Settings
+
+An authenticated Owner can enroll a passkey in Settings → Data & Support (`#passkeys-section`).
+Registration and sign-in are independently gated. When sign-in is off, the card explains that
+the Owner can enroll now and continue using their password. When enabled, either method is
+available. Signing out keeps enrolled passkeys. The enrollment ceremony never creates a login
+session. See `docs/better-auth-passkeys-plan.md` for the separate rollout decisions.
+
+The card reads `GET /api/auth-v2/passkey/capability`. A failed or unavailable check, or
+`registrationEnabled` other than `true`, keeps the section hidden. With registration enabled, a
 200 with `secureContextEligible: false` shows the server's own explanation (HTTPS/localhost
 requirement) via `renderEmptyState()` instead of an enroll control. The server's
 `secureContextEligible` is derived only from its configured `BETTER_AUTH_BASE_URL`, not the
@@ -174,7 +196,7 @@ Auth-v2-off install everywhere, not just outside Demo Mode.
 The server-rendered `/login` page (Amora 2.0 A2-09.3d) offers a **Sign in with a passkey** control
 that is additive and visually secondary to the password form: it renders as an outlined pill
 (`.auth-secondary`, using the same `--auth-border`/`--auth-control-bg`/`--auth-radius-pill` tokens as
-the password-visibility toggles) directly below the primary `.auth-submit` **Continue** button and
+the password-visibility toggles) directly below the primary `.auth-submit` **Sign in** button and
 above the existing "Forgot your password?" link, so password sign-in stays the first-class,
 unambiguous default action. The control is in the same `login-only` group as that link (hidden
 outright during first-run setup) and additionally starts `hidden` in markup; only the passkey module
@@ -323,3 +345,17 @@ recovery is closed.
 Owner management exposes demote, remove access, re-enable, pending retry, and self-removal flows;
 the frontend reconciles pending status and redirects a removed account to login. The UI never uses
 the phrase **Delete Account**.
+
+Account, reauthentication and passkey requests are independent of the selected enclosure.
+Verified session scope distinguishes Demo from a real enclosure whose ID starts with `demo-`.
+Each confirmation starts with fresh controls; cancelling while a response is pending leaves the
+next dialog usable. Opening a different dialog supersedes the earlier roster request. A change
+of Owner or entry into Demo retires the pending action. Late options cannot start a device
+prompt, cancel a newer prompt or submit verification. An uncertain disable offers a roster
+read before another explicit action.
+
+Disabling an account or committing Owner removal signs out its sessions and retires its closed-tab
+alert subscriptions. Startup reconciles verified account eligibility even while monitoring is
+paused. Missing or unconfigured Local Auth storage supplies no authority to prune browsers.
+If cleanup failed, restoring Keeper access waits for another cleanup attempt to succeed.
+Restoring access does not re-enroll the old browsers. See [monitoring incidents](buzz-monitoring-incidents.md).

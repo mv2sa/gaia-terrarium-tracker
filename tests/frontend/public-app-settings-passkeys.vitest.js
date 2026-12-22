@@ -21,6 +21,8 @@ let passkeysModule;
 
 async function boot(search = '') {
   const app = await loadApp(search);
+  const { appState } = await import('../../public/app/app-state.js');
+  appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-a' };
   document.body.innerHTML += CARD_HTML;
   passkeysModule = await import('../../public/app/features/settings/passkeys.js');
   return app;

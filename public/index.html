@@ -2359,7 +2359,7 @@
                  restore Owner access, for this household -->
             <div class="settings-section glass-card" id="account-management-section">
               <h3><span class="icon ph ph-users" aria-hidden="true"></span> Account Management</h3>
-              <p class="section-desc section-desc-spaced">Manage Keeper and Demo accounts, and hand off or step back from Owner access, for this household. Disabling an account revokes its active sessions immediately; restoring access afterward always needs fresh confirmation. Owner changes need fresh confirmation too, and at least one active Owner must always remain.</p>
+              <p class="section-desc section-desc-spaced">Disabling an account signs it out immediately. Restoring access or changing Owners requires fresh confirmation. Keep at least one active Owner.</p>
               <div id="account-management-fault" class="sensor-fault-banner" hidden>
                 <strong>Couldn't load accounts.</strong>
                 <span id="account-management-fault-detail"></span>
@@ -2370,7 +2370,7 @@
               <div class="setup-check-row info" id="account-management-loading">
                 <div><strong>Loading accounts…</strong></div>
               </div>
-              <p id="account-management-empty" class="section-desc" hidden>No other accounts yet. Keeper and Demo accounts you create will show up here so you can manage their access.</p>
+              <p id="account-management-empty" class="section-desc" hidden>No other accounts yet.</p>
               <div id="account-management-list" class="setup-check-list" hidden></div>
             </div>
 
@@ -2545,7 +2545,7 @@
                     <dl class="account-promotion-review">
                       <div><dt>Account</dt><dd id="account-reenable-review-identity"></dd></div>
                     </dl>
-                    <p class="section-desc">Signing in still needs their password (or a new passkey, if this app supports passkey sign-in). Any sessions or passkeys removed when access was disabled do not come back on their own.</p>
+                    <p class="section-desc">They can sign in again as a Keeper with their password. Previous sessions, removed passkeys and browser alerts won’t return. They can turn alerts back on after signing in.</p>
                     <p id="account-reenable-review-message" class="account-promotion-message" role="alert" hidden></p>
                   </div>
                 </div>
@@ -2556,10 +2556,10 @@
               </div>
             </div>
 
-            <!-- Passkeys (A2-09.3b: enrollment only -- passkey sign-in is a separate, later, owner-gated cutover) -->
-            <div class="settings-section glass-card" id="passkeys-section">
+            <!-- Enrollment and sign-in are independently gated. -->
+            <div class="settings-section glass-card" id="passkeys-section" hidden>
               <h3><span class="icon ph ph-key" aria-hidden="true"></span> Passkeys</h3>
-              <p class="section-desc section-desc-spaced">Enroll a passkey (fingerprint, face, device PIN, or security key) tied to your Owner account for this device. Passkey sign-in isn't available yet — this only registers a passkey for later, and your password remains how you log in today.</p>
+              <p id="passkeys-description" class="section-desc section-desc-spaced">Your password still works. Signing out keeps enrolled passkeys.</p>
               <div id="passkeys-demo-unavailable" class="settings-capability-empty" hidden>
                 <strong>Passkey enrollment is unavailable in Demo Mode.</strong>
                 <p>Exit Demo Mode before enrolling a real passkey. Arcadia never reads or writes real Owner credentials.</p>
@@ -2593,12 +2593,12 @@
                 </div>
                 <div id="terrarium-remove-panel" class="danger-zone terrarium-remove-panel" hidden>
                   <h4><span class="icon ph ph-trash" aria-hidden="true"></span> Remove Terrarium</h4>
-                  <p class="section-desc section-desc-spaced" id="terrarium-removal-effect">Keep notes, photos, reports, settings and generated videos on disk. Clear the checkbox to delete them.</p>
+                  <p class="section-desc section-desc-spaced" id="terrarium-removal-effect">Keep notes, photos, reports, settings and generated videos on disk. Clear the checkbox to delete them. Either choice clears the live camera connection and its saved credentials.</p>
                   <label class="form-check section-desc-spaced">
                     <input type="checkbox" id="preserve-terrarium-data" aria-describedby="terrarium-removal-effect" data-draft-policy="ignore" data-draft-owner="settings" data-draft-surface="lifecycle" checked>
                     Preserve terrarium data
                   </label>
-                  <button type="button" id="btn-remove-terrarium" class="btn danger full-width">Remove from list</button>
+                  <button type="button" id="btn-remove-terrarium" class="btn danger full-width" aria-describedby="terrarium-removal-effect">Remove from list</button>
                 </div>
               </div>
             </div>

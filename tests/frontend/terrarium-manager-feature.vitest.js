@@ -183,12 +183,37 @@ describe('terrarium manager feature', () => {
       document.getElementById('preserve-terrarium-data').checked = preserve;
       first.resolve(removed('east', [room, west, fern], null, preserve));
       await removeActiveTerrarium();
+      expect(deps.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({
+        message: expect.stringMatching(/disconnect.*live camera.*saved credentials/i)
+      }));
       expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ preserveData: preserve });
       expect(appState.defaultTerrarium).toBe('west');
       expect(appState.activeTerrarium).toBe('west');
       expect(ids()).toEqual(['west', 'fern']);
       expect(deps.showToast).toHaveBeenCalledWith(expect.stringContaining('East'), 'success');
       expect(latest).not.toHaveBeenCalled();
+    });
+
+    it.each(['dataCleanupPending', 'videoCleanupPending'])('reconciles selection and warns after %s', async flag => {
+      const { first, ids, deps } = setup();
+      document.getElementById('preserve-terrarium-data').checked = false;
+      first.resolve(reply({ removed: 'east', preservedData: false, default_terrarium: 'west', terrariums: [west, fern],
+        cameraCleanupPending: true, [flag]: true }));
+      await removeActiveTerrarium();
+      expect(ids()).toEqual(['west', 'fern']);
+      expect(appState.activeTerrarium).toBe('west');
+      expect(deps.showToast).toHaveBeenCalledWith(expect.stringMatching(/Removed East.*cleanup.*camera disconnected/i), 'warning');
+      expect(deps.showToast.mock.calls.at(-1)[0]).not.toContain('were deleted');
+    });
+
+    it('publishes a committed removal even when private camera storage still needs cleanup', async () => {
+      const { first, ids, deps, fetch } = setup();
+      first.resolve(reply({ removed: 'east', preservedData: true, default_terrarium: 'west', terrariums: [west, fern],
+        cameraCleanupPending: true }));
+      await removeActiveTerrarium();
+      expect(ids()).toEqual(['west', 'fern']);
+      expect(deps.showToast).toHaveBeenCalledWith(expect.stringMatching(/Removed East.*disconnected.*cleanup/i), 'warning');
+      expect(fetch.mock.calls.filter(([, options]) => options?.method === 'DELETE')).toHaveLength(1);
     });
 
     it.each(['removed', 'created', 'refresh failed'])('a late response cannot overwrite a newer registry: %s', async change => {

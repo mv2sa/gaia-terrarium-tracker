@@ -92,6 +92,22 @@ measured controls stayed within the viewport horizontally at 320px and 390px, wi
 | TB-24–25 | Explain when a camera prefix is useful and which cameras start when Overview opens. `settings-live-monitor-mode.vitest.js` checks the revised wording. |
 | TB-30, TB-35–36 | Identify the shared save scope next to the editor. Camera Setup keeps both fields and their labels. `mirror-stone-drafts.spec.js` checks the list of changed sections, the independent dashboard draft and phone layout at doubled text size. |
 
+### W4 · Accounts and recovery
+
+| IDs | Decision and proof |
+| --- | --- |
+| TB-01–02 | **Sign in** replaces **Continue**. Keep the password rule for new passwords. At 390 × 844, words before the sign-in action fell from 22 to 9. The button moved from 590 to 546px and grew from 39 to 46px high. The original trial measured 544px. |
+| TB-03–04 | Delivered in [Settings and drafts #105](https://github.com/mv2sa/gaia-terrarium-tracker/pull/105). Accounts rechecks that a real `demo-` enclosure retains Owner controls and verified Demo scope excludes real account data and generated media. |
+| TB-49–50 | Account Management explains immediate sign-out, fresh confirmation and the active Owner requirement. **No other accounts yet.** appears for a sole Owner and clears for a second Owner. `public-app-settings-account-management.vitest.js` covers both cases. |
+
+In paired Chromium checks at 320, 390 and 1440px, a synthetic status outage previously showed
+first-admin setup on a configured installation. **Recheck sign-in status** now takes focus,
+keeps setup hidden and returns to sign-in on Enter after one more read. No credentials were
+submitted. First setup retained its password rule and **Create account** action. At 390 × 844
+the taller setup controls moved this button from 797 to 826px, so its lower edge requires a
+short scroll. No view overflowed horizontally. `account-local-forms.test.js` covers offline
+reset, invalid receipts, missing or expired links and activation availability.
+
 ## Where shortening helps
 
 | Task at 390 × 844 | Words before control: current → trial | Control position: current → trial | Decision |

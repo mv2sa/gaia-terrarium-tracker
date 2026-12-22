@@ -7,6 +7,7 @@ import { syncBuzz } from './buzz/index.js';
 import { syncLiveCameraAccess } from './overview/live-camera.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 import { syncHardwareCardsSurface } from './settings/hardware-cards.js';
+import { invalidateAccountScope } from './settings/account-workflow.js';
 
 const SETTINGS_URL = '/api/experimental-features';
 const ROWS = {
@@ -197,7 +198,12 @@ function closeKeeperScope(ctx) {
   ctx.deps?.stopLiveCameraFeeds?.();
   ctx.actions?.resetCameraLiveConfig?.();
   ctx.actions?.resetLiveMonitorModeSetting?.({ accessLost: true });
-  if (state(ctx).scopeChanged) ctx.deps?.stopOverviewLivePoll?.();
+  if (state(ctx).scopeChanged) {
+    invalidateAccountScope();
+    const passkeys = node(ctx, 'passkeys-section');
+    if (passkeys) passkeys.hidden = true;
+    ctx.deps?.stopOverviewLivePoll?.();
+  }
   ctx.actions?.invalidateEvidenceViews?.({ accessLost: state(ctx).scopeChanged === true });
   ctx.actions?.invalidateKeeperCare?.();
   ctx.actions?.invalidateKeeperReview?.({ reason: 'auth', refresh: false });

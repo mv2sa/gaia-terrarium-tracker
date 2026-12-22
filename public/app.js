@@ -240,11 +240,11 @@ function renderIcon(...args) { return callWindowUi('renderIcon', componentRender
 function renderEmptyState(...args) { return callWindowUi('renderEmptyState', componentRenderEmptyState, args); }
 function renderErrorState(...args) { return callWindowUi('renderErrorState', componentRenderErrorState, args); }
 function showConfirmDialog(...args) { return callWindowUi('showConfirmDialog', componentShowConfirmDialog, args); }
-function startRegistration(...args) {
+function startRegistration(options, workflow) {
   return callWindowUi('startRegistration', async (optionsArg) => {
     const mod = await import('./vendor/simplewebauthn-browser/index.js');
-    return mod.startRegistration(optionsArg);
-  }, args);
+    return workflow ? workflow.ceremony(mod.startRegistration, optionsArg) : mod.startRegistration(optionsArg);
+  }, [options]);
 }
 
 appState.activeTerrarium = getTerrariumIdFromUrl();

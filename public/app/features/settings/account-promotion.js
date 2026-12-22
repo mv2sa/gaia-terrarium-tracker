@@ -30,7 +30,8 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountDisplayName } from './account-management.js';
+import { beginAccountWorkflow } from './account-workflow.js';
+import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 // The shared appContext singleton (same registry public/app.js populates) rather than a `ctx`
 // parameter threaded in from account-management.js -- this module is a separate lazy chunk, so
@@ -43,20 +44,10 @@ import { appContext } from '../../runtime-context.js';
 const importVendorWebAuthn = () => import('../../../vendor/simplewebauthn-browser/index.js');
 
 let modalState = null;
-// Bumped every time modalState is (re)assigned -- opening a new session or closing to null --
-// so an in-flight async operation (re-auth request, roster refresh, ambiguous-outcome
-// reconciliation) started under an earlier session can always tell it is no longer current and
-// must not mutate a modal that has since closed and/or reopened for a possibly different account.
-let modalSession = 0;
-
-function setModalState(next) {
-  modalState = next;
-  modalSession += 1;
-  return modalSession;
-}
+let modalSession;
 
 function isStaleSession(session) {
-  return session !== modalSession;
+  return session !== modalSession || !session?.current();
 }
 
 function dep(name) { return appContext?.deps?.[name]; }
@@ -257,13 +248,18 @@ function resetLabelFields() {
 export async function openAccountPromotionModal({ account } = {}) {
   if (!account || !account.id) return;
   const previousFocus = document.activeElement;
-  const roster = await fetchAccountRoster({ fetchImpl: fetch });
+  const opening = beginAccountWorkflow(() => { if (modalState) hideModalOnly(); }, () => modalState?.mutationInFlight);
+  if (!opening) return;
+  modalSession = opening;
+  const roster = await fetchAccountRoster({ fetchImpl: opening.fetchImpl });
+  if (isStaleSession(opening)) { opening.release(); return; }
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(account.id));
   if (!roster.ok || !isActiveKeeperAccount(fresh)) {
+    opening.release();
     showToast('This account is no longer available to promote.', 'error');
     return;
   }
-  setModalState({
+  modalState = {
     account: fresh,
     authorityRevision: roster.authorityRevision,
     actorLabel: '',
@@ -272,9 +268,10 @@ export async function openAccountPromotionModal({ account } = {}) {
     expiresAt: null,
     mutationInFlight: false,
     previousFocus
-  });
+  };
   const { modal, identity, reauthTarget } = elements();
   if (!modal) return;
+  resetAccountReauthControls(elements());
   resetLabelFields();
   releaseFieldDrafts(modal, { owner: 'settings' });
   setMutationPending(false);
@@ -308,7 +305,9 @@ function hideModalOnly() {
   releaseFieldDrafts(modal, { owner: 'settings' });
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-promotion-modal');
-  setModalState(null);
+  modalSession?.release();
+  modalSession = null;
+  modalState = null;
 }
 
 function setMutationPending(pending) {
@@ -477,8 +476,8 @@ async function handlePasskeySubmit() {
   }
   if (isStaleSession(session)) return;
   const result = await requestPasskeyGrant({
-    fetchImpl: fetch,
-    startAuthenticationImpl,
+    fetchImpl: session.fetchImpl,
+    startAuthenticationImpl: startAuthenticationImpl && (options => session.ceremony(startAuthenticationImpl, options)),
     targetId: modalState.account.id,
     authorityRevision: modalState.authorityRevision
   });

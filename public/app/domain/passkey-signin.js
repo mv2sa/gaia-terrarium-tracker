@@ -118,6 +118,25 @@ export function describeSigninCeremonyError(err) {
   return { ok: false, code: code || 'CEREMONY_FAILED', message: 'This device couldn\u2019t complete passkey sign-in. Try again, or use your password.' };
 }
 
+// Each network leg has its own budget including the response body. The
+// authenticator owns its separate user-interaction timeout.
+async function post(fetchImpl, url, body) {
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => { controller.abort(); reject(new Error('Sign-in timed out')); }, 15000);
+  });
+  async function send() {
+    const response = await fetchImpl(url, {
+      method: 'POST', signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    return [response, await readJson(response)];
+  }
+  try { return await Promise.race([send(), deadline]); }
+  finally { clearTimeout(timer); }
+}
+
 // Full sign-in ceremony: request options from the unauthenticated proxy, run the browser WebAuthn
 // ceremony via the injected `startAuthenticationImpl`, then verify. Resolves to `{ ok: true }` on
 // success (the server has already set the tt_session cookie) or `{ ok: false, code, message }`
@@ -127,17 +146,12 @@ export async function authenticatePasskey({ fetchImpl = fetch, startAuthenticati
     return { ok: false, code: 'WEBAUTHN_UNAVAILABLE', message: 'Passkeys are not available in this browser.' };
   }
 
-  let optionsResp;
+  let optionsResp, optionsData;
   try {
-    optionsResp = await fetchImpl(PASSKEY_SIGNIN_OPTIONS_PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({})
-    });
+    [optionsResp, optionsData] = await post(fetchImpl, PASSKEY_SIGNIN_OPTIONS_PATH, {});
   } catch (_err) {
     return { ok: false, code: 'NETWORK_ERROR', message: 'Could not reach the server to start passkey sign-in.' };
   }
-  const optionsData = await readJson(optionsResp);
   if (!optionsResp || !optionsResp.ok) return optionsErrorResult(optionsResp && optionsResp.status, optionsData);
   const options = optionsData && optionsData.options;
   const ceremonyHandle = optionsData && optionsData.ceremonyHandle;
@@ -152,17 +166,16 @@ export async function authenticatePasskey({ fetchImpl = fetch, startAuthenticati
     return describeSigninCeremonyError(err);
   }
 
-  let verifyResp;
+  let verifyResp, verifyData;
   try {
-    verifyResp = await fetchImpl(PASSKEY_SIGNIN_VERIFY_PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ceremonyHandle, response })
-    });
+    [verifyResp, verifyData] = await post(fetchImpl, PASSKEY_SIGNIN_VERIFY_PATH, { ceremonyHandle, response });
   } catch (_err) {
-    return { ok: false, code: 'NETWORK_ERROR', message: 'Could not reach the server to finish passkey sign-in. Try again.' };
+    return { ok: false, code: 'NETWORK_ERROR', recheck: true, message: 'Could not confirm passkey sign-in. Recheck sign-in status.' };
   }
-  const verifyData = await readJson(verifyResp);
-  if (!verifyResp || !verifyResp.ok || verifyData.authenticated !== true) return verifyErrorResult(verifyResp && verifyResp.status, verifyData);
+  if (!verifyResp || !verifyResp.ok || verifyData.authenticated !== true) {
+    const failure = verifyErrorResult(verifyResp?.status, verifyData);
+    if (!verifyResp || verifyResp.status >= 500 || verifyResp.ok) failure.recheck = true;
+    return failure;
+  }
   return { ok: true };
 }

@@ -86,6 +86,7 @@ async function boot(search = '') {
   idleReturn = await import('../../public/app/core/idle-return.js');
   unloadGuard = await import('../../public/app/core/unload-guard.js');
   appState = (await import('../../public/app/app-state.js')).appState;
+  appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
   document.body.innerHTML += MODAL_HTML;
   reenableModule = await import('../../public/app/features/settings/account-reenable.js');
   return app;

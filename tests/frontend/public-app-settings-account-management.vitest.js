@@ -175,16 +175,47 @@ describe('settings account management card', () => {
     expect(document.getElementById('account-management-fault').hidden).toBe(true);
   });
 
-  it('never fetches the roster while viewing a demo-* terrarium (issue #325: server 403s account data for a demo scope)', async () => {
+  it('loads the roster for an authenticated Owner of a registered real demo-* enclosure', async () => {
     await boot('?terrarium=gaia');
     appState.auth = { enabled: true, authenticated: true, role: 'owner' };
     appState.demoModeActive = false;
-    appState.activeTerrarium = 'demo-arcadia';
+    appState.activeTerrarium = 'demo-garden';
+    appState.terrariumsRegistry = [{ id: 'demo-garden', name: 'Garden' }];
     const fetchMock = lastLoadedFetchMock;
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ accounts: fullRoster() }) });
 
+    expect(await accountManagementModule.loadAccountRoster()).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/accounts');
+    expect(document.getElementById('account-management-list').textContent).toContain('keeperkim');
+  });
+
+  it('ignores a delayed roster after entry into Demo and clears the previous account details', async () => {
+    await boot();
+    enableLocalAuthOwner();
+    const pending = Promise.withResolvers();
+    lastLoadedFetchMock.mockReturnValueOnce(pending.promise);
+    const load = accountManagementModule.loadAccountRoster();
+    appState.demoModeActive = true;
     await accountManagementModule.loadAccountRoster();
+    pending.resolve({ ok: true, json: async () => ({ accounts: fullRoster() }) });
+    await load;
+    expect(document.getElementById('account-management-list').textContent).toBe('');
+  });
 
-    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/auth/accounts'))).toBe(false);
+  it('keeps a pending disable confirmation bound to the original Owner', async () => {
+    await boot();
+    enableLocalAuthOwner();
+    const pending = Promise.withResolvers();
+    global.showConfirmDialog = vi.fn(() => pending.promise);
+    accountManagementModule.setupAccountManagementControls();
+    lastLoadedFetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ accounts: fullRoster() }) });
+    await accountManagementModule.loadAccountRoster();
+    document.querySelector('.account-management-toggle').click();
+    expect(global.showConfirmDialog).toHaveBeenCalledOnce();
+    appState.auth = { ...appState.auth, userId: 'next-owner' };
+    pending.resolve(true);
+    await pending.promise;
+    expect(lastLoadedFetchMock.mock.calls.some(([, opts]) => opts?.method === 'PATCH')).toBe(false);
   });
 
   it('shows a fault banner with a retry control when the roster fails to load', async () => {
@@ -243,7 +274,7 @@ describe('settings account management card', () => {
       message: expect.stringContaining('fresh confirmation'),
       variant: 'danger'
     }));
-    expect(fetchMock).toHaveBeenCalledWith('/api/auth/accounts/u-keeper?terrarium=gaia', expect.objectContaining({
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/accounts/u-keeper', expect.objectContaining({
       method: 'PATCH',
       body: JSON.stringify({ disabled: true })
     }));
@@ -276,7 +307,7 @@ describe('settings account management card', () => {
     expect(global.showToast).not.toHaveBeenCalled();
   });
 
-  it('a disabled Demo account keeps the same Restoring-access hint (no re-enable path exists for Demo yet)', async () => {
+  it('a disabled Demo account explains the lack of a restore path', async () => {
     await boot('?terrarium=gaia');
     enableLocalAuthOwner();
     const fetchMock = lastLoadedFetchMock;
@@ -294,6 +325,7 @@ describe('settings account management card', () => {
     // disabled Demo account's placeholder must still be there once that lazy module has run.
     expect(demoRow.querySelector('.account-management-restore')).toBeNull();
     expect(demoRow.querySelector('.account-management-restore-placeholder')).not.toBeNull();
+    expect(demoRow.textContent).toContain('cannot be restored');
   });
 
   it('shows the "Access removal pending" badge and no Demote/Remove/Disable control for a pending Owner row', async () => {
@@ -327,6 +359,7 @@ describe('settings account management card', () => {
     await vi.waitFor(() => expect(document.querySelector('[data-account-id="u-owner"] .account-management-demote')).not.toBeNull());
     expect(document.querySelector('[data-account-id="u-owner"] .account-management-remove')).not.toBeNull();
     expect(document.querySelector('[data-account-id="u-owner-2"] .account-management-demote')).not.toBeNull();
+    expect(document.getElementById('account-management-empty').hidden).toBe(true);
   });
 
   it('shows a specific toast and leaves the row unchanged on 400 CANNOT_DISABLE_OWNER', async () => {
@@ -389,7 +422,7 @@ describe('settings account management card', () => {
     expect(global.showToast).toHaveBeenCalledWith("You don't have permission to manage accounts.", 'error');
   });
 
-  it('shows a toast on a network error while toggling and re-enables the button', async () => {
+  it.each(['offline', 'wrong account'])('offers a read-only recheck after an uncertain disable (%s)', async failure => {
     await boot('?terrarium=gaia');
     enableLocalAuthOwner();
     const fetchMock = lastLoadedFetchMock;
@@ -398,15 +431,22 @@ describe('settings account management card', () => {
 
     global.showConfirmDialog = vi.fn().mockResolvedValue(true);
     global.showToast = vi.fn();
-    fetchMock.mockRejectedValueOnce(new Error('network down'));
+    if (failure === 'offline') fetchMock.mockRejectedValueOnce(new Error('network down'));
+    else fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ user: { id: 'other' }, disabled: true }) });
     accountManagementModule.setupAccountManagementControls();
 
     const btn = document.querySelector('[data-account-id="u-keeper"] .account-management-toggle');
     btn.click();
 
-    await vi.waitFor(() => expect(global.showToast).toHaveBeenCalledWith('network down', 'error'));
+    await vi.waitFor(() => expect(global.showToast).toHaveBeenCalledWith(expect.stringContaining('Reload accounts'), 'error'));
     expect(btn.disabled).toBe(false);
     expect(btn.textContent).toBe('Disable');
+    const retry = document.getElementById('btn-account-management-retry');
+    expect(document.activeElement).toBe(retry);
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ accounts: fullRoster() }) });
+    retry.click();
+    await vi.waitFor(() => expect(document.getElementById('account-management-list').hidden).toBe(false));
+    expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'PATCH')).toHaveLength(1);
   });
 
   it('lazy-loads the promotion module and enhances the roster when an eligible/labeled account is present', async () => {

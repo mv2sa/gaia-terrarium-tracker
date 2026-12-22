@@ -189,12 +189,14 @@ describe('domain/passkey-signin: authenticatePasskey', () => {
 
     expect(result).toEqual({ ok: true });
     expect(fetchImpl).toHaveBeenNthCalledWith(1, PASSKEY_SIGNIN_OPTIONS_PATH, {
+      signal: expect.any(AbortSignal),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({})
     });
     expect(startAuthenticationImpl).toHaveBeenCalledWith({ optionsJSON: optionsPayload.options });
     expect(fetchImpl).toHaveBeenNthCalledWith(2, PASSKEY_SIGNIN_VERIFY_PATH, {
+      signal: expect.any(AbortSignal),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ceremonyHandle: 'handle-1', response: assertion })
@@ -279,9 +281,34 @@ describe('domain/passkey-signin: authenticatePasskey', () => {
 
     expect(result).toEqual({
       ok: false,
+      recheck: true,
       code: 'NETWORK_ERROR',
-      message: 'Could not reach the server to finish passkey sign-in. Try again.'
+      message: 'Could not confirm passkey sign-in. Recheck sign-in status.'
     });
+  });
+
+  it.each(['options', 'options body', 'verify', 'verify body'])('bounds a stalled %s without replay', async phase => {
+    vi.useFakeTimers();
+    try {
+      const held = Promise.withResolvers();
+      const verify = phase.startsWith('verify');
+      const fetchImpl = vi.fn(async url => {
+        if (verify && url === PASSKEY_SIGNIN_OPTIONS_PATH) return jsonResponse(200, { options: {}, ceremonyHandle: 'h' });
+        return phase.endsWith('body') ? { ok: true, json: () => held.promise } : held.promise;
+      });
+      const startAuthenticationImpl = vi.fn().mockResolvedValue({ id: 'synthetic' });
+      const pending = authenticatePasskey({ fetchImpl, startAuthenticationImpl });
+      await vi.advanceTimersByTimeAsync(15001);
+      expect(fetchImpl.mock.calls.at(-1)[1].signal?.aborted).toBe(true);
+      const result = await pending;
+      expect(result.ok).toBe(false);
+      expect(Boolean(result.recheck)).toBe(verify);
+      held.resolve(jsonResponse(200, { authenticated: true }));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchImpl).toHaveBeenCalledTimes(verify ? 2 : 1);
+      expect(startAuthenticationImpl).toHaveBeenCalledTimes(Number(verify));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 
   it.each([

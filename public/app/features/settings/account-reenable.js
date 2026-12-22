@@ -22,23 +22,18 @@ import { requestReenable, reconcileAmbiguousReenableOutcome } from '../../domain
 import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '../../domain/passkey-signin.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountDisplayName } from './account-management.js';
+import { beginAccountWorkflow } from './account-workflow.js';
+import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { appContext } from '../../runtime-context.js';
 
 const importVendorWebAuthn = () => import('../../../vendor/simplewebauthn-browser/index.js');
 
 let modalState = null;
-let modalSession = 0;
-
-function setModalState(next) {
-  modalState = next;
-  modalSession += 1;
-  return modalSession;
-}
+let modalSession;
 
 function isStaleSession(session) {
-  return session !== modalSession;
+  return session !== modalSession || !session?.current();
 }
 
 function dep(name) { return appContext?.deps?.[name]; }
@@ -199,21 +194,26 @@ async function syncAuthorityRevision(session) {
 export async function openReenableModal({ account } = {}) {
   if (!account || !account.id) return;
   const previousFocus = document.activeElement;
-  const roster = await fetchAccountRoster({ fetchImpl: fetch });
+  const opening = beginAccountWorkflow(() => { if (modalState) hideModalOnly(); }, () => modalState?.mutationInFlight);
+  if (!opening) return;
+  modalSession = opening;
+  const roster = await fetchAccountRoster({ fetchImpl: opening.fetchImpl });
+  if (isStaleSession(opening)) { opening.release(); return; }
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(account.id));
   if (!roster.ok || !isRestorableKeeperAccount(fresh)) {
+    opening.release();
     showToast('This account is no longer available to restore.', 'error');
     return;
   }
-  setModalState({
+  modalState = {
     account: fresh,
     authorityRevision: roster.authorityRevision,
     grant: null,
     expiresAt: null,
     mutationInFlight: false,
     previousFocus
-  });
-  const { modal, identity, reauthTarget, stepReauth, passkeyBtn, confirmBtn } = elements();
+  };
+  const { modal, identity, reauthTarget, stepReauth, confirmBtn } = elements();
   if (!modal) return;
   setReauthMessage('');
   setReviewMessage('');
@@ -224,7 +224,7 @@ export async function openReenableModal({ account } = {}) {
   syncAccountPasswordField(modal, stepReauth, 'account-reenable-password', false);
   releaseFieldDrafts(modal, { owner: 'settings' });
   setMutationPending(false);
-  if (passkeyBtn) passkeyBtn.hidden = true;
+  resetAccountReauthControls(elements());
   const label = accountDisplayName(fresh);
   if (identity) identity.textContent = `${label} \u2022 Restore access`;
   if (reauthTarget) reauthTarget.textContent = label;
@@ -243,7 +243,9 @@ function hideModalOnly() {
   releaseFieldDrafts(modal, { owner: 'settings' });
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-reenable-modal');
-  setModalState(null);
+  modalSession?.release();
+  modalSession = null;
+  modalState = null;
 }
 
 function setMutationPending(pending) {
@@ -374,8 +376,8 @@ async function handlePasskeySubmit() {
   }
   if (isStaleSession(session)) return;
   const result = await requestPasskeyGrant({
-    fetchImpl: fetch,
-    startAuthenticationImpl,
+    fetchImpl: session.fetchImpl,
+    startAuthenticationImpl: startAuthenticationImpl && (options => session.ceremony(startAuthenticationImpl, options)),
     targetId: modalState.account.id,
     authorityRevision: modalState.authorityRevision,
     action: 'reenable_keeper',

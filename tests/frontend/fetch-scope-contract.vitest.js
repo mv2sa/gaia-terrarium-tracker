@@ -95,6 +95,15 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/sensors/history?terrarium=demo-garden', undefined);
   });
 
+  it('keeps account, reauthentication and passkey requests independent of the active enclosure', async () => {
+    const { fetchMock } = await loadApp('?terrarium=demo-garden');
+    for (const url of ['/api/auth/accounts', '/api/auth/accounts/person/reenable', '/api/auth/reauth/password',
+      '/api/auth/owner-operations/op/retry', '/api/auth-v2/passkey/capability', '/api/auth-v2/passkey/registration/options']) {
+      await window.fetch(url);
+      expect(fetchMock).toHaveBeenLastCalledWith(url, undefined);
+    }
+  });
+
   it('keeps every shared incident operation installation-wide with a selected enclosure', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
     for (const [suffix, method] of [
@@ -346,7 +355,6 @@ describe('terrarium-scoped window.fetch contract', () => {
       showConfirmDialog: vi.fn(),
       closeCaretakerModal: vi.fn(),
       confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true),
-      confirmSettingsSubPageSwitch: vi.fn().mockResolvedValue(true),
       activateSettingsSubPage: vi.fn(),
       isValidSettingsSectionId: vi.fn(() => false),
       resolveSettingsSubPageId: vi.fn(() => 'setup-hardware'),

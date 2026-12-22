@@ -165,7 +165,9 @@ describe('auth service', () => {
     const login = render(true);
     expect(login.body).toContain('<title>Sign in</title>');
     expectStrictAuthCsp(login);
-    expect(login.body).toContain('Sign in to Gaia Terrarium Tracker.');
+    expect(login.body).not.toContain('Sign in to Gaia Terrarium Tracker.');
+    expect(login.body).toContain('id="submit" class="auth-submit" disabled>Sign in</button>');
+    expect(login.body).toContain('id="password-rule" class="muted setup-only" hidden');
     expect(login.body).toContain('id="setup-token-field" hidden');
     expect(login.body).toContain('confirmPassword" type="password" autocomplete="new-password" minlength="12" disabled');
     expect(login.body).toContain('class="auth-brand-eyebrow">Gaia Terrarium Tracker</p>');
