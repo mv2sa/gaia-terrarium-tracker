@@ -265,6 +265,37 @@ Fleet Review can finish marking a different incident reviewed while a notificati
 verification. Its receipt refreshes the inbox only when access is current. During a check, the
 account result decides whether to open the requested inbox or discard the click.
 
+### Ordering Web Push changes during an upgrade
+
+Include older tabs in the future save-first upgrade window. Existing subscriptions and ordinary
+status reads continue working. Reload before changing Web Push, including **Remove all my
+browsers**. A current client checks for `writeProtocol: 1` in push status and requires a ticket
+before sending a change. A tab without a ticket cannot change saved subscriptions.
+
+`POST /api/buzz/push/intent` prepares `subscribe`, `unsubscribe` or `subscriptions`. For a single
+browser, include `endpointHash` for the canonical endpoint. Enrollment also includes `publicKey`,
+the application key used by the browser. The browser sends `X-Gaia-Buzz-Ticket` on the change.
+Gaia verifies the account, session, operation and target, then checks the signing key again before
+saving an enrollment. A changed key requires a fresh action. Revocation needs no signing key.
+
+The single Buzz writer consumes the ticket and changes the binding synchronously. Each account
+can have one ticket in memory for 30 seconds. Up to 64 enrollments and 64 removals may be pending
+at once. Both removal scopes share the removal allowance. If one allowance fills, a new account
+must retry that kind of change. Enrollment traffic cannot use the removal allowance.
+Another accepted preparation on the same account supersedes its ticket. A transfer invalidates
+pending changes for both accounts and the shared endpoint. A failed transfer that verifiably
+left the previous binding intact preserves the other account's removal. If publication is
+uncertain, Gaia invalidates conflicting tickets. Separate accounts on unrelated browsers can
+proceed independently. Restart, restore, signing key regeneration and disabling the feature
+invalidate all pending changes.
+
+While an account has an outstanding ticket, its status reads return `409 BUZZ_PUSH_PENDING`.
+After a lost reply the transport supports `settle` on the intent route followed by a fresh read.
+Only the original account and session can retire that exact ticket. A new session cannot cancel
+it by checking status. An earlier change arriving after settlement or expiry receives
+`409 BUZZ_PUSH_STALE`. The browser must never replay an uncertain write. The current controller
+can wait for expiry; automatic settlement after an account check is separate recovery work.
+
 ## Qualification and later signals
 
 - Drive opening, updating, grouping and recovery through one deterministic evaluator with an

@@ -53,7 +53,7 @@ async function setup({ boot = false } = {}) {
   state.auth = { authenticated: true, enabled: true, userId: 'keeper', role: 'owner' };
   const ctx = { state, deps: { window, document, showConfirmDialog: dialog, confirmDiscardSettingsChanges: settings.confirmDiscardSettingsChanges,
     fetch: path => path === '/api/buzz' ? reads() : { ok: true, json: async () => ({
-      accountId: 'keeper', publicKey: null, endpointHashes: [], subscriptionCount: 0, maxPerUser: 8
+      accountId: 'keeper', writeProtocol: 1, publicKey: null, endpointHashes: [], subscriptionCount: 0, maxPerUser: 8
     }) } } };
   const decision = state.experimentalFeatures = { identity: experimentalIdentityKey(ctx), authorityVerified: true,
     features: { keeper_ai: false, blue_whale: false, monitoring_incidents: true } };

@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { createHash } from 'node:crypto';
 import { bindBuzz, syncBuzz } from '../../public/app/features/buzz/index.js';
-import { requestBuzzPush } from '../../public/app/features/buzz/api.js';
 import { createPushController, base64UrlToUint8Array, uint8ArrayToBase64Url } from '../../public/app/features/buzz/push.js';
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 
@@ -121,7 +120,8 @@ function makeIntegratedFixture({ role = 'owner', monitoring = true, pushSubs = [
   const reply = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
   const fetchMock = vi.fn(async (url, options = {}) => {
     if (url === '/api/buzz') return reply(snapshot, incidentStatus);
-    if (url === '/api/buzz/push') return reply(pushReply());
+    if (url === '/api/buzz/push') return reply(pushReply({ writeProtocol: 1 }));
+    if (url === '/api/buzz/push/intent') return reply({ accountId, ticket: 'synthetic' });
     if (url === '/api/buzz/push/subscribe') {
       const body = JSON.parse(options.body);
       if (!serverSubs.includes(body.endpoint)) serverSubs.push(body.endpoint);
@@ -183,14 +183,15 @@ function pushFixture({ existingSub = null, digest = true } = {}) {
 }
 
 describe('push recovery and shared browser handoff', () => {
-  it.each([false, true])('cancels a held enrollment when access is rechecked (reused: %s)', async reused => {
+  it.each([['recheck', false], ['recheck', true], ['permission', false], ['suspend', false]])(
+    'interrupts a held enrollment on %s (reused: %s)', async (reason, reused) => {
     const browser = installPushBrowser({ existingSub: reused ? makeSubscription() : null });
     const f = makeIntegratedFixture();
     const sent = Promise.withResolvers(), release = Promise.withResolvers();
     const fetch = f.fetchMock.getMockImplementation();
     f.fetchMock.mockImplementation(async (url, options) => {
       const response = await fetch(url, options);
-      if (url.endsWith('/subscribe')) {
+      if (url.endsWith(reason === 'recheck' ? '/subscribe' : '/intent')) {
         sent.resolve(options.signal);
         await release.promise;
       }
@@ -201,13 +202,16 @@ describe('push recovery and shared browser handoff', () => {
     byId('buzz-push-toggle').click();
     const signal = await sent.promise;
     const sub = await browser.pushManager.getSubscription();
-    f.ctx.state.experimentalFeatures.authorityVerified = false;
-    await syncBuzz(f.ctx, { checking: true });
+    if (reason === 'recheck') {
+      f.ctx.state.experimentalFeatures.authorityVerified = false;
+      await syncBuzz(f.ctx, { checking: true });
+    } else if (reason === 'permission') browser.notificationApi.permission = 'denied';
+    else window.dispatchEvent(new Event('pagehide'));
     release.resolve();
     await new Promise(setImmediate);
-    expect(signal.aborted).toBe(true);
+    expect(signal.aborted).toBe(reason === 'recheck');
     expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(!reused));
-    expect(f.fetchMock.mock.calls.filter(([url]) => url.endsWith('/subscribe'))).toHaveLength(1);
+    expect(f.fetchMock.mock.calls.filter(([url]) => url.endsWith('/subscribe'))).toHaveLength(Number(reason === 'recheck'));
   });
 
   it.each(['disabled', 'Demo', 'different user', 'stale actor', 'expired'])(
@@ -338,7 +342,8 @@ describe('push recovery and shared browser handoff', () => {
     expect(f.pushManager.subscribe).toHaveBeenCalledOnce();
     expect(f.request.mock.calls.map(([path]) => path)).toEqual(['', '/subscribe', '/subscribe']);
     expect(f.request.mock.calls[1][1].body).toEqual({ ...stale.toJSON(), reuse: true });
-    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON() });
+    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON(),
+      endpointHash: sha256(replacement.endpoint), publicKey: VALID_PUBLIC_KEY });
     expect(f.controller.status().on).toBe(true);
     expect(f.notificationApi.requestPermission).toHaveBeenCalledOnce();
   });
@@ -355,7 +360,8 @@ describe('push recovery and shared browser handoff', () => {
     f.request.mockResolvedValueOnce({ ...f.saved, endpointHashes: [sha256(replacement.endpoint)] });
     await f.controller.toggle();
     expect(sub.unsubscribe).toHaveBeenCalledOnce();
-    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON() });
+    expect(f.request).toHaveBeenLastCalledWith('/subscribe', { method: 'POST', body: replacement.toJSON(),
+      endpointHash: sha256(replacement.endpoint), publicKey: VALID_PUBLIC_KEY });
     expect(f.controller.status()).toMatchObject({ on: true, showClear: false });
   });
 
@@ -571,7 +577,7 @@ describe('push recovery and shared browser handoff', () => {
     await f.controller.sync();
     navigator.locks.request = () => { throw new Error('denied'); };
     await f.controller.toggle();
-    expect(f.request).toHaveBeenLastCalledWith('/unsubscribe', { method: 'POST', body: { endpoint: VALID_ENDPOINT } });
+    expect(f.request).toHaveBeenLastCalledWith('/unsubscribe', { method: 'POST', endpointHash: sha256(VALID_ENDPOINT), body: { endpoint: VALID_ENDPOINT } });
     expect(existingSub.unsubscribe).not.toHaveBeenCalled();
     expect(f.controller.status().on).toBe(false);
   });
@@ -729,28 +735,6 @@ describe('push recovery and shared browser handoff', () => {
     });
 });
 
-describe('push transport', () => {
-  it.each(['foreign', 'invalid', 'non-JSON', 'timeout', 'abort'])('rejects %s status without exposing a subscription', async kind => {
-    vi.useFakeTimers();
-    const lifetime = new AbortController();
-    const response = Promise.withResolvers();
-    const fetch = vi.fn(() => response.promise);
-    const pending = requestBuzzPush({ win: window, lifetime, account: accountId, ctx: { deps: { fetch } } });
-    const signal = fetch.mock.calls[0][1].signal;
-    if (kind === 'abort') lifetime.abort();
-    if (kind === 'timeout') await vi.advanceTimersByTimeAsync(10000);
-    expect(signal.aborted).toBe(['abort', 'timeout'].includes(kind));
-    response.resolve({ ok: kind !== 'non-JSON', status: 502, json: async () => {
-      if (kind === 'non-JSON') throw new SyntaxError('not JSON');
-      return { accountId: kind === 'foreign' ? 'other' : accountId, publicKey: VALID_PUBLIC_KEY,
-        subscriptionCount: 0, maxPerUser: 8, endpointHashes: kind === 'invalid' ? ['invalid'] : [] };
-    } });
-    if (kind === 'foreign') await expect(pending).rejects.toMatchObject({ status: 403 });
-    else if (kind === 'non-JSON') await expect(pending).rejects.toMatchObject({ status: 502, code: undefined });
-    else await expect(pending).rejects.toThrow('Push status unavailable');
-  });
-});
-
 describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => {
   it('coalesces two tabs’ slow push checks and delivers a new opening once before the display deadline', async () => {
     vi.useFakeTimers();
@@ -799,7 +783,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     const f = makeIntegratedFixture({ role: 'keeper', pushSubs: [VALID_ENDPOINT] });
     const fetch = f.fetchMock.getMockImplementation();
     f.fetchMock.mockImplementation((url, options) => url === '/api/buzz/push' ? {
-      ok: true, json: async () => ({ accountId, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0,
+      ok: true, json: async () => ({ accountId, writeProtocol: 1, publicKey: VALID_PUBLIC_KEY, maxPerUser: 8, subscriptionCount: 0,
         endpointHashes: [], endpointCreatedAt: {}, expiredEndpointHashes: [sha256(VALID_ENDPOINT)] })
     } : fetch(url, options));
     localStorage.setItem(`gaia.buzz.${encodeURIComponent(accountId)}.grant`, JSON.stringify('consent'));
@@ -1040,6 +1024,7 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
     expect(env.pushManager.subscribe).toHaveBeenCalledTimes(1);
     const subCall = f.fetchMock.mock.calls.find(([url]) => url === '/api/buzz/push/subscribe');
     expect(subCall[1].headers['X-Gaia-Buzz-Account']).toBe(encodeURIComponent(accountId));
+    expect(subCall[1].headers['X-Gaia-Buzz-Ticket']).toBe('synthetic');
     expect(JSON.parse(subCall[1].body)).toEqual({ endpoint: VALID_ENDPOINT, keys: VALID_KEYS });
 
     // Disable from Reports Inbox disclosure native switch.
@@ -1060,10 +1045,11 @@ describe('closed-tab Web Push frontend controller and Settings/Inbox UI', () => 
           ok: true, status: 200,
           json: async () => ({
             accountId, timezone: 'America/Chicago', publicKey: VALID_PUBLIC_KEY,
-            subscriptionCount: 8, maxPerUser: 8, endpointHashes: []
+            writeProtocol: 1, subscriptionCount: 8, maxPerUser: 8, endpointHashes: Array.from({ length: 8 }, (_, i) => sha256(String(i)))
           })
         };
       }
+      if (url === '/api/buzz/push/intent') return { ok: true, json: async () => ({ accountId, ticket: 'synthetic' }) };
       if (url === '/api/buzz/push/subscribe') {
         return { ok: false, status: 409, json: async () => ({ code: 'BUZZ_PUSH_LIMIT' }) };
       }

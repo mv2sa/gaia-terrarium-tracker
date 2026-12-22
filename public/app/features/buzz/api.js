@@ -82,41 +82,61 @@ function validPushStatus(payload) {
     (payload.publicKey === null || string(payload.publicKey)) &&
     Number.isSafeInteger(payload.subscriptionCount) && payload.subscriptionCount >= 0 &&
     Number.isSafeInteger(payload.maxPerUser) && payload.maxPerUser > 0 &&
-    validHashes(payload.endpointHashes) &&
+    validHashes(payload.endpointHashes) && payload.endpointHashes.length === payload.subscriptionCount &&
+    new Set(payload.endpointHashes).size === payload.subscriptionCount &&
     (payload.expiredEndpointHashes === undefined || validHashes(payload.expiredEndpointHashes))
   );
 }
 
-export async function requestBuzzPush(model, path = '', { method = 'GET', body } = {}) {
+export async function requestBuzzPush(model, path = '', { method = 'GET', body, settle, endpointHash, publicKey } = {}) {
   const lifetime = model.lifetime.signal;
+  const account = model.account;
   const controller = new AbortController();
   const abort = () => controller.abort();
   lifetime.addEventListener('abort', abort, { once: true });
   const started = Date.now();
   const timer = model.win.setTimeout(abort, REQUEST_TIMEOUT_MS);
-  try {
-    const options = {
-      method,
-      cache: 'no-store',
-      signal: controller.signal,
-      headers: { 'X-Gaia-Buzz-Account': encodeURIComponent(model.account) }
-    };
-    if (body !== undefined) {
+  const headers = { 'X-Gaia-Buzz-Account': encodeURIComponent(account) };
+  const current = () => !controller.signal.aborted && !lifetime.aborted && account === model.account &&
+    Date.now() >= started && Date.now() - started <= REQUEST_TIMEOUT_MS;
+  async function send(suffix, verb, payload, ticket) {
+    const options = { method: verb, cache: 'no-store', signal: controller.signal, headers: { ...headers } };
+    if (ticket) options.headers['X-Gaia-Buzz-Ticket'] = ticket;
+    if (payload !== undefined) {
       options.headers['Content-Type'] = 'application/json';
-      options.body = JSON.stringify(body);
+      options.body = JSON.stringify(payload);
     }
-    const response = await model.ctx.deps.fetch('/api/buzz/push' + path, options);
+    const response = await model.ctx.deps.fetch('/api/buzz/push' + suffix, options);
     if (!response.ok) {
       const detail = await response.json().catch(() => null);
       throw Object.assign(new Error('Push request failed'), { status: response.status, code: detail?.code });
     }
     const data = await response.json();
-    if (data?.accountId !== model.account) throw Object.assign(new Error('Account changed'), { status: 403 });
-    const elapsed = Date.now() - started;
-    if (!validPushStatus(data) || controller.signal.aborted || elapsed < 0 || elapsed > REQUEST_TIMEOUT_MS) {
-      throw new Error('Push status unavailable');
-    }
+    if (data?.accountId !== account) throw Object.assign(new Error('Account changed'), { status: 403 });
+    if (!current()) throw new Error('Push status unavailable');
     return data;
+  }
+  let ticket;
+  try {
+    if (!current()) throw new Error('Push status unavailable');
+    if (settle) {
+      const result = await send('/intent', 'POST', { operation: 'settle' }, settle);
+      if (!current() || result.settled !== true) throw new Error('Push status unavailable');
+    }
+    if (method !== 'GET') {
+      // A lost preparation reply cannot result in a binding change. Only the
+      // verified account may use the returned ticket, exactly once.
+      const intent = await send('/intent', 'POST', { operation: path.slice(1), endpointHash, publicKey });
+      if (!current() || !string(intent.ticket) || !model.canWrite(account, path)) throw new Error('Push status unavailable');
+      ticket = intent.ticket;
+    }
+    const data = await send(path, method, body, ticket);
+    if (!validPushStatus(data) || (method === 'GET' && data.writeProtocol !== 1)) throw new Error('Push status unavailable');
+    return data;
+  } catch (error) {
+    if (method !== 'GET' && !ticket) throw Object.assign(new Error('No push change sent'), { code: 'BUZZ_PUSH_NOT_SENT' });
+    if (ticket) throw Object.assign(new Error('Push change interrupted'), { status: error?.status, code: error?.code, ticket });
+    throw error;
   } finally {
     lifetime.removeEventListener('abort', abort);
     model.win.clearTimeout(timer);

@@ -61,6 +61,11 @@ async function install(page, started = false, role = 'owner') {
     expect(url.search).toBe('');
     expect(req.headers()['x-gaia-buzz-account']).toBe(accountId);
     if (url.pathname.startsWith('/api/buzz/push')) {
+      if (url.pathname === '/api/buzz/push/intent') {
+        expect(req.method()).toBe('POST');
+        return route.fulfill({ json: { accountId, ticket: `synthetic-${req.postDataJSON().operation}` } });
+      }
+      if (req.method() !== 'GET') expect(req.headers()['x-gaia-buzz-ticket']).toBe(`synthetic-${url.pathname.split('/').pop()}`);
       if (url.pathname === '/api/buzz/push/subscribe' && req.method() === 'POST') {
         const body = req.postDataJSON();
         writes.push({ path: url.pathname, body });
@@ -79,6 +84,7 @@ async function install(page, started = false, role = 'owner') {
           accountId,
           timezone: snapshot.timezone,
           publicKey: validPubKey,
+          writeProtocol: 1,
           subscriptionCount: pushSubs.length,
           maxPerUser: 8,
           endpointHashes: pushSubs.map(hashHex),

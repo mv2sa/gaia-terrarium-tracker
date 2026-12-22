@@ -406,7 +406,10 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     fresh: () => requestBuzz(model) });
   // A queued inbox click can survive a same-account check. Push requests must
   // still abort immediately so the existing controller can roll back a new endpoint.
-  const pushRequests = { ctx, win, lifetime: new AbortController(), get account() { return model.account; } };
+  const pushRequests = {
+    ctx, win, lifetime: new AbortController(), get account() { return model.account; },
+    canWrite: (id, path) => authorized(id) && (path !== '/subscribe' || win.Notification?.permission === 'granted')
+  };
   model.resetPush = () => {
     pushRequests.lifetime.abort();
     pushRequests.lifetime = new AbortController();

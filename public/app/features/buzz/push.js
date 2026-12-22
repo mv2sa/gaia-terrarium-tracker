@@ -2,6 +2,7 @@ import { SCOPE, activeRegistration } from './notifications.js';
 
 const SUBSCRIPTION_LOCK = 'gaia.buzz.subscription';
 const OWNERSHIP_WAIT_MS = 3000;
+const HASH_TIMEOUT_MS = 3000;
 
 function pushUnavailableReason(win) {
   if (!win?.isSecureContext) {
@@ -34,8 +35,17 @@ export function uint8ArrayToBase64Url(bytes) {
 async function sha256Hex(win, value) {
   const subtle = win?.crypto?.subtle;
   if (typeof subtle?.digest !== 'function' || typeof TextEncoder !== 'function') return null;
-  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  // Digest cannot be aborted. Release the lock on timeout and reject a late
+  // resolution even if a frozen page has not run its timer yet.
+  const started = Date.now();
+  let timer;
+  const deadline = new Promise(resolve => { timer = win.setTimeout(() => resolve(null), HASH_TIMEOUT_MS); });
+  try {
+    const digest = await Promise.race([subtle.digest('SHA-256', new TextEncoder().encode(value)), deadline]);
+    const elapsed = Date.now() - started;
+    if (!digest || elapsed < 0 || elapsed >= HASH_TIMEOUT_MS) throw new Error('Push endpoint unavailable');
+    return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  } finally { win.clearTimeout(timer); }
 }
 
 async function existingBrowserSubscription(win) {
@@ -251,7 +261,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       applicationServerKey: base64UrlToUint8Array(meta.publicKey)
     });
     try {
-      await persistSubscription(reusable ? existing : await create(), reusable, stillValid);
+      await persistSubscription(reusable ? existing : await create(), reusable, stillValid, meta.publicKey);
     } catch (error) {
       // A successfully pruned endpoint no longer appears in account status.
       // Only a definitive expired/unbound response permits replacing a matching key.
@@ -263,24 +273,26 @@ export function createPushController({ win, account, authorized, requestPush, re
         await replacement.unsubscribe();
         throw error;
       }
-      await persistSubscription(replacement, false, stillValid);
+      await persistSubscription(replacement, false, stillValid, meta.publicKey);
     }
   }
 
-  async function persistSubscription(sub, reusable, stillValid) {
+  async function persistSubscription(sub, reusable, stillValid, publicKey) {
     const json = sub?.toJSON?.();
     if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) {
       if (!reusable) await sub?.unsubscribe?.().catch(() => {});
       throw new Error('Invalid browser push subscription');
     }
-    if (!stillValid()) {
-      if (!reusable) await sub?.unsubscribe?.().catch(() => {});
-      return;
-    }
     let saved;
     try {
+      const endpointHash = await sha256Hex(win, new URL(json.endpoint).href);
+      if (!endpointHash) throw new Error('Push endpoint unavailable');
+      if (!stillValid()) {
+        if (!reusable) await sub?.unsubscribe?.().catch(() => {});
+        return;
+      }
       saved = await requestPush('/subscribe', {
-        method: 'POST',
+        method: 'POST', endpointHash, publicKey,
         body: { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
           ...(reusable ? { reuse: true } : {}) }
       });
@@ -309,7 +321,11 @@ export function createPushController({ win, account, authorized, requestPush, re
     if (sub?.endpoint) {
       // Rely on server-side account-scoped revocation; avoid browser-level sub.unsubscribe()
       // so a concurrent account handoff on a shared device cannot lose its browser endpoint.
-      const saved = await requestPush('/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
+      const endpoint = sub.endpoint;
+      const endpointHash = await sha256Hex(win, new URL(endpoint).href);
+      if (ticket !== generation || !authorized(id)) return;
+      if (!endpointHash) throw new Error('Push endpoint unavailable');
+      const saved = await requestPush('/unsubscribe', { method: 'POST', endpointHash, body: { endpoint } });
       applyRemoval(id, ticket, saved);
       return;
     }
