@@ -558,11 +558,13 @@ export function createPushController({ win, account, authorized, requestPush, re
       if (!path || refused(failure)) throw failure;
       settle = failure?.ticket;
     }
-    if (ticket !== generation) return;
     if (path) {
+      // The original account still needs this warning if it returns after an
+      // interrupted write. A replacement account must never read its receipt.
       if (!removals.has(id)) removals.set(id, new Set());
       removals.get(id).add(hash);
     }
+    if (ticket !== generation) return;
     await reconcile(id, ticket, decision, saved, null, settle);
   }
 

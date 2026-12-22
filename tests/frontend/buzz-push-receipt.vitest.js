@@ -791,6 +791,35 @@ for (const mode of ['new', 'replacement', 'reused']) {
     });
 }
 
+for (const mode of ['disable', 'clear']) {
+  it.each(['uncommitted', 'committed', 'refused'])(`${mode} receipt after an account switch: %s`, async result => {
+    const f = await readyBrowser(mode);
+    const work = mode === 'disable' ? f.controller.toggle() : f.controller.clearAll();
+    await f.entered.promise;
+    f.controller.reset();
+    f.state.id = 'next';
+    const failure = result === 'refused' ? { code: 'BUZZ_FORBIDDEN', status: 403 } : { ticket: 'synthetic' };
+    f.receipt.reject(Object.assign(new Error('interrupted'), failure));
+    await work;
+    expect(f.controller.status().help).toBe('');
+    f.requestPush.mockResolvedValueOnce(bindings(f.old));
+    await f.controller.sync();
+    expect(f.controller.status().help).toBe('');
+    f.controller.reset();
+    f.state.id = 'synthetic';
+    f.requestPush.mockResolvedValueOnce(result === 'committed' ? bindings() : bindings(f.old));
+    await f.controller.sync();
+    const help = f.controller.status().help;
+    expect(help.includes('could not confirm removal')).toBe(result === 'uncommitted');
+    expect(help.includes('every browser')).toBe(result === 'uncommitted' && mode === 'clear');
+    f.requestPush.mockResolvedValueOnce(bindings());
+    await f.controller.sync();
+    expect(f.controller.status().help).toBe('');
+    expect(f.writes).toEqual([mode === 'clear' ? '/subscriptions' : '/unsubscribe']);
+    expect(f.requestPush.mock.calls.filter(([, options]) => options?.settle)).toHaveLength(0);
+  });
+}
+
 it.each([['disable', true], ['clear', true], ['disable', false], ['clear', false]])(
   'verifies an aborted %s reply after recheck without repeating the write (committed: %s)', async (mode, committed) => {
     const f = await pendingMutation(mode);

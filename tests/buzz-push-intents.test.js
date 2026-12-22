@@ -128,6 +128,39 @@ test('revocation stays independent of unreadable signing metadata and invalidate
   expect(JSON.parse(records()).subscriptions).toHaveLength(0);
 });
 
+test.each(['unsubscribe', 'subscriptions'])('an unpublished transfer preserves a prepared %s for the original account', async operation => {
+  const storage = Object.create(fs);
+  start(storage);
+  await enroll('A');
+  const before = records();
+  const original = await prepare(operation, 'A');
+  const transfer = await prepare('subscribe', 'B');
+  storage.writeSync = () => { throw new Error('synthetic temporary file failure'); };
+  expect((await write('subscribe', transfer, 'B', { ...payload(), reuse: true })).status).toBe(503);
+  delete storage.writeSync;
+  expect(records()).toEqual(before);
+  expect((await write(operation, original, 'A', { endpoint })).status).toBe(200);
+  expect(JSON.parse(records()).subscriptions).toHaveLength(0);
+  expect((await write('subscribe', transfer, 'B', payload())).status).toBe(409);
+});
+
+test('an unreadable transfer outcome still invalidates a competing ticket', async () => {
+  const storage = Object.create(fs);
+  start(storage);
+  await enroll('A');
+  const original = await prepare('subscriptions');
+  const transfer = await prepare('subscribe', 'B');
+  storage.writeSync = () => {
+    storage.readSync = () => { throw new Error('cannot verify result'); };
+    throw new Error('synthetic failure');
+  };
+  expect((await write('subscribe', transfer, 'B', { ...payload(), reuse: true })).status).toBe(503);
+  delete storage.readSync;
+  delete storage.writeSync;
+  expect((await write('subscriptions', original)).status).toBe(409);
+  expect((await call('get', '')).body.subscriptionCount).toBe(1);
+});
+
 test('a save followed by a directory sync failure cannot be replayed or overtaken by an older transfer', async () => {
   const storage = Object.create(fs);
   start(storage);
