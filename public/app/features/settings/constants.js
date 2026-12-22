@@ -64,6 +64,7 @@ export const SETTINGS_SUBPAGES = [
       'data-protection-section',
       'support-diagnostics-section',
       'account-management-section',
+      'passkeys-section',
       'keeper-ai-settings-section'
     ]
   }

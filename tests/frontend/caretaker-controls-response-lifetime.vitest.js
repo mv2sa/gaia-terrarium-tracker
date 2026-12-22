@@ -183,6 +183,21 @@ describe('caretaker note acknowledgement response lifetime', () => {
     expect(ports.showToast).toHaveBeenCalledExactlyOnceWith('Caretaker note saved.', 'success');
   });
 
+  it.each([
+    ['{"code":"DEMO_WORKSPACE_STALE"}', 'The workspace changed. Copy your note before reloading.'],
+    ['unreadable', 'Failed to save note']
+  ])('keeps the draft on a conflict (%s) without retrying or displaying the response body', async (body, message) => {
+    const fetchSpy = vi.fn(async () => new Response(body, { status: 409 }));
+    const harness = createHarness(fetchSpy);
+    const { modal, input } = await clickSave(harness);
+    await vi.waitFor(() => expect(harness.ports.showToast).toHaveBeenCalledWith(`Error saving note: ${message}`, 'error'));
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    expect(modal.hidden).toBe(false);
+    expect(input.value).toBe('Unsent note');
+    expect(input.dataset.noteDirty).toBe('true');
+    expect(harness.ports.refreshTimeline).not.toHaveBeenCalled();
+  });
+
   it('drains one opaque non-JSON success response without clone, parse, or another POST', async () => {
     const response = new Response('acknowledged, deliberately not JSON', { status: 200, headers: { 'content-type': 'text/plain' } });
     const body = watchNativeResponse(response);

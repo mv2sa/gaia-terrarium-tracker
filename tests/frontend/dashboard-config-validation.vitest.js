@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appState } from '../../public/app/app-state.js';
 import { init, saveTerrariumBranding } from '../../public/app/features/settings/system.js';
 
 // Project Redline (issue #286): Dashboard Configuration marks each invalid field inline, focuses
@@ -13,10 +14,20 @@ describe('Dashboard Configuration validation', () => {
         <input id="terrarium-camera-prefix" value="">
         <button type="submit">Save Dashboard Configuration</button>
       </form>`;
-    init({ deps: { showToast: vi.fn() }, actions: {} });
+    appState.activeTerrarium = 'synthetic-dashboard';
+    init({ state: appState, deps: { showToast: vi.fn() }, actions: {} });
   });
 
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { appState.activeTerrarium = null; vi.unstubAllGlobals(); });
+
+  it('does not submit the previous editor when there is no active enclosure', async () => {
+    const request = vi.fn();
+    vi.stubGlobal('fetch', request);
+    appState.activeTerrarium = null;
+    document.getElementById('terrarium-display-name').value = 'Earlier enclosure';
+    await saveTerrariumBranding({ preventDefault() {}, target: document.getElementById('terrarium-branding-form') });
+    expect(request).not.toHaveBeenCalled();
+  });
 
   it('marks the required name field, focuses it, and blocks the request', async () => {
     const fetchMock = vi.fn();

@@ -49,7 +49,7 @@ test.each(['ordinary', 'protected', 'continuity'])('%s export is owned before de
   });
   const url = kind === 'ordinary' ? '/api/backup/export/jobs' :
     `/api/backup/export/jobs/${kind === 'protected' ? 'protected-resident-profile' : 'keeper-continuity'}`;
-  const body = kind === 'ordinary' ? {} : kind === 'protected' ? { terrarium_id: 'primary', resident_id: 'resident', media_ids: [], sensitive_media_acknowledged: true } : { event_ids: [] };
+  const body = kind === 'ordinary' ? {} : kind === 'protected' ? { terrarium_id: 'primary', resident_id: 'resident', expected_revision: null, media_ids: [], sensitive_media_acknowledged: true } : { event_ids: [] };
   const accepted = await client.post(url).send(body);
   expect(accepted.status).toBe(202);
   await dispatched.promise;

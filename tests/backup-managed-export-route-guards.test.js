@@ -249,7 +249,7 @@ test('a removed protected export job cannot invoke its deferred producer', async
     setImmediateFn: dispatch.setImmediateFn });
   const accepted = await client.post('/api/backup/export/jobs/protected-resident-profile')
     .set('x-c07-test-owner', 'owner').send({ terrarium_id: 'primary', resident_id: 'resident-1',
-      media_ids: [], sensitive_media_acknowledged: true });
+      expected_revision: null, media_ids: [], sensitive_media_acknowledged: true });
   expect(accepted.status).toBe(202);
   router.backupExportJobs.delete(accepted.body.job_id);
   await dispatch.settle();
@@ -272,23 +272,23 @@ test('protected archive progress updates the existing job without exposing unsaf
   router = mountedRouter;
   const invalid = await client.post('/api/backup/export/jobs/protected-resident-profile')
     .set('x-c07-test-owner', 'owner').send({ terrarium_id: 'primary', resident_id: 'resident-1',
-      media_ids: ['unrecognized-media'], sensitive_media_acknowledged: true });
+      expected_revision: null, media_ids: ['unrecognized-media'], sensitive_media_acknowledged: true });
   expect(invalid.status).toBe(400);
   const invalidTerrarium = await client.post('/api/backup/export/jobs/protected-resident-profile')
     .set('x-c07-test-owner', 'owner').send({ terrarium_id: '', resident_id: 'resident-1',
-      media_ids: [], sensitive_media_acknowledged: true });
+      expected_revision: null, media_ids: [], sensitive_media_acknowledged: true });
   const invalidResident = await client.post('/api/backup/export/jobs/protected-resident-profile')
     .set('x-c07-test-owner', 'owner').send({ terrarium_id: 'primary', resident_id: '',
-      media_ids: [], sensitive_media_acknowledged: true });
+      expected_revision: null, media_ids: [], sensitive_media_acknowledged: true });
   expect(invalidTerrarium.status).toBe(400);
   expect(invalidResident.status).toBe(400);
   const accepted = await client.post('/api/backup/export/jobs/protected-resident-profile')
     .set('x-c07-test-owner', 'owner').send({ terrarium_id: 'primary', resident_id: 'resident-1',
-      media_ids: ['resident-reference:profile'], sensitive_media_acknowledged: true });
+      expected_revision: null, media_ids: ['resident-reference:profile'], sensitive_media_acknowledged: true });
   expectedJobId = accepted.body.job_id;
   const concurrent = await client.post('/api/backup/export/jobs/protected-resident-profile')
     .set('x-c07-test-owner', 'owner').send({ terrarium_id: 'primary', resident_id: 'resident-1',
-      media_ids: ['resident-reference:profile'], sensitive_media_acknowledged: true });
+      expected_revision: null, media_ids: ['resident-reference:profile'], sensitive_media_acknowledged: true });
   expect(concurrent.status).toBe(409);
   router.backupExportState.activeJobId = 'generated-other-active-job';
   await dispatch.settle();

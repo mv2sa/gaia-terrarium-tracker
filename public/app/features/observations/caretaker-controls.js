@@ -55,6 +55,10 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
     if (!caretakerModal) return;
     if (isOpen) {
       const state = ctx?.state;
+      if (state?.pendingTerrariumRemovals?.has(state.activeTerrarium)) {
+        showToast('Wait for enclosure removal to finish before opening the day log.', 'info');
+        return;
+      }
       editorActor = captureRecordActor(ctx);
       caretakerModal.hidden = false;
       if (state?.caretakerNoteReady === false) loadCaretakerNote(ctx);
@@ -189,6 +193,9 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
         if (resp.status === 401 || resp.status === 403) {
           if (state.caretakerNoteWrite === write && noteScopeCurrent()) caretakerAuthorityLost(ctx);
           return;
+        }
+        if (resp.status === 409 && (await resp.json().catch(() => null))?.code === 'DEMO_WORKSPACE_STALE') {
+          throw new Error('The workspace changed. Copy your note before reloading.');
         }
         if (!resp.ok) throw new Error('Failed to save note');
         // A successful status acknowledges the append; drain its body without delaying UI.

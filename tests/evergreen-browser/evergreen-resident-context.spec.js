@@ -177,10 +177,8 @@ async function expandSettingsSection(page, selector) {
 async function switchBaselineSettingsPageWithEdits(page, subPageId) {
   const chip = page.locator(`#settings-subpage-chip-${subPageId}`);
   await chip.click();
-  const confirmation = page.locator('#system-dialog-modal');
-  await expect(confirmation).toBeVisible();
-  await expect(confirmation).toContainText('Your edits will stay in the form');
-  await confirmation.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#system-dialog-modal')).toBeHidden();
+  await expect(page.locator('#baseline-save-summary')).toContainText('Residents & Care');
   await expect(chip).toHaveAttribute('aria-current', 'page');
 }
 

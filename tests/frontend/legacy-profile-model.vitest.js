@@ -178,9 +178,10 @@ describe('legacy-profile-model (Evergreen EV-02 pure helpers)', () => {
   });
 
   it('builds the exact protected export request body with the fixed acknowledgement flag', () => {
-    expect(buildProtectedExportRequestBody({ terrariumId: 't', residentId: 'r', mediaIds: ['resident-reference:profile'] })).toEqual({
+    expect(buildProtectedExportRequestBody({ terrariumId: 't', residentId: 'r', revision: 'a'.repeat(64), mediaIds: ['resident-reference:profile'] })).toEqual({
       terrarium_id: 't',
       resident_id: 'r',
+      expected_revision: 'a'.repeat(64),
       media_ids: ['resident-reference:profile'],
       sensitive_media_acknowledged: true
     });

@@ -311,6 +311,7 @@ function createBackupRouter(deps) {
         mediaService: protectedResidentProfileGroup.mediaService,
         terrariumId: request.terrarium_id,
         residentId: request.resident_id,
+        expectedRevision: request.expected_revision,
         mediaIds: request.media_ids,
         onProgress: event => updateBackupExportJobProgress(job, event),
         tmpPath,
@@ -336,7 +337,9 @@ function createBackupRouter(deps) {
       job.phase = 'failed';
       job.currentItem = null;
       job.path = null;
-      job.error = backupExportJobFailure(error);
+      job.error = error.code === 'PROFILE_REVISION_CONFLICT'
+        ? { code: error.code, message: 'The saved profile changed. Reopen it and review the current version before exporting.' }
+        : backupExportJobFailure(error);
       job.finishedAt = nowFn();
     } finally {
       if (backupExportState.activeJobId === jobId) backupExportState.activeJobId = null;
@@ -435,9 +438,10 @@ function createBackupRouter(deps) {
 
   operation('post', '/api/backup/export/jobs/protected-resident-profile', (req, res) => {
     const body = req.body;
-    const keys = ['terrarium_id', 'resident_id', 'media_ids', 'sensitive_media_acknowledged'];
+    const keys = ['terrarium_id', 'resident_id', 'expected_revision', 'media_ids', 'sensitive_media_acknowledged'];
     if (!protectedResidentProfileGroup?.profileService || !protectedResidentProfileGroup?.mediaService ||
         !body || Object.keys(body).length !== keys.length || keys.some(key => !Object.hasOwn(body, key)) ||
+        (body.expected_revision !== null && (typeof body.expected_revision !== 'string' || !/^[a-f0-9]{64}$/.test(body.expected_revision))) ||
         !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(body.terrarium_id || '') || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(body.resident_id || '') ||
         body.sensitive_media_acknowledged !== true || !Array.isArray(body.media_ids) || body.media_ids.length > 4 ||
         new Set(body.media_ids).size !== body.media_ids.length || body.media_ids.some(id => !/^resident-reference:(profile|head|body|side)$/.test(id))) {

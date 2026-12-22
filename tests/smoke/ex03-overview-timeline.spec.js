@@ -51,16 +51,22 @@ async function fixture(page, { demo = false, blueWhale = false } = {}) {
     { id: 'sensors', label: 'Sensor connection', summary: 'Sensor source is configured.', status: 'ok' }
   ] }] };
   page.on('pageerror', error => errors.push(error.message));
+  let generation = 'a'.repeat(32);
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
   await page.route('https://fonts.gstatic.com/**', route => route.abort());
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     requests.push(url);
     const json = (data, status = 200, headers = {}) => route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(data) });
-    if (url.pathname === '/api/auth/status') return json({ enabled: demo, authenticated: demo, configured: demo, role: 'owner' });
+    if (url.pathname === '/api/auth/status') return json({ enabled: demo, authenticated: demo, configured: demo, role: 'owner',
+      user: demo ? { id: 'synthetic', role: 'owner' } : undefined });
     if (url.pathname === '/api/experimental-features') return json({ features: { keeper_ai: false, blue_whale: blueWhale } });
-    if (url.pathname === '/api/demo/status') return json({ provisioned: demo, terrariumId: enclosure.id });
-    if (url.pathname === '/api/demo/reset') return json({ terrariumId: enclosure.id, anchorDate: '2026-07-10' });
+    if (url.pathname === '/api/demo/status') return json({ provisioned: demo, terrariumId: enclosure.id, generation });
+    if (url.pathname === '/api/demo/reset') {
+      expect(route.request().headers()['x-gaia-demo-generation']).toBe(generation);
+      generation = 'b'.repeat(32);
+      return json({ terrariumId: enclosure.id, generation, anchorDate: '2026-07-10' });
+    }
     if (url.pathname === '/api/terrariums') return json({ scope: demo ? 'demo' : 'real', default_terrarium: enclosure.id, terrariums: [enclosure], needs_setup: false });
     if (url.pathname === '/api/config') return json({ temperatureUnit: 'c' });
     if (url.pathname === '/api/setup-checks') return json(setupChecks);
@@ -1133,6 +1139,10 @@ test('Settings opens each category first card, preserves deep links and uses spa
   await page.locator('#dashboard-config-section .settings-section-toggle').click();
   await page.locator('#terrarium-display-name').fill('Unsaved category draft');
   await page.locator('#settings-subpage-chip-data-support').click();
+  await expect(page.locator('#system-dialog-modal')).toBeHidden();
+  await expect(page.locator('#settings-subpage-chip-data-support')).toHaveAttribute('aria-current', 'page');
+  await page.locator('#settings-subpage-chip-setup-hardware').click();
+  await page.locator('.tab-btn[data-tab="tab-timeline"]').click();
   await expect(page.locator('#system-dialog-modal')).toBeVisible();
   await page.locator('#system-dialog-cancel').click();
   await expect(page.locator('#terrarium-display-name')).toHaveValue('Unsaved category draft');

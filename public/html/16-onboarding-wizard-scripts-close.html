@@ -32,9 +32,13 @@
           <label class="ob-check"><input type="checkbox" id="ob-sensors" class="switch-input" role="switch"> Has sensors (climate telemetry) <span class="switch-state" aria-hidden="true"></span></label>
           <div class="demo-onboarding-callout">
             <strong>Want to explore first?</strong>
-            <p>Provision an isolated demo workspace. It pairs owner-authorized, metadata-stripped demo media with synthetic sensor and care records, and uses no live sensor, camera, or real enclosure data.</p>
-            <p id="demo-launcher-status">Arcadia requires Local Auth to be enabled and an authenticated session.</p>
-            <button type="button" id="btn-start-demo-mode" class="btn secondary" aria-describedby="demo-launcher-status"><span class="icon ph ph-flask" aria-hidden="true"></span> Explore Demo</button>
+            <p>Explore sample photos and simulated records. Your enclosures and devices stay separate.</p>
+            <p id="demo-launcher-status" hidden>Enable Local Auth and sign in to use the demo.</p>
+            <button type="button" id="btn-start-demo-mode" class="btn secondary" aria-describedby="demo-launcher-status" disabled><span class="icon ph ph-flask" aria-hidden="true"></span> Explore Demo</button>
+            <details>
+              <summary>About the sample data</summary>
+              <p>The photos are used with permission and have their metadata removed. Sensor readings and care records are simulated.</p>
+            </details>
           </div>
           <div id="onboarding-restore-callout" class="onboarding-restore-callout" hidden>
             <strong>Already have a Gaia backup?</strong>

@@ -6,7 +6,7 @@ import { assertHistoryRoster } from '../residents/roster-scope.js';
 import { formatWeightDate } from '../weights/values.js';
 import { installationDate, noteCharacters, noteLimit, noteTextError, noteDateError, validNoteHistory, validNoteItem } from './values.js';
 import { notesDialogMarkup, renderNotesList, renderNotesError, renderNotesFilterResults } from './view.js';
-import { createNotesRequest } from './transport.js';
+import { createNotesRequest, workspaceNoteWarning } from './transport.js';
 import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 
 export function openResidentNotes(ctx, scope) {
@@ -204,6 +204,7 @@ export function openResidentNotes(ctx, scope) {
     el('notes-skipped').hidden = true;
   }
   function changedHistoryStatus() {
+    if (view.workspaceWarning) return status('notes-load-status', 'The workspace changed. Reload before opening notes again.', true);
     status('notes-load-status', scope.timelineRevision
       ? 'The residents or enclosure settings changed. Refresh Timeline before opening these notes.'
       : 'The residents or enclosure settings changed. Close, refresh Settings and reopen this resident’s notes.', true);
@@ -213,7 +214,7 @@ export function openResidentNotes(ctx, scope) {
     view.ready = false;
     view.scopeChanged = true;
     view.uncertainBlocked = hadUncertain;
-    if (scope.timelineRevision && scope.trigger?.isConnected) {
+    if (!view.workspaceWarning && scope.timelineRevision && scope.trigger?.isConnected) {
       const refresh = doc.querySelector('[data-timeline-refresh]');
       if (refresh) { refresh.hidden = false; refresh.textContent = 'Refresh Timeline'; }
     }
@@ -226,7 +227,8 @@ export function openResidentNotes(ctx, scope) {
       view.draft.unavailable = true;
       status('notes-load-status', '');
       el('notes-editor-title').textContent = 'Kept draft';
-      status('notes-save-status', hadUncertain
+      if (view.workspaceWarning) status('notes-save-status', view.workspaceWarning, true);
+      else status('notes-save-status', hadUncertain
         ? (scope.timelineRevision
           ? 'This note may already be saved. Copy your text, then close, refresh Timeline and check this resident’s notes before entering it again.'
           : 'This note may already be saved. Copy your text, then close, refresh Settings and check this resident’s notes before entering it again.')
@@ -299,6 +301,7 @@ export function openResidentNotes(ctx, scope) {
   async function submit(event) {
     event.preventDefault();
     if (!current() || !view.ready || view.loading || view.busy || view.confirming || view.closing || view.draft?.unavailable || !recordWriteReady(ctx)) return;
+    const retrying = Boolean(view.operation);
     try {
       if (!view.operation) {
         assertHistoryRoster(scope);
@@ -340,7 +343,10 @@ export function openResidentNotes(ctx, scope) {
     } catch (error) {
       if (!current() || view.activeSave !== saveToken) return;
       const editable = [400, 404, 422].includes(error.status) || ['NOTE_OUTSIDE_RESIDENCY', 'NOTE_OPERATION_CONFLICT'].includes(error.code);
-      if (error.code === 'NOTE_EPOCH_CONFLICT' || error.code === 'NOTE_RESIDENT_NOT_FOUND') {
+      view.workspaceWarning = workspaceNoteWarning(error, retrying);
+      if (view.workspaceWarning) {
+        blockChangedResident(retrying);
+      } else if (error.code === 'NOTE_EPOCH_CONFLICT' || error.code === 'NOTE_RESIDENT_NOT_FOUND') {
         blockChangedResident();
       } else if (error.code === 'NOTE_UNCHANGED') {
         view.operation = null; view.draft.original = input.value; view.dirty = false;

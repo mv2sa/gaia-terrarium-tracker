@@ -309,7 +309,7 @@ function markProtectedExportDownloadStarted() {
   showToast('Download started.', 'success');
 }
 
-async function runProtectedExport(mediaIds, terrariumId, residentId, residentName, stillCurrent) {
+async function runProtectedExport(mediaIds, { terrariumId, residentId, residentName, revision }, stillCurrent) {
   const btn = exportButton();
   state.exportStatus = 'running';
   state.exportIdentity = experimentalIdentityKey(activeCtx);
@@ -321,7 +321,7 @@ async function runProtectedExport(mediaIds, terrariumId, residentId, residentNam
   if (link) link.hidden = true;
   setExportStatus('Starting protected export…');
   try {
-    const body = buildProtectedExportRequestBody({ terrariumId, residentId, mediaIds });
+    const body = buildProtectedExportRequestBody({ terrariumId, residentId, mediaIds, revision });
     const resp = await fetch('/api/backup/export/jobs/protected-resident-profile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -369,7 +369,12 @@ async function beginProtectedExport() {
     return;
   }
   if (legacyProtectedExportActive()) return;
-  const { dirty, terrariumId, residentId, residentName } = context();
+  const reviewed = context();
+  const { dirty, unsettled, revision } = reviewed;
+  if (unsettled) {
+    setExportStatus('Check the saved profile before creating a protected export.');
+    return;
+  }
   if (dirty) {
     setExportStatus(UNSAVED_PROFILE_EXPORT_MESSAGE);
     showToast(UNSAVED_PROFILE_EXPORT_MESSAGE, 'error');
@@ -398,7 +403,12 @@ async function beginProtectedExport() {
     variant: 'danger'
   });
   if (!confirmed || !stillCurrent() || !exportEnabled()) return;
-  await runProtectedExport(mediaIds, terrariumId, residentId, residentName, stillCurrent);
+  const current = context();
+  if (current.dirty || current.unsettled || current.revision !== revision) {
+    setExportStatus('The profile changed. Review the saved version and start the export again.');
+    return;
+  }
+  await runProtectedExport(mediaIds, reviewed, stillCurrent);
 }
 
 export function setupLegacyProfileMediaExportControls() {

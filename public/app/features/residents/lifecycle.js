@@ -9,6 +9,7 @@
 import { appState } from '../../app-state.js';
 import { MAX_ACTIVE_RESIDENTS, generateLifecycleOperationId, hasLifecycleAuthority } from './model.js';
 import { captureRosterScope } from './roster-scope.js';
+import { recordWriteReady } from '../evidence/record-actor.js';
 import { validDate } from '../weights/values.js';
 
 let activeCtx = null;
@@ -75,6 +76,8 @@ function lifecycleError(code, extra = {}) {
   return Object.assign(new Error(''), { code, ...lifecycleErrorCopy(code), ...extra });
 }
 
+const pendingChanges = new WeakMap();
+
 async function postResidentLifecycle(path, body, scope = captureRosterScope(appState)) {
   if (!scope.current() || !hasLifecycleAuthority(appState.currentBaseline)) {
     throw lifecycleError('LIFECYCLE_AUTHORITY_UNAVAILABLE', { message: 'Resident data is not ready yet. Reload Settings and try again.' });
@@ -82,12 +85,36 @@ async function postResidentLifecycle(path, body, scope = captureRosterScope(appS
   if ([body.arrival_date, body.departure_date].some(value => value != null && !validDate(value))) {
     throw lifecycleError('LIFECYCLE_INVALID_DATE');
   }
-  const resp = await fetch(apiPathForTerrarium(path, scope.terrarium), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ operation_id: generateLifecycleOperationId(), expected_context_epoch: scope.revision, ...body })
-  });
-  const data = await resp.json().catch(() => ({}));
+  const previous = pendingChanges.get(scope);
+  if (!recordWriteReady(activeCtx)) throw lifecycleError('LIFECYCLE_FORBIDDEN', { uncertain: Boolean(previous) });
+  const fingerprint = JSON.stringify([path, body]);
+  if (previous && previous.fingerprint !== fingerprint) throw lifecycleError('LIFECYCLE_OPERATION_CONFLICT');
+  const operation = previous || { fingerprint, id: generateLifecycleOperationId() };
+  pendingChanges.set(scope, operation);
+  let resp, data;
+  try {
+    resp = await fetch(apiPathForTerrarium(path, scope.terrarium), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operation_id: operation.id, expected_context_epoch: scope.revision, ...body })
+    });
+    data = await resp.json();
+    const receipt = resp.ok ? data : data?.committed === true ? data.response : null;
+    if (resp.ok || data?.committed === true) {
+      if (!receipt?.authority || receipt.operation_id !== operation.id) throw new Error();
+    } else if (!data?.code) throw new Error();
+  } catch {
+    throw lifecycleError('LIFECYCLE_UNAVAILABLE', { uncertain: true,
+      message: 'Save status unknown. Retry sends the same request. Check the roster before starting another change.' });
+  }
+  // Retryable copy can also mean “reload the roster”. A definitive conflict
+  // releases the old operation; an unavailable authority cannot settle it.
+  const unconfirmed = resp.status >= 500 || ['LIFECYCLE_LOCK_BUSY', 'LIFECYCLE_REPAIR_PENDING',
+    'LIFECYCLE_AUTHORITY_UNAVAILABLE', 'LIFECYCLE_DURABLE_STATE_CORRUPT'].includes(data.code);
+  if (!resp.ok && data.committed !== true && unconfirmed) {
+    throw lifecycleError(data.code, { uncertain: true });
+  }
+  pendingChanges.delete(scope);
   if (!resp.ok) {
     throw lifecycleError(data.code, {
       committed: data.committed === true,

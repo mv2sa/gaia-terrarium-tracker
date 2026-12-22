@@ -268,10 +268,10 @@ export function applyThemePreview(theme) {
 }
 
 function isOnboardingDirty() {
-  const fieldIds = ['ob-name', 'ob-species', 'ob-resident', 'ob-gender', 'ob-gender-confirmed', 'ob-origin', 'ob-dob', 'ob-dob-confirmed', 'ob-diet', 'ob-care-sheet'];
-  const fieldValues = Object.fromEntries(fieldIds.map(id => [id, document.getElementById(id)?.value || '']));
-  fieldValues['ob-gender-confirmed'] = document.getElementById('ob-gender-confirmed')?.checked ? 'true' : '';
-  fieldValues['ob-dob-confirmed'] = document.getElementById('ob-dob-confirmed')?.checked ? 'true' : '';
+  const fieldValues = Object.fromEntries(onboarding.ONBOARDING_FIELD_IDS.map(id => {
+    const field = document.getElementById(id);
+    return [id, field?.type === 'checkbox' ? field.checked : field?.value];
+  }));
   return onboarding.isOnboardingDirty(fieldValues);
 }
 
@@ -577,7 +577,7 @@ async function submitOnboarding() {
     const followCreation = previous === appState.activeTerrarium &&
       appState.terrariumsRegistry.some(row => row.id === data.created && row.role !== 'reference');
     if (followCreation) {
-      call('invalidateEvidenceViews');
+      call('invalidateEvidenceViews', { keepDrafts: true });
       appState.activeTerrarium = data.created;
     }
     // The create response does not carry the registry's authoritative needs_setup/scope fields.
@@ -636,8 +636,12 @@ function loadCreatedTerrarium() {
   // A first enclosure created during mandatory onboarding needs the same
   // deferred panels as an enclosure selected during normal startup.
   if (getActiveTabId() === 'tab-settings') {
+    if (!appState.demoModeActive) call('loadSetupValidation');
     loadBaseline();
+    call('loadOverviewReading');
+    call('checkRenderStatus');
     loadCameraLiveConfig();
+    call('loadLiveMonitorModeSetting');
   }
   loadSensorAssignment();
 }

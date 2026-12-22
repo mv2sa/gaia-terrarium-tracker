@@ -41,10 +41,10 @@ async function installSettingsFixture(page, { single = false } = {}) {
       contract_version: 'sensor-telemetry-v2',
       probe_series: [{ recorded_label: 'Canopy', name: 'Canopy' }, { recorded_label: 'Lower', name: 'Lower' }]
     } });
-    if (method === 'PATCH') Object.assign(registry[0], {
-      name: body.name, icon: body.icon, theme: body.theme, camera_prefix: body.cameraPrefix,
-      has_camera: body.hasCamera, has_sensors: body.hasSensors
-    });
+    if (method === 'PATCH') {
+      const keys = { cameraPrefix: 'camera_prefix', hasCamera: 'has_camera', hasSensors: 'has_sensors' };
+      for (const [key, value] of Object.entries(body)) registry[0][keys[key] || key] = value;
+    }
     return route.fulfill({ json: { scope: 'real', default_terrarium: registry[0].id, terrariums: registry } });
   });
   return fixture;
@@ -230,10 +230,8 @@ for (const width of [390, 1280]) {
     await page.locator('#terrarium-display-name').press('Enter');
     await expect.poll(() => dirtyForms(page)).toEqual(['systemEngine', 'liveMonitorMode', 'overviewReading']);
     expect(fixture.mutations).toHaveLength(1);
-    expect(fixture.mutations[0]).toMatchObject({ method: 'PATCH', path: `/api/terrariums/${enclosure.id}`, body: {
-      name: 'Edited example enclosure', icon: enclosure.icon, theme: enclosure.theme,
-      cameraPrefix: enclosure.camera_prefix, hasCamera: true, hasSensors: true
-    } });
+    expect(fixture.mutations[0]).toMatchObject({ method: 'PATCH', path: `/api/terrariums/${enclosure.id}` });
+    expect(fixture.mutations[0].body).toEqual({ name: 'Edited example enclosure' });
     await expect(page.locator('#temperature-unit')).toHaveValue('f');
     await expect(page.locator('#live-monitor-mode-toggle')).toBeChecked();
     await expect(page.locator('#overview-reading-probe')).toHaveValue('1');

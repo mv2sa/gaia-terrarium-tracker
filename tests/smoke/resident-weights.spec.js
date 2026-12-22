@@ -315,7 +315,8 @@ test('Keeper authorization and demo isolation use the date-only real APIs', asyn
   expect((await context.request.get(weightUrl())).status()).not.toBe(200);
   const saved = await context.request.post(demoUrl, { data: { operation_id: require('crypto').randomUUID(), context_epoch: history.context_epoch, source_value: '1.250000', source_unit: 'kg', measured_date: workspace.anchorDate } });
   expect(saved.status(), await saved.text()).toBe(201); expect((await saved.json()).record.actor.kind).toBe('demo');
-  await context.request.post('/api/demo/reset'); expect((await (await context.request.get(demoUrl)).json()).items).toEqual([]);
+  expect((await context.request.post('/api/demo/reset', { headers: { 'X-Gaia-Demo-Generation': workspace.generation } })).status()).toBe(200);
+  expect((await (await context.request.get(demoUrl)).json()).items).toEqual([]);
   await context.request.post('/api/auth/logout'); expect((await context.request.get(demoUrl)).status()).toBe(401);
 });
 
@@ -417,13 +418,18 @@ test('authority loss removes private correction and preserves the mobile footer 
   expect(after.x).toBeCloseTo(before.left, 0); expect(after.x + after.width).toBeCloseTo(before.right, 0);
 });
 
-test('demo reset scrubs an unsaved date and weight draft', async () => {
-  await context.request.post('/api/demo/provision', { data: { anchorDate: '2026-08-01' } });
+test('a weight draft blocks local Demo reset and is scrubbed on a verified workspace replacement', async () => {
+  const initial = await (await context.request.post('/api/demo/provision', { data: { anchorDate: '2026-08-01' } })).json();
   await page.goto('/?tab=tab-settings&settings=residents-care&terrarium=demo-arcadia'); await expect(page.locator('#app-loading-splash')).toBeHidden();
   await page.locator('[data-resident-weights]').first().click(); await expect(page.locator('#weight-save')).toBeEnabled();
   const title = await page.locator('#weight-title').textContent(); await page.locator('#weight-value').fill('37.123456'); await page.locator('#weight-note').fill('Private demo draft');
   await page.evaluate(() => { import(new URL('/app/features/backup-restore/index.js', window.location.origin).href).then(module => module.resetDemoMode()); });
   await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#toast-container')).toContainText('Finish saving or close the record editor');
+  await expect(page.locator('#weight-note')).toHaveValue('Private demo draft');
+  const reset = await context.request.post('/api/demo/reset', { headers: { 'X-Gaia-Demo-Generation': initial.generation } });
+  expect(reset.status()).toBe(200);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const modal = page.locator('#resident-weight-modal'); await expect(modal).toContainText('Previous resident details have been cleared');
   await expect(modal).not.toContainText(title); await expect(modal).not.toContainText('Private demo draft');
 });
@@ -446,7 +452,7 @@ test('returning to the same Demo enclosure after a separate workspace reset reti
   await page.locator('#weight-note').fill('Synthetic draft before reset');
   await save.click();
   await expect(save).toHaveText('Retry same weight');
-  const replacement = await (await context.request.post('/api/demo/reset', { data })).json();
+  const replacement = await (await context.request.post('/api/demo/reset', { data, headers: { 'X-Gaia-Demo-Generation': initial.generation } })).json();
   expect(replacement.terrariumId).toBe(initial.terrariumId);
   expect(replacement.generation).toBeTruthy();
   expect(replacement.generation).not.toBe(initial.generation);

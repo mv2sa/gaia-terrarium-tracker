@@ -322,7 +322,7 @@
           </div></div>
         </section>
       </div>
-      <div class="settings-actions settings-baseline-actions"><button type="button" class="btn primary"><span class="icon ph ph-floppy-disk" aria-hidden="true"></span> Save Bioactive Inventory Settings</button></div>
+      <div class="settings-actions settings-actions-wrap" id="sg-enclosure-save"></div>
     </div>
     <section class="style-guide-section settings-section glass-card" data-style-guide-privacy aria-label="Privacy &amp; Data Flow"><h3>Privacy &amp; Data Flow</h3>
       <p class="section-desc">Records are stored on this installation. Downloads create files you can choose to share; backups and diagnostics are not uploaded automatically.</p>
@@ -583,7 +583,20 @@
       </details>
     </section>
     <section class="style-guide-section glass-card" aria-label="Account Management and Passkeys"><h2>Account Management and Passkeys</h2><p class="section-desc">Owner-only account controls use a focused review. Owner changes require fresh authentication and preserve at least one active Owner. Passkeys remain unavailable until explicitly enabled by the installation.</p><div class="settings-actions settings-actions-wrap"><button type="button" class="btn secondary">Manage account</button><button type="button" class="btn secondary" disabled>Enroll passkey</button></div><div class="sensor-fault-banner"><strong>Could not load accounts</strong><span>No account changes were made.</span><button type="button" class="btn secondary small">Retry</button></div></section>
-    <section class="style-guide-section glass-card" aria-label="Demo Mode launcher and ribbon"><h2>Demo Mode launcher and ribbon</h2><p class="section-desc">An isolated synthetic workspace. Never mix real and demo records.</p><div class="demo-mode-ribbon"><span><span class="icon ph ph-flask" aria-hidden="true"></span> Arcadia Demo — synthetic data. Edits persist until reset.</span><div class="demo-mode-ribbon-actions"><button type="button" class="btn secondary small">Reset Demo</button><button type="button" class="btn secondary small">Exit Demo</button></div></div><button type="button" class="btn secondary"><span class="icon ph ph-flask" aria-hidden="true"></span> Explore Demo</button></section>
+    <section class="style-guide-section glass-card" aria-label="Demo Mode launcher and ribbon">
+      <h2>Demo Mode launcher and ribbon</h2>
+      <div class="demo-mode-ribbon"><span><span class="icon ph ph-flask" aria-hidden="true"></span> Arcadia Demo — synthetic data. Edits persist until reset.</span><div class="demo-mode-ribbon-actions"><button type="button" class="btn secondary small">Reset Demo</button><button type="button" class="btn secondary small">Exit Demo</button></div></div>
+      <div class="demo-onboarding-callout">
+        <strong>Want to explore first?</strong>
+        <p>Explore sample photos and simulated records. Your enclosures and devices stay separate.</p>
+        <p id="sg-demo-launcher-status">Enable Local Auth and sign in to use the demo.</p>
+        <button type="button" class="btn secondary" aria-describedby="sg-demo-launcher-status" disabled><span class="icon ph ph-flask" aria-hidden="true"></span> Explore Demo</button>
+        <details>
+          <summary>About the sample data</summary>
+          <p>The photos are used with permission and have their metadata removed. Sensor readings and care records are simulated.</p>
+        </details>
+      </div>
+    </section>
     <section class="style-guide-section glass-card" aria-label="First-run checklist"><h2>First-run checklist</h2><div class="onboarding-checklist-item warning"><div><strong>Configure a sensor source</strong><p>Sensors are enabled but no source is configured.</p></div><span class="setup-check-badge warning">Needs review</span></div></section>
     <section class="style-guide-section glass-card" aria-label="Support &amp; Diagnostics"><h2>Support &amp; Diagnostics</h2><div class="form-group"><label for="sg-support-note">Optional feedback note</label><textarea id="sg-support-note" rows="2">Steps I tried before downloading this bundle.</textarea></div><button type="button" class="btn secondary">Download Diagnostics Bundle</button><p class="section-desc">Local download only. Excludes raw photos, observations, authentication state, setup tokens, secrets and unredacted logs.</p></section>
     <section class="style-guide-section glass-card" aria-label="Settings information architecture"><h2>Settings information architecture</h2><div class="settings-subpage-nav" role="group" aria-label="Settings categories"><button type="button" class="settings-subpage-chip" aria-current="page">Setup &amp; Hardware</button><button type="button" class="settings-subpage-chip">Timelapse &amp; Capture</button><button type="button" class="settings-subpage-chip">Residents &amp; Care</button><button type="button" class="settings-subpage-chip">Environmental Setup</button><button type="button" class="settings-subpage-chip">Bioactive Inventory</button><button type="button" class="settings-subpage-chip">Data &amp; Support</button></div><p class="section-desc">One baseline form and its contextual save action remain shared across the three care/setup categories. Navigation and refresh preserve unsaved-edit confirmation.</p></section>

@@ -1,9 +1,23 @@
 // Test-only normal-flow positioning. The screenshot subject is never restyled or reparented.
-async function stabilizeStyleGuideCaptureOrigin(subject, phase) {
+function stabilizeStyleGuideCaptureOrigin(subject, phase) {
+  return stabilizeCaptureOrigin(subject, phase, 'guide');
+}
+
+// The shorter care introduction moved both original mobile roster subjects
+// from y=646+41/64 to 627+29/64. Their dimensions and relative layout match.
+function stabilizeMobileRosterOrigin(subject) {
+  return stabilizeCaptureOrigin(subject, 41 / 64, 'mobile-roster');
+}
+
+async function stabilizeCaptureOrigin(subject, phase, surface) {
   if (!(phase >= 0 && phase < 1)) throw new Error('A measured fractional capture origin is required.');
-  const evidence = await subject.evaluate(async (root, phase) => {
-    if (!document.body.classList.contains('style-guide-page')) throw new Error('Capture positioning is style-guide only.');
-    const preceding = root.previousElementSibling;
+  const evidence = await subject.evaluate(async (root, { phase, surface }) => {
+    const roster = surface === 'mobile-roster';
+    if (roster && (innerWidth !== 390 || root.id !== 'settings-residents-section' || !root.closest('#baseline-form'))) {
+      throw new Error('Expected the measured mobile Settings roster.');
+    }
+    if (!roster && !document.body.classList.contains('style-guide-page')) throw new Error('Capture positioning is style-guide only.');
+    const preceding = roster ? root.closest('#baseline-form').querySelector(':scope > .settings-header') : root.previousElementSibling;
     if (!preceding) throw new Error('Capture positioning requires an existing preceding sibling.');
     const originalStyle = preceding.getAttribute('style');
     const measure = () => {
@@ -41,11 +55,12 @@ async function stabilizeStyleGuideCaptureOrigin(subject, phase) {
       return { phase, offset, originalStyle, beforeY: before.y, afterY: after.y, x: after.x,
         width: after.width, height: after.height, contentStylesAndRelativeGeometryUnchanged: true };
     } catch (error) { restore(); throw error; }
-  }, phase);
-  return { evidence, restore: () => subject.evaluate((root, original) => {
-    if (original === null) root.previousElementSibling.removeAttribute('style');
-    else root.previousElementSibling.setAttribute('style', original);
-  }, evidence.originalStyle) };
+  }, { phase, surface });
+  return { evidence, restore: () => subject.evaluate((root, { surface, original }) => {
+    const preceding = surface === 'mobile-roster' ? root.closest('#baseline-form').querySelector(':scope > .settings-header') : root.previousElementSibling;
+    if (original === null) preceding.removeAttribute('style');
+    else preceding.setAttribute('style', original);
+  }, { surface, original: evidence.originalStyle }) };
 }
 
-module.exports = { stabilizeStyleGuideCaptureOrigin };
+module.exports = { stabilizeStyleGuideCaptureOrigin, stabilizeMobileRosterOrigin };

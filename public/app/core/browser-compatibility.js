@@ -47,6 +47,13 @@ export function installScopedFetch(ctx, windowObj = window) {
     }
     const method = String(init?.method || input?.method || 'GET').toUpperCase();
     if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return originalFetch(input, init);
+    // Pin writes to the workspace this page loaded, even after a timeout and
+    // reload. A later server-side Provision or Reset must not retarget them.
+    if (typeof input === 'string' && input.startsWith('/api/') && /[?&]terrarium=/.test(input)) {
+      const headers = new Headers(init?.headers);
+      headers.set('X-Gaia-Workspace', ctx.state.demoModeActive ? `demo:${ctx.state.demoWorkspaceGeneration || ''}` : 'real');
+      init = { ...init, headers };
+    }
     ctx.state.pendingBrowserWrites = (ctx.state.pendingBrowserWrites || 0) + 1;
     try {
       return Promise.resolve(originalFetch(input, init)).then(response => {

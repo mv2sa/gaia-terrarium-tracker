@@ -6,12 +6,14 @@ import { inventoryDraft, populateInventoryGroup, soilFields, crewFields, plantFi
 import { baselinePatch, loadedRevision, hasCollapsedLighting, rememberScheduleRow, scheduleRowsForDraft, savedSettings, revisionHeader, unknownSave, conflictingSave } from './baseline-patch.js';
 import { classifyResidentContext, residentContextErrorCopy } from '../../domain/resident-context.js';
 import { bindSettingsRoster } from '../residents/roster-scope.js';
+import { captureRecordActor, recordAccessChanged, recordWriteReady } from '../evidence/record-actor.js';
+import { blockingReasons } from '../../core/unload-guard.js';
 import { invalidateLifecycleDialog } from '../residents/lifecycle-dialogs.js';
 import {
   applyFieldValidity
 } from '../../core/form-validation.js';
 import {
-  activeBaselineSaveLabel,
+  activeSettingsFormsAreReady,
   beginSettingsWrite,
   captureSettingsContext,
   confirmDiscardSettingsChanges,
@@ -26,9 +28,11 @@ import {
   resetSettingsDirtyTrackers,
   refreshSettingsFormsForTerrarium,
   setBaselineFormSaveReady,
+  settingsReadStatus,
   settingsContextIsCurrent,
   settingsFormsNeedReloadForTerrarium,
-  updateBaselineFormSaveAvailability
+  updateBaselineFormSaveAvailability,
+  updateSettingsDirtyIndicator
 } from './state.js';
 import {
   clearBaselineValidationError,
@@ -49,10 +53,10 @@ import {
 } from './hardware-cards.js';
 import {
   initBaskingProbes,
-  invalidateBaskingProbesDiscovery,
+  resetBaskingProbes,
   populateBaskingProbes,
   collectBaskingProbesDraft,
-  refreshBaskingProbesDiscovery
+  maybeRefreshBaskingProbesDiscovery
 } from './basking-probes.js';
 
 let activeCtx = null;
@@ -78,6 +82,7 @@ export function init(ctx) {
       } else if (tableId === 'table-mist-king') {
         addMistRow(tableId);
       }
+      updateSettingsDirtyIndicator();
     });
   }
   return ctx;
@@ -125,6 +130,7 @@ function clearResidentRosters() {
   const add = document.getElementById('btn-add-resident');
   if (add) {
     add.disabled = true;
+    delete add.dataset.hydraPanelDisabled;
     // A hidden description is still read by assistive technology. Only a successful
     // legacy roster read can establish that the compatibility explanation applies.
     add.removeAttribute('aria-describedby');
@@ -148,12 +154,23 @@ function markMarkdownOnly(terrariumId) {
     notice.textContent = 'This enclosure has a text-only baseline. Restore a JSON baseline to edit enclosure settings.';
     form.before(notice);
   }
+  updateBaselineFormSaveAvailability();
   return 'markdown-only';
 }
 
+function releaseMarkdownHold(form) {
+  if (!form) return;
+  if (form.hasAttribute('data-markdown-hold') && !form.hasAttribute('data-restore-held')) form.removeAttribute('inert');
+  delete form.dataset.markdownHold;
+  delete form.dataset.markdownOnly;
+}
+
 export async function loadBaseline({ requireRevision = false } = {}) {
+  if (recordAccessChanged(activeCtx)) return;
+  const sameActor = captureRecordActor(activeCtx);
   const ctx = captureSettingsContext(['terrarium']);
   const terrariumId = ctx.terrarium;
+  if (appState.baselineFormTerrarium === terrariumId && blockingReasons().includes('resident-lifecycle')) return;
   if (hasPendingSettingsWrite(terrariumId)) return;
   if (appState.baselineFormTerrarium === terrariumId && isSettingsFormDirty('enclosureBaseline')) {
     const previousRead = baselineRead;
@@ -163,13 +180,15 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     resetSettingsDirtyTrackers(['enclosureBaseline']);
   }
   const read = ++baselineRead;
-  const current = () => read === baselineRead && settingsContextIsCurrent(ctx);
+  const current = () => sameActor() && read === baselineRead && settingsContextIsCurrent(ctx);
   if (settingsContextIsCurrent(ctx)) {
     invalidateLifecycleDialog();
     clearResidentRosters();
-    invalidateBaskingProbesDiscovery();
+    resetBaskingProbes();
     appState.currentBaseline = null;
     appState.baselineFormTerrarium = null;
+    releaseMarkdownHold(document.getElementById('baseline-form'));
+    settingsReadStatus('baseline');
     document.getElementById('baseline-schedule-error')?.remove();
     clearBaselineValidationError();
     setBaselineFormSaveReady(false);
@@ -187,6 +206,7 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     if (!current()) return;
     if (hasPendingSettingsWrite(terrariumId)) return;
     if (body?.code === 'BASELINE_SCHEDULE_AMBIGUOUS') {
+      settingsReadStatus('baseline', scheduleConflict);
       const notice = document.createElement('div');
       notice.id = 'baseline-schedule-error';
       notice.innerHTML = renderErrorState({ icon: '⚠️', title: 'Schedule entries could not be matched', message: scheduleConflict,
@@ -214,9 +234,9 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     appState.currentBaseline = data;
     appState.baselineFormTerrarium = terrariumId;
     populateBaselineForm(data, revision, Boolean(classified), hasCollapsedLighting(resp));
-    void refreshBaskingProbesDiscovery(terrariumId);
     markSettingsFormClean('enclosureBaseline');
     updateBaselineFormSaveAvailability();
+    void maybeRefreshBaskingProbesDiscovery(terrariumId);
     return Boolean(revision && loadedForms.get(document.getElementById('baseline-form'))?.revision === revision);
   } catch (err) {
     if (!current()) return;
@@ -232,14 +252,7 @@ export async function loadBaseline({ requireRevision = false } = {}) {
 // same retryable surface as a resident-context fault. A toast is gone before it can be read and
 // offers nothing to act on.
 function renderBaselineLoadError(message) {
-  const roster = document.getElementById('resident-roster');
-  if (!roster) return;
-  roster.innerHTML = renderErrorState({
-    icon: '⚠️',
-    title: 'Baseline settings unavailable',
-    message,
-    retry: { label: 'Retry', onClick: 'loadBaseline()' }
-  });
+  renderRosterError('Baseline settings unavailable', message);
 }
 
 // Unavailable/ambiguous resident context means the whole baseline authority file could not be
@@ -248,18 +261,26 @@ function renderBaselineLoadError(message) {
 // resident-adjacent visible section) with an explicit, retryable fault; other baseline sections
 // simply stay unpopulated rather than guessing at partial data.
 function renderBaselineContextError(classified) {
-  const roster = document.getElementById('resident-roster');
   const copy = residentContextErrorCopy(classified);
-  if (roster) {
-    roster.innerHTML = renderErrorState({
-      icon: '⚠️',
-      title: copy.title,
-      message: copy.message,
-      retry: { label: 'Retry', onClick: 'loadBaseline()' }
-    });
-  }
   appState.currentBaseline = null;
   appState.baselineFormTerrarium = null;
+  renderRosterError(copy.title, copy.message);
+}
+
+function renderRosterError(title, message) {
+  const roster = document.getElementById('resident-roster');
+  if (roster) {
+    roster.innerHTML = renderErrorState({ icon: '⚠️', title, message, retry: { label: 'Retry' } });
+    roster.querySelector('button')?.addEventListener('click', () => {
+      const status = document.getElementById('baseline-load-status');
+      if (status) {
+        status.hidden = false;
+        status.focus();
+      }
+      void loadBaseline();
+    });
+  }
+  settingsReadStatus('baseline', `${title}. ${message}`);
   updateBaselineFormSaveAvailability();
 }
 
@@ -443,31 +464,29 @@ export function populateBaselineForm(data, revision = loadedRevision(null, data)
   reapplyBaselinePanelControlState();
   const form = document.getElementById('baseline-form');
   if (form && revision) {
-    if (form.hasAttribute('data-markdown-hold') && !form.hasAttribute('data-restore-held')) form.removeAttribute('inert');
-    delete form.dataset.markdownHold;
-    delete form.dataset.markdownOnly;
+    releaseMarkdownHold(form);
     document.getElementById('baseline-markdown-notice')?.remove();
-    loadedForms.set(form, { revision, enveloped, collapsedLighting, terrarium: appState.baselineFormTerrarium,
-      saved: data, originalLegacy: legacyScheduleSnapshot(), before: collectBaselineDraftForSave(data, { snapshot: true }) });
+    const loaded = { revision, enveloped, collapsedLighting, terrarium: appState.baselineFormTerrarium,
+      saved: data, originalLegacy: legacyScheduleSnapshot(), before: collectBaselineDraftForSave(data, { snapshot: true }) };
+    loaded.changes = () => baselineChanges(loaded, collectBaselineDraftForSave(loaded.saved)).patch;
+    loaded.temperatureValue = input => readTemperature(input, temperatureUnit());
+    loadedForms.set(form, loaded);
   } else if (form) loadedForms.delete(form);
   bindSettingsRoster(appState, revision);
   syncSmartPlugSync(activeCtx);
 }
 
-// A lifecycle commit re-renders only the roster. Advance its revision and comparison fields
-// together, without adopting any unrelated edits currently in the rest of the form.
+// Lifecycle consent discards the entire shared draft on a confirmed commit only.
+// Rehydrate hidden targets and equipment before the caller establishes the new clean snapshot.
 export function acceptCommittedRoster(previousRevision, data) {
   const loaded = loadedForms.get(document.getElementById('baseline-form'));
   const revision = loadedRevision(null, data);
   if (!loaded || !revision || loaded.revision !== previousRevision ||
       loaded.terrarium !== appState.activeTerrarium || loaded.terrarium !== appState.baselineFormTerrarium) return;
-  const roster = collectResidentsForBaseline(data);
-  loaded.saved = { ...loaded.saved, residents: data.residents, primary_resident_id: data.primary_resident_id,
+  const saved = { ...loaded.saved, residents: data.residents, primary_resident_id: data.primary_resident_id,
     resident: data.resident, context_epoch: revision };
-  loaded.revision = revision;
-  bindSettingsRoster(appState, revision);
-  loaded.before = { ...loaded.before, residents: roster.residents, resident: roster.resident,
-    primary_resident_id: roster.primary_resident_id };
+  appState.currentBaseline = saved;
+  populateBaselineForm(saved, revision, loaded.enveloped, loaded.collapsedLighting);
 }
 
 export function minutesToInputTime(minutes) {
@@ -548,6 +567,11 @@ function labelScheduleCells(tr) {
 }
 
 function attachSchedulePreview(tr, row) {
+  if (row.id) tr.dataset.scheduleOrigin = row.id;
+  tr.querySelector('button.danger').addEventListener('click', () => {
+    tr.remove();
+    updateSettingsDirtyIndicator();
+  });
   labelScheduleCells(tr);
   const entry = scheduleEntryForForm(row);
   const duration = entry.timing_mode === 'duration';
@@ -595,7 +619,7 @@ export function addLightsRow(tableId, row = {}) {
     <td><input type="time" class="input-end" value="${escapeAttr(entry.end_time)}"></td>
     <td><input type="number" min="0" max="100" step="1" class="input-max-intensity" value="${escapeAttr(entry.max_intensity_pct ?? 100)}" aria-label="Maximum intensity percent"></td>
     <td><span class="schedule-preview" aria-live="polite"></span></td>
-    <td><button type="button" class="btn danger small" onclick="this.closest('tr').remove()">&times; Delete</button></td>
+    <td><button type="button" class="btn danger small">&times; Delete</button></td>
   `;
   tbody.appendChild(tr);
   attachSchedulePreview(tr, row);
@@ -613,7 +637,7 @@ function addDescRow(tableId, row = {}) {
     <td><input type="text" class="input-desc" required placeholder="e.g. Humidity cycle" value="${escapeAttr(entry.desc)}"></td>
     ${isFan ? `<td><input type="number" min="0" max="100" step="1" class="input-max-intensity" value="${escapeAttr(entry.max_intensity_pct ?? 100)}" aria-label="Maximum fan intensity percent"></td>` : ''}
     <td><span class="schedule-preview" aria-live="polite"></span></td>
-    <td><button type="button" class="btn danger small" onclick="this.closest('tr').remove()">&times; Delete</button></td>
+    <td><button type="button" class="btn danger small">&times; Delete</button></td>
   `;
   if (isFan && entry.id) tr.dataset.fanTimingId = entry.id;
   tbody.appendChild(tr);
@@ -630,7 +654,7 @@ function addMistRow(tableId, row = {}) {
     <td><input type="time" class="input-end" required value="${escapeAttr(entry.end_time)}"></td>
     <td><input type="text" class="input-desc" required placeholder="e.g. Water soak" value="${escapeAttr(entry.desc)}"></td>
     <td><span class="schedule-preview" aria-live="polite"></span></td>
-    <td><button type="button" class="btn danger small" onclick="this.closest('tr').remove()">&times; Delete</button></td>
+    <td><button type="button" class="btn danger small">&times; Delete</button></td>
   `;
   tbody.appendChild(tr);
   attachSchedulePreview(tr, row);
@@ -760,7 +784,13 @@ export function collectBaselineDraftForSave(previousBaseline = appState.currentB
 
 export { validateBaselineFormFields, validateBaselineScheduleRows };
 
-async function submitChanges(url, loaded, patch, ctx) {
+function baselineChanges(loaded, draft) {
+  const patch = baselinePatch(loaded, draft, initialHardwareCardsDraft());
+  const issue = prepareHardwareSave(patch, loaded);
+  return { patch, issue };
+}
+
+async function submitChanges(url, loaded, patch, ctx, sameActor) {
   if (loaded.uncertain) {
     const read = await fetch(url, { cache: 'no-store' }).catch(() => null);
     const body = await read?.json().catch(() => null);
@@ -768,6 +798,9 @@ async function submitChanges(url, loaded, patch, ctx) {
     const confirmed = savedSettings(read, body, loaded, loaded.uncertain, true);
     if (confirmed && JSON.stringify(patch) === JSON.stringify(loaded.uncertain)) return confirmed;
     if (loadedRevision(read, body.data || body) !== loaded.revision) throw new Error(conflictingSave);
+  }
+  if (!sameActor() || !settingsContextIsCurrent(ctx) || !recordWriteReady(activeCtx)) {
+    throw new Error('Check your account, then review the draft and save again.');
   }
   loaded.uncertain = patch;
   const resp = await fetch(url, {
@@ -804,9 +837,11 @@ function publishSave({ data, revision, enveloped, collapsedLighting }, terrarium
 }
 
 export async function saveBaseline() {
+  if (!recordWriteReady(activeCtx)) return;
+  const sameActor = captureRecordActor(activeCtx);
   const btnSave = document.getElementById('btn-save-baseline');
   const saveTerrarium = appState.activeTerrarium;
-  if (appState.baselineFormTerrarium !== saveTerrarium || appState.currentConfigTerrarium !== saveTerrarium || hasPendingSettingsWrite(saveTerrarium)) {
+  if (!activeSettingsFormsAreReady()) {
     showToast(`Enclosure settings for ${getTerrariumName()} are still loading. Wait for the form to refresh before saving.`, 'error');
     return;
   }
@@ -839,8 +874,7 @@ export async function saveBaseline() {
     showToast('Reload saved settings before editing.', 'error');
     return;
   }
-  const patch = baselinePatch(loaded, baselineData, initialHardwareCardsDraft());
-  const issue = prepareHardwareSave(patch, loaded);
+  const { patch, issue } = baselineChanges(loaded, baselineData);
   if (issue) {
     if (issue.field) {
       applyFieldValidity(issue.field, issue.message);
@@ -865,7 +899,8 @@ export async function saveBaseline() {
     const url = apiPathForTerrarium('/api/baseline', saveTerrarium);
     // Release before handling a refusal so its invalid field can receive focus.
     const unlock = lockBaselineForm(form);
-    const receipt = await submitChanges(url, loaded, patch, saveCtx).finally(unlock);
+    const receipt = await submitChanges(url, loaded, patch, saveCtx, sameActor).finally(unlock);
+    if (!sameActor()) return;
     if (settingsContextIsCurrent(saveCtx)) {
       if (receipt.rejected) rejectBaselineSave(receipt.body);
       // Invalidate the old observation before painting the newly saved hours.
@@ -873,6 +908,7 @@ export async function saveBaseline() {
       publishSave(receipt, saveTerrarium);
     } else if (appState.activeTerrarium === saveTerrarium) refreshAfterStaleWrite = true;
   } catch (err) {
+    if (!sameActor()) return;
     // A lost response can follow a committed write. The original patch stays
     // on this form for reconciliation before a retry can send another write.
     if (loadedForms.get(form) === loaded && (loaded.uncertain?.hardware || loaded.uncertain?.schedules)) {
@@ -887,14 +923,13 @@ export async function saveBaseline() {
   } finally {
     finishSettingsWrite(saveTerrarium);
     syncSmartPlugSync(activeCtx);
-    if (!refreshAfterStaleWrite && settingsFormsNeedReloadForTerrarium(saveTerrarium)) {
+    if (!refreshAfterStaleWrite && sameActor() && settingsFormsNeedReloadForTerrarium(saveTerrarium)) {
       refreshAfterStaleWrite = true;
     }
     if (refreshAfterStaleWrite) {
       await refreshSettingsFormsForTerrarium(saveTerrarium);
     } else if (settingsContextIsCurrent(saveCtx)) {
-      btnSave.disabled = false;
-      btnSave.innerHTML = `<span class="icon ph ph-floppy-disk" aria-hidden="true"></span> ${activeBaselineSaveLabel()}`;
+      updateBaselineFormSaveAvailability();
     }
   }
 }

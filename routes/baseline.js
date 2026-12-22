@@ -218,7 +218,7 @@ function createBaselineRouter(deps) {
 
     try {
       let result;
-      await withBaselineMutationLock(`${BASELINE_JSON_FILE}.mutation-lock`, async () => {
+      const save = () => withBaselineMutationLock(`${BASELINE_JSON_FILE}.mutation-lock`, async () => {
         const { authority, envelope, primary } = await prepareMutation(req, data, revision);
         let markdownStatus = 'current';
         await guardedCommit(req, authority, () => {
@@ -235,10 +235,15 @@ function createBaselineRouter(deps) {
         result = { envelope, markdownStatus, revision: contextEpoch(authority),
           collapsedLighting: !nullableEnabled && hasCollapsedLighting(authority, envelope) };
       });
+      if (req.tPaths.demo === true) await baselineService.withDemoBaseline(req.tPaths, save);
+      else await save();
       setBaselineHeaders(res, result.revision, result.collapsedLighting);
       res.json(nullableEnabled ? { ...result.envelope, ok: true, ...(result.markdownStatus === 'current' ? {} : { baseline_markdown_status: result.markdownStatus }) }
         : { ok: true, baseline: result.envelope, baseline_markdown_status: result.markdownStatus });
     } catch (err) {
+      if (err?.code === 'DEMO_WORKSPACE_STALE') {
+        return res.status(409).json({ code: err.code, error: 'The workspace changed. Reload before saving.' });
+      }
       if (err?.code?.startsWith('SMART_PLUG_SYNC_')) {
         const status = Number.isInteger(err.status) && err.status >= 400 && err.status <= 599 ? err.status : 409;
         return res.status(status).json({ error: 'Smart plug synchronization does not permit this baseline change.', code: err.code });

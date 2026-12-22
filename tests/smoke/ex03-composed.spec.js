@@ -179,6 +179,108 @@ test('composed Keeper reads and demo reset keep workspace-only registry, cursors
   expect(await fixture.command('pi-count')).toBe(piBefore);
 });
 
+async function recoverAfterChangingDates(date, resident, draft) {
+  const target = page.locator('#caretaker-note-target');
+  const picker = page.locator('#date-select');
+  const previous = new Date(`${date}T12:00:00Z`);
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  for (const value of [previous.toISOString().slice(0, 10), date]) {
+    await page.locator('#btn-caretaker-cancel-secondary').click();
+    const loaded = page.waitForResponse(r => r.url().includes('/api/caretaker-note?') &&
+      new URL(r.url()).searchParams.get('date') === value && r.request().method() === 'GET');
+    await picker.fill(value);
+    await picker.dispatchEvent('change');
+    expect((await loaded).status()).toBe(404);
+    await page.locator('#btn-caretaker-toggle').click();
+    await expect(target).toBeEnabled();
+    await expect(target).toHaveValue('');
+    await expect(target.locator('option')).toHaveCount(value === date ? 2 : 1);
+  }
+  await target.selectOption(resident);
+  const input = page.locator('#txt-caretaker-note');
+  await expect(input).toHaveValue(draft);
+  await expect(input).toHaveJSProperty('readOnly', true);
+  await expect(page.locator('#btn-save-note')).toBeDisabled();
+  await expect(page.locator('#caretaker-resident-status')).toContainText('Copy your note before reloading.');
+}
+
+for (const [action, editor] of [['provision', 'enclosure'], ['reset', 'enclosure'], ['exit', 'enclosure'],
+  ['exit', 'resident day log'], ['exit', 'resident Notes']]) {
+  test(`reload before a late Demo ${action} keeps the ${editor} draft in its original workspace`, async () => {
+    const demo = action === 'provision' ? null : await (await context.request.post('/api/demo/provision')).json();
+    const exit = action === 'exit';
+    const path = exit ? '/api/demo' : `/api/demo/${action}`;
+    const enclosure = demo?.terrariumId || 'fern-house';
+    const date = demo?.anchorDate || fixture.day;
+    const dialog = editor === 'resident Notes';
+    const tab = dialog ? 'tab-settings&settings=residents-care' : 'tab-timeline';
+    await page.goto(`/?tab=${tab}&terrarium=${enclosure}&date=${date}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    // Only the timeout is simulated. Deliver the captured operation to the same
+    // session after reload and the original editor's canonical read.
+    const changes = [];
+    await page.route(`**${path}`, route => {
+      changes.push(route.request().headers()['x-gaia-demo-generation']);
+      return route.fulfill({ status: 504, json: {} });
+    });
+    await page.locator(demo ? `#btn-${action}-demo-mode` : '#btn-start-demo-mode').dispatchEvent('click');
+    if (action === 'reset') await page.locator('#system-dialog-confirm').click();
+    const retry = page.locator('#app-loading-splash-retry');
+    await expect(retry).toBeFocused();
+    await Promise.all([page.waitForEvent('domcontentloaded'), retry.click()]);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    if (dialog) {
+      await page.locator('#resident-roster [data-resident-notes]').first().click();
+      await page.locator('#notes-add').click();
+    } else {
+      await page.locator('#btn-caretaker-toggle').click();
+      if (editor === 'resident day log') await page.locator('#caretaker-note-target').selectOption({ index: 1 });
+    }
+    const note = page.locator(dialog ? '#notes-text' : '#txt-caretaker-note');
+    const save = page.locator(dialog ? '#notes-save' : '#btn-save-note');
+    await expect(save).toBeEnabled();
+    const overwriting = Boolean(await note.inputValue());
+    const draft = 'Synthetic unsaved note from the previous workspace';
+    await note.fill(draft);
+    expect(changes).toEqual([demo?.generation]);
+    const late = await context.request.fetch(path, { method: exit ? 'DELETE' : 'POST',
+      headers: demo ? { 'X-Gaia-Demo-Generation': changes[0] } : {} });
+    expect(late.ok()).toBe(true);
+    const replacement = await late.json();
+    expect(replacement.generation).not.toBe(demo?.generation);
+    const read = async () => {
+      const status = await (await context.request.get('/api/demo/status')).json();
+      expect(status.provisioned).toBe(!exit);
+      const target = exit ? 'fern-house' : replacement.terrariumId;
+      const response = await context.request.get(`/api/caretaker-note?terrarium=${target}&date=${date}`);
+      expect(response.ok()).toBe(true);
+      const logs = await fixture.command('observation-logs');
+      expect(logs.length).toBeGreaterThan(0);
+      return { note: await response.json(), logs };
+    };
+    const before = await read();
+    const endpoint = editor === 'enclosure' ? '/api/caretaker-note?' : '/api/resident-notes';
+    const posted = page.waitForResponse(r => r.url().includes(endpoint) && r.request().method() === 'POST');
+    await save.click();
+    if (overwriting) await page.locator('#system-dialog-confirm').click();
+    const response = await posted;
+    expect(new URL(response.url()).searchParams.get('terrarium')).toBe(enclosure);
+    expect(response.request().headers()['x-gaia-workspace']).toBe(demo ? `demo:${demo.generation}` : 'real');
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'DEMO_WORKSPACE_STALE' });
+    await expect(note).toHaveValue(draft);
+    const status = editor === 'enclosure' ? '#toast-container' : dialog ? '#notes-save-status' : '#caretaker-resident-status';
+    await expect(page.locator(status)).toContainText('The workspace changed. Copy your note before reloading.');
+    await expect(save).not.toHaveText(/Retry/);
+    await expect(save).toBeEnabled({ enabled: editor === 'enclosure' });
+    await expect(note).toHaveJSProperty('readOnly', editor !== 'enclosure');
+    await expect(note).toBeEnabled();
+    expect(await note.evaluate(el => { el.select(); return el.value.slice(el.selectionStart, el.selectionEnd); })).toBe(draft);
+    if (editor === 'resident day log') await recoverAfterChangingDates(date, await page.locator('#caretaker-note-target').inputValue(), draft);
+    expect(await read()).toEqual(before);
+  });
+}
+
 test('real caretaker save refreshes Timeline automatically without changing selected sources or date', async () => {
   await page.goto(`/?tab=tab-timeline&terrarium=fern-house&date=${fixture.day}&types=camera,note`);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
@@ -190,11 +292,13 @@ test('real caretaker save refreshes Timeline automatically without changing sele
   });
   await page.locator('#btn-caretaker-toggle').click();
   await page.locator('#txt-caretaker-note').fill('Real composed automatic note refresh');
+  const logs = await fixture.command('observation-logs');
   const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/caretaker-note' && response.request().method() === 'POST');
   await page.locator('#btn-save-note').click();
   await page.locator('#system-dialog-confirm').click();
   const saveResponse = await saved;
   expect(saveResponse.status()).toBe(200);
+  expect(await fixture.command('observation-logs')).not.toEqual(logs);
   expect((await saveResponse.json()).entry).toMatchObject({ timestamp: fixture.saveAt, note: 'Real composed automatic note refresh' });
   await expect(page.locator('#caretaker-modal')).toBeHidden();
   await expect(page.locator('#timeline-list .raw-note-text', { hasText: 'Real composed automatic note refresh' })).toHaveCount(1, { timeout: 12000 });
@@ -360,6 +464,9 @@ test('composed workspace reset and ABA without loading B revoke reading authorit
   });
   await demoButton.click();
   expect(await page.evaluate(() => window.__trustedDemoStartClick)).toBe(true);
+  await expect(page.locator('#system-dialog-modal')).toContainText('Discard terrarium setup?');
+  expect(provisionRequests).toHaveLength(0);
+  await page.locator('#system-dialog-confirm').click();
   await expect.poll(() => provisionResponses.length).toBe(1);
   expect(provisionResponses[0].status()).toBe(201);
   expect(provisionRequests).toHaveLength(1);
@@ -387,11 +494,18 @@ test('composed workspace reset and ABA without loading B revoke reading authorit
     const { appContext: ctx } = await import(new URL('/app/runtime-context.js', location.href).href);
     return { known: ctx.state.registryReadinessKnown, scope: ctx.state.registryReadinessScope };
   })).toEqual({ known: true, scope: `demo:${demoScope.id}` });
-  await expect(page.locator('#system-dialog-modal')).toBeVisible();
-  await expect(page.locator('#system-dialog-modal')).toContainText('Discard terrarium setup?');
-  await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#system-dialog-modal')).toBeHidden();
   await expect(page.locator('#onboarding-overlay')).toBeHidden();
-  expect((await context.request.post('/api/demo/reset')).status()).toBe(200);
+  await page.evaluate(() => {
+    history.pushState({}, '', '/?tab=tab-reports&terrarium=unrelated&reportScope=unrelated');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page.locator('#tab-reports')).toHaveClass(/active/);
+  await expect(page.locator('#reports-scope-blocked')).toBeHidden();
+  expect(new URL(page.url()).searchParams.get('terrarium')).toBe(demoScope.id);
+  expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
+  const reviewed = await provisionResponses[0].json();
+  expect((await context.request.post('/api/demo/reset', { headers: { 'X-Gaia-Demo-Generation': reviewed.generation } })).status()).toBe(200);
   const resetScope = await page.evaluate(async () => {
     const contextUrl = new URL('/app/runtime-context.js', location.href);
     const { appContext: ctx } = await import(contextUrl.href);

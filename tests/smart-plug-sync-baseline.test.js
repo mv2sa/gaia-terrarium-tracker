@@ -3,10 +3,22 @@
 const express = require('express');
 const request = require('supertest');
 const { createBaselineRouter } = require('../routes/baseline');
+const { createBaselineService } = require('../lib/services/baseline');
 const { canonicalizeBaselineSchedules } = require('../lib/environment-events');
 const { contextEpoch } = require('../lib/occupancy-authority');
 
-function setup({ nullable = false, demo = false, blocked = false, enabled = true, markdownFailure = false } = {}) {
+function setup({ nullable = false, demo = false, blocked = false, enabled = true, markdownFailure = false, reset = false } = {}) {
+  let workspaceHeld = false;
+  const { withDemoBaseline } = createBaselineService({
+    withWorkspaceLifecycleLock: async (_, work) => {
+      workspaceHeld = true;
+      try { return await work(); } finally { workspaceHeld = false; }
+    },
+    assertWorkspaceGeneration: () => {
+      expect(workspaceHeld).toBe(true);
+      if (reset) throw Object.assign(new Error('Reset'), { code: 'DEMO_WORKSPACE_STALE' });
+    }
+  });
   let held = false;
   let written;
   const original = { resident: null, residents: [], primary_resident_id: null, soil: { leaf_litter: 'Oak' } };
@@ -27,11 +39,16 @@ function setup({ nullable = false, demo = false, blocked = false, enabled = true
     } }, canonicalizeBaselineSchedules,
     normalizeBaselineResidents: x => x, sanitizeEnvironmentTargets: x => x,
     normalizeBaselineEnclosure: x => x, attachEnclosureChangeLog: x => x,
-    writeBaselineFiles: (paths, data) => { written = data; if (markdownFailure) throw Object.assign(new Error('markdown'), { authoritativeCommitted: true }); },
+    writeBaselineFiles: (paths, data) => {
+      expect(workspaceHeld).toBe(demo);
+      written = data;
+      if (markdownFailure) throw Object.assign(new Error('markdown'), { authoritativeCommitted: true });
+    },
     syncRegistryPrimaryResident: alias, logger: { log() {}, error() {} },
     withBaselineMutationLock: async (path, fn) => { held = true; try { await fn(); } finally { held = false; } },
     capabilities: { nullable_wire_contract: nullable },
     baselineService: {
+      withDemoBaseline,
       prepareLegacyBaselineMutation: (old, data, canonicalize) => canonicalize({ ...old, ...data }),
       mergeAuthority: (paths, fs, data) => ({ authority: data, envelope: { data } })
     },
@@ -62,6 +79,16 @@ test.each([false, true])('refusal leaves writes and alias untouched (nullable=%s
   expect(JSON.stringify(response.body)).not.toContain('/secret');
   expect(t.getWritten()).toBeUndefined();
   expect(t.alias).not.toHaveBeenCalled();
+});
+
+test.each([false, true])('a queued Demo reset refuses a stale save even with the same baseline revision (nullable=%s)', async nullable => {
+  const t = setup({ demo: true, reset: true, nullable });
+  const response = await t.save(body);
+  expect(response.status).toBe(409);
+  expect(response.body.code).toBe('DEMO_WORKSPACE_STALE');
+  expect(t.getWritten()).toBeUndefined();
+  expect(t.alias).not.toHaveBeenCalled();
+  expect(t.hook).not.toHaveBeenCalled();
 });
 
 test('ordinary and demo edits retain legacy IDs and demo bypasses guard', async () => {

@@ -114,6 +114,37 @@ it('refetches an unversioned roster and never pairs its cached name with replace
   expect(handlers.post).not.toHaveBeenCalled();
 });
 
+it('keeps an unconfirmed resident draft for copying when its workspace disappears before retry', async () => {
+  const { handlers } = await day();
+  select('animal'); edit('Pending resident note');
+  handlers.post.mockRejectedValueOnce(new Error('Lost reply')).mockResolvedValueOnce(response({ code: 'DEMO_WORKSPACE_STALE' }, 409));
+  await feature.submit(vi.fn());
+  await feature.submit(vi.fn());
+  select(''); select('animal'); await feature.load();
+  expect(el('txt-caretaker-note').value).toBe('Pending resident note');
+  expect(el('txt-caretaker-note').readOnly).toBe(true);
+  expect(el('btn-save-note').disabled).toBe(true);
+  expect(el('caretaker-resident-status').textContent).toMatch(/Copy your note before reloading.*may already be saved/);
+  await feature.submit(vi.fn());
+  expect(handlers.post).toHaveBeenCalledTimes(2);
+});
+
+it('reopening a departed workspace keeps copy guidance until access is lost', async () => {
+  const { ctx, handlers } = await day();
+  select('animal'); edit('Private text');
+  handlers.post.mockResolvedValueOnce(response({ code: 'DEMO_WORKSPACE_STALE' }, 409));
+  await feature.submit(vi.fn());
+  handlers.history.mockResolvedValueOnce(response({ code: 'DEMO_WORKSPACE_NOT_PROVISIONED' }, 404));
+  await feature.load();
+  expect(el('caretaker-resident-status').textContent).toContain('Copy your note before reloading.');
+  expect(el('txt-caretaker-note').value).toBe('Private text');
+  handlers.history.mockResolvedValueOnce(response({}, 403));
+  await feature.load();
+  expect(el('txt-caretaker-note').value).toBe('');
+  expect(ctx.state.caretakerResidentDrafts.size).toBe(0);
+  expect(handlers.post).toHaveBeenCalledOnce();
+});
+
 it.each([true, false])('only retries the original uncertain payload after a roster change (removed: %s)', async removed => {
   const { ctx, handlers, data } = await day(); select('animal'); edit('Uncertain');
   handlers.post.mockRejectedValueOnce(new Error('Lost reply'));
@@ -141,6 +172,42 @@ it.each([true, false])('only retries the original uncertain payload after a rost
     expect(ctx.deps.showToast.mock.calls[0][0]).not.toContain('Oak');
   }
 });
+it.each([401, 403])('a date round trip recovers only this workspace’s rejected text until access fails (%i)', async status => {
+  const { ctx, handlers } = await day();
+  select('animal'); edit('Rejected resident draft');
+  handlers.post.mockResolvedValueOnce(response({ code: 'DEMO_WORKSPACE_STALE' }, 409));
+  await feature.submit(vi.fn());
+  const target = el('caretaker-note-target');
+  const input = el('txt-caretaker-note');
+  handlers.history.mockResolvedValue(response({ code: 'DEMO_WORKSPACE_NOT_PROVISIONED' }, 404));
+  async function revisit(terrarium, date) {
+    ctx.state.selectedDate = date;
+    ctx.state.activeTerrarium = terrarium;
+    await loadCaretakerNote(ctx);
+    await feature.load();
+  }
+  await revisit('custom', '2026-01-04');
+  expect(target.options).toHaveLength(1);
+  await revisit('other', '2026-01-03');
+  expect(target.options).toHaveLength(1);
+  await revisit('custom', '2026-01-03');
+  expect(target.value).toBe('');
+  expect(target.textContent).toContain('Fern · Kept draft');
+  expect(input.value).not.toContain('Rejected resident draft');
+  select('animal');
+  expect(input.value).toBe('Rejected resident draft');
+  expect(input.readOnly).toBe(true);
+  expect(el('btn-save-note').disabled).toBe(true);
+  expect(el('caretaker-resident-status').textContent).toContain('Copy your note before reloading.');
+  await feature.submit(vi.fn());
+  expect(handlers.post).toHaveBeenCalledOnce();
+  handlers.history.mockResolvedValueOnce(response({}, status));
+  await feature.load();
+  expect(input.value).toBe('');
+  expect(target.options).toHaveLength(1);
+  expect(ctx.state.caretakerResidentDrafts.size).toBe(0);
+});
+
 it('reverting resident text to the loaded value clears its dirty draft and unload blocker', async () => {
   const { ctx } = await day([item()]); select('animal'); edit('Changed'); expect(ctx.state.caretakerResidentDrafts.size).toBe(1);
   edit('Synthetic note'); expect(el('txt-caretaker-note').dataset.noteDirty).toBe('false'); expect(ctx.state.caretakerResidentDrafts.size).toBe(0);
@@ -380,7 +447,6 @@ function wireEvents(ctx) {
     showConfirmDialog: vi.fn(),
     closeCaretakerModal: ctx.actions.closeCaretakerModal,
     confirmDiscardSettingsChanges: vi.fn(),
-    confirmSettingsSubPageSwitch: vi.fn(),
     activateSettingsSubPage: vi.fn(),
     isValidSettingsSectionId: vi.fn(),
     resolveSettingsSubPageId: vi.fn(),

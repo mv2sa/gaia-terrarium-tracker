@@ -262,7 +262,8 @@ describe('composed Overview/Timeline routes', () => {
   }, 20000);
   test('demo reset fences prior timeline cursors and media references', async () => {
     const cookie = await login();
-    expect((await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-09-07' })).status).toBe(201);
+    const demo = await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-09-07' });
+    expect(demo.status).toBe(201);
     const query = { terrarium: 'demo-arcadia', start: '2026-09-07', types: 'camera', limit: '1' };
     const first = await timeline(cookie, query);
     expect(first.status).toBe(200); expect(first.body.items[0].media.original_url).toBeTruthy();
@@ -270,7 +271,8 @@ describe('composed Overview/Timeline routes', () => {
     expect((await request(app).get(url).set('Cookie', cookie)).status).toBe(200);
     const thumbnail = await request(app).get(first.body.items[0].media.thumbnail_url).set('Cookie', cookie);
     expect(thumbnail.status).toBe(200); expect(thumbnail.headers['content-type']).toMatch(/image\/jpeg/);
-    expect((await request(app).post('/api/demo/reset').set('Cookie', cookie).send({ anchorDate: '2026-09-07' })).status).toBe(200);
+    expect((await request(app).post('/api/demo/reset').set('Cookie', cookie)
+      .set('X-Gaia-Demo-Generation', demo.body.generation).send({ anchorDate: '2026-09-07' })).status).toBe(200);
     expect((await timeline(cookie, { ...query, cursor: first.body.next_cursor })).status).toBe(409);
     expect((await request(app).get(url).set('Cookie', cookie)).status).toBe(404);
     expect((await request(app).post('/api/auth/logout').set('Cookie', cookie)).status).toBe(200);

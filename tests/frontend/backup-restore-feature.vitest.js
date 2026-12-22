@@ -18,6 +18,124 @@ afterEach(() => {
 });
 
 describe('backup/restore demo-mode feature seam', () => {
+  it.each(['ob-theme', 'ob-camera', 'ob-sensors', 'ob-has-resident'])('confirms Demo entry for an isolated %s change', async id => {
+    document.body.innerHTML = `<div id="onboarding-overlay"><select id="ob-theme"><option>tropical</option><option>wetlands</option></select>
+      <input type="checkbox" id="ob-camera"><input type="checkbox" id="ob-sensors"><input type="checkbox" id="ob-has-resident" checked></div>`;
+    const control = document.getElementById(id);
+    if (id === 'ob-theme') control.value = 'wetlands';
+    else control.checked = !control.checked;
+    const showConfirmDialog = vi.fn(async () => false);
+    init({ state: {}, deps: { document, window }, actions: { showConfirmDialog } });
+    vi.stubGlobal('fetch', vi.fn());
+    await startDemoModeFromOnboarding();
+    expect(showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Discard terrarium setup?' }));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('preserves active restore recovery and blocks Demo provisioning', async () => {
+    const key = 'terrarium_selective_restore_job_v2';
+    const recovery = JSON.stringify({ id: 'example-job', sha256: 'a'.repeat(64) });
+    window.localStorage.setItem(key, recovery);
+    try {
+      const actions = { showToast: vi.fn(), invalidateEvidenceViews: vi.fn(), closeOnboarding: vi.fn() };
+      init({ state: {}, deps: { document, window }, actions });
+      vi.stubGlobal('fetch', vi.fn());
+      await startDemoModeFromOnboarding();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(actions.invalidateEvidenceViews).not.toHaveBeenCalled();
+      expect(actions.closeOnboarding).not.toHaveBeenCalled();
+      expect(actions.showToast).toHaveBeenCalledWith(expect.stringContaining('current operation'), 'info');
+      expect(window.localStorage.getItem(key)).toBe(recovery);
+    } finally { window.localStorage.removeItem(key); }
+  });
+
+  it('checks for a protected export that starts during Demo confirmation', async () => {
+    let running = false;
+    const actions = { anySettingsFormDirty: () => true, confirmDiscardSettingsChanges: async () => { running = true; return true; },
+      invalidateEvidenceViews: vi.fn(), showToast: vi.fn() };
+    const deps = { document, window, experimentalWorkStatus: () => ({ blue_whale: { legacyActive: running } }) };
+    init({ state: {}, deps, actions });
+    vi.stubGlobal('fetch', vi.fn());
+    await startDemoModeFromOnboarding();
+    expect(running).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(actions.invalidateEvidenceViews).not.toHaveBeenCalled();
+  });
+
+  it.each(['provision', 'reset', 'exit', 'incomplete reset', 'unchanged generation'])(
+    'holds outgoing editors through an unconfirmed %s without repeating the request', async action => {
+      document.body.innerHTML = '<section class="tab-pane"><input id="draft" value="Private draft"></section>';
+      const demo = action !== 'provision';
+      const state = { demoModeActive: demo, demoTerrariumId: demo ? 'example' : null,
+        demoWorkspaceGeneration: demo ? 'a'.repeat(32) : null, terrariumsRegistry: [{ id: 'example' }] };
+      const actions = { showConfirmDialog: vi.fn(async () => true), showToast: vi.fn(), setOnboardingError: vi.fn(),
+        invalidateSettingsForms: vi.fn(), fetchTerrariums: vi.fn() };
+      const sent = [];
+      vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+        if (url === '/api/auth/status') return { ok: true, json: async () => ({ enabled: true, authenticated: true }) };
+        sent.push([url, options]);
+        if (action === 'incomplete reset') return { ok: true, json: async () => ({ terrariumId: 'example' }) };
+        if (action === 'unchanged generation') return { ok: true, json: async () => ({ terrariumId: 'example', generation: 'a'.repeat(32) }) };
+        throw new Error('Committed, reply lost');
+      }));
+      init({ state, deps: { document, window }, actions });
+      const change = !demo ? startDemoModeFromOnboarding : action === 'exit' ? exitDemoMode : resetDemoMode;
+      await change();
+      await change();
+      expect(sent).toHaveLength(1);
+      expect(sent[0][1].headers?.['X-Gaia-Demo-Generation']).toBe(demo ? 'a'.repeat(32) : undefined);
+      expect(state.demoRecoveryRequired).toBe(true);
+      expect(document.querySelector('.tab-pane').inert).toBe(true);
+      expect(document.getElementById('draft').value).toBe('Private draft');
+      expect(actions.invalidateSettingsForms).not.toHaveBeenCalled();
+    });
+
+  it.each(['provision', 'reset', 'exit'])('a gateway timeout cannot release editors before a late %s commit', async action => {
+    document.body.innerHTML = `<section id="app-loading-splash" hidden><h1 id="app-loading-splash-title"></h1>
+      <p id="app-loading-splash-copy"></p><button id="app-loading-splash-retry">Reload</button></section>
+      <section class="tab-pane"><input id="draft" value="Original"></section>`;
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const demo = action !== 'provision';
+    const user = { id: 'synthetic', role: 'owner' };
+    const state = { auth: { userId: user.id, role: user.role }, activeTerrarium: 'example', demoModeActive: demo,
+      demoTerrariumId: demo ? 'example' : null, demoWorkspaceGeneration: demo ? 'a'.repeat(32) : null,
+      caretakerDraftActor: () => true, caretakerDrafts: new Map([['example:2026-05-01:enclosure', 'Unsent draft']]),
+      terrariumsRegistry: [{ id: 'example', name: 'Example' }] };
+    const actions = { showConfirmDialog: vi.fn(async () => true), showToast: vi.fn(), setOnboardingError: vi.fn() };
+    let committed = false;
+    const mutations = [];
+    const ok = data => ({ ok: true, json: async () => data });
+    vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+      if (url === '/api/auth/status') return ok({ enabled: true, authenticated: true, user });
+      if (url === '/api/demo/status') return ok({ provisioned: committed ? action !== 'exit' : demo,
+        terrariumId: 'example', generation: committed ? 'b'.repeat(32) : state.demoWorkspaceGeneration });
+      if (url === '/api/terrariums') return ok({ scope: demo ? 'demo' : 'real', terrariums: state.terrariumsRegistry });
+      mutations.push(options.method);
+      return { ok: false, status: 504, json: async () => ({ error: 'Gateway timeout' }) };
+    }));
+    init({ state, deps: { document, window }, actions });
+    const change = !demo ? startDemoModeFromOnboarding : action === 'exit' ? exitDemoMode : resetDemoMode;
+    await change();
+    expect(state.demoRecoveryRequired).toBe(true);
+    const review = document.querySelector('#app-loading-splash .btn');
+    const notes = document.querySelector('#app-loading-splash textarea');
+    review.click();
+    await vi.waitFor(() => expect(notes.value).toContain('Unsent draft'));
+    expect(notes.readOnly).toBe(true);
+    expect(document.querySelector('.tab-pane').inert).toBe(true);
+    window.dispatchEvent(new Event('blur'));
+    expect(notes.value).toBe('');
+    committed = true;
+    await change();
+    review.click();
+    await vi.waitFor(() => expect(review.disabled).toBe(false));
+    expect(notes.value).toBe('');
+    expect(notes.hidden).toBe(true);
+    expect(mutations).toEqual([action === 'exit' ? 'DELETE' : 'POST']);
+    expect(document.querySelector('.tab-pane').inert).toBe(true);
+    expect(document.getElementById('draft').value).toBe('Original');
+  });
+
   it('provisions demo mode and refreshes dashboard actions through registered seams', async () => {
     document.body.innerHTML = `
       <button id="btn-start-demo-mode">🧪 Explore Demo</button>
@@ -105,9 +223,9 @@ describe('backup/restore demo-mode feature seam', () => {
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button.dataset.demoLauncherAvailable).toBe('false');
     expect(document.getElementById('demo-launcher-status').textContent)
-      .toContain('requires Local Auth');
+      .toBe('Enable Local Auth and sign in to use the demo.');
     expect(actions.setOnboardingError).toHaveBeenCalledWith(
-      'Arcadia requires Local Auth and an authenticated session.'
+      'Enable Local Auth and sign in to use the demo.'
     );
   });
 
@@ -145,6 +263,7 @@ describe('backup/restore demo-mode feature seam', () => {
       json: async () => ({
         provisioned: true,
         terrariumId: 'demo-arcadia',
+        generation: 'a'.repeat(32),
         anchorDate: '2026-07-12'
       })
     }));
@@ -172,6 +291,25 @@ describe('backup/restore demo-mode feature seam', () => {
     await autoEnterDemoSandboxForDemoRole();
 
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(['expired', 'oversized'])('reprovisions the reviewed %s workspace without activating its old generation', async reason => {
+    appState.auth = { role: 'demo' };
+    const state = { demoModeActive: false, trendCharts: {} };
+    const actions = { fetchTerrariums: async () => ({ needsSetup: false }), getActiveTabId: () => 'tab-overview' };
+    init({ state, deps: { document, window }, actions });
+    const old = '1'.repeat(32), next = '2'.repeat(32);
+    const response = data => ({ ok: true, json: async () => data });
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(response({ provisioned: true, terrariumId: 'example', generation: old, [reason]: true }))
+      .mockResolvedValueOnce(response({ terrariumId: 'example', generation: next })));
+    await refreshDemoModeRibbon({ enabled: true, authenticated: true });
+    expect(state.demoWorkspaceGeneration).toBeNull();
+    expect(state.demoModeActive).toBe(false);
+    await autoEnterDemoSandboxForDemoRole();
+    expect(fetch).toHaveBeenLastCalledWith('/api/demo/provision', { method: 'POST', headers: { 'X-Gaia-Demo-Generation': old } });
+    expect(state.demoWorkspaceGeneration).toBe(next);
+    expect(state.inactiveDemoGeneration).toBeNull();
   });
 
   it('does not auto-enter demo sandbox for owner role', async () => {
@@ -238,7 +376,7 @@ describe('backup/restore demo-mode feature seam', () => {
       .toBe('demo-launcher-status');
     expect(document.getElementById('btn-start-demo-mode').hasAttribute('title')).toBe(false);
     expect(document.getElementById('demo-launcher-status').textContent)
-      .toContain('requires Local Auth');
+      .toBe('Enable Local Auth and sign in to use the demo.');
     expect(demoAssetImageUrl('demo://assets/arcadia-overview-night'))
       .toBe('/api/images/timelapse/demo-asset/arcadia-overview-night');
     expect(demoAssetImageUrl('not-a-demo-asset')).toBe('');
@@ -330,6 +468,26 @@ describe('backup/restore demo-mode feature seam', () => {
     expect(document.getElementById('demo-mode-ribbon').hidden).toBe(true);
   });
 
+  for (const operation of [resetDemoMode, exitDemoMode]) {
+    it.each(['pending', 'failed', 'changed generation', 'recheck during confirmation'])(
+      `${operation.name} requires current verified access: %s`, async situation => {
+        const state = { demoModeActive: true, demoTerrariumId: 'demo-arcadia', demoWorkspaceGeneration: 'a'.repeat(32),
+          experimentalFeatures: { recordCheckRequired: ['pending', 'failed'].includes(situation), recordProbe: situation === 'pending' } };
+        const answer = Promise.withResolvers();
+        const actions = { showToast: vi.fn(), showConfirmDialog: vi.fn(() => answer.promise), anySettingsFormDirty: () => true,
+          confirmDiscardSettingsChanges: vi.fn(() => answer.promise), recheckRecordAccount: vi.fn() };
+        init({ state, deps: { document, window }, actions });
+        vi.stubGlobal('fetch', vi.fn());
+        const work = operation();
+        if (situation === 'changed generation') state.demoWorkspaceGeneration = 'b'.repeat(32);
+        if (situation === 'recheck during confirmation') state.experimentalFeatures.recordCheckRequired = true;
+        answer.resolve(true);
+        await work;
+        expect(fetch).not.toHaveBeenCalled();
+        expect(state.demoModeActive).toBe(true);
+      });
+  }
+
   it('confirms and restores the pristine scenario through the authenticated reset lifecycle', async () => {
     document.body.innerHTML = `
       <button id="btn-reset-demo-mode">Reset Demo</button>
@@ -337,6 +495,8 @@ describe('backup/restore demo-mode feature seam', () => {
     `;
     const state = {
       demoModeActive: true,
+      demoTerrariumId: 'demo-arcadia',
+      demoWorkspaceGeneration: 'b'.repeat(32),
       selectedDate: '2026-07-10',
       activeTerrarium: 'demo-arcadia'
     };
@@ -358,7 +518,7 @@ describe('backup/restore demo-mode feature seam', () => {
     init({ state, deps: { document, window }, actions });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ anchorDate: '2026-07-12', generation: 'c'.repeat(32) })
+      json: async () => ({ terrariumId: 'demo-arcadia', anchorDate: '2026-07-12', generation: 'c'.repeat(32) })
     }));
 
     await resetDemoMode();
@@ -367,7 +527,7 @@ describe('backup/restore demo-mode feature seam', () => {
       title: 'Reset Arcadia demo?',
       confirmLabel: 'Reset Demo'
     }));
-    expect(fetch).toHaveBeenCalledWith('/api/demo/reset', { method: 'POST' });
+    expect(fetch).toHaveBeenCalledWith('/api/demo/reset', { method: 'POST', headers: { 'X-Gaia-Demo-Generation': 'b'.repeat(32) } });
     expect(state.demoWorkspaceGeneration).toBe('c'.repeat(32));
     expect(state.selectedDate).toBe('2026-07-12');
     expect(document.getElementById('date-select').value).toBe('2026-07-12');
@@ -376,7 +536,7 @@ describe('backup/restore demo-mode feature seam', () => {
     expect(document.getElementById('btn-reset-demo-mode')).toHaveProperty('disabled', false);
   });
 
-  it('keeps current Demo state and reports an error when reset returns a failed HTTP response', async () => {
+  it('keeps current Demo state after a definitive refusal and verified original scope', async () => {
     document.body.innerHTML = `
       <button id="btn-reset-demo-mode">Reset Demo</button>
       <div id="demo-mode-ribbon"></div>
@@ -398,17 +558,21 @@ describe('backup/restore demo-mode feature seam', () => {
       showToast: vi.fn()
     };
     init({ state, deps: { document, window }, actions });
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: false,
-      status: 500,
-      json: async () => ({ error: 'Reset failed safely.' })
-    }));
+    state.auth = { userId: 'synthetic', role: 'owner' };
+    const ok = body => ({ ok: true, json: async () => body });
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ code: 'DEMO_AUTH_REQUIRED', error: 'Reset failed safely.' }) })
+      .mockResolvedValueOnce(ok({ enabled: true, authenticated: true, user: { id: 'synthetic', role: 'owner' } }))
+      .mockResolvedValueOnce(ok({ provisioned: true, terrariumId: 'demo-arcadia', generation: 'a'.repeat(32) }))
+      .mockResolvedValueOnce(ok({ scope: 'demo', terrariums: [{ id: 'demo-arcadia' }] })));
 
     await resetDemoMode();
 
     expect(state.selectedDate).toBe('2026-07-10');
     expect(state.demoTerrariumId).toBe('demo-arcadia');
     expect(state.demoWorkspaceGeneration).toBe('a'.repeat(32));
+    expect(state.demoTransition).toBe(false);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/demo/reset', '/api/auth/status', '/api/demo/status', '/api/terrariums']);
     expect(actions.fetchTerrariums).not.toHaveBeenCalled();
     expect(actions.fetchData).not.toHaveBeenCalled();
     expect(actions.syncStateToUrl).not.toHaveBeenCalled();

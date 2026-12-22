@@ -256,10 +256,16 @@ describe('Legacy profile media catalogue and protected export (Evergreen EV-02 P
     document.querySelector('.legacy-profile-media-item [data-evidence-original]').click();
     expect(openImageLightbox).toHaveBeenCalledTimes(2);
 
-    // Closing the modal must make the still-present (hidden) image button a no-op.
+    // Closing clears the private catalogue. Even a stale render in the closed
+    // modal must not restore the delegated listener for the previous session.
+    const list = document.getElementById('legacy-profile-media-list');
+    const stale = list.querySelector('.legacy-profile-media-item');
     document.getElementById('legacy-profile-modal-close').click();
-    document.querySelector('.legacy-profile-media-item [data-evidence-original]').click();
+    expect(list.childElementCount).toBe(0);
+    list.append(stale);
+    stale.querySelector('[data-evidence-original]').click();
     expect(openImageLightbox).toHaveBeenCalledTimes(2);
+    stale.remove();
 
     // Reopening restores the same single, live binding.
     document.querySelector('.resident-legacy-profile').click();
@@ -297,6 +303,7 @@ describe('Legacy profile media catalogue and protected export (Evergreen EV-02 P
     expect(body).toEqual({
       terrarium_id: 'gaia',
       resident_id: 'fern',
+      expected_revision: null,
       media_ids: ['resident-reference:head'],
       sensitive_media_acknowledged: true
     });
@@ -664,6 +671,40 @@ describe('Legacy profile media catalogue and protected export (Evergreen EV-02 P
     expect(document.getElementById('legacy-profile-export-status').textContent).toContain('Save your legacy profile before creating a protected export.');
     expect(document.activeElement).toBe(document.getElementById('btn-save-legacy-profile'));
   });
+
+  it.each(['pending', 'lost', 'changed after disclosure', 'saved after disclosure'])(
+    'does not export a profile whose save or disclosure is unsettled: %s', async phase => {
+      await openModal();
+      const story = document.getElementById('legacy-profile-story');
+      const edit = value => {
+        story.value = value;
+        story.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const button = document.getElementById('btn-create-protected-export');
+      const disclosure = Promise.withResolvers(), saved = Promise.withResolvers();
+      const opened = phase.endsWith('after disclosure');
+      if (opened) {
+        showConfirmDialog.mockReturnValueOnce(disclosure.promise);
+        button.click();
+      }
+      edit('Submitted text');
+      if (phase !== 'changed after disclosure') {
+        fetchMock.mockReturnValueOnce(saved.promise);
+        document.getElementById('btn-save-legacy-profile').click();
+        if (phase !== 'saved after disclosure') edit('');
+        if (phase === 'lost') saved.reject(new Error('Lost reply'));
+        if (phase === 'saved after disclosure') saved.resolve(await jsonResponse(200, {
+          profile: { terrarium_id: 'gaia', resident_id: 'fern', revision: 'r2', story: 'Submitted text', highlights: [] }
+        }));
+        await flush();
+      }
+      if (opened) disclosure.resolve(true);
+      else button.click();
+      await flush();
+      if (phase === 'pending') { saved.reject(new Error('Lost reply')); await flush(); }
+      expect(fetchMock.mock.calls.filter(([url]) => url.includes('protected-resident-profile'))).toHaveLength(0);
+      expect(showConfirmDialog).toHaveBeenCalledTimes(Number(opened));
+    });
 
   it('allows the protected-export disclosure again once the dirty edit is saved', async () => {
     await openModal();

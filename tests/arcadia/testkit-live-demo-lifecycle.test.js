@@ -206,6 +206,7 @@ describe('Arcadia test kit: live demo lifecycle over real HTTP', () => {
 
     const resetResponse = await request(harness.app)
       .post('/api/demo/reset')
+      .set('X-Gaia-Demo-Generation', provisionResponse.body.generation)
       .set('Cookie', session.cookie);
     expect(resetResponse.status).toBe(200);
     expect(resetResponse.body.terrariumId).toBe('demo-arcadia');
@@ -216,8 +217,18 @@ describe('Arcadia test kit: live demo lifecycle over real HTTP', () => {
       .set('Cookie', session.cookie);
     expect(configAfterReset.status).toBe(200);
 
+    for (const stale of [request(harness.app).post('/api/demo/reset'), request(harness.app).delete('/api/demo')]) {
+      const refused = await stale.set('Cookie', session.cookie).set('X-Gaia-Demo-Generation', provisionResponse.body.generation);
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('DEMO_WORKSPACE_STALE');
+    }
+    const unbound = await request(harness.app).post('/api/demo/provision').set('Cookie', session.cookie);
+    expect(unbound.status).toBe(409);
+    const retained = await request(harness.app).get('/api/demo/status').set('Cookie', session.cookie);
+    expect(retained.body.generation).toBe(resetResponse.body.generation);
     const deleteResponse = await request(harness.app)
       .delete('/api/demo')
+      .set('X-Gaia-Demo-Generation', resetResponse.body.generation)
       .set('Cookie', session.cookie);
     expect(deleteResponse.status).toBe(200);
     expect(deleteResponse.body.deleted).toBe(true);
@@ -348,6 +359,18 @@ describe('Arcadia test kit: real demo workspace lifecycle (library-level, sessio
   afterEach(() => {
     fs.rmSync(demoNotesDir, { recursive: true, force: true });
     fs.rmSync(notesDir, { recursive: true, force: true });
+  });
+
+  test('recovers an expired unswept workspace once and refuses its generation after a replacement', async () => {
+    const input = { demoNotesDir, notesDir, workspaceKey: deriveWorkspaceKey('expired-session') };
+    const old = await provisionSessionWorkspace({ ...input, expectedGeneration: null });
+    const expired = sessionWorkspaceStatus({ ...input, idleTtlMs: 1, now: new Date(Date.now() + 60000) });
+    expect(expired).toMatchObject({ expired: true, generation: old.generation });
+    const replacement = await provisionSessionWorkspace({ ...input, expectedGeneration: expired.generation });
+    expect(replacement.generation).not.toBe(expired.generation);
+    await expect(provisionSessionWorkspace({ ...input, expectedGeneration: expired.generation }))
+      .rejects.toMatchObject({ code: 'DEMO_WORKSPACE_STALE' });
+    expect(sessionWorkspaceStatus(input).generation).toBe(replacement.generation);
   });
 
   test('provisions, reports status, resets, and deletes within budget, never touching the real notes dir', async () => {

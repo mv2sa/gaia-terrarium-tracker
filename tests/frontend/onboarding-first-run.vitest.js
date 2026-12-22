@@ -60,13 +60,17 @@ function setupState() {
       fetchConfig: vi.fn(),
       fetchData: vi.fn(),
       loadBaseline: vi.fn(),
+      loadSetupValidation: vi.fn(),
+      loadOverviewReading: vi.fn(),
+      checkRenderStatus: vi.fn(),
+      loadLiveMonitorModeSetting: vi.fn(),
       loadCameraLiveConfig: vi.fn(),
       loadSensorAssignment: vi.fn(),
       lockBodyScroll: vi.fn(),
       unlockBodyScroll: vi.fn(),
       showToast: vi.fn()
     },
-    actions: { invalidateEvidenceViews: () => invalidateEvidenceViews(ctx) }
+    actions: { invalidateEvidenceViews: options => invalidateEvidenceViews(ctx, options) }
   });
   initRequestContext(ctx);
   initTerrariumManager(ctx);
@@ -113,7 +117,7 @@ async function triggerSuccessfulCreation(ctx) {
   const newTerrarium = { id: 'first-animal', name: 'First enclosure', role: 'animal' };
   fetch.mockImplementation(async (url, options = {}) => {
     if (url === '/api/terrariums' && options.method === 'POST') {
-      return response({ created: newTerrarium.id, default_terrarium: newTerrarium.id, terrariums: [newTerrarium] });
+      return response({ created: newTerrarium.id, default_terrarium: newTerrarium.id, terrariums: [...appState.terrariumsRegistry, newTerrarium] });
     }
     if (url === '/api/onboarding-checklist') return response(checklistPayload('Stale first-run response'));
     throw new Error(`Unexpected request: ${url}`);
@@ -242,6 +246,36 @@ describe('installation first-run checklist lifecycle', () => {
     expect(document.querySelector('#onboarding-checklist-items [role="alert"]')?.textContent).toContain('could not be loaded');
     expect(document.getElementById('setup-validation-body').textContent).toContain('Storage validation warning');
     expect(document.getElementById('overview-source-warning').textContent).toContain('Camera source warning');
+  });
+
+  it('keeps the existing enclosure’s day notes and exact retry when following another creation', async () => {
+    appState.activeTerrarium = 'prior';
+    appState.terrariumsRegistry = [{ id: 'prior', role: 'animal' }];
+    const retry = { operation: { operation_id: 'only-retry' }, note: 'Draft' };
+    appState.caretakerDraftActor = () => true;
+    appState.caretakerDrafts = new Map([['prior:2026-05-01:enclosure', 'Earlier day']]);
+    appState.caretakerResidentDrafts = new Map([['prior:2026-05-01:resident:fern', retry]]);
+    try {
+      addWizardMarkup();
+      await triggerSuccessfulCreation(ctx);
+      expect(appState.caretakerDrafts.get('prior:2026-05-01:enclosure')).toBe('Earlier day');
+      expect(appState.caretakerResidentDrafts.get('prior:2026-05-01:resident:fern')).toBe(retry);
+    } finally {
+      delete appState.caretakerDraftActor;
+      delete appState.caretakerDrafts;
+      delete appState.caretakerResidentDrafts;
+    }
+  });
+
+  it('loads all enclosure-bound Settings panels after following the first creation', async () => {
+    setFirstRunReady();
+    addWizardMarkup();
+    ctx.deps.getActiveTabId.mockReturnValue('tab-settings');
+    await triggerSuccessfulCreation(ctx);
+    for (const key of ['loadSetupValidation', 'loadBaseline', 'loadOverviewReading', 'loadSensorAssignment',
+      'checkRenderStatus', 'loadCameraLiveConfig', 'loadLiveMonitorModeSetting']) {
+      expect(ctx.deps[key], key).toHaveBeenCalledOnce();
+    }
   });
 
   it('fences a slow first-run response when the wizard creates the first animal enclosure', async () => {

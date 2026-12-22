@@ -6,7 +6,11 @@ import {
 } from '../data-protection.js';
 import { currentRole } from '../auth/role.js';
 import { clearCarePreview, requestRestoreArchive } from './care-preview.js';
-import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { blockingReasons, registerUnloadGuard } from '../../core/unload-guard.js';
+import { recordEditorBlocksNavigation } from '../evidence/paging.js';
+import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
+import { changeDemoSession, holdWorkspaceForReload } from './demo-transition.js';
+import { isOnboardingDirty, ONBOARDING_FIELD_IDS } from '../core/onboarding.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { createSelectiveExportController } from './selective-export.js';
 import { fetchVerifiedArchive } from './download-verification.js';
@@ -239,6 +243,9 @@ const DEMO_GLOBAL_SURFACES = Object.freeze([
 function setDemoGlobalSurfaceAvailability(active) {
   const documentRef = doc();
   if (!documentRef) return;
+  const help = documentRef.getElementById('setup-validation-demo');
+  if (help) help.hidden = !active;
+  documentRef.querySelectorAll('#setup-validation-body, .setup-validation-controls, #terrarium-branding-form').forEach(el => { el.hidden = active; });
   for (const surface of DEMO_GLOBAL_SURFACES) {
     for (const liveId of surface.liveIds) {
       const live = documentRef.getElementById(liveId);
@@ -278,6 +285,8 @@ function setDemoModeRibbon(active, availabilityKnown = true, generation = null) 
   // next unrelated navigation.
 }
 
+const DEMO_SIGN_IN_REQUIRED = 'Enable Local Auth and sign in to use the demo.';
+
 function setDemoLauncherAvailability(available) {
   const documentRef = doc();
   const button = documentRef?.getElementById('btn-start-demo-mode');
@@ -288,9 +297,8 @@ function setDemoLauncherAvailability(available) {
   button.setAttribute('aria-describedby', 'demo-launcher-status');
   button.removeAttribute('title');
   if (status) {
-    status.textContent = available
-      ? ''
-      : 'Arcadia requires Local Auth to be enabled and an authenticated session.';
+    status.hidden = available;
+    status.textContent = available ? '' : DEMO_SIGN_IN_REQUIRED;
   }
   if (available) {
     button.removeAttribute('aria-disabled');
@@ -300,6 +308,7 @@ function setDemoLauncherAvailability(available) {
 }
 
 function invalidateDemoTransitionState() {
+  call('stopLiveCameraFeeds');
   call('invalidateEvidenceViews');
   const current = state();
   current.terrariumsRegistry = [];
@@ -326,35 +335,43 @@ function invalidateDemoTransitionState() {
   });
   const noteInput = doc().getElementById('txt-caretaker-note');
   if (noteInput) { noteInput.value = ''; delete noteInput.dataset.noteScope; delete noteInput.dataset.noteDirty; }
-  invalidateSettingsForms();
+  invalidateSettingsForms({ resetOverviewReading: true });
 }
 
 async function refreshDemoDashboard() {
+  const current = captureRecordActor(activeCtx);
+  const epoch = state().evidenceEpoch;
+  const valid = () => current() && epoch === state().evidenceEpoch;
   applyTerrariumSettings();
   await fetchConfig();
-  await fetchData();
-  await loadOnboardingChecklist();
+  if (!valid()) return false;
+  await Promise.all([fetchData(), loadOnboardingChecklist()]);
+  if (!valid()) return false;
   const activeTab = getActiveTabId();
   if (activeTab === 'tab-trends') {
     await loadTrends();
   }
   if (activeTab === 'tab-settings') {
-    await loadSetupValidation();
-    await loadBaseline();
-    await loadSensorAssignment();
-    await checkRenderStatus();
+    await Promise.all([!state().demoModeActive && loadSetupValidation(), loadBaseline(), loadSensorAssignment(),
+      call('loadOverviewReading'), call('loadCameraLiveConfig'), call('loadLiveMonitorModeSetting'), checkRenderStatus()]);
   }
+  return valid();
 }
 
 async function requireAuthenticatedDemoSession() {
   const authResp = await fetch('/api/auth/status');
   const auth = authResp.ok ? await authResp.json() : {};
   if (auth.enabled !== true || auth.authenticated !== true) {
-    throw new Error('Arcadia requires Local Auth and an authenticated session.');
+    throw new Error(DEMO_SIGN_IN_REQUIRED);
   }
+  if (state().auth?.userId && state().auth.userId !== auth.user?.id) throw new Error('Your account changed. Reload before entering Demo.');
 }
 
 export async function refreshDemoModeRibbon(authStatus = null) {
+  const source = state();
+  if (source.demoTransition) return;
+  const request = source.demoStatusRead = (source.demoStatusRead || 0) + 1;
+  const current = () => state() === source && source.demoStatusRead === request && !source.demoTransition;
   try {
     let auth = authStatus;
     if (!auth) {
@@ -362,8 +379,10 @@ export async function refreshDemoModeRibbon(authStatus = null) {
       if (!authResp.ok) throw new Error('auth status unavailable');
       auth = await authResp.json();
     }
+    if (!current()) return;
     if (auth.enabled !== true || auth.authenticated !== true) {
       setDemoLauncherAvailability(false);
+      state().inactiveDemoGeneration = null;
       state().demoTerrariumId = null;
       invalidateDemoTransitionState();
       setDemoModeRibbon(false);
@@ -373,12 +392,16 @@ export async function refreshDemoModeRibbon(authStatus = null) {
     const resp = await fetch('/api/demo/status');
     if (!resp.ok) throw new Error('status unavailable');
     const data = await resp.json();
+    if (!current()) return;
     const active = data.provisioned === true && data.expired !== true && data.oversized !== true;
+    state().inactiveDemoGeneration = data.provisioned === true && !active ? data.generation : null;
     state().demoTerrariumId = active ? data.terrariumId : null;
     if (!active) invalidateDemoTransitionState();
     setDemoModeRibbon(active, true, data.generation);
   } catch (_) {
+    if (!current()) return;
     setDemoLauncherAvailability(false);
+    state().inactiveDemoGeneration = null;
     state().demoTerrariumId = null;
     invalidateDemoTransitionState();
     setDemoModeRibbon(false, false);
@@ -392,19 +415,72 @@ export function demoAssetImageUrl(imageRef = '') {
   return `/api/images/timelapse/demo-asset/${encodeURIComponent(assetId)}`;
 }
 
-async function enterDemoSandbox() {
-  call('invalidateEvidenceViews');
-  const resp = await fetch('/api/demo/provision', { method: 'POST' });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw new Error(data.error || 'Failed to provision demo workspace');
+function workspaceBusy() {
+  return experimentalBackupWorkStatus().active || dep('experimentalWorkStatus')?.()?.blue_whale?.legacyActive ||
+    call('hasPendingSettingsWrite') || doc().querySelector('#terrarium-branding-form[data-saving]');
+}
+
+async function confirmWorkspaceChange(reason) {
+  if (recordEditorBlocksNavigation(activeCtx)) return false;
+  if (workspaceBusy()) {
+    showToast('Wait for the current operation to finish before changing workspaces.', 'info');
+    return false;
+  }
+  if (doc().getElementById('onboarding-overlay')?.hidden === false) {
+    const fields = ONBOARDING_FIELD_IDS.map(id => {
+      const field = doc().getElementById(id);
+      return [id, field?.type === 'checkbox' ? field.checked : field?.value];
+    });
+    if (isOnboardingDirty(Object.fromEntries(fields)) && !await showConfirmDialog({ title: 'Discard terrarium setup?',
+      message: 'Entering Demo clears this unfinished setup.', confirmLabel: 'Discard setup', cancelLabel: 'Keep editing', variant: 'danger' })) return false;
+  }
+  if (anySettingsFormDirty() && !await confirmDiscardSettingsChanges({ reason, resetOnConfirm: false })) return false;
+  if (!blockingReasons().includes('caretaker-note')) return true;
+  return showConfirmDialog({ title: 'Discard unsaved caretaker notes?',
+    message: 'Changing workspaces clears all unsaved day notes and their retry details. An unconfirmed note may already be saved.',
+    confirmLabel: 'Discard notes', cancelLabel: 'Keep notes', variant: 'danger' });
+}
+
+// One workspace mutation can own the shell at a time. Keep the outgoing editors
+// intact until acknowledgement, and reject older replies after account changes.
+async function changeWorkspace(reason, change) {
+  const source = state();
+  if (source.demoTransition || !recordWriteReady(activeCtx)) return;
+  const actor = captureRecordActor(activeCtx);
+  const epoch = source.evidenceEpoch;
+  const current = () => state() === source && actor() && epoch === source.evidenceEpoch;
+  source.demoTransition = true;
+  source.demoStatusRead = (source.demoStatusRead || 0) + 1;
+  const held = [];
+  try {
+    if (!await confirmWorkspaceChange(reason) || !current() || !recordWriteReady(activeCtx) || workspaceBusy()) return;
+    for (const element of doc().querySelectorAll('.tab-pane, #onboarding-overlay, #demo-mode-ribbon, .tab-btn, #terrarium-picker-trigger, #date-select, #gaia-overview-link')) {
+      if (!element.inert) { element.inert = true; held.push(element); }
+    }
+    return await change(current);
+  } catch (error) {
+    if (source === state() && (error.holdWorkspace || (!current() && !source.terrariumsRegistry?.length))) {
+      held.length = 0;
+      holdWorkspaceForReload(doc(), source, current, fetch);
+    }
+    throw error;
+  } finally {
+    for (const element of held) element.inert = false;
+    source.demoTransition = Boolean(source.demoRecoveryRequired);
+  }
+}
+
+async function enterDemoSandbox(current = () => true) {
+  const data = await changeDemoSession(state(), 'provision', current, fetch);
+  state().inactiveDemoGeneration = null;
   state().demoTerrariumId = data.terrariumId;
   setDemoModeRibbon(true, true, data.generation);
   invalidateDemoTransitionState();
   state().selectedDate = data.anchorDate || state().selectedDate;
   const dateInput = doc().getElementById('date-select');
   if (dateInput) dateInput.value = state().selectedDate;
-  await fetchTerrariums();
-  await refreshDemoDashboard();
+  if ((await fetchTerrariums())?.stale) throw new Error('Demo enclosure list changed. Reload before editing.');
+  if (!await refreshDemoDashboard()) return;
   syncStateToUrl(state().selectedDate, getActiveTabId(), state().activeTerrarium);
   return data;
 }
@@ -416,14 +492,16 @@ export async function startDemoModeFromOnboarding() {
     btn.textContent = 'Preparing demo…';
   }
   try {
-    await requireAuthenticatedDemoSession();
-    await enterDemoSandbox();
+    if (!await changeWorkspace('enter Demo', async current => {
+      await requireAuthenticatedDemoSession();
+      if (current() && recordWriteReady(activeCtx) && !workspaceBusy()) return enterDemoSandbox(current);
+    })) return;
     state().onboardingInitial = false;
     doc().body.classList.remove('onboarding-initial');
-    closeOnboarding();
+    closeOnboarding(true);
     showToast('Demo workspace is ready. Synthetic sample data is loaded in the dashboard.', 'success');
   } catch (err) {
-    if (err.message.includes('requires Local Auth')) setDemoLauncherAvailability(false);
+    if (err.message === DEMO_SIGN_IN_REQUIRED) setDemoLauncherAvailability(false);
     setOnboardingError(err.message);
   } finally {
     if (btn) {
@@ -445,6 +523,8 @@ export async function autoEnterDemoSandboxForDemoRole() {
 }
 
 export async function resetDemoMode() {
+  const actor = captureRecordActor(activeCtx);
+  if (!recordWriteReady(activeCtx)) return;
   const confirmed = await showConfirmDialog({
     title: 'Reset Arcadia demo?',
     message: 'This discards only your current Demo Mode edits and restores the pristine synthetic scenario.',
@@ -453,29 +533,32 @@ export async function resetDemoMode() {
     cancelLabel: 'Cancel',
     variant: 'danger'
   });
-  if (!confirmed) return;
+  if (!confirmed || !actor()) return;
+  try { await changeWorkspace('reset Demo', resetWorkspace); }
+  catch { showToast('Reload to check the Demo workspace.', 'error'); }
+}
+
+async function resetWorkspace(current) {
   const btn = doc().getElementById('btn-reset-demo-mode');
   const originalText = btn?.textContent;
   if (btn) {
     btn.disabled = true;
     btn.textContent = 'Resetting…';
   }
-  call('invalidateEvidenceViews');
   try {
-    const resp = await fetch('/api/demo/reset', { method: 'POST' });
-    const data = await readJsonResponse(resp, 'Failed to reset demo workspace.');
-    if (!resp.ok) throw new Error(data.error || 'Failed to reset demo workspace.');
-    state().demoTerrariumId = data.terrariumId || state().demoTerrariumId;
+    const data = await changeDemoSession(state(), 'reset', current, fetch);
+    state().demoTerrariumId = data.terrariumId;
     setDemoModeRibbon(true, true, data.generation);
     invalidateDemoTransitionState();
     state().selectedDate = data.anchorDate || state().selectedDate;
     const dateInput = doc().getElementById('date-select');
     if (dateInput) dateInput.value = state().selectedDate;
-    await fetchTerrariums();
-    await refreshDemoDashboard();
+    if ((await fetchTerrariums())?.stale) throw new Error('Demo enclosure list changed. Reload before editing.');
+    if (!await refreshDemoDashboard()) return;
     syncStateToUrl(state().selectedDate, getActiveTabId(), state().activeTerrarium);
     showToast('Arcadia was restored to its pristine synthetic scenario.', 'success');
   } catch (err) {
+    if (!current() || err.holdWorkspace) throw err;
     showToast(err.message || 'Failed to reset demo workspace.', 'error');
   } finally {
     if (btn) {
@@ -486,21 +569,24 @@ export async function resetDemoMode() {
 }
 
 export async function exitDemoMode() {
-  call('invalidateEvidenceViews');
+  try { await changeWorkspace('exit Demo', exitWorkspace); }
+  catch { showToast('Reload to verify the current workspace and enclosure list.', 'error'); }
+}
+
+async function exitWorkspace(current) {
   try {
-    const resp = await fetch('/api/demo', { method: 'DELETE' });
-    if (!resp.ok) {
-      const data = await resp.json().catch(() => ({}));
-      throw new Error(data.error || 'Failed to clear demo workspace.');
-    }
+    await changeDemoSession(state(), 'exit', current, fetch);
   } catch (err) {
+    if (err.holdWorkspace) throw err;
     showToast(err.message || 'Failed to clear demo workspace.', 'error');
     return;
   }
   state().demoTerrariumId = null;
   setDemoModeRibbon(false);
   invalidateDemoTransitionState();
-  const { needsSetup } = await fetchTerrariums();
+  state().activeTerrarium = null;
+  const { needsSetup, stale } = await fetchTerrariums({ selectDefault: true });
+  if (stale) throw new Error('Enclosure list changed. Reload before editing.');
   if (needsSetup) {
     state().activeTerrarium = null;
     state().defaultTerrarium = null;
@@ -511,7 +597,7 @@ export async function exitDemoMode() {
     openOnboarding(true);
     return;
   }
-  await refreshDemoDashboard();
+  if (!await refreshDemoDashboard()) return;
   syncStateToUrl(state().selectedDate, getActiveTabId(), state().activeTerrarium, { replace: true });
   showToast('Demo workspace cleared.', 'info');
 }
@@ -848,10 +934,7 @@ function setupSelectiveBackupControls(signal) {
     isExperimentalEnabled: () => experimentalAllowed(),
     isRestoreActive: () => Boolean(stagedRestore?.active() || protectedRestoreFeature?.hasActiveProtectedRestoreJob()),
     syncRestore: () => stagedRestore?.sync(),
-    navigateProtectedProfile: async () => {
-      if (anySettingsFormDirty() && !await confirmDiscardSettingsChanges({ reason: 'open Residents & Care' })) return;
-      ctx.deps.activateSettingsSubPage?.('residents-care', { focusPanel: true, syncUrl: true });
-    }
+    navigateProtectedProfile: () => ctx.deps.switchSettingsSubPage('residents-care', { focusPanel: true, syncUrl: true })
   });
   if (!stagedRestore) {
     stagedRestore = createStagedRestoreController(ctx, {

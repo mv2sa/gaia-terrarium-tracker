@@ -60,8 +60,9 @@ function jsonResponse(status, body) {
   return Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) });
 }
 
+const operationId = 'b2fd768d-b4bd-42c1-b358-7d4626195ef5';
 function activeAuthority({ residents, primaryId = null, epoch = 'b'.repeat(64) }) {
-  return { ok: true, operation_id: 'op', context_epoch: epoch, authority: { residents, primary_resident_id: primaryId, context_epoch: epoch } };
+  return { ok: true, operation_id: operationId, context_epoch: epoch, authority: { residents, primary_resident_id: primaryId, context_epoch: epoch } };
 }
 
 describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', () => {
@@ -70,6 +71,7 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
 
   beforeEach(() => {
     fixtureHtml();
+    vi.spyOn(crypto, 'randomUUID').mockReturnValue(operationId);
     showToast = vi.fn();
     confirmDiscardSettingsChanges = vi.fn().mockResolvedValue(true);
     appState.activeTerrarium = 'gaia';
@@ -102,6 +104,7 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });

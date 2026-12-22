@@ -1094,6 +1094,7 @@
             <!-- Setup Validation -->
             <div class="settings-section glass-card" id="setup-validation-section" data-collapsible="false">
               <h3><span class="icon ph ph-compass" aria-hidden="true"></span> Setup Validation</h3>
+              <p id="setup-validation-demo" class="section-desc" hidden>Exit Demo to check the real installation or change enclosure details.</p>
               <p class="section-desc section-desc-spaced">Review install, storage, camera, sensor, and recovery readiness. These are setup/connectivity checks only — not animal welfare status.</p>
               <div id="setup-validation-body">
                 <p class="section-desc">Loading setup validation…</p>
@@ -1280,7 +1281,7 @@
                   <div class="form-field-sm">
                     <label for="terrarium-camera-prefix" class="form-label">Camera File Name Starts With:</label>
                     <input type="text" id="terrarium-camera-prefix" class="form-control" maxlength="120" placeholder="e.g. Cloud Forest 4k">
-                    <span class="section-desc">Used to match this enclosure's camera files when more than one camera uploads to the same folder.</span>
+                    <span class="section-desc">Use a camera prefix when multiple cameras share a folder.</span>
                   </div>
                   <div class="form-field dashboard-branding-wide">
                     <span class="form-label">Capabilities:</span>
@@ -1308,11 +1309,12 @@
                   </div>
                   </div>
                   <p id="config-form-status" class="section-desc" role="status" hidden></p>
+                  <button type="button" class="btn secondary small" id="retry-temperature-unit" hidden>Retry temperature unit</button>
                   <button type="submit" class="btn secondary full-width">Save Temperature Unit</button>
                 </form>
                 <form id="live-monitor-mode-form" class="config-form branding-config-form" novalidate hidden data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <h4>Live monitor mode</h4>
-                  <p class="section-desc">When on, the Overview auto starts live view for every configured camera</p>
+                  <p class="section-desc">Start live view for all configured cameras when Overview opens.</p>
                   <label class="form-check"><input type="checkbox" id="live-monitor-mode-toggle" class="switch-input" role="switch" aria-describedby="live-monitor-mode-status"> Live monitor mode <span class="switch-state" aria-hidden="true"></span></label>
                   <p id="live-monitor-mode-status" class="section-desc" role="status" aria-live="polite"></p>
                   <button type="submit" class="btn secondary full-width">Save monitor mode</button>
@@ -1661,10 +1663,14 @@
               </div>
               <span id="timelapse-progress-phase" class="visually-hidden" role="status"></span>
             </div>
+            <div id="baseline-load-status" class="settings-capability-empty" role="status" tabindex="-1" hidden>
+              <p></p>
+              <button type="button" class="btn secondary small" hidden>Retry</button>
+            </div>
             <form id="baseline-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
               <div class="settings-header">
                 <h2 id="baseline-settings-title"><span class="icon ph ph-gear-six" aria-hidden="true"></span> Enclosure Care &amp; Setup</h2>
-                <p id="baseline-settings-description">Keep the resident, enclosure, environment, camera, plants, and care notes up to date. Save when you're done.</p>
+                <p id="baseline-settings-description">Save applies to all edited care, environment and inventory sections.</p>
               </div>
               <p id="baseline-validation-error" class="visually-hidden" role="alert"></p>
               <!-- Section: Resident -->
@@ -1718,7 +1724,6 @@
               <!-- Section: Camera Setup -->
               <div class="settings-section glass-card" id="settings-camera-setup-section">
                 <h3><span class="icon ph ph-camera" aria-hidden="true"></span> Camera Setup</h3>
-                <p class="section-desc section-desc-spaced">Tell the app where the camera is and how it views this enclosure.</p>
                 <div class="form-grid">
                   <div class="form-group">
                     <label for="enc-camera">Camera Model / Mount Notes</label>
@@ -1732,7 +1737,6 @@
                       <option value="inside_enclosure">Inside enclosure</option>
                       <option value="room_view">Room/stand view, not through enclosure glass</option>
                     </select>
-                    <p class="section-desc">Used to avoid mistaking internal glare or night-vision washout for glass condensation.</p>
                   </div>
                 </div>
               </div>
@@ -2088,7 +2092,7 @@
                 </div>
               </div>
               <div class="settings-actions settings-actions-wrap">
-                <button type="submit" class="btn primary" id="btn-save-baseline"><span class="icon ph ph-floppy-disk" aria-hidden="true"></span> Save Residents &amp; Care Settings</button>
+                <button type="submit" class="btn primary" id="btn-save-baseline"><span class="icon ph ph-floppy-disk" aria-hidden="true"></span> Save enclosure changes</button>
               </div>
             </form>
             <!-- Data Protection -->
@@ -2725,9 +2729,13 @@
           <label class="ob-check"><input type="checkbox" id="ob-sensors" class="switch-input" role="switch"> Has sensors (climate telemetry) <span class="switch-state" aria-hidden="true"></span></label>
           <div class="demo-onboarding-callout">
             <strong>Want to explore first?</strong>
-            <p>Provision an isolated demo workspace. It pairs owner-authorized, metadata-stripped demo media with synthetic sensor and care records, and uses no live sensor, camera, or real enclosure data.</p>
-            <p id="demo-launcher-status">Arcadia requires Local Auth to be enabled and an authenticated session.</p>
-            <button type="button" id="btn-start-demo-mode" class="btn secondary" aria-describedby="demo-launcher-status"><span class="icon ph ph-flask" aria-hidden="true"></span> Explore Demo</button>
+            <p>Explore sample photos and simulated records. Your enclosures and devices stay separate.</p>
+            <p id="demo-launcher-status" hidden>Enable Local Auth and sign in to use the demo.</p>
+            <button type="button" id="btn-start-demo-mode" class="btn secondary" aria-describedby="demo-launcher-status" disabled><span class="icon ph ph-flask" aria-hidden="true"></span> Explore Demo</button>
+            <details>
+              <summary>About the sample data</summary>
+              <p>The photos are used with permission and have their metadata removed. Sensor readings and care records are simulated.</p>
+            </details>
           </div>
           <div id="onboarding-restore-callout" class="onboarding-restore-callout" hidden>
             <strong>Already have a Gaia backup?</strong>

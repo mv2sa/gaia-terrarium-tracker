@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { expect, test } = require('@playwright/test');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const { stabilizeMobileRosterOrigin } = require('../helpers/style-guide-capture-origin');
 
 // @visual baselines for the Evergreen EV-01A2 "No active residents" empty state versus the
 // unavailable resident-context error state, captured on the same isolated server as the
@@ -24,6 +25,15 @@ async function openResidentsCareSettings(page, terrariumId) {
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
 }
 
+async function compareRoster(page, name, caseId, snapshot) {
+  const roster = page.locator('#settings-residents-section');
+  const capture = name === 'mobile' ? await stabilizeMobileRosterOrigin(roster) : null;
+  try {
+    if (capture) await test.info().attach('roster-origin', { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
+    await expectVisualComparison(roster, caseId, snapshot, { animations: 'disabled', maxDiffPixelRatio: 0.02 });
+  } finally { await capture?.restore(); }
+}
+
 for (const [name, viewport] of [
   ['desktop', { width: 1280, height: 900 }],
   ['mobile', { width: 390, height: 844 }]
@@ -39,10 +49,7 @@ for (const [name, viewport] of [
 
     await openResidentsCareSettings(page, terrariumId);
 
-    await expectVisualComparison(page.locator('#settings-residents-section'), 'visual:evergreen:empty-residents', `evergreen-empty-residents-${name}.png`, {
-      animations: 'disabled',
-      maxDiffPixelRatio: 0.02
-    });
+    await compareRoster(page, name, 'visual:evergreen:empty-residents', `evergreen-empty-residents-${name}.png`);
   });
 
   test(`@visual Unavailable resident-context error state (Settings roster) ${name}`, async ({ page }) => {
@@ -70,9 +77,6 @@ for (const [name, viewport] of [
 
     await openResidentsCareSettings(page, terrariumId);
 
-    await expectVisualComparison(page.locator('#settings-residents-section'), 'visual:evergreen:unavailable-residents', `evergreen-unavailable-residents-${name}.png`, {
-      animations: 'disabled',
-      maxDiffPixelRatio: 0.02
-    });
+    await compareRoster(page, name, 'visual:evergreen:unavailable-residents', `evergreen-unavailable-residents-${name}.png`);
   });
 }

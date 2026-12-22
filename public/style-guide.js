@@ -1,4 +1,4 @@
-import { renderEmptyState, renderErrorState } from './components.js';
+import { renderEmptyState, renderErrorState, setupEnclosureSave, setEnclosureSaveLabel } from './components.js';
 import { init as initTooltipHelp } from './app/core/tooltip.js';
 
 const reportSections = document.getElementById('sg-reports-sections-disclosure');
@@ -8,6 +8,14 @@ const updateReportSectionCount = () => {
 };
 reportSections.addEventListener('change', updateReportSectionCount);
 updateReportSectionCount();
+
+const actions = document.getElementById('sg-enclosure-save');
+const save = document.createElement('button');
+save.type = 'button';
+save.className = 'btn primary';
+setEnclosureSaveLabel(save, 'Save changes to Fern Garden');
+actions.append(save);
+setupEnclosureSave(actions, save, 'sg-baseline-save-summary', 'Changes: Environmental Setup, Bioactive Inventory');
 
 document.getElementById('sg-bioactive').addEventListener('change', event => {
   const fields = document.getElementById('sg-bioactive-fields');

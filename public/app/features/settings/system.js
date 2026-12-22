@@ -1,6 +1,7 @@
 /* v8 ignore start -- Settings form orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
 import { captureRegistryWrite } from '../terrarium-manager/registry.js';
+import { recordWriteReady } from '../evidence/record-actor.js';
 import { SINGLE_EMOJI_PATTERN, TERRARIUM_THEMES } from './constants.js';
 import { pendingConfigCheck, saveScopedConfig } from './config-reconciliation.js';
 import {
@@ -11,20 +12,24 @@ import {
   beginSettingsWrite,
   captureSettingsContext,
   finishSettingsWrite,
+  getCleanSettingsSnapshot,
   hasPendingSettingsWrite,
   isSettingsFormDirty,
   markSettingsFormClean,
+  registerSettingsInvalidationHook,
   resumeMissingSettingsLoads,
   resetSettingsDirtyTrackers,
   setDashboardConfigControlsEnabled,
   setSensorAssignmentControlsEnabled,
   settingsContextIsCurrent,
+  snapshotFormFields,
   shouldRefreshBaselineTargetsAfterConfigSave,
   updateSettingsDirtyIndicator,
   updateBaselineFormSaveAvailability
 } from './state.js';
 
 let activeCtx = null;
+let editorOwner = null;
 
 // A missing form control must never silently clobber a saved setting on submit: return the control's
 // value when it exists (honouring a legitimately empty value), otherwise the caller-supplied fallback,
@@ -37,7 +42,18 @@ export function readControlValue(id, whenAbsent) {
 
 export function init(ctx) {
   activeCtx = ctx;
+  registerSettingsInvalidationHook(releaseBrandingEditor);
   return ctx;
+}
+
+function releaseBrandingEditor() {
+  editorOwner = null;
+  const form = document.getElementById('terrarium-branding-form');
+  if (!form?.dataset.saving) return;
+  delete form.dataset.saving;
+  setDashboardConfigControlsEnabled(true);
+  const button = form.querySelector('button[type="submit"]');
+  if (button) button.textContent = 'Save Dashboard Configuration';
 }
 
 function dep(name) {
@@ -122,28 +138,79 @@ export function populateBrandingForm(t = call('getActiveTerrarium'), { force = f
   markSettingsFormClean('dashboardConfig');
 }
 
+const brandingWrites = new Map();
+
+const brandingKeys = {
+  'terrarium-display-name': 'name', 'terrarium-icon': 'icon', 'terrarium-theme': 'theme',
+  'terrarium-camera-prefix': 'cameraPrefix', 'edit-terrarium-camera': 'hasCamera', 'edit-terrarium-sensors': 'hasSensors'
+};
+
+function brandingEdits(editor) {
+  const clean = getCleanSettingsSnapshot('dashboardConfig');
+  if (!clean || !editor.isConnected) return [];
+  return snapshotFormFields(editor).flatMap(field => {
+    const before = clean.find(item => item.key === field.key);
+    const input = editor.elements.namedItem(field.key);
+    const property = 'checked' in field ? 'checked' : 'value';
+    return input && before && Object.hasOwn(brandingKeys, field.key) && before[property] !== field[property]
+      ? [{ input, property, value: input[property], key: brandingKeys[field.key], submitted: field[property] }] : [];
+  });
+}
+
+// A registry read can precede a late commit. Rebase edits for display, then
+// send only those fields on the next save so other changes stay intact.
+function reconcileBrandingReturn(editor, saved) {
+  const changes = brandingEdits(editor);
+  populateBrandingForm(saved, { force: true });
+  for (const { input, property, value } of changes) input[property] = value;
+  updateSettingsDirtyIndicator();
+  call('applyTerrariumSettings');
+}
+
+// A failed reply can hide a committed rename. Reuse the registry refresh,
+// keeping the write hold if that read is inconclusive. Never repeat the PATCH.
+async function recoverBrandingReceipt({ publish, sameActor, editor, terrarium }) {
+  appState.registryRefreshRequired = true;
+  try {
+    if (!await publish(null, 'Dashboard save status unknown.') || !sameActor()) return;
+    call('populateSwitcher', appState.activeTerrarium);
+    const saved = appState.terrariumsRegistry.find(row => row.id === terrarium);
+    if (saved && terrarium === appState.activeTerrarium) reconcileBrandingReturn(editor, saved);
+    showToast('Dashboard save interrupted. Review the refreshed settings before saving again.', 'info');
+  } catch (error) {
+    if (sameActor()) showToast(error.message, 'error');
+  }
+}
+
 export async function saveTerrariumBranding(e) {
   e.preventDefault();
   const terrarium = appState.activeTerrarium;
+  if (!terrarium || e.target.dataset.saving || appState.demoModeActive) return;
+  if (brandingWrites.get(terrarium)?.()) {
+    showToast('Wait for the earlier dashboard save to finish, then review your edits.', 'info');
+    return;
+  }
+  const editor = e.target;
+  const epoch = appState.evidenceEpoch;
+  const originalName = call('getTerrariumName') || terrarium;
   const { sameActor, ready, publish } = captureRegistryWrite(appState, () => call('replaceRemovedSelection'));
+  const current = () => sameActor() && terrarium === appState.activeTerrarium && epoch === appState.evidenceEpoch && editor.isConnected;
   const btnSave = e.target.querySelector('button[type="submit"]');
-  const name = document.getElementById('terrarium-display-name')?.value.trim() || '';
-  const icon = document.getElementById('terrarium-icon')?.value.trim() || '';
-  const theme = document.getElementById('terrarium-theme')?.value || 'tropical';
-  const cameraPrefix = document.getElementById('terrarium-camera-prefix')?.value.trim() || '';
-
   const validation = validateBrandingForm({ focus: true });
   if (!validation.ok) {
     showToast(validation.message, 'error');
     return;
   }
 
-  const hasCamera = !!document.getElementById('edit-terrarium-camera')?.checked;
-  const hasSensors = !!document.getElementById('edit-terrarium-sensors')?.checked;
+  const patch = Object.fromEntries(brandingEdits(editor).map(({ key, submitted }) => [key, submitted]));
+  if (!Object.keys(patch).length) {
+    showToast('No dashboard changes to save.', 'info');
+    return;
+  }
   const sensorAssignmentDirty = isSettingsFormDirty('sensorAssignment');
   let refreshSensorAssignmentAfterSave = !sensorAssignmentDirty;
   let sensorDisableDiscardConfirmed = false;
-  if (sensorAssignmentDirty && !hasSensors) {
+  if (sensorAssignmentDirty && patch.hasSensors === false) {
     const discardSensorAssignment = await call('showConfirmDialog', {
       title: 'Disable sensors with unsaved assignments?',
       message: 'You have unsaved Sensor Assignment changes. Disable sensors and discard those unsaved probe edits?',
@@ -152,12 +219,15 @@ export async function saveTerrariumBranding(e) {
       cancelLabel: 'Review assignments',
       variant: 'danger'
     });
-    if (!discardSensorAssignment || !sameActor() || terrarium !== appState.activeTerrarium) return;
+    if (!discardSensorAssignment || !current()) return;
     refreshSensorAssignmentAfterSave = true;
     sensorDisableDiscardConfirmed = true;
     setSensorAssignmentControlsEnabled(false);
   }
 
+  brandingWrites.set(terrarium, sameActor);
+  editorOwner = sameActor;
+  editor.dataset.saving = 'true';
   if (btnSave) {
     btnSave.disabled = true;
     btnSave.textContent = 'Saving...';
@@ -165,23 +235,32 @@ export async function saveTerrariumBranding(e) {
   setDashboardConfigControlsEnabled(false);
 
   let saveSucceeded = false;
+  let awaitingReceipt = false;
   try {
     if (!ready(activeCtx)) return;
+    awaitingReceipt = true;
     const resp = await fetch(`/api/terrariums/${encodeURIComponent(terrarium)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, icon, theme, cameraPrefix, hasCamera, hasSensors })
+      body: JSON.stringify(patch)
     });
 
     if (!resp.ok) {
+      awaitingReceipt = resp.status >= 500;
       const errData = await resp.json().catch(() => ({}));
       throw new Error(errData.error || 'Failed to save terrarium branding');
     }
 
     const data = await resp.json();
+    awaitingReceipt = false;
     if (!await publish(data, 'Dashboard configuration saved.') || !sameActor()) return;
     call('populateSwitcher', appState.activeTerrarium);
-    if (terrarium !== appState.activeTerrarium || !appState.terrariumsRegistry.some(row => row.id === terrarium)) return;
+    const saved = appState.terrariumsRegistry.find(row => row.id === terrarium);
+    if (!current() || !saved) {
+      if (saved && terrarium === appState.activeTerrarium) reconcileBrandingReturn(editor, saved);
+      showToast(`Dashboard configuration saved for ${originalName}.`, 'success');
+      return;
+    }
     saveSucceeded = true;
     call('applyTerrariumSettings');
     if (call('getActiveTabId') === 'tab-settings' && refreshSensorAssignmentAfterSave) {
@@ -194,26 +273,28 @@ export async function saveTerrariumBranding(e) {
           cancelLabel: 'Keep editing assignments',
           variant: 'danger'
         });
-        if (!sameActor() || terrarium !== appState.activeTerrarium) return;
-        if (refreshDirtySensors) call('loadSensorAssignment');
+        if (!current()) return;
+        if (refreshDirtySensors) call('loadSensorAssignment', { admit: true });
       } else {
-        call('loadSensorAssignment');
+        if (sensorDisableDiscardConfirmed) call('loadSensorAssignment', { admit: true });
+        else call('loadSensorAssignment');
       }
     }
     populateBrandingForm(call('getActiveTerrarium'), { force: true });
     showToast('Dashboard configuration saved!', 'success');
   } catch (err) {
-    if (sameActor()) showToast(err.message, 'error');
+    if (awaitingReceipt && sameActor()) {
+      await recoverBrandingReceipt({ publish, sameActor, editor, terrarium });
+      return;
+    }
+    if (sameActor()) showToast(current() ? err.message : `Dashboard configuration for ${originalName}: ${err.message}`, 'error');
   } finally {
-    if (sensorDisableDiscardConfirmed && !saveSucceeded) {
-      setSensorAssignmentControlsEnabled(true);
+    if (brandingWrites.get(terrarium) === sameActor) brandingWrites.delete(terrarium);
+    if (editorOwner === sameActor) releaseBrandingEditor();
+    if (current()) {
+      if (sensorDisableDiscardConfirmed && !saveSucceeded) setSensorAssignmentControlsEnabled(true);
+      if (sensorDisableDiscardConfirmed && saveSucceeded) resetSettingsDirtyTrackers(['sensorAssignment']);
     }
-    setDashboardConfigControlsEnabled(true);
-    if (btnSave) {
-      btnSave.disabled = false;
-      btnSave.textContent = 'Save Dashboard Configuration';
-    }
-    if (sensorDisableDiscardConfirmed && saveSucceeded && sameActor() && terrarium === appState.activeTerrarium) resetSettingsDirtyTrackers(['sensorAssignment']);
   }
 }
 
@@ -268,6 +349,7 @@ export function setupSystemSettingsControls() {
   configForm.dataset.settingsSystemBound = 'true';
   configForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!recordWriteReady(activeCtx)) return;
     const saveTerrarium = appState.activeTerrarium;
     if (!saveTerrarium || !appState.currentConfig || appState.currentConfigTerrarium !== saveTerrarium || hasPendingSettingsWrite(saveTerrarium)) {
       showToast(`System settings for ${call('getTerrariumName')} are still loading. Wait for the form to refresh before saving.`, 'error');

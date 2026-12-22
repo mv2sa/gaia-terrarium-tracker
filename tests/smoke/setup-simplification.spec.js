@@ -276,9 +276,11 @@ for (const width of [320, 1280]) {
     await expect(page.locator('#settings-substrate-section')).toBeHidden();
     await expect(page.locator('#settings-dirty-status')).toBeVisible();
     await page.getByRole('button', { name: 'Environmental Setup', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Switch page', exact: true }).click();
+    await expect(page.locator('#settings-subpage-environmental-setup-baseline')).toBeVisible();
+    await expect(page.getByRole('dialog')).toBeHidden();
     await page.getByRole('button', { name: 'Bioactive Inventory', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Switch page', exact: true }).click();
+    await expect(page.locator('#settings-subpage-bioactive-inventory-baseline')).toBeVisible();
+    await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.locator('#soil-litter')).toBeDisabled();
     await toggle.check();
     await expect(page.getByLabel('Leaf Litter Layer', { exact: true })).toHaveValue('Unsaved synthetic litter');

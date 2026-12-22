@@ -203,7 +203,6 @@ import {
   resetCameraLiveConfig,
   loadLiveMonitorModeSetting,
   resetLiveMonitorModeSetting,
-  confirmSettingsSubPageSwitch,
   isValidSettingsSectionId,
   resolveSettingsSubPageId,
   settingsSubPageById
@@ -468,10 +467,6 @@ function openDiagnosticTroubleshooter(options) { return openDiagnosticTroublesho
 function createTroubleshooterPorts() {
   return {
     openReportsTab: async () => {
-      if (getActiveTabId() === 'tab-settings') {
-        const ok = await confirmDiscardSettingsChanges('Reports');
-        if (!ok) return false;
-      }
       if (getActiveTabId() !== 'tab-reports') {
         const opened = await tabUrlController.openMonitoringReports();
         if (opened === false) return false;
@@ -845,7 +840,6 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
       showConfirmDialog: (...args) => showConfirmDialog(...args),
       closeCaretakerModal: (...args) => closeCaretakerModal(...args),
       confirmDiscardSettingsChanges,
-      confirmSettingsSubPageSwitch: (targetLabel) => confirmSettingsSubPageSwitch(targetLabel),
       activateSettingsSubPage,
       isValidSettingsSectionId: (id) => isValidSettingsSectionId(id),
       resolveSettingsSubPageId: (subPageId, sectionId) => resolveSettingsSubPageId(subPageId, sectionId),

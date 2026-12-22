@@ -68,6 +68,7 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
     appState.pendingSettingsGenerators = 0;
     initSettingsState({ deps: { captureRequestContext, requestContextIsCurrent } });
     initBaseline({
+      state: appState,
       deps: {
         getTerrariumName: () => 'Gaia',
         showToast: vi.fn(),
@@ -210,7 +211,11 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
       const roster = document.getElementById('resident-roster');
       expect(roster.textContent).toContain('Baseline settings unavailable');
       expect(roster.textContent).toContain('Failed to fetch');
-      expect(roster.innerHTML).toContain('loadBaseline()');
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ enclosure: { door: 'Side' } }) });
+      roster.querySelector('.error-state button').click();
+      await vi.waitFor(() => expect(el('enc-door').value).toBe('Side'));
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(roster.querySelector('.error-state')).toBeNull();
     });
 
     it('renders an explicit error state (never the calm empty state) for an unavailable 503 envelope', async () => {
@@ -526,6 +531,29 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
 
     beforeEach(() => {
       appState.baselineFormTerrarium = 'gaia';
+    });
+
+    it.each(['pending', 'changed actor'])('requires separate verified Save after a %s check during reconciliation', async phase => {
+      const previous = appState.experimentalFeatures;
+      appState.experimentalFeatures = { recordCheckRequired: false, scopeChanged: false };
+      try {
+        const original = envelope({ ...empty, context_epoch: revision });
+        const request = await editDoor(original);
+        request.mockRejectedValueOnce(new Error('Lost acknowledgement'));
+        await saveBaseline();
+        expectEdit(request);
+        const gate = Promise.withResolvers();
+        request.mockReturnValueOnce(gate.promise);
+        const retry = saveBaseline();
+        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+        appState.experimentalFeatures.recordCheckRequired = true;
+        appState.experimentalFeatures.scopeChanged = phase === 'changed actor';
+        gate.resolve(reply(original, revision));
+        await retry;
+        expect(request).toHaveBeenCalledTimes(3);
+        expect(document.getElementById('enc-door').value).toBe('Hinged');
+        expect(isSettingsFormDirty('enclosureBaseline')).toBe(true);
+      } finally { appState.experimentalFeatures = previous; }
     });
 
     it('preserves existing alias-only care guidance when no profile card represents it', () => {

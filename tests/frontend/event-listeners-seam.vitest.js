@@ -33,7 +33,6 @@ function createDummyPorts(overrides = {}) {
     showConfirmDialog: vi.fn(),
     closeCaretakerModal: vi.fn(),
     confirmDiscardSettingsChanges: vi.fn(),
-    confirmSettingsSubPageSwitch: vi.fn(),
     activateSettingsSubPage: vi.fn(),
     isValidSettingsSectionId: vi.fn(),
     resolveSettingsSubPageId: vi.fn(),

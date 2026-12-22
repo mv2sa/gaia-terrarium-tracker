@@ -11,15 +11,42 @@ export function caretakerFocusTargets(card) {
   });
 }
 
-export function invalidateCaretakerNote(ctx) {
+// Consent covers the notes and retry operations seen at confirmation. A
+// registry change by itself is never consent to discard a draft.
+export function prepareNoteDiscard(state, terrarium) {
+  const reviewed = [];
+  for (const drafts of [state.caretakerDrafts, state.caretakerResidentDrafts]) {
+    if (!drafts) continue;
+    for (const [key, value] of drafts) {
+      if (!key.startsWith(`${terrarium}:`) || !/^\d{4}-\d{2}-\d{2}:(enclosure$|resident:)/.test(key.slice(terrarium.length + 1))) continue;
+      reviewed.push({ drafts, key, value, note: value.note, operation: value.operation });
+    }
+  }
+  if (!reviewed.length) return null;
+  return () => {
+    for (const { drafts, key, value, note, operation } of reviewed) {
+      if (drafts.get(key) === value && value.note === note && value.operation === operation) drafts.delete(key);
+    }
+  };
+}
+
+export function invalidateCaretakerNote(ctx, { keepDrafts = false } = {}) {
+  keepDrafts = keepDrafts && ctx.state.caretakerDraftActor?.() === true;
+  const input = ctx.deps.document?.getElementById('txt-caretaker-note');
+  if (keepDrafts && !ctx.state.caretakerResidentEditor?.target && input?.dataset.noteDirty === 'true' && input.dataset.noteScope) {
+    (ctx.state.caretakerDrafts ||= new Map()).set(input.dataset.noteScope, input.value);
+  }
   ctx.state.caretakerNoteGeneration = (ctx.state.caretakerNoteGeneration || 0) + 1;
   ctx.state.caretakerNoteReady = false;
   ctx.state.caretakerNoteWrite?.abort();
-  ctx.state.caretakerDrafts?.clear(); ctx.state.currentCaretakerNote = null;
-  ctx.state.caretakerResidentEditor?.invalidate();
-  ctx.state.caretakerResidentDrafts?.clear();
+  ctx.state.currentCaretakerNote = null;
+  ctx.state.caretakerResidentEditor?.invalidate({ keepDrafts });
+  if (!keepDrafts) {
+    ctx.state.caretakerDrafts?.clear();
+    ctx.state.caretakerResidentDrafts?.clear();
+    ctx.state.caretakerDraftActor = null;
+  }
   ctx.state.hasExistingNote = false;
-  const input = ctx.deps.document?.getElementById('txt-caretaker-note');
   if (input) { input.value = ''; input.defaultValue = ''; delete input.dataset.noteDirty; delete input.dataset.noteScope; }
 }
 
@@ -50,7 +77,9 @@ function status(ctx, phase) {
 export function bindCaretakerNote(ctx) {
   if (ctx.deps.document.getElementById('caretaker-note-target') && !ctx.state.caretakerResidentEditor) {
     ctx.state.caretakerResidentEditor = createCaretakerResidentTarget(ctx, () => caretakerAuthorityLost(ctx));
-    ctx.deps.document.getElementById('btn-caretaker-toggle')?.addEventListener('click', () => ctx.state.caretakerResidentEditor.load());
+    ctx.deps.document.getElementById('btn-caretaker-toggle')?.addEventListener('click', () => {
+      if (!ctx.state.pendingTerrariumRemovals?.has(ctx.state.activeTerrarium)) ctx.state.caretakerResidentEditor.load();
+    });
   }
   registerUnloadGuard('caretaker-note', () => ctx.deps.document.getElementById('txt-caretaker-note')?.dataset.noteDirty === 'true' || !!ctx.state.caretakerDrafts?.size || !!ctx.state.caretakerResidentDrafts?.size || !!ctx.state.caretakerResidentEditor?.view.busy || !!ctx.state.caretakerNoteSaving);
   const input = ctx.deps.document.getElementById('txt-caretaker-note');
@@ -68,7 +97,9 @@ export function bindCaretakerNote(ctx) {
 export async function loadCaretakerNote(ctx, request = ctx.deps.captureRequestContext(['terrarium', 'date'])) {
   if (!request.terrarium) return;
   if (recordAccessChanged(ctx)) { caretakerAuthorityLost(ctx); return; }
+  if (ctx.state.caretakerDraftActor && !ctx.state.caretakerDraftActor()) invalidateCaretakerNote(ctx);
   const sameActor = captureRecordActor(ctx);
+  ctx.state.caretakerDraftActor = sameActor;
   if (!isValidCivilDate(request.date)) {
     ctx.state.caretakerNoteReady = false;
     status(ctx, 'invalid');

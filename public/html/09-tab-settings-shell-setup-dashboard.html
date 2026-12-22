@@ -8,6 +8,7 @@
             <!-- Setup Validation -->
             <div class="settings-section glass-card" id="setup-validation-section" data-collapsible="false">
               <h3><span class="icon ph ph-compass" aria-hidden="true"></span> Setup Validation</h3>
+              <p id="setup-validation-demo" class="section-desc" hidden>Exit Demo to check the real installation or change enclosure details.</p>
               <p class="section-desc section-desc-spaced">Review install, storage, camera, sensor, and recovery readiness. These are setup/connectivity checks only — not animal welfare status.</p>
               <div id="setup-validation-body">
                 <p class="section-desc">Loading setup validation…</p>
@@ -194,7 +195,7 @@
                   <div class="form-field-sm">
                     <label for="terrarium-camera-prefix" class="form-label">Camera File Name Starts With:</label>
                     <input type="text" id="terrarium-camera-prefix" class="form-control" maxlength="120" placeholder="e.g. Cloud Forest 4k">
-                    <span class="section-desc">Used to match this enclosure's camera files when more than one camera uploads to the same folder.</span>
+                    <span class="section-desc">Use a camera prefix when multiple cameras share a folder.</span>
                   </div>
                   <div class="form-field dashboard-branding-wide">
                     <span class="form-label">Capabilities:</span>
@@ -222,11 +223,12 @@
                   </div>
                   </div>
                   <p id="config-form-status" class="section-desc" role="status" hidden></p>
+                  <button type="button" class="btn secondary small" id="retry-temperature-unit" hidden>Retry temperature unit</button>
                   <button type="submit" class="btn secondary full-width">Save Temperature Unit</button>
                 </form>
                 <form id="live-monitor-mode-form" class="config-form branding-config-form" novalidate hidden data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <h4>Live monitor mode</h4>
-                  <p class="section-desc">When on, the Overview auto starts live view for every configured camera</p>
+                  <p class="section-desc">Start live view for all configured cameras when Overview opens.</p>
                   <label class="form-check"><input type="checkbox" id="live-monitor-mode-toggle" class="switch-input" role="switch" aria-describedby="live-monitor-mode-status"> Live monitor mode <span class="switch-state" aria-hidden="true"></span></label>
                   <p id="live-monitor-mode-status" class="section-desc" role="status" aria-live="polite"></p>
                   <button type="submit" class="btn secondary full-width">Save monitor mode</button>

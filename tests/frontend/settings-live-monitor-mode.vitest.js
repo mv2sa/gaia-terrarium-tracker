@@ -594,7 +594,7 @@ describe('settings live monitor mode — markup contract', () => {
   const fragment = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8');
 
   it('uses the concise auto-start helper copy and drops the long paragraph (IR-08)', () => {
-    expect(fragment).toContain('When on, the Overview auto starts live view for every configured camera');
+    expect(fragment).toContain('Start live view for all configured cameras when Overview opens.');
     expect(fragment).not.toContain('a wall for checking many enclosures at once');
     expect(fragment).not.toContain('It keeps continuous camera bandwidth in use');
   });

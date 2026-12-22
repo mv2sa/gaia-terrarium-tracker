@@ -132,7 +132,8 @@ describe('Visual comparison inventory and declared registry contracts', () => {
   test('browser stage commands contain zero visual comparison registrations', () => {
     const browserExclusion = validateBrowserStageExclusion(repoRoot, { registry });
     expect(browserExclusion.ok).toBe(true);
-    expect(browserExclusion.activeBrowserSmokeCount).toBe(57);
+    expect(browserExclusion.activeBrowserSmokeCount).toBe(58);
+    expect(browserExclusion.violations).toEqual([]);
   });
 });
 

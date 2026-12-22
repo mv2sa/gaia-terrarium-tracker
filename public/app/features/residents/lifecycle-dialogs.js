@@ -8,6 +8,7 @@
 // dialog is a plain confirm/alert surface and was never designed to host structured form fields).
 import { appState } from '../../app-state.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
+import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { applyFieldValidity } from '../../core/form-validation.js';
 import { registerSettingsInvalidationHook } from '../settings/state.js';
 import { installationDate, validDate } from '../weights/values.js';
@@ -28,6 +29,7 @@ let isSubmitting = false;
 export function init(ctx) {
   activeCtx = ctx;
   isSubmitting = false;
+  registerUnloadGuard('resident-lifecycle', () => Boolean(modal() && !modal().hidden && (isSubmitting || bodyEl()?.dataset.retry === 'true')));
   registerSettingsInvalidationHook(invalidateLifecycleDialog);
   lifecycle.init(ctx);
   return ctx;
@@ -187,12 +189,19 @@ function setModalError(message) {
 
 function setSubmitting(value) {
   isSubmitting = !!value;
+  const body = bodyEl();
+  if (body) body.inert = isSubmitting || body.dataset.retry === 'true';
   const submit = submitBtn();
   if (submit) submit.disabled = isSubmitting;
   const cancel = cancelBtn();
   if (cancel) cancel.disabled = isSubmitting;
   const close = closeBtn();
   if (close) close.disabled = isSubmitting;
+  if (isSubmitting) {
+    const card = modalCard();
+    card.tabIndex = -1;
+    card.focus();
+  } else if (body?.dataset.retry === 'true' || document.activeElement === modalCard()) submit?.focus();
 }
 
 function focusableInModal() {
@@ -200,21 +209,38 @@ function focusableInModal() {
   if (!card) return [];
   return Array.from(card.querySelectorAll(
     'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
-  ));
+  )).filter(item => !item.closest('[hidden], [inert]') && !item.matches(':disabled, input[type="hidden"]'));
+}
+
+async function requestLifecycleClose() {
+  if (isSubmitting) return;
+  if (bodyEl()?.dataset.retry === 'true') {
+    const generation = openGeneration;
+    const abandon = await call('showConfirmDialog', {
+      title: 'Stop retrying this resident change?',
+      message: 'The change may already be saved. Closing removes the exact retry. Check the roster before starting another change.',
+      confirmLabel: 'Close without retrying', cancelLabel: 'Keep retry', variant: 'danger'
+    });
+    if (!abandon || generation !== openGeneration || isSubmitting) return;
+  }
+  closeLifecycleModal();
 }
 
 function onLifecycleModalKeydown(event) {
   const m = modal();
-  if (!m || m.hidden) return;
+  if (!m || m.hidden || document.querySelector('#system-dialog-modal:not([hidden])')) return;
   if (event.key === 'Escape') {
     event.preventDefault();
-    if (isSubmitting) return;
-    closeLifecycleModal();
+    void requestLifecycleClose();
     return;
   }
   if (event.key !== 'Tab') return;
   const items = focusableInModal();
-  if (!items.length) return;
+  if (!items.length) {
+    event.preventDefault();
+    modalCard()?.focus();
+    return;
+  }
   const isOutside = !m.contains(document.activeElement);
   const target = modalFocus.nextFocusTarget(items, document.activeElement, event.shiftKey, isOutside);
   if (target) {
@@ -261,6 +287,7 @@ function openLifecycleModal({ scope, title, bodyHtml, submitLabel, onSubmit }) {
   previousFocus = document.activeElement;
   if (titleEl()) titleEl().textContent = title;
   bodyEl().innerHTML = bodyHtml;
+  delete bodyEl().dataset.retry;
   const readDates = bindLifecycleDates(bodyEl(), appState.currentBaseline.installation_timezone);
   const generation = ++openGeneration;
   const ownsDialog = () => generation === openGeneration && m === modal() && !m.hidden;
@@ -298,7 +325,13 @@ async function submitLifecycleChange(scope, ownsDialog, prepare) {
     setSubmitting(false);
     closeLifecycleModal();
   } catch (err) {
-    if (ownsDialog() && scope.current()) handleLifecycleError(err);
+    if (ownsDialog() && scope.current()) {
+      if (!err.uncertain && bodyEl().dataset.retry) {
+        delete bodyEl().dataset.retry;
+        submitBtn().textContent = submitBtn().dataset.originalLabel;
+      }
+      handleLifecycleError(err);
+    }
   } finally {
     if (ownsDialog()) {
       if (scope.current()) setSubmitting(false);
@@ -345,6 +378,11 @@ function handleLifecycleError(err) {
     setSubmitting(false);
     closeLifecycleModal();
     return;
+  }
+  if (err?.uncertain) {
+    if (!bodyEl().dataset.retry) submitBtn().dataset.originalLabel = submitBtn().textContent;
+    bodyEl().dataset.retry = 'true';
+    submitBtn().textContent = 'Retry same change';
   }
   setModalError(err?.message || 'Could not save that change. Try again.');
 }
@@ -538,9 +576,9 @@ export function setupResidentLifecycleControls() {
   const modalEl = modal();
   if (!modalEl || modalEl.dataset.ready === 'true') return;
   modalEl.dataset.ready = 'true';
-  document.getElementById('resident-lifecycle-modal-cancel')?.addEventListener('click', closeLifecycleModal);
-  document.getElementById('resident-lifecycle-modal-close')?.addEventListener('click', closeLifecycleModal);
+  cancelBtn()?.addEventListener('click', requestLifecycleClose);
+  closeBtn()?.addEventListener('click', requestLifecycleClose);
   modalEl.addEventListener('click', event => {
-    if (event.target === modalEl) closeLifecycleModal();
+    if (event.target === modalEl) void requestLifecycleClose();
   });
 }

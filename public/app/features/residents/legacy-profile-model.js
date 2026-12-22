@@ -117,10 +117,11 @@ export function selectedMediaIds(mediaItems) {
 // Exact protected-export request body (routes/backup.js): terrarium/resident id, the explicit
 // catalogue ids the keeper checked (zero to four), and the fixed acknowledgement flag -- this is
 // only ever called after the disclosure dialog's own checkbox has been confirmed.
-export function buildProtectedExportRequestBody({ terrariumId, residentId, mediaIds }) {
+export function buildProtectedExportRequestBody({ terrariumId, residentId, mediaIds, revision }) {
   return {
     terrarium_id: terrariumId,
     resident_id: residentId,
+    expected_revision: revision ?? null,
     media_ids: [...(Array.isArray(mediaIds) ? mediaIds : [])],
     sensitive_media_acknowledged: true
   };

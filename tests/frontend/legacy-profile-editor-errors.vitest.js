@@ -150,6 +150,20 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
     expect(document.getElementById('legacy-profile-story').value).toBe('Recovered.');
   });
 
+  it.each(['resident_id', 'terrarium_id', 'revision'])('keeps edits when the save receipt has an invalid %s', async field => {
+    await openLegacyProfileModal('fern');
+    const story = document.getElementById('legacy-profile-story');
+    story.value = 'New draft';
+    story.dispatchEvent(new Event('input', { bubbles: true }));
+    const profile = { ...profileFor({ story: 'Other text' }), [field]: field === 'revision' ? '' : 'other' };
+    fetchMock.mockImplementationOnce(() => jsonResponse(200, { profile }));
+    document.getElementById('btn-save-legacy-profile').click();
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith('Save status unknown. Your draft is kept.', 'error'));
+    expect(story.value).toBe('New draft');
+    expect(document.getElementById('legacy-profile-save-state').textContent).toBe('Unsaved changes');
+    expect(fetchMock.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1);
+  });
+
   it('never sends a save request when the editor fields fail validation', async () => {
     document.querySelector('.resident-legacy-profile').click();
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();

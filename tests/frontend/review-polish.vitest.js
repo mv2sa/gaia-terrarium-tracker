@@ -66,7 +66,7 @@ it('does not surface a supplied timeline filename in the evidence caption or its
   expect(document.body.textContent).not.toContain('uploaded_synthetic');
 });
 
-it('opens the first Settings card in every category, respects explicit sections and preserves dirty navigation confirmation', async () => {
+it('opens the first or requested Settings card and confirms draft loss only when leaving Settings', async () => {
   Object.assign(appState, createInitialAppState());
   document.body.innerHTML = '<div id="tab-settings"><div class="settings-container"><div class="settings-subpage-shell"><div id="settings-subpage-nav"></div></div><form id="baseline-form"></form></div></div>';
   const container = document.querySelector('.settings-container');
@@ -86,6 +86,11 @@ it('opens the first Settings card in every category, respects explicit sections 
   expect(document.querySelector('#settings-fans-section .settings-section-content').hidden).toBe(false);
   const form = document.getElementById('baseline-form'); form.insertAdjacentHTML('beforeend', '<input id="draft" value="saved">');
   settings.markSettingsFormClean('enclosureBaseline'); document.getElementById('draft').value = 'unsaved';
-  expect(await settings.switchSettingsSubPage('data-support')).toBe(false);
-  expect(confirm).toHaveBeenCalled(); expect(document.getElementById('draft').value).toBe('unsaved');
+  expect(await settings.switchSettingsSubPage('data-support')).toBe(true);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+  expect(await settings.confirmDiscardSettingsChanges({ reason: 'switch tabs' })).toBe(false);
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(document.getElementById('draft').value).toBe('unsaved');
+  expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
 });

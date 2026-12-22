@@ -265,9 +265,10 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
     expect(toggle.querySelector('.settings-section-title .ph-book-open-text')).not.toBeNull();
   });
 
-  it('cancels dirty Hydra sub-page switches without changing panel or URL', async () => {
+  it('keeps a dashboard draft across Settings panels and updates the URL without a discard dialog', async () => {
     const app = await boot('?date=2026-01-01&tab=tab-settings&terrarium=gaia&settings=setup-hardware');
     document.body.innerHTML += `
+      <button class="tab-btn active" data-tab="tab-settings"></button>
       <div id="tab-settings" class="tab-pane active">
         <div class="settings-container">
           <div class="settings-subpage-shell">
@@ -294,7 +295,12 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
     global.showConfirmDialog = vi.fn().mockResolvedValueOnce(false);
 
     try {
-      await expect(switchSettingsSubPage('data-support', { syncUrl: true })).resolves.toBe(false);
+      await expect(switchSettingsSubPage('data-support', { syncUrl: true })).resolves.toBe(true);
+      expect(document.getElementById('settings-subpage-setup-hardware').hidden).toBe(true);
+      expect(document.getElementById('settings-subpage-data-support').hidden).toBe(false);
+      expect(window.location.search).toContain('settings=data-support');
+      await expect(switchSettingsSubPage('setup-hardware', { syncUrl: true })).resolves.toBe(true);
+      expect(global.showConfirmDialog).not.toHaveBeenCalled();
     } finally {
       global.showConfirmDialog = originalConfirm;
     }
@@ -302,6 +308,7 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
     expect(document.getElementById('settings-subpage-setup-hardware').hidden).toBe(false);
     expect(document.getElementById('settings-subpage-data-support').hidden).toBe(true);
     expect(window.location.search).toContain('settings=setup-hardware');
+    expect(document.getElementById('terrarium-display-name').value).toBe('Gaia Updated');
     expect(isSettingsFormDirty('dashboardConfig')).toBe(true);
   });
 
@@ -321,6 +328,10 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       <div id="sensor-assignment-body"><input id="sensor-label" value="Top"></div>
       <div id="sensor-assignment-actions"></div>
     `;
+    const prefix = document.getElementById('terrarium-camera-prefix');
+    prefix.value = '';
+    markSettingsFormClean('dashboardConfig');
+    prefix.value = 'Cloud Forest 4k';
     markSettingsFormClean('sensorAssignment');
     document.getElementById('sensor-label').value = 'Upper Top';
     expect(isSettingsFormDirty('sensorAssignment')).toBe(true);
@@ -336,7 +347,7 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
 
     await saveTerrariumBranding({ preventDefault: vi.fn(), target: document.getElementById('terrarium-branding-form') });
 
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).cameraPrefix).toBe('Cloud Forest 4k');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ cameraPrefix: 'Cloud Forest 4k' });
     expect(document.getElementById('sensor-label').value).toBe('Upper Top');
     expect(isSettingsFormDirty('sensorAssignment')).toBe(true);
   });
@@ -351,6 +362,9 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       <input id="terrarium-camera-prefix" value=""><select id="terrarium-theme"><option>tropical</option></select>
       <input type="checkbox" id="edit-terrarium-camera"><input type="checkbox" id="edit-terrarium-sensors" checked>
       <button type="submit">Save Dashboard Configuration</button></form>`;
+    document.getElementById('terrarium-display-name').value = 'East';
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('terrarium-display-name').value = 'East garden';
     const pending = Promise.withResolvers();
     const fetch = lastLoadedFetchMock.mockClear().mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ terrariums: [west], default_terrarium: null }) });
@@ -388,6 +402,8 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       <div id="sensor-assignment-body"></div>
       <div id="sensor-assignment-actions"></div>
     `;
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('terrarium-display-name').value = 'Edited enclosure';
     let resolvePatch;
     const fetchMock = lastLoadedFetchMock;
     fetchMock.mockClear();
@@ -428,6 +444,8 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       <div id="sensor-assignment-body"><input id="sensor-label" value="Top"></div>
       <div id="sensor-assignment-actions"></div>
     `;
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('terrarium-display-name').value = 'Edited enclosure';
     markSettingsFormClean('sensorAssignment');
     let resolvePatch;
     const fetchMock = lastLoadedFetchMock;
@@ -471,6 +489,9 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       </form>
       <div class="settings-section glass-card" id="sensor-assignment-section"><h3>Sensor Assignment</h3><div id="sensor-assignment-body"><input id="sensor-label" value="Top"></div><div id="sensor-assignment-actions"></div></div>
     `;
+    document.getElementById('edit-terrarium-sensors').checked = true;
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('edit-terrarium-sensors').checked = false;
     markSettingsFormClean('sensorAssignment');
     document.getElementById('sensor-label').value = 'Upper Top';
     const fetchMock = lastLoadedFetchMock;
@@ -515,6 +536,9 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
       </form>
       <div class="settings-section glass-card" id="sensor-assignment-section"><h3>Sensor Assignment</h3><div id="sensor-assignment-body"><input id="sensor-label" value="Top"></div><div id="sensor-assignment-actions"><button id="btn-save-sensor-map">Save</button></div></div>
     `;
+    document.getElementById('edit-terrarium-sensors').checked = true;
+    markSettingsFormClean('dashboardConfig');
+    document.getElementById('edit-terrarium-sensors').checked = false;
     markSettingsFormClean('sensorAssignment');
     document.getElementById('sensor-label').value = 'Upper Top';
     let resolvePatch;

@@ -82,6 +82,26 @@ function setup(overrides = {}) {
   return { root, obsDir, p, authority, residentService, caretakerService, caretakerDeps };
 }
 
+test('a Demo reset ahead of an admitted day note prevents append under the lifecycle lock', async () => {
+  const appendObservationEntry = jest.fn();
+  let locked = false;
+  const s = setup({ caretaker: {
+    observationLogStore: { appendObservationEntry },
+    withWorkspaceLifecycleLock: async (root, work) => {
+      expect(root).toBe(s.root);
+      locked = true;
+      try { return await work(); } finally { locked = false; }
+    },
+    assertWorkspaceGeneration: () => {
+      expect(locked).toBe(true);
+      throw Object.assign(new Error('Workspace changed'), { code: 'DEMO_WORKSPACE_STALE' });
+    }
+  } });
+  const result = await s.caretakerService.saveNote({ ...s.p, demo: true, workspaceRoot: s.root }, { date: '2026-08-01', note: 'Draft' });
+  expect(result).toMatchObject({ status: 409, body: { code: 'DEMO_WORKSPACE_STALE' } });
+  expect(appendObservationEntry).not.toHaveBeenCalled();
+});
+
 describe('LB-06 Review MUST-FIX 1: Damaging a linked chain blocks duplicate linking', () => {
   test('damaged chain still blocks re-linking with 409, leaves day file byte-identical, and appears in linked_resident_ids', async () => {
     const s = setup();

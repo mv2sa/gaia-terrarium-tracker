@@ -3,7 +3,6 @@ import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { appState } from '../../app-state.js';
 import {
   anySettingsFormDirty,
-  registerSettingsInvalidationHook,
   registerSettingsSectionExpandHook,
   registerSettingsVisibilityHook,
   settingsBlockDetails,
@@ -22,7 +21,6 @@ import { saveBaseline, init as initBaseline } from './baseline.js';
 import {
   initBaskingProbes,
   cancelPendingBaskingProbesDiscovery,
-  invalidateBaskingProbesDiscovery,
   bindBaskingProbes,
   maybeRefreshBaskingProbesDiscovery,
   refreshBaskingProbesDiscovery
@@ -34,7 +32,6 @@ import { setupLiveMonitorModeControls, init as initLiveMonitorMode } from './liv
 
 export function init(ctx) {
   initState(ctx);
-  registerSettingsInvalidationHook(invalidateBaskingProbesDiscovery);
   registerSettingsSectionExpandHook(section => {
     if (section?.id === 'settings-environment-targets') {
       void maybeRefreshBaskingProbesDiscovery();

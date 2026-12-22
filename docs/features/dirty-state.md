@@ -89,6 +89,11 @@ Storage failures must not alter navigation protection, and idle retries produce 
 Field attribution additionally distinguishes finite source/capture categories and connected/visible
 state. It must describe the captured owner, not infer ownership from the currently visible tab.
 
+After a native unload warning, the next visit can show a brief reminder for up to ten minutes.
+The reminder identifies a pending sensor change, other work in progress or unsaved edits. Static
+diagnostic identifiers stay out of the message. An in-app confirmation already told the keeper
+what would be discarded, so it does not trigger a second warning on the next visit.
+
 ## Evidence and Owner verification
 
 Focused frontend regressions exercise normalization exclusions, anonymous validation, live edits,
