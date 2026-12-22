@@ -253,8 +253,8 @@ support separately, including Home Screen requirements on iOS. [Notifications AP
 Opening an alert waits for initial routing to finish, even if the loading screen has timed out.
 If startup never completes, the pending click expires after one minute. Incident polling can
 then resume without opening that alert. An account check cancels outstanding Web Push requests
-immediately while retaining a same-account inbox click. An interrupted opt-in rolls back only a
-newly created browser subscription. A reused subscription stays in place.
+immediately while retaining a same-account inbox click. After verification Gaia checks the
+result of an interrupted change without repeating the write. A reused subscription stays in place.
 While a Settings discard prompt is open, monitoring continues. A newer alert shares that prompt.
 Only the latest verified, unexpired request can discard the edits and open the inbox. A new
 edit, including adding a schedule row, or a pending settings write cancels that approval. If the
@@ -264,6 +264,28 @@ and the keeper has not moved elsewhere.
 Fleet Review can finish marking a different incident reviewed while a notification waits for
 verification. Its receipt refreshes the inbox only when access is current. During a check, the
 account result decides whether to open the requested inbox or discard the click.
+
+### When Web Push enrollment is interrupted
+
+Gaia checks the account, browser permission, application key and endpoint before showing **On**.
+If a reply is lost or an account check overlaps enrollment, Gaia can read status again. It does
+not repeat the permission prompt or resubmit an uncertain request. A confirmed expired endpoint
+can be replaced once during the same opt-in. A fresh account check returns both switches to
+**Checking** until the result is verified. Even a successful reply must match the browser's
+current endpoint and application key. A verified empty account needs no browser lookup.
+
+If Gaia still cannot confirm a **new** subscription, it asks the browser to remove it before
+releasing the shared lock. A rejection or a `false` result gets one immediate retry. Before
+each attempt, Gaia checks that the subscription is still the one it intended to remove. After a
+successful removal, turn Web Push on again to retry. A saved server entry may remain until
+removal or provider expiry. If both attempts fail, alerts may still arrive. A verified account
+can choose **Remove all my browsers** even when status is unavailable. That action affects
+every browser on that account and asks for confirmation.
+
+An older tab may take over the same subscription once the lock is released. Gaia never schedules
+a later browser removal for the original attempt. Reused subscriptions survive uncertain replies.
+Web Push enrollment does not need a marker in local storage. Open-tab alert consent and incident
+receipts keep their separate storage rules.
 
 ## Qualification and later signals
 

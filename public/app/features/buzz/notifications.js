@@ -60,7 +60,7 @@ function eligible(snapshot, episode) {
 
 // Only repeat the account read, never the prompt, registration or subscription
 // write. Give a focus check one retry and bound the wait if the tab stays hidden.
-async function readForConsent(win, admission, current, read) {
+export async function readForConsent(win, admission, current, read) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const decision = admission?.();
     if (decision && !current()) {

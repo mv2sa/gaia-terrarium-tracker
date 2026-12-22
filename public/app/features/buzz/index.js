@@ -334,10 +334,11 @@ export function syncBuzz(ctx, { checking = false } = {}) {
   if (same && model.account && !model.blocked) {
     if (!next && checking) {
       if (!model.checking) {
-        // Open-tab alert consent can span a whole verification read. Keep the
-        // settled promise as its token. Reset Web Push as on any access loss.
+        // Abort the old request. Receipt verification can wait for the new
+        // account decision under the same browser lock.
         model.admission = model.checking = new Promise(resolve => { model.finishCheck = resolve; });
-        model.resetPush();
+        model.push.invalidateStatus();
+        model.cancelPushRequests();
         rememberIncidentFocus(model);
         cancelConfirmation(model);
         model.snapshot = null;
@@ -354,7 +355,10 @@ export function syncBuzz(ctx, { checking = false } = {}) {
       return refresh(model);
     }
   }
+  const disabled = decision?.authorityVerified && !decision.request && !decision.errors?.keeper_ai
+    && !decision.errors?.monitoring_incidents && decision.features?.monitoring_incidents !== true;
   if (!model.account && !next) {
+    if (!same || disabled) model.resetPush();
     // Binding can land before or inside the initial GET. Once settled,
     // an omitted optional flag is a denial too.
     const reading = !decision || checking || (decision.request && !decision.request.feature);
@@ -373,7 +377,7 @@ export function syncBuzz(ctx, { checking = false } = {}) {
   finishCheck(model);
   cancelConfirmation(model);
   model.alerts.reset();
-  model.resetPush();
+  model.resetPush({ revoked: !same || Boolean(disabled) });
   model.win.clearInterval(model.timer);
   model.inbox = false; model.showDetail = false; model.selected = null; model.rule = null;
   model.identity = identity;
@@ -407,15 +411,19 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   // A queued inbox click can survive a same-account check. Push requests must
   // still abort immediately so the existing controller can roll back a new endpoint.
   const pushRequests = { ctx, win, lifetime: new AbortController(), get account() { return model.account; } };
-  model.resetPush = () => {
+  model.cancelPushRequests = () => {
     pushRequests.lifetime.abort();
     pushRequests.lifetime = new AbortController();
-    model.push.reset();
+  };
+  model.resetPush = options => {
+    model.cancelPushRequests();
+    model.push.reset(options);
   };
   model.push = createPushController({
     win,
     account: () => model.account,
     authorized,
+    admission: () => model.admission,
     requestPush: (path, options) => requestBuzzPush(pushRequests, path, options),
     repaint: () => renderDelivery(model)
   });
@@ -513,7 +521,7 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
     finishCheck(model);
     cancelConfirmation(model);
     model.alerts.reset();
-    model.resetPush();
+    model.resetPush({ revoked: false });
     model.account = null;
     model.snapshot = null;
     model.feedback = '';

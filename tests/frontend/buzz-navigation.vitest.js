@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { createHash, webcrypto } from 'node:crypto';
 import { bindBuzz, syncBuzz } from '../../public/app/features/buzz/index.js';
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 import { APP_SHELL_READY_EVENT } from '../../public/app/core/loading-splash.js';
 import { init as initTabs, openMonitoringReports, switchTab } from '../../public/app/features/core/tab-url-controller.js';
-import { init as initBaseline } from '../../public/app/features/settings/baseline.js';
 import * as settings from '../../public/app/features/settings/state.js';
+import { init as initBaseline } from '../../public/app/features/settings/baseline.js';
 import { appState, createInitialAppState } from '../../public/app/app-state.js';
 
 const report = readFileSync('public/html/06-tab-report.html', 'utf8');
@@ -25,16 +26,17 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
-async function setup({ boot = false } = {}) {
+async function setup({ boot = false, push } = {}) {
   vi.useFakeTimers();
   lifecycle = new AbortController();
   const confirm = Promise.withResolvers();
   const dialog = vi.fn(() => confirm.promise);
   const showNotification = vi.fn(async () => {});
-  const worker = Object.assign(new EventTarget(), { register: async () => ({ active: {}, showNotification }) });
-  vi.stubGlobal('navigator', { serviceWorker: worker, locks: { request: (_, run) => run() } });
+  const registration = { active: {}, showNotification, pushManager: push?.manager };
+  const worker = Object.assign(new EventTarget(), { register: async () => registration, getRegistration: async () => registration });
+  vi.stubGlobal('navigator', { serviceWorker: worker, locks: push?.locks || { request: (_, run) => run() } });
   vi.stubGlobal('isSecureContext', true);
-  vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn() });
+  vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn(async () => 'granted') });
   localStorage.setItem('gaia.buzz.keeper.grant', JSON.stringify('synthetic'));
   localStorage.setItem(receipts, JSON.stringify([{ id: 'second', at: Date.now() }]));
   document.body.innerHTML = `${boot ? '<section id="app-loading-splash"></section>' : ''}
@@ -44,6 +46,11 @@ async function setup({ boot = false } = {}) {
     <section class="tab-pane active" id="tab-settings"><form id="config-form"><input id="draft"></form></section>
     <section class="tab-pane" id="tab-overview"></section>${report}`;
   if (boot) history.replaceState(null, '', '/?tab=tab-settings#buzz-inbox=1');
+  if (push) {
+    const template = document.createElement('template');
+    template.innerHTML = readFileSync('public/html/09-tab-settings-shell-setup-dashboard.html', 'utf8');
+    byId('tab-settings').append(template.content.querySelector('#buzz-monitoring-controls'));
+  }
   const incident = (id, openedAt) => ({ id, openedAt, kind: 'hub', source: 'Hub', rule: id, affected: [],
     revision: 1, events: [{ at: openedAt, text: 'Timeout' }], alertEligible: true });
   const snapshot = { accountId: 'keeper', timezone: 'UTC', epoch: 'run', monitoring: true, coverage: 'available',
@@ -52,7 +59,7 @@ async function setup({ boot = false } = {}) {
   const state = createInitialAppState();
   state.auth = { authenticated: true, enabled: true, userId: 'keeper', role: 'owner' };
   const ctx = { state, deps: { window, document, showConfirmDialog: dialog, confirmDiscardSettingsChanges: settings.confirmDiscardSettingsChanges,
-    fetch: path => path === '/api/buzz' ? reads() : { ok: true, json: async () => ({
+    fetch: (path, options) => path === '/api/buzz' ? reads() : push ? push.fetch(path, options) : { ok: true, json: async () => ({
       accountId: 'keeper', publicKey: null, endpointHashes: [], subscriptionCount: 0, maxPerUser: 8
     }) } } };
   const decision = state.experimentalFeatures = { identity: experimentalIdentityKey(ctx), authorityVerified: true,
@@ -72,6 +79,105 @@ async function setup({ boot = false } = {}) {
   }
   return { click, confirm, dialog, openReports, recheck, reads, snapshot, showNotification, incident, state, decision, ctx };
 }
+
+it.each([true, false])('hides a previous On=%s in both panels until the same account is verified again', async wasOn => {
+  vi.stubGlobal('PushManager', {});
+  vi.stubGlobal('crypto', webcrypto);
+  const endpoint = 'https://push.invalid/existing';
+  const manager = { getSubscription: async () => ({ endpoint, options: { applicationServerKey: Uint8Array.of(1, 2, 3).buffer } }) };
+  const status = Promise.withResolvers();
+  let saved = wasOn;
+  const fetch = vi.fn(async () => {
+    if (saved !== wasOn) await status.promise;
+    return { ok: true, json: async () => ({ accountId: 'keeper', publicKey: 'AQID', subscriptionCount: Number(saved),
+      maxPerUser: 8, endpointHashes: saved ? [createHash('sha256').update(endpoint).digest('hex')] : [] }) };
+  });
+  const f = await setup({ push: { manager, fetch } });
+  const controls = ['buzz-push', 'buzz-settings-push'];
+  await vi.waitFor(() => expect(byId('buzz-push-toggle').disabled).toBe(false));
+  for (const prefix of controls) expect(byId(`${prefix}-toggle`).checked).toBe(wasOn);
+  await f.recheck(false);
+  saved = !wasOn;
+  await f.recheck(true);
+  expect(byId('buzz-monitoring-toggle').disabled).toBe(false);
+  for (const prefix of controls) {
+    const toggle = byId(`${prefix}-toggle`);
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.checked).toBe(false);
+    expect(byId(`${prefix}-state`).textContent).toContain('Checking');
+    expect(toggle.parentElement.querySelector('.switch-state').hidden).toBe(true);
+    toggle.click();
+  }
+  expect(window.Notification.requestPermission).not.toHaveBeenCalled();
+  expect(fetch.mock.calls.some(([, opts]) => opts?.method === 'POST')).toBe(false);
+  status.resolve();
+  await vi.waitFor(() => expect(byId('buzz-settings-push-toggle').disabled).toBe(false));
+  for (const prefix of controls) expect(byId(`${prefix}-toggle`).checked).toBe(!wasOn);
+});
+
+it.each(['disabled', 'changed account', 'rotated key', 'reused', 'same account', 'denial before receipt', 'newer endpoint', 'unverified', 'returned before receipt'])(
+  'reconciles an interrupted push enrollment through syncBuzz: %s', async mode => {
+    vi.stubGlobal('PushManager', {});
+    vi.stubGlobal('crypto', webcrypto);
+    const receipt = Promise.withResolvers();
+    const endpoint = 'https://push.invalid/synthetic';
+    const hash = createHash('sha256').update(endpoint).digest('hex');
+    let locked = false, saved = false, publicKey = 'AQID';
+    const sub = { endpoint, options: { applicationServerKey: Uint8Array.of(1, 2, 3).buffer },
+      toJSON: () => ({ endpoint, keys: { p256dh: 'synthetic', auth: 'test' } }),
+      unsubscribe: vi.fn(async () => { local = null; return locked; }) };
+    let local = mode === 'reused' ? sub : null;
+    const newer = { ...sub, endpoint: 'https://push.invalid/newer', unsubscribe: vi.fn() };
+    const manager = { getSubscription: async () => local, subscribe: vi.fn(async () => { local = sub; return sub; }) };
+    let queue = Promise.resolve();
+    const locks = { request: (_, run) => {
+      const work = queue.then(async () => { locked = true; try { return await run(); } finally { locked = false; } });
+      queue = work.catch(() => {});
+      return work;
+    } };
+    const fetch = vi.fn(async path => {
+      if (path.endsWith('/subscribe')) { saved = true; await receipt.promise; }
+      return { ok: true, json: async () => ({ accountId: 'keeper', publicKey, endpointHashes: saved ? [hash] : [],
+        subscriptionCount: Number(saved), maxPerUser: 8 }) };
+    });
+    const f = await setup({ push: { manager, locks, fetch } });
+    await tick();
+    byId('buzz-push-toggle').click();
+    await tick();
+    expect(saved).toBe(true);
+    await f.recheck(false);
+    const subscription = fetch.mock.calls.find(([path]) => path.endsWith('/subscribe'));
+    expect(subscription[1].signal.aborted).toBe(true);
+    const interrupted = ['unverified', 'returned before receipt', 'newer endpoint'].includes(mode);
+    if (interrupted) await syncBuzz(f.ctx);
+    if (!['denial before receipt', 'returned before receipt'].includes(mode)) { receipt.resolve(); await tick(); }
+    const rolledBack = ['unverified', 'newer endpoint'].includes(mode);
+    expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(rolledBack));
+    if (interrupted) await f.recheck(false);
+    if (mode === 'newer endpoint') local = newer;
+    if (mode === 'changed account') f.state.auth.userId = 'different';
+    else if (mode === 'rotated key') publicKey = 'BAUG';
+    else if (!['same account', 'unverified', 'returned before receipt'].includes(mode)) f.decision.features.monitoring_incidents = false;
+    await f.recheck(true);
+    receipt.resolve();
+    await tick();
+    await queue;
+    await tick();
+    const keep = ['same account', 'returned before receipt'].includes(mode);
+    expect(byId('buzz-push-toggle').checked).toBe(keep);
+    expect(byId('buzz-push-help').textContent.includes('Turn on Web Push again')).toBe(['unverified', 'rotated key'].includes(mode));
+    if (mode === 'same account') {
+      f.decision.features.monitoring_incidents = false;
+      await syncBuzz(f.ctx);
+    }
+    await tick();
+    const retire = !keep && mode !== 'reused';
+    expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(retire));
+    expect(await Promise.all(sub.unsubscribe.mock.results.map(result => result.value))).toEqual(retire ? [true] : []);
+    expect(newer.unsubscribe).not.toHaveBeenCalled();
+    expect(manager.subscribe).toHaveBeenCalledTimes(Number(mode !== 'reused'));
+    expect(fetch.mock.calls.filter(([path]) => path.endsWith('/subscribe'))).toHaveLength(1);
+  });
 
 it('does not start routing on the ten-second splash failsafe before real startup', async () => {
   const f = await setup({ boot: true });

@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Overview and alert navigation have merged. Settings now keeps drafts across section changes and identifies every section in the enclosure save."
-next: "Verify draft recovery and the shared Save action, then finish Web Push, account retirement and mobile controls."
-updated: "2026-12-21"
+current: "Wave 4: Settings and draft recovery have merged. Web Push now checks an interrupted enrollment before showing that alerts are on."
+next: "Verify Web Push on shared browsers, then finish account retirement and mobile controls."
+updated: "2026-12-22"
 availability: "partial"
-availability_note: "55 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "65 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -1003,6 +1003,28 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   The day log offers it for copying only for the matching account, enclosure and date. The
   browser checks compare every synthetic observation log before and after rejected writes and
   verify that a successful write changes the log snapshot.
+- [Settings and drafts #105](https://github.com/mv2sa/gaia-terrarium-tracker/pull/105) merged at
+  `0c99529c` after the seventh independent review approved the correction. Full CI passed all
+  44 commands on the delivered tree. This closes ten findings and brings the merged total to 65.
+
+### W4 · Web Push enrollment and shared browsers
+
+- The [scope decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/104#issuecomment-7918944072)
+  separated Web Push recovery from the Overview and inbox fixes. This work continues MS-55
+  without adding a finding to the original inventory.
+- Three synthetic cases reproduced the earlier failures: a previous client taking over the same
+  endpoint, a failed rollback when storage was disabled, and a missing marker blocking opt-in.
+  The corrected flow finishes rollback under the original browser lock. No delayed removal can
+  disable a subsequent account’s alerts. No API, subscription file or browser storage format changed.
+- An isolated replay used the original push and notification modules from `44ba5600`. Both
+  previous and current clients kept a verified transfer after the originating browser rejected
+  both removal attempts. The test also confirms the warning and the option to remove all saved
+  browsers. A successful rollback requires a new opt-in. A failed rollback can leave alerts active.
+  No real delivery service was contacted.
+- Independent review found that a returning tab could briefly show a stale switch and that a
+  subscription could change while the browser waited for a receipt. The regression suite also
+  covers an endpoint replaced between removal attempts and an empty account whose local browser
+  lookup stalls. A verified empty account settles removal without repeating the request.
 
 ## Original audit
 
