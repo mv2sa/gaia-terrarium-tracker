@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const { createHash } = require('node:crypto');
 const { execFileSync } = require('child_process');
 
 const DAY = '2026-09-07';
@@ -118,6 +119,13 @@ process.on('message', async message => {
     if (message.action === 'stop') return shutdown();
     if (message.action === 'token') process.send({ id: message.id, value: fs.readFileSync(path.join(notes, 'setup-token.txt'), 'utf8').trim() });
     if (message.action === 'pi-count') process.send({ id: message.id, value: piRequests });
+    if (message.action === 'observation-logs') {
+      // Include every synthetic enclosure, Demo and date. A resident append
+      // can leave the latest general note unchanged, or create a new day file.
+      const logs = fs.readdirSync(root, { recursive: true }).filter(file => file.endsWith('-observations.jsonl')).sort();
+      const value = logs.map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]);
+      process.send({ id: message.id, value });
+    }
     if (message.action === 'keeper') {
       const { createUser, loadState, saveState } = require('../../lib/local-auth');
       const file = path.join(notes, 'auth/local-auth.json');

@@ -999,6 +999,10 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
 - The follow-up review found that the resident target in the day log and the Notes dialog still
   offered a retry after Exit. Both editors now keep the text available for copying and disable
   the rejected save. A refusal on retry preserves the warning about the earlier unconfirmed save.
+- The date-switch regression covers a rejected resident draft after the Demo workspace is gone.
+  The day log offers it for copying only for the matching account, enclosure and date. The
+  browser checks compare every synthetic observation log before and after rejected writes and
+  verify that a successful write changes the log snapshot.
 
 ## Original audit
 

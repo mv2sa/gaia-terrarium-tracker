@@ -179,6 +179,31 @@ test('composed Keeper reads and demo reset keep workspace-only registry, cursors
   expect(await fixture.command('pi-count')).toBe(piBefore);
 });
 
+async function recoverAfterChangingDates(date, resident, draft) {
+  const target = page.locator('#caretaker-note-target');
+  const picker = page.locator('#date-select');
+  const previous = new Date(`${date}T12:00:00Z`);
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  for (const value of [previous.toISOString().slice(0, 10), date]) {
+    await page.locator('#btn-caretaker-cancel-secondary').click();
+    const loaded = page.waitForResponse(r => r.url().includes('/api/caretaker-note?') &&
+      new URL(r.url()).searchParams.get('date') === value && r.request().method() === 'GET');
+    await picker.fill(value);
+    await picker.dispatchEvent('change');
+    expect((await loaded).status()).toBe(404);
+    await page.locator('#btn-caretaker-toggle').click();
+    await expect(target).toBeEnabled();
+    await expect(target).toHaveValue('');
+    await expect(target.locator('option')).toHaveCount(value === date ? 2 : 1);
+  }
+  await target.selectOption(resident);
+  const input = page.locator('#txt-caretaker-note');
+  await expect(input).toHaveValue(draft);
+  await expect(input).toHaveJSProperty('readOnly', true);
+  await expect(page.locator('#btn-save-note')).toBeDisabled();
+  await expect(page.locator('#caretaker-resident-status')).toContainText('Copy your note before reloading.');
+}
+
 for (const [action, editor] of [['provision', 'enclosure'], ['reset', 'enclosure'], ['exit', 'enclosure'],
   ['exit', 'resident day log'], ['exit', 'resident Notes']]) {
   test(`reload before a late Demo ${action} keeps the ${editor} draft in its original workspace`, async () => {
@@ -229,7 +254,9 @@ for (const [action, editor] of [['provision', 'enclosure'], ['reset', 'enclosure
       const target = exit ? 'fern-house' : replacement.terrariumId;
       const response = await context.request.get(`/api/caretaker-note?terrarium=${target}&date=${date}`);
       expect(response.ok()).toBe(true);
-      return response.json();
+      const logs = await fixture.command('observation-logs');
+      expect(logs.length).toBeGreaterThan(0);
+      return { note: await response.json(), logs };
     };
     const before = await read();
     const endpoint = editor === 'enclosure' ? '/api/caretaker-note?' : '/api/resident-notes';
@@ -249,6 +276,7 @@ for (const [action, editor] of [['provision', 'enclosure'], ['reset', 'enclosure
     await expect(note).toHaveJSProperty('readOnly', editor !== 'enclosure');
     await expect(note).toBeEnabled();
     expect(await note.evaluate(el => { el.select(); return el.value.slice(el.selectionStart, el.selectionEnd); })).toBe(draft);
+    if (editor === 'resident day log') await recoverAfterChangingDates(date, await page.locator('#caretaker-note-target').inputValue(), draft);
     expect(await read()).toEqual(before);
   });
 }
@@ -264,11 +292,13 @@ test('real caretaker save refreshes Timeline automatically without changing sele
   });
   await page.locator('#btn-caretaker-toggle').click();
   await page.locator('#txt-caretaker-note').fill('Real composed automatic note refresh');
+  const logs = await fixture.command('observation-logs');
   const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/caretaker-note' && response.request().method() === 'POST');
   await page.locator('#btn-save-note').click();
   await page.locator('#system-dialog-confirm').click();
   const saveResponse = await saved;
   expect(saveResponse.status()).toBe(200);
+  expect(await fixture.command('observation-logs')).not.toEqual(logs);
   expect((await saveResponse.json()).entry).toMatchObject({ timestamp: fixture.saveAt, note: 'Real composed automatic note refresh' });
   await expect(page.locator('#caretaker-modal')).toBeHidden();
   await expect(page.locator('#timeline-list .raw-note-text', { hasText: 'Real composed automatic note refresh' })).toHaveCount(1, { timeout: 12000 });

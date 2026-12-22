@@ -71,10 +71,11 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
     draft.stale = true;
     message('The residents or enclosure settings changed. Copy your text before discarding this draft. It won’t be saved to the new roster.', true, 'discard');
   }
-  function renderTargets() {
+  function renderTargets({ rejectedOnly = false } = {}) {
     const labels = new Map(view.residents.map(row => [row.id, residentNoteName(row, view.residents)]));
     for (const [draftKey, draft] of drafts) {
       if (draftKey !== key(draft.residentId)) continue;
+      if (rejectedOnly && !draft.workspaceWarning) continue;
       draft.removed = !labels.has(draft.residentId);
       if (draft.removed || draft.stale || draft.contextEpoch !== view.contextEpoch) {
         if (!draft.operation) draft.stale = true;
@@ -82,6 +83,7 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
       }
     }
     select.replaceChildren(new Option('Enclosure', ''), ...Array.from(labels, ([id, name]) => new Option(name, id)));
+    return labels.size;
   }
   async function confirmDraft(options) {
     const controller = new AbortController();
@@ -220,8 +222,12 @@ export function createCaretakerResidentTarget(ctx, authorityLost) {
       else message();
     } catch (error) {
       if (current() && generation === view.generation) {
+        // A date change clears the picker. A departed workspace has no roster
+        // to repopulate it, but the original actor can still copy rejected text.
         if (view.draft?.operation || view.draft?.workspaceWarning) keepStaleDraft(view.draft);
-        else message(error.message, true, 'reload');
+        else if (!view.draft && !view.residents.length && select.options.length === 1 && renderTargets({ rejectedOnly: true })) {
+          message('The workspace changed. Choose a kept draft to copy before reloading.', true);
+        } else message(error.message, true, 'reload');
       }
     } finally {
       if (current() && generation === view.generation) {

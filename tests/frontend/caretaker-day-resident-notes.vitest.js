@@ -172,6 +172,42 @@ it.each([true, false])('only retries the original uncertain payload after a rost
     expect(ctx.deps.showToast.mock.calls[0][0]).not.toContain('Oak');
   }
 });
+it.each([401, 403])('a date round trip recovers only this workspace’s rejected text until access fails (%i)', async status => {
+  const { ctx, handlers } = await day();
+  select('animal'); edit('Rejected resident draft');
+  handlers.post.mockResolvedValueOnce(response({ code: 'DEMO_WORKSPACE_STALE' }, 409));
+  await feature.submit(vi.fn());
+  const target = el('caretaker-note-target');
+  const input = el('txt-caretaker-note');
+  handlers.history.mockResolvedValue(response({ code: 'DEMO_WORKSPACE_NOT_PROVISIONED' }, 404));
+  async function revisit(terrarium, date) {
+    ctx.state.selectedDate = date;
+    ctx.state.activeTerrarium = terrarium;
+    await loadCaretakerNote(ctx);
+    await feature.load();
+  }
+  await revisit('custom', '2026-01-04');
+  expect(target.options).toHaveLength(1);
+  await revisit('other', '2026-01-03');
+  expect(target.options).toHaveLength(1);
+  await revisit('custom', '2026-01-03');
+  expect(target.value).toBe('');
+  expect(target.textContent).toContain('Fern · Kept draft');
+  expect(input.value).not.toContain('Rejected resident draft');
+  select('animal');
+  expect(input.value).toBe('Rejected resident draft');
+  expect(input.readOnly).toBe(true);
+  expect(el('btn-save-note').disabled).toBe(true);
+  expect(el('caretaker-resident-status').textContent).toContain('Copy your note before reloading.');
+  await feature.submit(vi.fn());
+  expect(handlers.post).toHaveBeenCalledOnce();
+  handlers.history.mockResolvedValueOnce(response({}, status));
+  await feature.load();
+  expect(input.value).toBe('');
+  expect(target.options).toHaveLength(1);
+  expect(ctx.state.caretakerResidentDrafts.size).toBe(0);
+});
+
 it('reverting resident text to the loaded value clears its dirty draft and unload blocker', async () => {
   const { ctx } = await day([item()]); select('animal'); edit('Changed'); expect(ctx.state.caretakerResidentDrafts.size).toBe(1);
   edit('Synthetic note'); expect(el('txt-caretaker-note').dataset.noteDirty).toBe('false'); expect(ctx.state.caretakerResidentDrafts.size).toBe(0);

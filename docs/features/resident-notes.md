@@ -218,6 +218,8 @@ Validation covers the whole enclosure:
 - A `409 DEMO_WORKSPACE_STALE` response stops retries in both the day log and Notes dialog.
   The keeper can select and copy the draft before reloading. If an earlier attempt lost its
   reply, the warning also asks the keeper to check for a saved note before entering it again.
+  Returning to the original date and enclosure restores the rejected resident as a **Kept draft**
+  option even when the workspace is gone. Losing access still clears the private text and names.
 - **Day editor and Timeline:** the Daily Caretaker Log keeps its original layout plus one **Note
   for** dropdown (see below). Timeline resident-note cards are labeled with the resident's name
   (archived residents keep their name; an unknown ID is **Unknown resident**, never dropped), and
