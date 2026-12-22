@@ -298,7 +298,9 @@ While an account has an outstanding ticket, ordinary status reads return `409 BU
 For display, `X-Gaia-Buzz-Delivery: 1` requests the committed binding with `writePending: true`
 while a change is pending. A matching key and endpoint that predate the opening keep display
 with the worker. Older servers can also supply read-only status. Neither result can confirm a
-change or enable writes. If a browser cleanup stalls for ten seconds, the browser lock stays
+change or enable writes. If a later check fails, a previous pending response cannot block a
+new, separately confirmed account removal. Enrollment still requires a usable signing key.
+If a browser cleanup stalls for ten seconds, the browser lock stays
 held, but a separately confirmed **Remove all my browsers** can still revoke server bindings.
 After a lost reply the transport supports `settle` on the intent route followed by a fresh read.
 Only the original account and session can retire that exact ticket. A new session cannot cancel

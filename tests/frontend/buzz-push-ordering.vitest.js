@@ -19,7 +19,8 @@ function fixture() {
   const notesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'buzz-order-'));
   onTestFinished(() => fs.rmSync(notesDir, { recursive: true, force: true }));
   const account = 'keeper';
-  const service = createBuzzService({ fs, path, notesDir, featureEnabled: () => true,
+  const clock = { now: 1 };
+  const service = createBuzzService({ fs, path, notesDir, featureEnabled: () => true, pushClock: () => clock.now,
     store: { snapshot: () => ({ monitoring: true }) }, acquire: {}, pushSender: {} });
   const app = express();
   app.use(express.json());
@@ -53,7 +54,7 @@ function fixture() {
   const model = { account, lifetime: new AbortController(), ctx: { deps: { fetch } }, win, canWrite: authorized };
   const controller = createPushController({ win, account: () => account, authorized,
     requestPush: (...args) => requestBuzzPush(model, ...args), repaint: vi.fn() });
-  return { model, controller, changes, pushManager, fetch, service };
+  return { model, controller, changes, pushManager, fetch, service, clock, notesDir };
 }
 
 it.each(['unsubscribe', 'subscriptions'])('orders enrollment and %s through the real Buzz writer', async operation => {
@@ -119,6 +120,29 @@ it.each(['pending', 'older server'])('keeps display with the worker for a verifi
   expect(model.win.Notification.requestPermission).toHaveBeenCalledOnce();
   const result = await Promise.resolve().then(() => service.pushStatus(model.account)).catch(error => error);
   expect(result.code).toBe(reason === 'pending' ? 'BUZZ_PUSH_PENDING' : undefined);
+});
+
+it.each(['unreadable key', 'unavailable status', 'server upgrade'])('permits confirmed removal after a failed refresh: %s', async reason => {
+  const { model, controller, service, changes, fetch, clock, notesDir } = fixture();
+  await controller.sync();
+  await controller.toggle();
+  if (reason === 'server upgrade') {
+    const legacy = { ...service.pushStatus(model.account), accountId: model.account };
+    fetch.mockResolvedValueOnce({ ok: true, json: async () => legacy });
+  } else service.pushIntent(model.account, 'other-device', 'subscriptions');
+  await controller.sync();
+  expect(controller.status()).toMatchObject({ disabled: true, clearDisabled: true });
+  clock.now += 30000;
+  if (reason !== 'unavailable status') fs.writeFileSync(path.join(notesDir, 'auth', 'buzz-push-vapid.json'), 'unreadable');
+  else fetch.mockRejectedValueOnce(new Error('offline'));
+  await controller.sync();
+  expect(controller.status()).toMatchObject({ disabled: true, clearDisabled: false, showClear: true });
+  expect(changes).toHaveLength(1);
+  await controller.clearAll();
+  expect(changes).toEqual(['/api/buzz/push/subscribe?writeProtocol=1', '/api/buzz/push/subscriptions?writeProtocol=1']);
+  expect(JSON.parse(fs.readFileSync(path.join(notesDir, 'auth', 'buzz-push-subscriptions.json'))).subscriptions).toEqual([]);
+  expect(controller.status().disabled).toBe(reason !== 'unavailable status');
+  expect(model.win.Notification.requestPermission).toHaveBeenCalledOnce();
 });
 
 it('keeps the cleanup lock but permits one confirmed account removal after a hash timeout', async () => {

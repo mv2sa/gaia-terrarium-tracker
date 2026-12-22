@@ -63,6 +63,7 @@ export function createPushController({ win, account, authorized, requestPush, re
   let serverStatus = null;
   let localSubscribed = false;
   let verificationFailed = false;
+  let deliveryOnly = false;
   let statusRead = null;
   let stalledCleanup = null;
 
@@ -73,13 +74,14 @@ export function createPushController({ win, account, authorized, requestPush, re
     serverStatus = null;
     localSubscribed = false;
     verificationFailed = false;
+    deliveryOnly = false;
     statusRead = null;
   }
 
   function status(monitoring) {
     const count = serverStatus?.subscriptionCount || 0;
     const hasExpired = Boolean(serverStatus?.expiredEndpointHashes?.length);
-    const locked = pending || Boolean(serverStatus?.readOnly);
+    const locked = pending || deliveryOnly;
     if (stalledCleanup !== null) {
       return { label: 'Unavailable', meta: 'Unavailable', unknown: true, on: false, disabled: true,
         help: error || 'Browser cleanup is taking longer than expected.', showClear: true,
@@ -128,7 +130,8 @@ export function createPushController({ win, account, authorized, requestPush, re
       label = `Off · ${count} other browsers`;
       meta = `${count} other browsers subscribed`;
     }
-    let help = error || (serverStatus.readOnly ? 'Web Push status is read-only. Reload after the upgrade to make changes.' : '');
+    let help = error || (deliveryOnly ? 'Web Push status is read-only. Reload after the upgrade to make changes.' : '');
+    if (!help && serverStatus.publicKey === null) help = 'Gaia cannot enable Web Push until the signing key is available.';
     if (!help && monitoring === false) {
       help = on
         ? 'Subscribed on this browser. Push delivery stays quiet while incident monitoring is paused.'
@@ -138,7 +141,7 @@ export function createPushController({ win, account, authorized, requestPush, re
       label,
       meta,
       on,
-      disabled: locked,
+      disabled: locked || serverStatus.publicKey === null,
       help,
       showClear: hasExpired || count > 1 || (!on && count > 0),
       clearDisabled: locked
@@ -203,13 +206,17 @@ export function createPushController({ win, account, authorized, requestPush, re
           win.Notification.permission === 'granted' &&
           hash && data.endpointHashes.includes(hash)
         );
+        deliveryOnly = Boolean(restricted);
         verificationFailed = restricted === 'BUZZ_PUSH_PENDING';
         localSubscribed = !verificationFailed && owned;
-        serverStatus = restricted ? { ...data, readOnly: true } : data;
+        serverStatus = verificationFailed ? null : data;
         if (owned) return data.endpointCreatedAt?.[hash];
       });
     } catch {
       if (!current() || pending) return;
+      // A failed refresh cannot extend a previous delivery-only response. Keep
+      // enrollment closed but allow a new, explicitly confirmed revocation.
+      deliveryOnly = false;
       verificationFailed = true;
       localSubscribed = false;
     } finally {
@@ -388,7 +395,7 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   async function clearAll() {
     const id = account();
-    if (!authorized(id) || serverStatus?.readOnly || (pending && stalledCleanup !== generation)) return;
+    if (!authorized(id) || deliveryOnly || (pending && stalledCleanup !== generation)) return;
     const ticket = ++generation;
     error = '';
     pending = true;
