@@ -801,6 +801,7 @@ for (const view of ['Settings', 'Reports']) {
     await expect(toggle).toBeEnabled();
     await toggle.click();
     await expect(page.locator(`${prefix}-help`)).toContainText('Alerts may still arrive', { timeout: 18000 });
+    await expect(clear).toBeEnabled();
     await clear.focus();
     await expect(clear).toBeFocused();
     await page.keyboard.press('Enter');

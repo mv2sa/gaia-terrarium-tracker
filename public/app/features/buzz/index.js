@@ -422,12 +422,13 @@ export function bindBuzz(ctx, { openReports }, { signal } = {}) {
   };
   // A separate removal confirmation can open while enrollment is cleaning
   // up. Its observation must not replace the enrollment's original one.
-  model.beginPushChange = scope => { pushRequests.choices[scope] = { revision: pushRequests.revision }; };
+  model.beginPushChange = scope => { pushRequests.choices[scope] = { revision: model.displayedPushRevision }; };
   model.resetPush = () => {
     pushRequests.lifetime.abort();
     pushRequests.lifetime = new AbortController();
     pushRequests.choices = {};
     pushRequests.revision = undefined;
+    model.displayedPushRevision = undefined;
     model.push.reset();
   };
   model.push = createPushController({

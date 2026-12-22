@@ -115,9 +115,9 @@ it.each(['subscribe', 'unsubscribe', 'subscriptions'])('retires %s preparation a
   expect(sub.unsubscribe).toHaveBeenCalledTimes(Number(operation === 'subscribe'));
 });
 
-function pushStatusReply(revision) {
+function pushStatusReply(revision, hashes = ['d'.repeat(64)]) {
   return { ok: true, headers: { get: () => revision }, json: async () => ({ accountId: 'keeper', writeProtocol: 1,
-    publicKey: 'AQID', endpointHashes: ['d'.repeat(64)], subscriptionCount: 1, maxPerUser: 8 }) };
+    publicKey: 'AQID', endpointHashes: hashes, subscriptionCount: hashes.length, maxPerUser: 8 }) };
 }
 
 it('does not borrow a newer poll for a removal confirmed after the initial status failed', async () => {
@@ -152,7 +152,8 @@ it('cancelling a separate removal does not repin the older enrollment during sta
       toJSON: () => ({ endpoint, keys: { auth: 'fixture', p256dh: 'fixture' } }) })
   };
   const fetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ code: 'BUZZ_PUSH_STALE' }) }))
-    .mockResolvedValueOnce(pushStatusReply('before')).mockResolvedValueOnce(pushStatusReply('after-opt-out'));
+    .mockResolvedValueOnce(pushStatusReply('before')).mockResolvedValueOnce(pushStatusReply('after-opt-out'))
+    .mockResolvedValueOnce(pushStatusReply('cleanup-check'));
   const f = await setup({ push: { manager, fetch } });
   window.Notification.requestPermission.mockResolvedValue('granted');
   await vi.waitFor(() => expect(byId('buzz-push-toggle').disabled).toBe(false));
@@ -163,11 +164,106 @@ it('cancelling a separate removal does not repin the older enrollment during sta
   f.confirm.resolve(false);
   await tick();
   cleanup.resolve(true);
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
   const [url, intent] = fetch.mock.calls.at(-1);
   expect(url).toBe('/api/buzz/push/intent');
   expect(intent.headers['X-Gaia-Buzz-Revision']).toBe('before');
   expect(JSON.parse(intent.body).operation).toBe('subscribe');
+});
+
+it('pins the displayed revision while a newer poll is still checking browser ownership', async () => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const lookup = Promise.withResolvers();
+  const manager = { getSubscription: vi.fn().mockResolvedValueOnce(null).mockReturnValueOnce(lookup.promise) };
+  const fetch = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ code: 'BUZZ_PUSH_STALE' }) }))
+    .mockResolvedValueOnce(pushStatusReply('one')).mockResolvedValueOnce(pushStatusReply('two', ['d'.repeat(64), 'e'.repeat(64)]));
+  const f = await setup({ push: { manager, fetch } });
+  await tick();
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(manager.getSubscription).toHaveBeenCalledTimes(2);
+  expect(byId('buzz-push-state').textContent).toContain('1 other browser');
+  byId('buzz-push-clear').click();
+  expect(f.dialog).toHaveBeenCalledOnce();
+  lookup.resolve(null);
+  await tick();
+  expect(byId('buzz-push-state').textContent).toContain('2 other browsers');
+  f.confirm.resolve(true);
+  await tick();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch.mock.calls[2][1].headers['X-Gaia-Buzz-Revision']).toBe('one');
+});
+
+it('can confirm account removal after the first verified server read but failed local lookup', async () => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const manager = { getSubscription: async () => { throw new Error('browser unavailable'); } };
+  const fetch = vi.fn(async url => url.endsWith('/intent')
+    ? { ok: true, json: async () => ({ accountId: 'keeper', ticket: 'confirmed' }) }
+    : pushStatusReply('cleared', [])).mockResolvedValueOnce(pushStatusReply('verified-account'));
+  const f = await setup({ push: { manager, fetch } });
+  await tick();
+  const clear = byId('buzz-push-clear');
+  expect(clear.disabled).toBe(false);
+  expect(byId('buzz-push-toggle').disabled).toBe(true);
+  clear.click();
+  f.confirm.resolve(true);
+  await tick();
+  expect(fetch.mock.calls[1][1].headers['X-Gaia-Buzz-Revision']).toBe('verified-account');
+  expect(fetch.mock.calls.map(([, opts]) => opts.method)).toEqual(['GET', 'POST', 'DELETE']);
+  expect(clear.hidden).toBe(true);
+});
+
+it('refreshes the verified account after resume without reentering the cleanup lock or repeating confirmation', async () => {
+  vi.stubGlobal('PushManager', function PushManager() {});
+  vi.stubGlobal('crypto', webcrypto);
+  const cleanup = Promise.withResolvers(), resumed = Promise.withResolvers();
+  const endpoint = 'https://web.push.apple.com/stalled';
+  const manager = { getSubscription: async () => null, subscribe: async options => ({ endpoint, options,
+    toJSON: () => ({ endpoint, keys: { auth: 'fixture', p256dh: 'fixture' } }), unsubscribe: () => cleanup.promise }) };
+  const fetch = vi.fn(async (url, options) => {
+    if (url.endsWith('/intent')) return { ok: true, json: async () => ({ accountId: 'keeper', ticket: 'admitted' }) };
+    if (options.method === 'DELETE') return pushStatusReply('cleared', []);
+    if (options.method === 'POST') throw new Error('interrupted');
+    return pushStatusReply('before');
+  });
+  const f = await setup({ push: { manager, fetch } });
+  window.Notification.requestPermission.mockResolvedValue('granted');
+  await tick();
+  let held = false;
+  navigator.locks.request = vi.fn(async (_key, _options, work) => {
+    if (held) throw new Error('already locked');
+    held = true;
+    try { return await work(); } finally { held = false; }
+  });
+  byId('buzz-push-toggle').click();
+  await vi.waitFor(() => expect(fetch.mock.calls.at(-1)[0]).toContain('/subscribe?'));
+  await vi.advanceTimersByTimeAsync(10000);
+  const clear = byId('buzz-push-clear');
+  expect(clear.disabled).toBe(false);
+  clear.click();
+  fetch.mockReturnValueOnce(resumed.promise);
+  document.dispatchEvent(new Event('freeze'));
+  document.dispatchEvent(new Event('resume'));
+  f.confirm.resolve(true);
+  await tick();
+  expect(clear.disabled).toBe(true);
+  expect(fetch.mock.calls.at(-1)[1].method).toBe('GET');
+  resumed.resolve(pushStatusReply('fresh'));
+  await tick();
+  expect(clear.disabled).toBe(false);
+  expect(held).toBe(true);
+  expect(fetch.mock.calls.filter(([, opts]) => opts.method === 'DELETE')).toHaveLength(0);
+  clear.click();
+  await tick();
+  expect(f.dialog).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls.at(-2)[1].headers['X-Gaia-Buzz-Revision']).toBe('fresh');
+  expect(fetch.mock.calls.filter(([, opts]) => opts.method === 'DELETE')).toHaveLength(1);
+  expect(clear.hidden).toBe(true);
+  expect(held).toBe(true);
+  cleanup.resolve(true);
+  await tick();
+  expect(held).toBe(false);
 });
 
 it('does not start routing on the ten-second splash failsafe before real startup', async () => {

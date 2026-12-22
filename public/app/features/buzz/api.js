@@ -123,13 +123,13 @@ export async function requestBuzzPush(model, path = '', { method = 'GET', body, 
       const detail = await response.json().catch(() => null);
       if (!current()) throw new Error('Push status unavailable');
       if (revision) model.revision = revision;
-      throw Object.assign(new Error('Push request failed'), { status: response.status, code: detail?.code });
+      throw Object.assign(new Error('Push request failed'), { status: response.status, code: detail?.code, writeRevision: revision });
     }
     const data = await response.json();
     if (data?.accountId !== account) throw Object.assign(new Error('Account changed'), { status: 403 });
     if (!current()) throw new Error('Push status unavailable');
     if (revision) model.revision = revision;
-    return data;
+    return revision ? { ...data, writeRevision: revision } : data;
   }
   let ticket;
   try {

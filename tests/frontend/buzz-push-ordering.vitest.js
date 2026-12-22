@@ -162,7 +162,7 @@ it('keeps the cleanup lock but permits one confirmed account removal after a has
   const sub = await pushManager.getSubscription();
   sub.unsubscribe.mockReturnValueOnce(cleanup.promise);
   await vi.advanceTimersByTimeAsync(13000);
-  expect(controller.status()).toMatchObject({ disabled: true, showClear: true, clearDisabled: false });
+  await vi.waitFor(() => expect(controller.status()).toMatchObject({ disabled: true, showClear: true, clearDisabled: false }));
   expect(changes).toEqual([]);
   await Promise.all([controller.clearAll(), controller.clearAll()]);
   expect(changes).toEqual(['/api/buzz/push/subscriptions?writeProtocol=1']);

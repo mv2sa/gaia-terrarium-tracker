@@ -304,7 +304,10 @@ Status and change responses supply an opaque `X-Gaia-Buzz-Revision` for the veri
 and session. The browser keeps each gesture's original revision, including while permission
 or confirmation is pending. A separate confirmation cannot change the enrollment's revision.
 If the first read failed without a revision, a later poll cannot authorize that older gesture.
-Wait for a fresh read and confirm again. Preparation must present the original revision. A later
+Wait for a fresh read and confirm again. The controls and their revision update together after
+the browser check. A newer reply still awaiting local verification cannot authorize an action
+on the old display. If cleanup holds the browser lock when a tab resumes, Gaia can refresh the
+account alone. Removal still needs a new confirmation. Preparation must present the original revision. A later
 conflicting choice invalidates even an earlier request that has not reached preparation yet.
 The writer keeps up to 512 observations, each tracking up to 512 changed endpoints. Eviction
 requires a fresh observation and action but cannot evict an admitted ticket. Page suspension

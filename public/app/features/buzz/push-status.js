@@ -8,7 +8,7 @@ export async function readPushStatus(requestPush) {
       const mode = error.code === 'BUZZ_PUSH_PENDING' ? 'pending' : 'read-only';
       return { data: error.delivery, mode };
     }
-    return { data: null, mode: 'unavailable' };
+    return { data: null, mode: 'unavailable', writeRevision: error?.writeRevision };
   }
 }
 

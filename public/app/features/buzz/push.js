@@ -76,6 +76,7 @@ export function createPushController({ win, account, authorized, requestPush, re
   let localHash = null;
   let verificationFailed = false;
   let deliveryOnly = false;
+  let unavailableRevision;
   let statusRead = null;
   let stalledCleanup = null;
 
@@ -87,6 +88,8 @@ export function createPushController({ win, account, authorized, requestPush, re
     localHash = null;
     verificationFailed = false;
     deliveryOnly = false;
+    unavailableRevision = undefined;
+    if (stalledCleanup) stalledCleanup.needsRead = true;
     statusRead = null;
   }
 
@@ -163,7 +166,7 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   function removalBlocked() {
-    return deliveryOnly || Boolean(stalledCleanup?.removal) || stalledCleanup?.cleared === generation ||
+    return deliveryOnly || Boolean(stalledCleanup?.needsRead || stalledCleanup?.removal) || stalledCleanup?.cleared === generation ||
       (pending && stalledCleanup?.ticket !== generation);
   }
 
@@ -210,8 +213,8 @@ export function createPushController({ win, account, authorized, requestPush, re
   function sync() {
     const id = account();
     if (!id || !authorized(id)) return Promise.resolve();
-    if (statusRead?.ticket === generation && statusRead.id === id) return statusRead.promise;
-    const read = { id, ticket: generation };
+    if (statusRead?.ticket === generation && statusRead.id === id && statusRead.cleanup === stalledCleanup) return statusRead.promise;
+    const read = { id, ticket: generation, cleanup: stalledCleanup };
     read.promise = readStatus(id, generation).finally(() => {
       if (statusRead === read) statusRead = null;
     });
@@ -219,10 +222,11 @@ export function createPushController({ win, account, authorized, requestPush, re
     return read.promise;
   }
 
-  function acceptServerStatus({ data, mode }) {
+  function acceptServerStatus({ data, mode, writeRevision }) {
     deliveryOnly = mode === 'pending' || mode === 'read-only';
     if (!data || deliveryOnly || data.publicKey === null) {
       serverStatus = deliveryOnly ? null : data;
+      unavailableRevision = writeRevision;
       localHash = null;
       verificationFailed = !data || deliveryOnly;
     }
@@ -243,15 +247,30 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   async function readStatus(id, ticket) {
     const current = () => ticket === generation && authorized(id);
+    let verified;
     try {
+      // This tab already holds the browser lock. A server-only refresh can
+      // restore revocation after a recheck without touching the local endpoint.
+      const cleanup = stalledCleanup;
+      if (cleanup) {
+        if (cleanup.removal || cleanup.cleared === ticket) return;
+        const observed = await readPushStatus(requestPush);
+        if (!current() || cleanup !== stalledCleanup) return;
+        acceptServerStatus(observed);
+        if (observed.mode === 'current') serverStatus = observed.data;
+        cleanup.needsRead = !(observed.data?.writeRevision || observed.writeRevision);
+        repaint();
+        return;
+      }
       return await withSubscriptionLock(async () => {
-        if (!current() || pending) return;
+        if (!current() || pending || stalledCleanup) return;
         const observed = await readPushStatus(requestPush);
         if (!current()) return;
         acceptServerStatus(observed);
         const { data, mode } = observed;
         if (!data) return;
-        if (deliveryOnly) repaint();
+        if (mode === 'current') verified = data;
+        if (deliveryOnly || data.publicKey === null) repaint();
         const hash = await verifyBrowser(win, data, current);
         if (!current()) return;
         if (mode !== 'pending') {
@@ -264,6 +283,7 @@ export function createPushController({ win, account, authorized, requestPush, re
     } catch {
       if (!current() || pending) return;
       // A denied lock or failed local lookup says nothing about write access.
+      if (verified) serverStatus = verified;
       verificationFailed = true;
       localHash = null;
     } finally {
@@ -350,7 +370,12 @@ export function createPushController({ win, account, authorized, requestPush, re
 
   async function removeBrowser(sub) {
     const cleanup = { ticket: generation, removal: null };
-    const timer = win.setTimeout(() => { stalledCleanup = cleanup; repaint(); }, 10000);
+    const timer = win.setTimeout(() => {
+      stalledCleanup = cleanup;
+      cleanup.needsRead = Boolean(serverStatus?.writeRevision) || cleanup.ticket !== generation;
+      repaint();
+      if (cleanup.needsRead) void sync();
+    }, 10000);
     try { await sub?.unsubscribe?.(); }
     finally {
       win.clearTimeout(timer);
@@ -487,6 +512,8 @@ export function createPushController({ win, account, authorized, requestPush, re
   }
 
   return {
+    // A transport reply awaiting local verification is not visible yet.
+    revision: () => serverStatus ? serverStatus.writeRevision : unavailableRevision,
     workerOwnsDelivery,
     status,
     sync,

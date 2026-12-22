@@ -1063,6 +1063,10 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   now pins a server observation before the gesture can wait. Two-device tests delay preparation
   itself in both directions. Removal covers the account's current endpoints, and a retained
   hash cannot cancel another keeper's enrollment. Freeze and resume tests cover all three writes.
+- [The second review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/110#issuecomment-7952405266)
+  exposed two timing gaps. A held browser lookup must leave the controls paired with their
+  displayed revision. A returning tab can refresh the account while local cleanup still holds
+  the browser lock, then accept a fresh confirmation. Both histories reproduced before correction.
 
 ## Original audit
 

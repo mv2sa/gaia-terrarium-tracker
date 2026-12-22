@@ -82,6 +82,7 @@ export function renderDelivery(model) {
     const pushState = model.push.status(model.snapshot?.monitoring);
     applyDeliveryControls(model, 'buzz-push', pushState, ready);
     applyDeliveryControls(model, 'buzz-settings-push', pushState, ready);
+    model.displayedPushRevision = model.push.revision();
   }
 }
 
