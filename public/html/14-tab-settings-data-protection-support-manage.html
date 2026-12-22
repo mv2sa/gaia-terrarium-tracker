@@ -263,6 +263,10 @@
             <div class="settings-section glass-card" id="account-management-section">
               <h3><span class="icon ph ph-users" aria-hidden="true"></span> Account Management</h3>
               <p class="section-desc section-desc-spaced">Disabling an account signs it out immediately. Restoring access or changing Owners requires fresh confirmation. Keep at least one active Owner.</p>
+              <div id="account-verification" hidden>
+                <p id="account-verification-status" class="section-desc" role="status"></p>
+                <button type="button" id="btn-account-verification-retry" class="btn secondary small" hidden>Recheck account</button>
+              </div>
               <div id="account-management-fault" class="sensor-fault-banner" hidden>
                 <strong>Couldn't load accounts.</strong>
                 <span id="account-management-fault-detail"></span>

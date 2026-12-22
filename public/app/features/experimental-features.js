@@ -147,6 +147,21 @@ function workStatus(ctx) {
 function render(ctx) {
   renderControls(ctx);
   renderSurfaces(ctx, workStatus(ctx));
+  renderAccountCheck(ctx);
+}
+
+function renderAccountCheck(ctx) {
+  const s = state(ctx), panel = node(ctx, 'account-verification');
+  if (!panel) return;
+  const auth = ctx.state.auth;
+  const checking = Boolean(s.recordProbe || s.suspended);
+  panel.hidden = !auth?.enabled || !auth.authenticated || auth.role !== 'owner' || ctx.state.demoModeActive ||
+    !(checking || s.recordCheckRequired || s.scopeChanged);
+  const retry = node(ctx, 'btn-account-verification-retry');
+  retry.hidden = panel.hidden || checking || Boolean(s.scopeChanged);
+  node(ctx, 'account-verification-status').textContent = panel.hidden ? '' : s.scopeChanged
+    ? 'Your account or workspace changed. Reload this page.' : checking
+      ? 'Checking your account and workspace…' : 'Couldn’t verify your account and workspace. Check your connection and try again.';
 }
 
 async function decode(response) {
@@ -229,6 +244,8 @@ function checkRecordIdentity(ctx) {
   // follow-up write, even if the same account has already been verified again.
   s.recordCheckGeneration = (s.recordCheckGeneration || 0) + 1;
   s.recordProbe = probe;
+  s.recordCheckRequired = true;
+  renderAccountCheck(ctx);
   syncLiveCameraAccess(ctx);
   const timer = setTimeout(() => probe.controller.abort(), 30000);
   const current = () => s.recordProbe === probe && s.bound && !s.suspended && !s.scopeChanged &&
@@ -254,8 +271,9 @@ function checkRecordIdentity(ctx) {
     clearTimeout(timer);
     if (s.recordProbe === probe) {
       s.recordProbe = null;
+      renderAccountCheck(ctx);
       syncLiveCameraAccess(ctx);
-      if (returning && !s.recordCheckRequired && !s.scopeChanged && !s.suspended && node(ctx, 'tab-settings')?.classList.contains('active')) {
+      if (!s.recordCheckRequired && !s.scopeChanged && !s.suspended && node(ctx, 'tab-settings')?.classList.contains('active')) {
         void ctx.actions?.loadAccountRoster?.();
         void ctx.actions?.loadPasskeyCapability?.();
       }
@@ -451,6 +469,9 @@ export function initializeExperimentalFeatures(ctx, { signal } = {}) {
     void requestDecision(ctx);
   };
   ctx.deps?.window?.addEventListener('focus', refresh, options);
+  node(ctx, 'btn-account-verification-retry')?.addEventListener('click', () => {
+    if (s.recordCheckRequired && !s.recordProbe) refresh();
+  }, options);
   node(ctx, 'btn-overview-camera-recheck')?.addEventListener('click', () => {
     if (s.recordCheckRequired && !s.recordProbe) refresh();
   }, options);

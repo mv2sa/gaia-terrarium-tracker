@@ -312,6 +312,16 @@ describe('settings passkeys enrollment card', () => {
     expect(section.hidden).toBe(true);
   });
 
+  it('a superseded domain import never starts a second capability request', async () => {
+    await boot();
+    const held = deferred(), fetchPasskeyCapability = vi.fn(async () => ({ available: false }));
+    const older = passkeysModule.loadPasskeyCapability({ importDomain: () => held.promise });
+    await passkeysModule.loadPasskeyCapability({ importDomain: async () => ({ fetchPasskeyCapability }) });
+    held.resolve({ fetchPasskeyCapability });
+    await older;
+    expect(fetchPasskeyCapability).toHaveBeenCalledOnce();
+  });
+
   it('keeps #passkeys-section hidden throughout pending domain import and remains hidden after import failure', async () => {
     await boot('?terrarium=gaia');
     const section = document.getElementById('passkeys-section');
@@ -346,6 +356,7 @@ describe('settings passkeys enrollment card', () => {
     const { older, newer, olderFetch, newerFetch, importDomain } = overlappingCapabilityStubs();
 
     const olderPromise = passkeysModule.loadPasskeyCapability({ importDomain, isSecureContext: true });
+    await vi.waitFor(() => expect(olderFetch).toHaveBeenCalledOnce());
     const newerPromise = passkeysModule.loadPasskeyCapability({ importDomain, isSecureContext: true });
 
     // Both invocations synchronously hide the section when they start.
@@ -376,6 +387,7 @@ describe('settings passkeys enrollment card', () => {
     const { older, newer, olderFetch, newerFetch, importDomain } = overlappingCapabilityStubs();
 
     const olderPromise = passkeysModule.loadPasskeyCapability({ importDomain, isSecureContext: true });
+    await vi.waitFor(() => expect(olderFetch).toHaveBeenCalledOnce());
     const newerPromise = passkeysModule.loadPasskeyCapability({ importDomain, isSecureContext: true });
     expect(section.hidden).toBe(true);
 
@@ -406,6 +418,7 @@ describe('settings passkeys enrollment card', () => {
     const { older, newer, olderFetch, newerFetch, importDomain } = overlappingCapabilityStubs();
 
     const olderPromise = passkeysModule.loadPasskeyCapability({ importDomain, isSecureContext: true });
+    await vi.waitFor(() => expect(olderFetch).toHaveBeenCalledOnce());
     const newerPromise = passkeysModule.loadPasskeyCapability({ importDomain, isSecureContext: true });
     expect(section.hidden).toBe(true);
 
@@ -434,6 +447,7 @@ describe('settings passkeys enrollment card', () => {
     const { older, newer, olderFetch, newerFetch, importDomain } = overlappingCapabilityStubs();
 
     const olderPromise = passkeysModule.loadPasskeyCapability({ importDomain, isSecureContext: true });
+    await vi.waitFor(() => expect(olderFetch).toHaveBeenCalledOnce());
     const newerPromise = passkeysModule.loadPasskeyCapability({ importDomain, isSecureContext: true });
     expect(section.hidden).toBe(true);
 

@@ -360,7 +360,10 @@ prompt, cancel a newer prompt or submit verification. An uncertain disable offer
 read before another explicit action.
 
 A pending or failed foreground identity check holds account actions and cancels outstanding
-confirmations. A successful check refreshes the Settings controls and requires a new choice.
+confirmations. Account Management shows the verification state. **Recheck account** retries
+the identity check without submitting a change. A successful check refreshes the roster and
+passkey controls in open Settings, including when startup verification delayed the first load.
+The keeper must make a new choice.
 If another account dialog replaces enrollment for the same verified Owner, the passkey card
 remains available. A concurrent roster refresh cannot replace the result of a disable action
 with an older active row.

@@ -1156,6 +1156,11 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   an account-action hold during foreground checks, and passkey checks after a mode change.
   The correction also covers restored IDs, late camera test results, roster reloads during
   disable, same-Owner enrollment cancellation and generated media routing.
+- [Accounts review 2](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7968924298)
+  identified a missing Settings retry and a gap when resuming older journals. Synthetic checks
+  cover direct Settings startup and a failed foreground check followed by **Recheck account**.
+  Ordinary startup and typed restore replay both preserve the journal on camera storage refusal
+  and clear an orphaned camera before publishing its enclosure ID on retry.
 
 ## Original audit
 

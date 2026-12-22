@@ -176,6 +176,54 @@ for (const source of ['another Owner', 'Demo in another tab', 'Demo here']) {
   });
 }
 
+it.each(['startup', 'retry'])('Settings recovers skipped account reads after a delayed %s check', async phase => {
+  const state = await boot();
+  const { initializeExperimentalFeatures } = await import('../../public/app/features/experimental-features.js');
+  const { loadAccountRoster } = await import('../../public/app/features/settings/account-management.js');
+  const { loadPasskeyCapability } = await import('../../public/app/features/settings/passkeys.js');
+  const held = Promise.withResolvers(), lifecycle = new AbortController();
+  document.body.insertAdjacentHTML('beforeend', '<div id="tab-settings" class="active"></div>');
+  const account = response({ enabled: true, authenticated: true, user: { role: 'owner', id: 'owner-a' } });
+  let reads = 0;
+  const verify = async url => {
+    if (url === '/api/demo/status') return response({ provisioned: false });
+    if (url === '/api/auth/status') {
+      reads++;
+      if (phase === 'startup' || reads === 3) return held.promise;
+      return reads === 1 ? account : { ok: false };
+    }
+    return response({ features: { keeper_ai: false, blue_whale: false } });
+  };
+  lastLoadedFetchMock.mockImplementation(async url => url.startsWith('/api/auth/accounts')
+    ? response({ accounts: [{ id: 'owner-a', role: 'owner', username: 'Verified' }] })
+    : response({ registrationEnabled: true, secureContextEligible: true }));
+  const ctx = { state, deps: { window, document, fetch: verify }, actions: { loadAccountRoster, loadPasskeyCapability } };
+  try {
+    const init = initializeExperimentalFeatures(ctx, { signal: lifecycle.signal });
+    if (phase === 'retry') {
+      await init;
+      window.dispatchEvent(new Event('focus'));
+      await state.experimentalFeatures.recordProbe.result;
+    }
+    await loadAccountRoster();
+    await loadPasskeyCapability();
+    const retry = el('btn-account-verification-retry');
+    expect(el('account-verification').hidden).toBe(false);
+    expect(retry.hidden).toBe(phase === 'startup');
+    expect(el('account-verification-status').textContent).toMatch(phase === 'startup' ? /Checking/ : /verify/);
+    lastLoadedFetchMock.mockClear();
+    if (phase === 'retry') retry.click();
+    expect(lastLoadedFetchMock).not.toHaveBeenCalled();
+    held.resolve(account);
+    await init;
+    await vi.waitFor(() => expect(el('account-management-list').textContent).toContain('Verified'));
+    expect(el('account-verification').hidden).toBe(true);
+    await vi.waitFor(() => expect(el('passkeys-enroll-panel').hidden).toBe(false));
+    expect(reads).toBe(phase === 'startup' ? 1 : 3);
+    expect(lastLoadedFetchMock.mock.calls.map(([url]) => url).sort()).toEqual(['/api/auth-v2/passkey/capability', '/api/auth/accounts']);
+  } finally { lifecycle.abort(); }
+});
+
 it('restores the passkey card when an account dialog supersedes enrollment for the same Owner', async () => {
   const f = await dialog('reenable');
   const { loadPasskeyCapability, enrollPasskeyFromSettings } = await import('../../public/app/features/settings/passkeys.js');

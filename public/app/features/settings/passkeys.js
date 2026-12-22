@@ -138,6 +138,7 @@ export async function loadPasskeyCapability({ importDomain = importDomainDefault
   let capability;
   try {
     const { fetchPasskeyCapability } = await importDomain();
+    if (!isCurrent()) return;
     capability = await fetchPasskeyCapability({ fetchImpl: fetch });
   } catch (_err) {
     // A chunk-load/network failure is treated as "feature unavailable" — hide rather than strand

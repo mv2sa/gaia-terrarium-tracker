@@ -2,6 +2,27 @@
 
 const { test, expect } = require('./smoke-server-fixture');
 const { createAuthService } = require('../../lib/services/auth');
+const { setupGhostEditsFixture } = require('./ghost-edits-fixture');
+
+test('Settings offers a keyboard retry after foreground verification fails without a camera tile', async ({ page }) => {
+  const authStatus = { enabled: true, authenticated: true, configured: true, user: { role: 'owner', id: 'owner-01' } };
+  await setupGhostEditsFixture(page, { authStatus });
+  await page.route(url => url.pathname === '/api/demo/status', route => route.fulfill({ json: { provisioned: false } }));
+  await page.goto('/?tab=tab-settings&settings=data-support&section=account-management-section');
+  const list = page.locator('#account-management-list');
+  await expect(list).toBeVisible();
+  await expect(list).toContainText('eligible-keeper');
+  await page.route(url => url.pathname === '/api/auth/status', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const retry = page.getByRole('button', { name: 'Recheck account', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(list).toBeHidden();
+  await expect(page.locator('#account-verification-status')).toContainText('verify your account');
+  await retry.press('Enter');
+  await expect(list).toBeVisible();
+  await expect(list).toContainText('eligible-keeper');
+  await expect(retry).toBeHidden();
+});
 
 for (const supported of [true, false]) {
   test(`setup recheck offers passkey sign-in only with browser support (${supported})`, async ({ page }) => {

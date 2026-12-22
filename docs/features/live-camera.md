@@ -128,6 +128,8 @@ account for both links to the same private file. An unrelated extra link blocks 
 fresh camera save clears any validated inactive leftover without restoring it. Adding or
 restoring a previously absent enclosure ID retires any orphaned live camera configuration
 before registry publication. Restoring an existing registration leaves its credentials alone.
+The same check runs before a pending registry journal writes its target, including ordinary
+startup recovery and typed restore resume. A refusal leaves the registry and journal in place.
 
 If publication is uncertain, recover the registry first. The inactive file never reconnects
 automatically, including after restore. A successful receipt with `cameraCleanupPending: true`

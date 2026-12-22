@@ -149,6 +149,46 @@ test.each(['typed', 'ordinary'])('a %s restore retires only new registry IDs bef
   expect(f.read().configured).toBe(true);
 });
 
+test.each(['ordinary', 'typed'])('pre-upgrade %s replay fences orphaned cameras and keeps its journal on refusal', async mode => {
+  const { createRegistryGroup } = require('../lib/server-wiring/registry-baseline-group');
+  const crypto = require('node:crypto');
+  const f = fixture();
+  const initial = JSON.stringify({ default_terrarium: 'orchid', terrariums: [{ id: 'orchid' }] });
+  const target = JSON.stringify(f.registry, null, 2);
+  const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+  const participant = { jobId: '12345678-1234-4123-8123-123456789abc', archiveSha256: 'a'.repeat(64),
+    mode: 'additive', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64), repairSha256: 'd'.repeat(64),
+    preimageSha256: hash(initial), targetSha256: hash(target) };
+  const journal = f.registryFile + '.publication-journal';
+  const registry = Buffer.from(target).toString('base64');
+  const bytes = JSON.stringify(mode === 'typed' ? { version: 2, registry, restoreParticipant: participant }
+    : { version: 1, registry, manifests: [] });
+  fs.writeFileSync(f.registryFile, initial);
+  fs.writeFileSync(journal, bytes);
+  const other = path.join(f.directory, 'orchid.json');
+  fs.writeFileSync(other, 'other', { mode: 0o600 });
+  const sealReceipt = jest.fn();
+  const recover = async () => {
+    const service = createRegistryGroup({ fs: f.storage, path, notesDir: path.dirname(f.registryFile), registryFile: f.registryFile });
+    if (mode === 'ordinary') return service.recoverPendingPublicationAtStartup();
+    return service.resumeRestoreRegistryPublication(participant, { verifyAuthority: () => true,
+      assertBeforeCommit: () => {}, sealReceipt, allowRegistryWrite: true });
+  };
+  f.storage.linkSync = failure;
+  await expect(recover()).rejects.toThrow();
+  expect(fs.readFileSync(journal, 'utf8')).toBe(bytes);
+  expect(fs.readFileSync(f.registryFile, 'utf8')).toBe(initial);
+  expect(sealReceipt).not.toHaveBeenCalled();
+  expect(f.read().configured).toBe(true);
+  f.storage.linkSync = fs.linkSync;
+  await recover();
+  expect(fs.existsSync(journal)).toBe(false);
+  expect(fs.readFileSync(f.registryFile, 'utf8')).toBe(target);
+  expect(sealReceipt).toHaveBeenCalledTimes(Number(mode === 'typed'));
+  expect(f.read()).toBeNull();
+  expect(fs.readFileSync(other, 'utf8')).toBe('other');
+});
+
 test('a replacement file wins over rollback and neither copy is overwritten', () => {
   const f = fixture({ write: () => {
     fs.writeFileSync(f.target, 'replacement', { flag: 'wx', mode: 0o600 });
