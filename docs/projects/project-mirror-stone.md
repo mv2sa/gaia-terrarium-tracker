@@ -1456,6 +1456,15 @@ alongside the alert and Demo fixes in #113, bringing the merged total to **68 of
   destination access. Synthetic histories cover later weight and length records, retained logs,
   joint mutations and interruptions before and after checkpointing. The active restore and
   online care checks are unchanged. Rollout remains on hold.
+- [Round 6 checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8006338668).
+  [Review 6](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8006185068)
+  confirmed the prior corrections and identified missed observation histories and archived
+  care checks. The [guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8005948732)
+  covers only `88d7ade2`. Returned to Draft. Reproduce a visible log before its checkpoint
+  and compare first Apply, final preview and both lists independently. Verify included care
+  against archived inputs, leaving omitted membership unverified. Additive and overwrite
+  non-reference Resume both record the reconciled link; a matching reference can keep it
+  without a checkpoint. Rollout remains on hold.
 
 ## Original audit
 

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { buffer } = require('node:stream/consumers');
 const { isValidRegistryPlan } = require('../../lib/restore-jobs');
 const { hasTargetReview, requiresMarkdownPreimage, isLedger } = require('../../lib/restore-job/target-review');
-const { isRestoreObservationPath } = require('../../lib/restore-job/conflict-check');
+const { OBSERVATION_FILE_RE } = require('../../lib/observation-lock');
 const { reviewRestoreZones, zoneSnapshots, requiresRestoreBaseline } = require('../../lib/restore-job/zone-policy');
 const { makeRegistryPlan, canonicalRegistryFromPreparedPlan } = require('../../lib/restore-job/registry-plan');
 const { registryPlanSha256, validateRegistryRestoreBinding } = require('../../lib/restore-job/registry-publication-proof');
@@ -20,7 +20,9 @@ const { createBaselineService } = require('../../lib/services/baseline');
 const { formatScheduleEntry } = require('../../lib/environment-events');
 const { createBaselineResidentHelpers } = require('../../lib/baseline-residents');
 const { CAMERA_LOCATION_VALUES, CAMERA_LOCATION_LABELS } = require('../../lib/resident-baseline-constants');
-const { careSnapshots, residentCareTerrarium } = require('../../lib/resident-care-backup');
+const { careSnapshots, residentCareTerrarium, validateRestorePreferences } = require('../../lib/resident-care-backup');
+const { readWeightEvents, projectResidentWeights } = require('../../lib/resident-weight-ledger');
+const { readLengthEvents, projectResidentLengths } = require('../../lib/resident-length-ledger');
 const { cameraConfigurationValidation } = require('../../lib/camera-filename');
 const { check, keys, same, validHash, parse, digest, fingerprint, fileAt, MiB } = require('./files');
 
@@ -33,6 +35,7 @@ const ordinaryFields = [...previewFields, 'rewriteDigest', 'observationBaselines
 const rows = registry => registry.terrariums;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const registryName = 'notes/terrariums.json';
+const observation = name => OBSERVATION_FILE_RE.test(path.basename(name));
 
 function jobFields(job, fields) {
   if (Object.hasOwn(job, 'originalReviewId')) {
@@ -64,11 +67,14 @@ function checkOrdinaryFile(job, file, archived, written, reference) {
     check(original === null || original === archived || ['divergent', 'local_append'].includes(original));
     if (create) check(file.ledger === undefined);
     else check(file.ledger === 'identical' && keep === reference);
-    if (isRestoreObservationPath(name)) {
-      // This snapshot belongs to the first Apply, not the original review.
+    if (observation(name)) {
+      // A publication can survive without its checkpoint. Resume then sees
+      // the exact log, even though the first Apply saw an absent destination.
       const existing = { exists: true, sha256: archived }, absent = { exists: false, sha256: null };
       same(file.observation_baseline, create ? absent : existing);
-      same(job.observationBaselines[name], written ? absent : existing);
+      const first = job.observationBaselines[name];
+      if (first?.exists) check(!written);
+      same(first, first?.exists ? existing : absent);
       return;
     }
     if (care && keep && !written) return;
@@ -125,6 +131,7 @@ function completedFiles(job, manifest, references) {
   same(preview.files.map(file => file.path), effective.map(file => file.path));
   const targets = effective.map(file => file.path).filter(name => name !== registryName);
   keys(job.targetSnapshots, targets);
+  keys(job.observationBaselines, targets.filter(observation));
   keys(job.baselineJsonSnapshots, targets.filter(name => name.endsWith('/enclosure_baseline.json')));
   same(job.filesWritten, job.result.files_written);
   const written = new Set(job.filesWritten);
@@ -331,6 +338,47 @@ function engine() {
   return { apply, generateBaselineMarkdown };
 }
 
+// Reuse the writer's parsers and whole-ledger projections. An omitted roster
+// has no recoverable membership information; never fill it from current notes.
+function archivedCare(name, bytes) {
+  const id = residentCareTerrarium(name);
+  const weight = path.basename(name).startsWith('resident-weight');
+  if (!isLedger(name)) return validateRestorePreferences(bytes, weight ? 'weight' : 'length');
+  const { events } = weight ? readWeightEvents(bytes, { rejectLegacy: true }) : readLengthEvents(bytes);
+  const project = weight ? projectResidentWeights : projectResidentLengths;
+  project(events, id, null);
+  return { id, subjects: new Set(events.map(event => event.resident_id)) };
+}
+
+async function verifyHistoricalContent(upload, manifest, limits, historical) {
+  const expected = new Map(manifest.files.map(file => [file.path, file.sha256]));
+  const ledgers = [];
+  for await (const entry of iterateZipEntries(upload, { limits })) {
+    const name = entry.name;
+    if (name === 'backup-manifest.json') continue;
+    const stream = await entry.openReadStream();
+    const baseline = name.endsWith('/enclosure_baseline.json');
+    const care = residentCareTerrarium(name);
+    const content = baseline || care ? await buffer(stream) : stream;
+    check(await sha256Hex(content) === expected.get(name) && expected.delete(name));
+    if (baseline) {
+      check(bioactiveState(parse(content)).valid);
+      historical.set(name, content);
+    } else if (care) {
+      const ledger = archivedCare(name, content);
+      if (ledger) ledgers.push(ledger);
+    }
+  }
+  check(!expected.size);
+  for (const { id, subjects } of ledgers) {
+    const bytes = historical.get(`notes/${id}/enclosure_baseline.json`);
+    if (!bytes || !subjects.size) continue;
+    const value = parse(bytes);
+    const residents = new Set((value.residents || [value.resident]).map(row => row?.id));
+    for (const subject of subjects) check(residents.has(subject));
+  }
+}
+
 async function source(upload, enclosures, direct, historical) {
   const limits = { maxEntries: 5000, maxEntryBytes: 50 * MiB, maxTotalBytes: 512 * MiB };
   const archive = await listZipEntries(upload, { limits });
@@ -360,20 +408,7 @@ async function source(upload, enclosures, direct, historical) {
   }
   // Active reconstruction checks these in buildRestorePreview. Completed
   // histories use the persisted Apply preview, so verify the upload here.
-  if (historical) {
-    const expected = new Map(manifest.files.map(file => [file.path, file.sha256]));
-    for await (const entry of iterateZipEntries(upload, { limits })) {
-      if (entry.name === name) continue;
-      const stream = await entry.openReadStream();
-      const content = entry.name.endsWith('/enclosure_baseline.json') ? await buffer(stream) : stream;
-      check(await sha256Hex(content) === expected.get(entry.name) && expected.delete(entry.name));
-      if (Buffer.isBuffer(content)) {
-        check(bioactiveState(parse(content)).valid);
-        historical.set(entry.name, content);
-      }
-    }
-    check(!expected.size);
-  }
+  if (historical) await verifyHistoricalContent(upload, manifest, limits, historical);
   return manifest;
 }
 

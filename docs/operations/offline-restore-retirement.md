@@ -184,10 +184,17 @@ own destinations. Preserve all current care data.
 | Notice in the archive | Ignore the notice and the Markdown it suppresses. Neither can appear in the effective Apply list or the write checkpoints. Check JSON independently. |
 | Resume after a completed write | The last preview may show a matching file as kept. Reconcile the earlier checkpoint with the prepared bytes, original review, plan and epochs. |
 | Ordinary file or standalone keeper text | A matching reference with identical reviewed bytes keeps the file. An original absence can lead to creation; replacing a different reviewed file requires overwrite. Check the action together with both write lists. |
-| Observation log | A divergent log or one with local additions at Preview can match the archive at Apply. Check the first Apply snapshot separately from the final preview. Never replace a different log. |
-| Other linked ledger | An identical reviewed ledger stays unwritten. If initially absent, an interruption just after linking can leave the same final retained file with or without a checkpoint. Neither outcome alone proves who wrote it. |
+| Observation log | Ordinary restore recognizes a dated observation filename by basename, including nested paths. A log that differed at Preview can match at Apply. After an interruption the first Apply can record absence, the final preview can show an identical file, and both write lists can still be empty. Require all three records. Never replace a different log. |
+| Other linked ledger | An identical reviewed ledger stays unwritten. For an initially absent ledger, a matching Room Reference can retain identical bytes on Resume before or after the checkpoint. For an ordinary non-reference link, reconciliation records the write. |
 | Care preferences and ledgers | Match the frozen care descriptors and the Apply snapshots. Distinguish an identical late arrival from a checkpoint observed on Resume. Preserve retained siblings. |
 | Conflicting result, duplicate or excluded path, unverifiable snapshot or changed review | Stop before moving evidence. Preserve all jobs, uploads and the active lock. |
+
+For included weight and length files, validate the archived preferences, measurement records
+and correction chains using the restore writer's rules. If the upload also contains the
+corresponding baseline, every recognized measurement must belong to a resident in that
+archived roster. If the baseline is absent, historical membership cannot be verified. Never
+use today's roster to supply that missing evidence or infer that the historical data is complete.
+These checks do not authorize editing or removing any archived or current record.
 
 ## Prepare the rescue environment
 

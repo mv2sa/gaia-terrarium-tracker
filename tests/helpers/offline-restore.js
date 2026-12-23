@@ -252,13 +252,38 @@ async function interrupt(f, args, method, when, after = false) {
   } finally { spy.mockRestore(); }
 }
 
+async function applyCompleted({ client, stage, archiveFor }, terrariums, files, { mode = 'additive', afterPreview, status = 200, resume } = {}) {
+  const other = await archiveFor({ terrariums, files });
+  const upload = await client.post('/api/backup/restore/jobs').attach('archive', other.buffer, 'reference.zip').expect(201);
+  const url = `/api/backup/restore/jobs/${upload.body.id}`;
+  const preview = await client.post(url + '/preview').send({ mode }).expect(200);
+  afterPreview?.();
+  const apply = () => client.post(url + '/apply').send({ sha256: upload.body.sha256, mode, review_id: preview.body.review_id });
+  if (resume) await interruptCompletion(apply, resume);
+  const pair = ['json', 'upload'].map(ext => path.join(stage, `restore-job-${upload.body.id}.${ext}`));
+  if (resume === 'rename' || resume === 'link') verifyVisibleBeforeCheckpoint(pair[0], stage, files[0]);
+  await apply().expect(status);
+  return pair;
+}
+
+function verifyVisibleBeforeCheckpoint(record, stage, file) {
+  const saved = read(record);
+  expect(saved.status).toBe('interrupted');
+  expect(saved.filesWritten).not.toContain(file.path);
+  expect(fs.readFileSync(path.join(path.dirname(stage), file.path))).toEqual(file.buffer);
+}
+
 async function interruptCompletion(apply, point) {
-  const method = point === 'link' ? 'linkSync' : 'writeFileSync';
+  const method = point === 'link' ? 'linkSync' : point === 'rename' ? 'renameSync' : 'writeFileSync';
   const original = fs[method];
   const spy = jest.spyOn(fs, method).mockImplementation((file, content, ...args) => {
     if (method === 'linkSync' && String(content).endsWith('/events.jsonl')) {
       original(file, content, ...args);
       throw new Error('interrupted after linking');
+    }
+    if (method === 'renameSync' && String(content).endsWith('-observations.jsonl')) {
+      original(file, content, ...args);
+      throw new Error('interrupted after observation publication');
     }
     if (method === 'writeFileSync' && /restore-job-.*\.json\..*\.tmp$/.test(String(file)) && String(content).includes('"status":"applied"')) {
       throw new Error('interrupted completion');
@@ -297,15 +322,7 @@ async function laterCare(complete, notes, file, kind) {
   expect(fs.statSync(ledger).size).toBeGreaterThan(0);
   // The classifier receives only staging. The separate inventory still covers
   // the actual mount during inspection, refusal, retirement and replay.
-  const stage = path.dirname(original[0]);
-  const files = new Map(fs.readdirSync(stage).map(name => {
-    const file = path.join(stage, name);
-    return [`stage/${name}`, { size: fs.statSync(file).size, sha256: hash(file) }];
-  }));
-  const classify = () => require('../../tools/offline-restore/staging').readStage({ files,
-    roots: { stage, get notes() { throw new Error('historical classification accessed current notes'); } },
-    json: key => read(path.join(stage, path.basename(key))), config: { origin: { kind: 'direct' }, enclosures: ['fern', 'aloe'] }
-  });
+  const classify = stageOnly(path.dirname(original[0]));
   await expect(classify()).resolves.toBeUndefined();
   for (const name of [ledger, path.join(root, 'enclosure_baseline.json')]) {
     const saved = name + '.saved';
@@ -314,6 +331,17 @@ async function laterCare(complete, notes, file, kind) {
     finally { fs.renameSync(saved, name); }
   }
   return [...original, ...updated, root];
+}
+
+function stageOnly(stage) {
+  const files = new Map(fs.readdirSync(stage).map(name => {
+    const file = path.join(stage, name);
+    return [`stage/${name}`, { size: fs.statSync(file).size, sha256: hash(file) }];
+  }));
+  return () => require('../../tools/offline-restore/staging').readStage({ files,
+    roots: { stage, get notes() { throw new Error('historical classification accessed current notes'); } },
+    json: key => read(path.join(stage, path.basename(key))), config: { origin: { kind: 'direct' }, enclosures: ['fern', 'aloe'] }
+  });
 }
 
 // A matching Room Reference can be kept even when another row publishes.
@@ -484,6 +512,114 @@ function verifyClassification(job, name, expected) {
   expect(job.result.preview.files[0].ledger).toBe('identical');
 }
 
+const historicalCases = ['direct', 'staged'].flatMap(kind => [
+  ...['observations', 'nested/archive'].flatMap(dir => ['rename', 'checkpoint', 'retained', 'local_append'].map(point => [kind, dir, point])),
+  ...['additive', 'overwrite'].flatMap(mode => ['non-reference link', 'non-reference observations',
+    'non-reference nested'].map(name => [kind, name, mode])),
+  ...['weight', 'length'].flatMap(type => ['preferences', 'ledger', 'version', 'roster'].map(input => [kind, type, input]))
+]);
+
+async function historicalLog({ room, before, baseline, registryFile, notes, complete, incident, refuseBoth, finish }, scenario, variant) {
+  const linked = scenario === 'non-reference link';
+  const animal = scenario.startsWith('non-reference ');
+  const row = animal ? { ...before.terrariums[0], id: 'garden', name: 'Garden', has_camera: false, has_sensors: false } : room;
+  const name = linked ? 'events.jsonl' : `${scenario.replace('non-reference ', '')}/2026-07-03-observations.jsonl`;
+  const file = { path: `notes/${row.id}/${name}`, buffer: Buffer.from('{"value":1}\n') };
+  const add = animal && variant === 'additive';
+  const files = add ? [file, { path: 'notes/garden/enclosure_baseline.json', buffer: Buffer.from(JSON.stringify(baseline)) }] : [file];
+  if (!add) write(registryFile, { ...before, terrariums: [...before.terrariums, row] });
+  const target = path.join(notes, row.id, name);
+  const retained = ['retained', 'local_append'].includes(variant);
+  if (retained) {
+    fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(target, variant === 'retained' ? file.buffer : Buffer.concat([file.buffer, file.buffer]), { mode: 0o600 });
+  }
+  const pair = await complete([row], files, { mode: animal ? variant : 'additive',
+    resume: linked ? 'link' : animal ? 'rename' : !retained && variant, afterPreview() {
+      if (variant !== 'local_append') return;
+      fs.renameSync(target, target + '.saved');
+      fs.writeFileSync(target, file.buffer, { mode: 0o600 });
+    } });
+  const job = read(pair[0]);
+  const log = job.result.preview.files.find(entry => entry.path === file.path);
+  expect(log.action).toBe(animal ? 'replace_conflict' : 'keep');
+  expect(log.ledger).toBe('identical');
+  expect(job.filesWritten.includes(file.path)).toBe(linked || variant === 'checkpoint');
+  expect(job.filesWritten).toEqual(job.result.files_written);
+  expect(job.observationBaselines[file.path]).toEqual(linked ? undefined : retained
+    ? { exists: true, sha256: hash(target) } : { exists: false, sha256: null });
+  const f = await incident();
+  const args = f.approve(await f.preview());
+  const changes = [j => { j.result.preview.files[0].ledger = 'divergent'; }];
+  if (linked) changes.push(j => { j.filesWritten = j.result.files_written = j.filesWritten.filter(key => key !== file.path); });
+  else changes.push(j => { delete j.observationBaselines[file.path]; }, j => {
+    j.observationBaselines[file.path] = { exists: true, sha256: 'f'.repeat(64) };
+  }, j => {
+    j.observationBaselines[file.path] = { exists: true, sha256: hash(target) };
+    j.result.files_written = j.filesWritten = [file.path, ...j.filesWritten.filter(key => key !== file.path)];
+  }, j => { j.result.preview.files[0].observation_baseline = { exists: false, sha256: null }; });
+  for (const change of changes) {
+    const bad = structuredClone(job);
+    change(bad);
+    write(pair[0], bad);
+    await refuseBoth(f, args);
+  }
+  write(pair[0], job);
+  const preserved = [...pair, registryFile, path.join(notes, row.id)].map(snapshot);
+  await finish(f);
+  expect([...pair, registryFile, path.join(notes, row.id)].map(snapshot)).toEqual(preserved);
+}
+
+async function checkHistoricalUpload(context, scenario, variant) {
+  if (!['weight', 'length'].includes(scenario)) return historicalLog(context, scenario, variant);
+  const { baseline, notes, registryFile, complete, incident, reject, archiveFor, refuseBoth, finish } = context;
+  const prior = await laterCare(complete, notes, { buffer: Buffer.from(JSON.stringify(baseline)) }, scenario);
+  const root = path.join(notes, 'later');
+  const roster = read(registryFile).terrariums.filter(row => row.id === 'later');
+  const preference = variant === 'preferences';
+  const leaf = preference ? `resident-${scenario}-preferences.json` : `resident-${scenario}s.jsonl`;
+  const target = path.join(root, 'care', leaf);
+  const content = preference ? Buffer.from('{"version":1,"residents":{}}') : fs.readFileSync(target);
+  if (!preference) fs.renameSync(target, target + '.preserved');
+  const file = { path: `notes/later/care/${leaf}`, buffer: content };
+  const siblings = variant === 'roster' ? [{ path: 'notes/later/enclosure_baseline.json',
+    buffer: fs.readFileSync(path.join(root, 'enclosure_baseline.json')) }] : [];
+  const pair = await complete(roster, [file, ...siblings], { mode: 'overwrite' });
+  await expect(stageOnly(path.dirname(pair[0]))()).resolves.toBeUndefined();
+  const job = read(pair[0]);
+  expect(job.filesWritten).toContain(file.path);
+  expect(job.result.files_written).toEqual(job.filesWritten);
+  const invalid = invalidCare(content, scenario, variant);
+  const bad = await archiveFor({ terrariums: roster, files: [{ ...file, buffer: invalid }, ...siblings] });
+  const reason = variant === 'version' ? 'VERSION_UNSUPPORTED' : 'INVALID';
+  await reject(bad.buffer, `RESTORE_${scenario.toUpperCase()}_${reason}`);
+  const f = await incident();
+  const args = f.approve(await f.preview());
+  const original = fs.readFileSync(pair[1]);
+  fs.writeFileSync(pair[1], bad.buffer);
+  const changed = { ...job, sha256: hash(pair[1]), size: bad.buffer.length };
+  const { bindTargetReview, hasTargetReview } = require('../../lib/restore-job/target-review');
+  bindTargetReview(changed, false);
+  changed.originalReviewId = changed.reviewId;
+  expect(hasTargetReview(changed)).toBe(true);
+  write(pair[0], changed);
+  await refuseBoth(f, args);
+  fs.writeFileSync(pair[1], original);
+  write(pair[0], job);
+  const preserved = [...prior, ...pair, registryFile].map(snapshot);
+  await finish(f);
+  expect([...prior, ...pair, registryFile].map(snapshot)).toEqual(preserved);
+}
+
+function invalidCare(content, kind, variant) {
+  if (variant === 'preferences') return Buffer.from('{"version":2,"residents":{}}');
+  if (variant === 'ledger') return Buffer.concat([content, content]);
+  const event = JSON.parse(content);
+  if (variant === 'version') event.version = kind === 'weight' ? 1 : 2;
+  else event.resident_id = 'absent';
+  return Buffer.from(JSON.stringify(event) + '\n');
+}
+
 module.exports = { offlineCase, hash, pin, read, write, verifyOfflineRetirement, verifyResumable, snapshot, rescueSystem,
-  completedHistories, checkCompletedHistory, interruptCompletion,
+  completedHistories, checkCompletedHistory, applyCompleted, historicalCases, checkHistoricalUpload,
   modifyJob, modifyIntent, replace, replaceDirectory, interrupt };
