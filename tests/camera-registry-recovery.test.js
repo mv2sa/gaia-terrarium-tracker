@@ -293,8 +293,10 @@ test.each([false, true])('independent legacy removal can retain a restored ID wi
   expect(['east', 'west', 'other'].map(id => fs.readFileSync(f.active(id)))).toEqual(original);
 });
 
-test.each(['active', 'inactive'])('an identical later removal journal cannot retire a subsequent %s camera', kind => {
+test.each([['active', false], ['inactive', false], ['active', true], ['inactive', true]])(
+  'an identical later removal journal cannot retire a subsequent %s camera (completed: %s)', (kind, completed) => {
   const f = fixture();
+  f.plan.publication.completed = completed;
   const { service, registryJob } = lockedJob(f);
   const prior = require('../lib/services/registry').createRegistryService({ fs: f.storage, path,
     notesDir: path.dirname(f.registryFile), registryFile: f.registryFile });
@@ -315,7 +317,10 @@ test.each(['active', 'inactive'])('an identical later removal journal cannot ret
   expect(fs.existsSync(file)).toBe(true);
   expect([fs.statSync(file).ino, fs.readFileSync(file)]).toEqual(identity);
   expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
-  expect(service.confirmOrdinaryRegistryPublication(registryJob)).toBe(false);
+  const resume = jest.fn(() => service.confirmOrdinaryRegistryPublication(registryJob));
+  try { resume(); } catch { /* A completed legacy checkpoint still needs vacancy. */ }
+  expect(resume.mock.results[0].type).toBe(completed ? 'throw' : 'return');
+  expect(resume.mock.results[0].value).not.toBe(true);
   expect(() => f.open().cameraRetirement.registration('east')).toThrow();
   const again = f.open();
   again.recoverPendingPublicationAtStartup();
@@ -387,6 +392,80 @@ test('a completed legacy plan without camera proof must establish vacancy before
   expect(service.cameraRetirement.registration('west')).toBeTruthy();
   expect(service.cameraRetirement.isHeld('east')).toBe(true);
 });
+
+test('changing a reviewed registration fences its live camera before the next read', () => {
+  const f = fixture();
+  fs.writeFileSync(f.registryFile, encode(f.target));
+  f.seed('east'); f.seed('west');
+  lockedJob(f).service.holdUnsettledCameras(null);
+  fs.writeFileSync(f.registryFile + '.camera-review', '[]');
+  const { service } = lockedJob(f);
+  service.holdUnsettledCameras(null);
+  const active = service.cameraRetirement.registration('east');
+  service.mutateRegistryDurablySync(r => { r.terrariums[1].name = 'Changed'; return r; });
+  expect(active.controller.signal.aborted).toBe(true);
+  expect(() => service.cameraRetirement.registration('east')).toThrow();
+  expect(f.open().cameraRetirement.isHeld('east')).toBe(true);
+  expect(service.cameraRetirement.registration('west')).toBeTruthy();
+});
+
+test.each(['fresh', 'preimage', 'published', 'seal retry'])('typed cleanup evidence preserves a later configuration on Resume: %s', async phase => {
+  const f = fixture();
+  f.seed('east');
+  const service = f.open();
+  let attempt;
+  if (phase === 'seal retry') {
+    f.pending(true, false);
+    f.options.sealReceipt.mockImplementationOnce(fail);
+    [attempt] = await Promise.allSettled([service.resumeRestoreRegistryPublication(f.participant, f.options)]);
+  }
+  expect(attempt?.reason?.message).toBe(phase === 'seal retry' ? 'synthetic storage fault' : undefined);
+  expect(fs.existsSync(f.journal)).toBe(phase === 'seal retry');
+  if (phase === 'fresh') await service.mutateRestoreRegistryDurably(() => f.target, { ...f.options, buildParticipant: () => f.participant });
+  else {
+    if (phase !== 'seal retry') f.pending(true, phase === 'published');
+    await f.open().resumeRestoreRegistryPublication(f.participant, f.options);
+  }
+  expect(f.options.sealReceipt).toHaveBeenCalledTimes(phase === 'seal retry' ? 2 : 1);
+  expect(fs.existsSync(f.active('east'))).toBe(false);
+  f.seed('east');
+  const original = [fs.statSync(f.active('east')).ino, fs.readFileSync(f.active('east'))];
+  const proof = { receipt: f.participant, job: { registryPlan: f.plan }, registrySnapshot: { registry: f.target, sha256: f.participant.targetSha256 } };
+  for (let i = 0; i < 2; i++) {
+    const next = f.open();
+    next.setCameraRecovery({ readReceipt: () => f.participant });
+    next.holdUnsettledCameras(proof);
+    expect(next.cameraRetirement.registration('east')).toBeTruthy();
+    await next.verifyCompletedRestoreRegistryPublication(f.participant, f.options);
+    expect([fs.statSync(f.active('east')).ino, fs.readFileSync(f.active('east'))]).toEqual(original);
+  }
+});
+
+test.each(['seal interrupted', 'missing marker', 'missing receipt', 'registry replaced'])(
+  'incomplete typed evidence cannot clear or delete a later camera: %s', async fault => {
+    const f = fixture();
+    f.pending(true, false);
+    f.seed('east');
+    const interrupted = fault === 'seal interrupted';
+    if (interrupted) f.options.sealReceipt.mockImplementationOnce(fail);
+    const result = await Promise.allSettled([f.open().resumeRestoreRegistryPublication(f.participant, f.options)]);
+    expect(result[0].status).toBe(interrupted ? 'rejected' : 'fulfilled');
+    expect(fs.existsSync(f.active('east'))).toBe(false);
+    f.seed('east');
+    const file = f.active('east');
+    const original = [fs.statSync(file).ino, fs.readFileSync(file)];
+    if (fault === 'missing marker') fs.rmSync(f.registryFile + '.camera-restore');
+    if (fault === 'registry replaced') fs.writeFileSync(f.registryFile, encode(f.target));
+    const next = f.open();
+    const receipt = interrupted || fault === 'missing receipt' ? null : f.participant;
+    next.setCameraRecovery({ readReceipt: () => receipt });
+    const retry = interrupted ? next.resumeRestoreRegistryPublication(f.participant, f.options)
+      : next.verifyCompletedRestoreRegistryPublication(f.participant, f.options);
+    await expect(retry).rejects.toThrow();
+    expect(fs.existsSync(f.journal)).toBe(interrupted);
+    expect([fs.statSync(file).ino, fs.readFileSync(file)]).toEqual(original);
+    expect(f.options.sealReceipt).toHaveBeenCalledTimes(1);
+  });
 
 test.each(['read', 'write'])('a refused binding %s holds only the affected camera and lets the independent edit finish', fault => {
   const f = fixture();

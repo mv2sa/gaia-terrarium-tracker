@@ -4,6 +4,7 @@ const { createRoutesBackupFixtures } = require('./routes-backup-demo-fixtures');
 const { createRegistryGroup } = require('../lib/server-wiring/registry-baseline-group');
 const { createRegistryRestoreRecovery } = require('../lib/restore-job/registry-recovery');
 const { writeCameraLiveConfig } = require('../lib/camera-credentials');
+const { independentChange, interruptRosterRetirement } = require('./helpers/camera-restore-faults');
 const { fs, path, notesDir, testDir, resetFixtures, cleanTestDir, archiveFor, mountedBackup } =
   createRoutesBackupFixtures('camera-restore-job');
 
@@ -447,7 +448,7 @@ test.each(['new', 'existing'])('safe direct canonical baseline remains compatibl
   expect(fs.readFileSync(existing)).toEqual(prior);
 });
 
-test.each(['direct', 'job', 'changed intent', 'journal refusal', 'new camera'])('canonical baseline recovery after camera storage repair: %s', async mode => {
+test.each(['direct', 'job', 'changed intent', 'journal refusal', 'new camera', 'finished roster'])('canonical baseline recovery after camera storage repair: %s', async mode => {
   const storage = Object.create(fs);
   const f = open(storage, true);
   const authDir = path.join(notesDir, 'auth');
@@ -498,14 +499,17 @@ test.each(['direct', 'job', 'changed intent', 'journal refusal', 'new camera'])(
   expect(attempt.mock.results.map(item => item.value?.code)).toEqual(mode === 'changed intent' ? ['LIFECYCLE_REPAIR_PENDING'] : []);
   expect(JSON.parse(fs.readFileSync(journal)).publication_completed).toBe(false);
   if (mode === 'changed intent') fs.writeFileSync(journal, original);
-  restart.registry.recoverPendingPublicationAtStartup(restart.lifecycle);
-  restart.registry.ensureTerrariumManifests();
+  if (mode === 'finished roster') interruptRosterRetirement(storage, restart.registry, restart.lifecycle);
+  else {
+    restart.registry.recoverPendingPublicationAtStartup(restart.lifecycle);
+    restart.registry.ensureTerrariumManifests();
+  }
   const deferred = restart.registry.deferOrdinaryRestoreRepair?.(paths);
   expect(Boolean(deferred)).toBe(refused);
   if (!deferred) await restart.lifecycle.recoverAtStartup(paths);
   expect(restart.lifecycle.hasPendingRepair(paths)).toBe(refused);
   expect(fs.existsSync(path.join(authDir, 'camera-credentials/fern.json'))).toBe(refused);
-  const replacement = mode === 'new camera';
+  const replacement = mode === 'new camera' || mode === 'finished roster';
   const active = path.join(authDir, 'camera-credentials/fern.json');
   if (replacement) {
     seed();
@@ -664,7 +668,8 @@ test('an unbound already-written legacy target preserves the inactive file and k
   expect(fs.readFileSync(unrelated)).toEqual(otherBytes);
 });
 
-test.each(['before checkpoint', 'after checkpoint', 'rename before checkpoint', 'rename after checkpoint', 'interrupted rename', 'interrupted receipt rename'])(
+test.each(['before checkpoint', 'after checkpoint', 'rename before checkpoint', 'rename after checkpoint', 'interrupted rename',
+  'interrupted receipt rename', 'occupied creation', 'interrupted occupied preimage', 'interrupted occupied target'])(
   'a confirmed current job resumes after an Owner configures its new registration: %s', async phase => {
   const { f, storage, active, apply, id } = await interruptedInactiveCleanup('current');
   storage.unlinkSync = fs.unlinkSync;
@@ -683,19 +688,7 @@ test.each(['before checkpoint', 'after checkpoint', 'rename before checkpoint', 
   expect(f.router.restoreJobs.get(id).registryPlan.publication.completed).toBe(completed);
   writeCameraLiveConfig({ authDir: path.join(notesDir, 'auth'), terrariumId: 'fern', host: 'new.invalid', username: 'example', password: 'synthetic' });
   const original = [fs.statSync(active).ino, fs.readFileSync(active)];
-  const edit = jest.fn(() => f.registry.mutateRegistryDurablySync(r => { r.terrariums[0].name = 'Unrelated edit'; return r; }));
-  if (phase.includes('rename')) {
-    storage.renameSync = (from, to) => {
-      if (phase === 'interrupted receipt rename' && to.endsWith('.camera-restore')) throw new Error('interrupted confirmation');
-      fs.renameSync(from, to);
-    };
-    storage.rmSync = (file, ...args) => {
-      if (phase === 'interrupted rename' && file === f.journal) throw new Error('cleanup interrupted');
-      fs.rmSync(file, ...args);
-    };
-    try { edit(); } catch { /* Verify the exact interruption below. */ }
-  }
-  expect(edit.mock.results[0]?.type).toBe(phase.startsWith('interrupted') ? 'throw' : phase.includes('rename') ? 'return' : undefined);
+  independentChange(f, storage, phase);
   let next;
   for (let i = 0; i < 2; i++) {
     next = open(fs);
@@ -707,12 +700,13 @@ test.each(['before checkpoint', 'after checkpoint', 'rename before checkpoint', 
   }
   expect((await apply(next.client)).body.success).toBe(true);
   expect(next.registry.loadRegistry({ strict: true }).terrariums[0].name).toBe(phase.includes('rename') ? 'Unrelated edit' : 'Primary Habitat');
+  expect(next.registry.loadRegistry({ strict: true }).terrariums.some(row => row.id === 'later')).toBe(phase.includes('occupied'));
   expect(fs.existsSync(path.join(next.router.restoreStagingDir, 'restore.lock'))).toBe(false);
   expect((await independentRestore(next.client)).body.success).toBe(true);
   expect([fs.statSync(active).ino, fs.readFileSync(active)]).toEqual(original);
 });
 
-test.each(['missing confirmation', 'lost during rename', 'replaced registry', 'removed and re-created'])(
+test.each(['missing confirmation', 'lost during rename', 'lost during occupied creation', 'replaced registry', 'removed and re-created'])(
   'a later camera cannot establish Resume authority after %s', async fault => {
     const { f, storage, active, apply, id } = await interruptedInactiveCleanup('current');
     storage.unlinkSync = fs.unlinkSync;
@@ -724,6 +718,9 @@ test.each(['missing confirmation', 'lost during rename', 'replaced registry', 'r
         fs.renameSync(from, to);
       };
       try { edit(); } catch { /* Verify the pending edit below. */ }
+      fs.rmSync(f.registryFile + '.camera-restore');
+    } else if (fault === 'lost during occupied creation') {
+      independentChange(f, storage, 'interrupted occupied target');
       fs.rmSync(f.registryFile + '.camera-restore');
     } else if (fault === 'missing confirmation') fs.rmSync(f.registryFile + '.camera-restore');
     else if (fault === 'replaced registry') {

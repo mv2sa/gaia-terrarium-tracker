@@ -110,6 +110,12 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   This permits Resume only. It cannot replace missing evidence or authorize another deletion.
   A camera configured for the new registration after cleanup stays in place. A verified completed
   job releases the restore lock. Never remove a lock or repair journal manually to force this outcome.
+  Before an unrelated edit carries a confirmation, Gaia verifies retirement of its finished
+  repair list. For occupied creation, `occupied` in the confirmation binds the exact creation
+  journal before changing the registry. If that write landed, replay can finish updating the
+  file identity under the same journal. A missing confirmation cannot be reconstructed this way.
+  An older completion flag alone cannot attribute a later identical removal journal to a job.
+  Allow the ambiguous replay, preserve credentials and enforce vacancy on explicit Resume.
 - **[Require recovery first](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7981564045).**
   A new ordinary direct or staged restore adding at least one enclosure uses a version 4
   publication envelope, even without orphan credentials. While the journal exists, a compatible
@@ -127,6 +133,11 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   ambiguous cameras for [Owner review](features/live-camera.md#removing-an-enclosure). Manifest
   presence and ID order do not establish ownership. Local review and confirmation files are
   operational state outside the archive.
+- Typed cleanup records a `typed` participant digest in the local confirmation before sealing.
+  Only the matching sealed receipt, target, plan and registry file after journal removal can
+  preserve a later Owner configuration on Resume. Neither half alone grants clearance. A failed
+  seal after recorded cleanup cannot authorize a second deletion. Typed receipt and creation
+  journal formats are unchanged. This does not enable sensor-authority restore.
 - **Allow offline recovery** applies only to that ambiguity. A feed may be temporarily unavailable
   even for an unchanged enclosure. Independently proven feeds remain available while Gaia runs.
   An installation operator can stop Gaia and review the association privately with the Owner.

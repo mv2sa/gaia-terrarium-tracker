@@ -1333,6 +1333,14 @@ provides historical feedback only.
   missing proof across repeated restarts. Keep the publication changes and regression tests
   together under a size exception: separating them would leave the shared registry writer or
   its recovery reader without the corresponding safeguards. The offline tool remains separate.
+- **[Camera review 8](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7986179078)**
+  verified the earlier storage and mismatch corrections. Two remaining blockers involved
+  interrupted occupied creation, completed repair lists and identical legacy removal journals.
+  [Supplemental feedback](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#pullrequestreview-6476141727)
+  added immediate invalidation of reviewed registrations and typed cleanup proof. Eight cases
+  failed before correction. A ninth check caught a second disposal attempt after failed sealing.
+  The 424-test sweep verified both refusal and successful recovery on isolated fixtures. These
+  protections belong in #114. Keep rollout on hold and the offline recovery tool separate.
 
 ## Original audit
 
