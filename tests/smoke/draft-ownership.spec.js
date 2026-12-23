@@ -445,7 +445,7 @@ test.describe('Issue #969 Real-App Draft Ownership and Idle-Return Browser Accep
 
   test('Account current-password controls are removed from initial live DOM, templates carry explicit ignore policy, and mounted reauth fields remain excluded credentials', async ({ page }) => {
     const { mutations, errors, consoleErrors } = await setupGhostEditsFixture(page, {
-      authStatus: { enabled: true, role: 'owner' },
+      authStatus: { enabled: true, configured: true, authenticated: true, user: { id: 'owner-01', role: 'owner' } },
       accountRoster: {
         authority_revision: 1,
         accounts: [
@@ -454,6 +454,7 @@ test.describe('Issue #969 Real-App Draft Ownership and Idle-Return Browser Accep
         ]
       }
     });
+    await page.route(url => url.pathname === '/api/demo/status', route => route.fulfill({ json: { provisioned: false } }));
 
     await page.goto('/?tab=tab-settings&settings=data-support&section=data-protection-section');
     await expect(page.locator('#app-loading-splash')).toBeHidden();

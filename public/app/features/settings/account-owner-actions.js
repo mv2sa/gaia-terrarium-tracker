@@ -47,7 +47,8 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountDisplayName } from './account-management.js';
+import { accountMutation, accountRequest, beginAccountWorkflow, changeUncertain, uncertainAccountChange } from './account-workflow.js';
+import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { currentUserId } from '../auth/role.js';
 // The shared appContext singleton (same registry public/app.js populates), matching
@@ -82,18 +83,10 @@ const ACTION_COPY = {
 };
 
 let modalState = null;
-// Bumped every time modalState is (re)assigned -- see account-promotion.js's identical
-// modalSession convention for why this matters for stale-async-operation safety.
-let modalSession = 0;
-
-function setModalState(next) {
-  modalState = next;
-  modalSession += 1;
-  return modalSession;
-}
+let modalSession;
 
 function isStaleSession(session) {
-  return session !== modalSession;
+  return session !== modalSession || !session?.current();
 }
 
 function dep(name) { return appContext?.deps?.[name]; }
@@ -227,7 +220,7 @@ function showStep(name) {
 
 async function syncAuthorityRevision(session) {
   if (isStaleSession(session)) return true;
-  const roster = await fetchAccountRoster({ fetchImpl: fetch });
+  const roster = await fetchAccountRoster({ fetchImpl: accountRequest });
   if (isStaleSession(session) || !roster.ok) return true;
   if (roster.authorityRevision === modalState.authorityRevision) return true;
   modalState.authorityRevision = roster.authorityRevision;
@@ -251,7 +244,7 @@ function resetLabelFields() {
 function updateConfirmEnabled() {
   const { confirmBtn, selfAck } = elements();
   if (!confirmBtn) return;
-  confirmBtn.disabled = !!(modalState?.isSelf && selfAck && !selfAck.checked);
+  confirmBtn.disabled = Boolean(modalState?.uncertain) || !!(modalState?.isSelf && selfAck && !selfAck.checked);
 }
 
 // Always re-reads the live roster before opening (mirrors account-promotion.js): supplies a
@@ -261,15 +254,20 @@ function updateConfirmEnabled() {
 export async function openOwnerActionModal({ account, action: transitionAction } = {}) {
   if (!account || !account.id || !ACTION_COPY[transitionAction]) return;
   const previousFocus = document.activeElement;
-  const roster = await fetchAccountRoster({ fetchImpl: fetch });
+  const opening = beginAccountWorkflow(() => { if (modalState) hideModalOnly(); }, () => modalState?.mutationInFlight);
+  if (!opening) return;
+  modalSession = opening;
+  const roster = await fetchAccountRoster({ fetchImpl: opening.fetchImpl });
+  if (isStaleSession(opening)) { opening.release(); return; }
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(account.id));
   if (!roster.ok || !isActiveOwnerAccount(fresh) || countActiveOwners(roster.accounts) <= 1) {
+    opening.release();
     showToast('This account is no longer available for this change.', 'error');
     return;
   }
   const isSelf = String(fresh.id) === String(currentUserId());
   const copy = ACTION_COPY[transitionAction];
-  setModalState({
+  modalState = {
     account: fresh,
     transitionAction,
     isSelf,
@@ -280,12 +278,13 @@ export async function openOwnerActionModal({ account, action: transitionAction }
     expiresAt: null,
     mutationInFlight: false,
     previousFocus
-  });
+  };
   const {
     modal, title, identity, selfWarning, reauthTarget,
     selfAckRow, selfAck, reviewExplanation, reviewRoleChange, confirmBtn, cancelBtn
   } = elements();
   if (!modal) return;
+  resetAccountReauthControls(elements());
   resetLabelFields();
   releaseFieldDrafts(modal, { owner: 'settings' });
   setMutationPending(false);
@@ -325,7 +324,9 @@ function hideModalOnly() {
   releaseFieldDrafts(modal, { owner: 'settings' });
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-owner-action-modal');
-  setModalState(null);
+  modalSession?.release();
+  modalSession = null;
+  modalState = null;
 }
 
 function setMutationPending(pending) {
@@ -383,13 +384,14 @@ export function __configureSelfRedirectForTests({ navigate, delayMs } = {}) {
   if (Number.isFinite(delayMs)) selfRedirectDelayMs = delayMs;
 }
 
-function redirectAfterSelfChange({ pending, transitionAction }) {
+function redirectAfterSelfChange({ pending, transitionAction, pushCleanupPending }) {
   const { modal, selfAck } = elements();
   resetLabelFields();
   if (selfAck) selfAck.checked = false;
   releaseFieldDrafts(modal, { owner: 'settings' });
   const copy = ACTION_COPY[transitionAction];
-  const message = `${pending ? copy.selfPending : copy.selfComplete} Signing you out\u2026`;
+  const cleanup = pushCleanupPending ? ' Alert cleanup is pending.' : '';
+  const message = `${pending ? copy.selfPending : copy.selfComplete}${cleanup} Signing you out\u2026`;
   setReviewMessage(message);
   announce(message);
   const { confirmBtn, cancelBtn } = elements();
@@ -427,7 +429,9 @@ async function finishNonSelfSuccess(result, session) {
   const copy = ACTION_COPY[transitionAction];
   const label = accountDisplayName(account);
   if (result.operationId) rememberPendingOperation(account.id, result.operationId, result.phase);
-  showToast(result.pending ? copy.toastPending(label) : copy.toastComplete(label), 'success');
+  const message = result.pending ? copy.toastPending(label) : copy.toastComplete(label);
+  if (result.pushCleanupPending) showToast(`${message} Alert cleanup is pending.`, 'warning');
+  else showToast(message, 'success');
   await closeModalAfterRosterOutcome(account.id, session);
 }
 
@@ -457,7 +461,7 @@ async function refreshPasskeyAvailability(session) {
   passkeyBtn.hidden = true;
   try {
     const capability = await fetchPasskeySigninCapability({ fetchImpl: fetch });
-    if (!isStaleSession(session) && shouldRevealPasskeySigninButton(capability, window.isSecureContext)) {
+    if (!isStaleSession(session) && shouldRevealPasskeySigninButton(capability, window.isSecureContext, window)) {
       passkeyBtn.hidden = false;
     }
   } catch (_err) {
@@ -497,7 +501,7 @@ async function handlePasswordSubmit() {
   if (passwordBtn) { passwordBtn.disabled = true; passwordBtn.textContent = 'Confirming\u2026'; }
   if (passkeyBtn) passkeyBtn.disabled = true;
   const result = await requestPasswordGrant({
-    fetchImpl: fetch,
+    fetchImpl: session.fetchImpl,
     password,
     targetId: modalState.account.id,
     authorityRevision: modalState.authorityRevision,
@@ -535,8 +539,8 @@ async function handlePasskeySubmit() {
   }
   if (isStaleSession(session)) return;
   const result = await requestPasskeyGrant({
-    fetchImpl: fetch,
-    startAuthenticationImpl,
+    fetchImpl: session.fetchImpl,
+    startAuthenticationImpl: startAuthenticationImpl && (options => session.ceremony(startAuthenticationImpl, options)),
     targetId: modalState.account.id,
     authorityRevision: modalState.authorityRevision,
     action: modalState.transitionAction,
@@ -559,12 +563,12 @@ async function handlePasskeySubmit() {
 // if the target (or the sole-Owner condition) is no longer eligible.
 async function handleOwnerActionDenied(result, session, prefetchedRoster) {
   if (isStaleSession(session)) return;
-  const roster = prefetchedRoster || await fetchAccountRoster({ fetchImpl: fetch });
+  const roster = prefetchedRoster || await fetchAccountRoster({ fetchImpl: accountRequest });
   if (isStaleSession(session)) return;
   const targetId = modalState.account.id;
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(targetId));
   if (!roster.ok || !isActiveOwnerAccount(fresh) || countActiveOwners(roster.accounts) <= 1) {
-    showToast('This account is no longer available for this change.', 'error');
+    showToast(!roster.ok && result.message ? result.message : 'This account is no longer available for this change.', 'error');
     await closeModalAfterRosterOutcome(targetId, session);
     return;
   }
@@ -577,7 +581,7 @@ async function handleOwnerActionDenied(result, session, prefetchedRoster) {
 }
 
 async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, transitionAction, isSelf, session }) {
-  const roster = await fetchAccountRoster({ fetchImpl: fetch });
+  const roster = await fetchAccountRoster({ fetchImpl: accountRequest });
   if (isStaleSession(session)) return;
   const decision = classifyOwnerActionRosterOutcome({
     roster, targetId, previousAuthorityRevision: boundAuthorityRevision, action: transitionAction
@@ -593,7 +597,7 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, tra
     return;
   }
   if (decision.outcome === 'retry') {
-    setReviewMessage('Could not confirm the result of that request. This change has not happened yet \u2014 try confirming again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   if (decision.outcome === 'authLossUnknown') {
@@ -610,11 +614,11 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, tra
       redirectAfterSelfAuthLossUnknown();
       return;
     }
-    setReviewMessage('Could not confirm whether that went through. Check your connection and try again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   if (decision.outcome === 'unknown') {
-    setReviewMessage('Could not confirm whether that went through. Check your connection and try again.');
+    uncertainAccountChange(modalState, setReviewMessage);
     return;
   }
   modalState.grant = null;
@@ -624,7 +628,7 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, tra
 
 async function handleConfirmOwnerAction() {
   const { confirmBtn } = elements();
-  if (!modalState || modalState.mutationInFlight) return;
+  if (!modalState || modalState.mutationInFlight || modalState.uncertain) return;
   const session = modalSession;
   modalState.mutationInFlight = true;
   setMutationPending(true);
@@ -641,8 +645,9 @@ async function handleConfirmOwnerAction() {
     const { account, transitionAction, isSelf, actorLabel, subjectLabel } = modalState;
     const boundAuthorityRevision = modalState.authorityRevision;
     const targetId = account.id;
+    const finish = session.trackMutation(isSelf ? navigateToLogin : undefined, targetId);
     const result = await requestOwnerTransition({
-      fetchImpl: fetch,
+      fetchImpl: accountMutation,
       targetId,
       action: transitionAction,
       grant: modalState.grant,
@@ -650,9 +655,21 @@ async function handleConfirmOwnerAction() {
       actorLabel,
       subjectLabel
     });
+    if (!finish(async current => {
+      if (result.ok && isSelf) { navigateToLogin(); return; }
+      if (isSelf) {
+        // A roster repaint can supersede another repaint, but cannot discard
+        // the separate evidence that the original Owner was signed out.
+        const roster = await fetchAccountRoster({ fetchImpl: accountRequest });
+        if (!current()) return;
+        if (roster.authLoss) { navigateToLogin(); return; }
+      }
+      if (result.operationId) rememberPendingOperation(targetId, result.operationId, result.phase);
+      return call('loadAccountRoster', { uncertain: changeUncertain(result), refusal: result.message });
+    })) return;
     if (isStaleSession(session)) return;
     if (!result.ok) {
-      if (result.code === 'NETWORK_ERROR') {
+      if (changeUncertain(result)) {
         await handleConfirmNetworkError({ targetId, boundAuthorityRevision, transitionAction, isSelf, session });
         return;
       }
@@ -664,7 +681,7 @@ async function handleConfirmOwnerAction() {
     modalState.grant = null;
     modalState.expiresAt = null;
     if (isSelf) {
-      redirectAfterSelfChange({ pending: result.pending, transitionAction });
+      redirectAfterSelfChange({ pending: result.pending, transitionAction, pushCleanupPending: result.pushCleanupPending });
       return;
     }
     await finishNonSelfSuccess(result, session);
@@ -677,9 +694,14 @@ async function handleConfirmOwnerAction() {
         updateConfirmEnabled();
       }
     } finally {
+      session.completed();
       releaseOperation();
     }
   }
+}
+
+function submitPassword() {
+  if (!elements().passwordBtn?.disabled) void modalSession?.authenticate(handlePasswordSubmit);
 }
 
 function bindOnce() {
@@ -692,14 +714,14 @@ function bindOnce() {
   closeBtn?.addEventListener('click', () => closeOwnerActionModal());
   cancelBtn?.addEventListener('click', () => closeOwnerActionModal());
   continueBtn?.addEventListener('click', handleContinueFromLabels);
-  passwordBtn?.addEventListener('click', handlePasswordSubmit);
-  passkeyBtn?.addEventListener('click', handlePasskeySubmit);
+  passwordBtn?.addEventListener('click', submitPassword);
+  passkeyBtn?.addEventListener('click', () => { void modalSession?.authenticate(handlePasskeySubmit); });
   confirmBtn?.addEventListener('click', handleConfirmOwnerAction);
   selfAck?.addEventListener('change', updateConfirmEnabled);
   modal.addEventListener('keydown', event => {
     if (event.key === 'Enter' && event.target === elements().passwordInput) {
       event.preventDefault();
-      handlePasswordSubmit();
+      submitPassword();
     }
   });
   [actorLabelInput, subjectLabelInput].forEach(field => {

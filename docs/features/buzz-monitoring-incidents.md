@@ -371,8 +371,9 @@ status without sending the denied ticket. A pending or read-only response blocks
 even when the server supplies no list of browsers. Definitive denial by the incident route or
 the Monitoring feature check also retires that account's ticket, including a late reply.
 
-**Proposed scope, awaiting Owner approval:** Recovery survives suspension and account changes
-in the same open tab. Reloading or closing the tab loses its warning and ticket. Reopening Gaia
+**[Owner-approved scope](https://github.com/mv2sa/gaia-terrarium-tracker/pull/111#issuecomment-7965484812):**
+Recovery survives suspension and account changes in the same open tab. Reloading or closing
+the tab loses its warning and ticket. Reopening Gaia
 can require waiting for expiry (up to 30 seconds) and a successful status check. The original
 request might still take effect during that interval. Check saved browsers before acting again.
 

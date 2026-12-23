@@ -110,7 +110,9 @@ describe('experimental production composition seams', () => {
       window.dispatchEvent(new Event('focus'));
       await vi.waitFor(() => expect(appState.experimentalFeatures.request).toBeNull());
       expect(checks).toBe(2);
-      expect(Boolean(appState.experimentalFeatures.scopeChanged)).toBe(!disabled);
+      // A missing boot identity is not evidence of an account switch. The
+      // malformed workspace response still cannot release the write hold.
+      expect(appState.experimentalFeatures.scopeChanged).not.toBe(true);
       expect(appState.experimentalFeatures.recordCheckRequired).toBe(!disabled);
       expect(settingsReads()).toHaveLength(disabled ? 1 : 0);
     } finally { owner.abort(); }

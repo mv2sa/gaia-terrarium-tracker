@@ -2,9 +2,7 @@
 // A2-09.3b Owner-only passkey ENROLLMENT card wiring: capability load + the enroll button/WebAuthn
 // ceremony. Follows the standard Settings card pattern -- render and manage the persistent
 // Settings card's current state, reading/writing the merged A2-09.3a `/api/auth-v2/passkey/*`
-// endpoints. This never implements passkey SIGN-IN; see
-// docs/better-auth-passkeys-plan.md ("A2-09.3 — passkey registration") for why that stays a
-// separate, later, owner-gated cutover. `GET /api/auth-v2/passkey/capability` is unauthenticated,
+// endpoints. Sign-in is separately gated. `GET /api/auth-v2/passkey/capability` is unauthenticated,
 // Owner-agnostic trusted-config eligibility (no session/credential data), so it is safe to load in
 // Demo Mode too -- that is what lets the whole section hide correctly when Auth v2 is off,
 // everywhere. Only the ENROLL action touches a real Owner credential; that control lives inside
@@ -18,6 +16,10 @@
 // import) only when the Settings tab actually loads the Passkeys card or the owner enrolls, so
 // none of it weighs down the app's main bundle chunk. The importer is an injectable seam so tests
 // can deterministically exercise the chunk-load-failure paths.
+import { currentRole, currentUserId } from '../auth/role.js';
+import { accountScopeHeld, beginAccountWorkflow } from './account-workflow.js';
+import { browserSupportsPasskey } from '../../domain/passkey-signin.js';
+
 const importDomainDefault = () => import('../../domain/passkey-registration.js');
 
 let activeCtx = null;
@@ -27,8 +29,10 @@ let activeCtx = null;
 // (hide / ineligible / enroll-ready). A stale earlier result therefore can never reveal, hide, or
 // overwrite a newer invocation's outcome, even when capability fetches resolve out of order.
 let capabilityGeneration = 0;
+let enrollment;
 
 export function init(ctx) {
+  enrollment?.release();
   activeCtx = ctx;
   // Re-initializing invalidates any in-flight capability load: its terminal state must not apply
   // against the freshly reset context.
@@ -68,8 +72,16 @@ function hideSection() {
   if (section) section.hidden = true;
 }
 
+function ownerAvailable() {
+  const auth = activeCtx?.state?.auth;
+  return currentRole() === 'owner' && auth?.enabled === true && auth.authenticated === true &&
+    !accountScopeHeld();
+}
+
 function showIneligible(message) {
   const { section, loadingRow, emptyContainer, enrollPanel } = elements();
+  const description = document.getElementById('passkeys-description');
+  if (description) description.hidden = true;
   if (section) section.hidden = false;
   if (loadingRow) loadingRow.hidden = true;
   if (enrollPanel) enrollPanel.hidden = true;
@@ -83,8 +95,15 @@ function showIneligible(message) {
   }
 }
 
-function showEnrollReady() {
+function showEnrollReady(signinEnabled) {
   const { section, loadingRow, emptyContainer, enrollPanel, enrollBtn } = elements();
+  const description = document.getElementById('passkeys-description');
+  if (description) {
+    description.hidden = false;
+    const capability = signinEnabled ? 'You can sign in with a passkey or your password.'
+      : 'Passkey sign-in is off. You can enroll now and keep signing in with your password.';
+    description.textContent = `${capability} Signing out keeps enrolled passkeys.`;
+  }
   if (section) section.hidden = false;
   if (loadingRow) loadingRow.hidden = true;
   if (emptyContainer) {
@@ -95,6 +114,7 @@ function showEnrollReady() {
   if (enrollBtn) {
     enrollBtn.disabled = false;
     enrollBtn.hidden = false;
+    enrollBtn.innerHTML = '<span class="icon ph ph-key" aria-hidden="true"></span> Enroll a passkey';
   }
 }
 
@@ -108,12 +128,22 @@ function showEnrollReady() {
 const CLIENT_INSECURE_MESSAGE = 'Passkeys need a secure connection \u2014 use https:// or a localhost address. Sign in with your password.';
 
 export async function loadPasskeyCapability({ importDomain = importDomainDefault, isSecureContext = window.isSecureContext } = {}) {
+  if (enrollment?.prompt && enrollment.current()) {
+    const { section } = elements();
+    if (section) section.hidden = false;
+    return;
+  }
+  enrollment?.release();
   const generation = ++capabilityGeneration;
-  const isCurrent = () => generation === capabilityGeneration;
+  const owner = currentUserId();
+  const isCurrent = () => generation === capabilityGeneration && ownerAvailable() && owner === currentUserId();
   hideSection();
+  setResultMessage('', null);
+  if (!ownerAvailable()) return;
   let capability;
   try {
     const { fetchPasskeyCapability } = await importDomain();
+    if (!isCurrent()) return;
     capability = await fetchPasskeyCapability({ fetchImpl: fetch });
   } catch (_err) {
     // A chunk-load/network failure is treated as "feature unavailable" — hide rather than strand
@@ -139,7 +169,8 @@ export async function loadPasskeyCapability({ importDomain = importDomainDefault
     if (isCurrent()) showIneligible(CLIENT_INSECURE_MESSAGE);
     return;
   }
-  if (isCurrent()) showEnrollReady();
+  if (!browserSupportsPasskey(window, 'create')) return;
+  if (isCurrent()) showEnrollReady(capability.signinEnabled && browserSupportsPasskey(window, 'get'));
 }
 
 function setResultMessage(message, variant) {
@@ -172,7 +203,21 @@ function setResultMessage(message, variant) {
 }
 
 export async function enrollPasskeyFromSettings({ importDomain = importDomainDefault } = {}) {
+  if (!ownerAvailable() || activeCtx?.state?.demoModeActive || !window.isSecureContext || !browserSupportsPasskey(window, 'create')) return;
   const { enrollBtn } = elements();
+  if (enrollBtn?.disabled) return;
+  const restoreButton = () => {
+    if (!enrollBtn) return;
+    enrollBtn.disabled = false;
+    enrollBtn.innerHTML = '<span class="icon ph ph-key" aria-hidden="true"></span> Enroll a passkey';
+  };
+  const workflow = beginAccountWorkflow(reason => {
+    if (reason === 'superseded' && ownerAvailable() && !activeCtx.state.demoModeActive) restoreButton();
+    else hideSection();
+  });
+  if (!workflow) return;
+  enrollment = workflow;
+  const isCurrent = workflow.current;
   if (enrollBtn) {
     enrollBtn.disabled = true;
     enrollBtn.textContent = 'Waiting for your device\u2026';
@@ -181,11 +226,16 @@ export async function enrollPasskeyFromSettings({ importDomain = importDomainDef
 
   try {
     const { enrollPasskey } = await importDomain();
+    if (!isCurrent()) return;
     const result = await enrollPasskey({
-      fetchImpl: fetch,
-      startRegistrationImpl: dep('startRegistration')
+      fetchImpl: workflow.fetchImpl,
+      startRegistrationImpl: options => {
+        if (!isCurrent()) throw new Error('Account changed.');
+        workflow.prompt = true;
+        return dep('startRegistration')(options, workflow);
+      }
     });
-
+    if (!isCurrent()) return;
     if (result.ok) {
       setResultMessage('\u2705 Passkey enrolled on this device. Your password still works for signing in.', 'ok');
       showToast('Passkey enrolled. Your password still works.', 'success');
@@ -194,15 +244,15 @@ export async function enrollPasskeyFromSettings({ importDomain = importDomainDef
       showToast(result.message, 'error');
     }
   } catch (_err) {
+    if (!isCurrent()) return;
     // A chunk-load or unexpected failure must never leak an exception or strand the button; show
     // one sanitized message (never the raw error) and let the owner retry.
     setResultMessage('\u26a0\ufe0f Passkey enrollment is unavailable right now. Try again.', 'error');
     showToast('Passkey enrollment is unavailable right now. Try again.', 'error');
   } finally {
-    if (enrollBtn) {
-      enrollBtn.disabled = false;
-      enrollBtn.innerHTML = '<span class="icon ph ph-key" aria-hidden="true"></span> Enroll a passkey';
-    }
+    if (isCurrent()) restoreButton();
+    workflow.release();
+    if (enrollment === workflow) enrollment = null;
   }
 }
 

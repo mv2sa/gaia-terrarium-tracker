@@ -87,7 +87,8 @@ export async function requestOwnerTransition({
   if (typeof data.operation_id !== 'string' || !data.operation_id || typeof data.phase !== 'string') {
     return { ok: false, stale: true, code: 'OPERATION_MALFORMED', message: 'The server sent an incomplete response. Reload the accounts list.' };
   }
-  return { ok: true, pending: resp.status === 202, operationId: data.operation_id, phase: data.phase };
+  return { ok: true, pending: resp.status === 202, operationId: data.operation_id, phase: data.phase,
+    ...(data.pushCleanupPending === true ? { pushCleanupPending: true } : {}) };
 }
 
 const FINAL_STATE_BY_ACTION = {

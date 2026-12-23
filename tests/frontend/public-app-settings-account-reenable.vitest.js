@@ -86,6 +86,7 @@ async function boot(search = '') {
   idleReturn = await import('../../public/app/core/idle-return.js');
   unloadGuard = await import('../../public/app/core/unload-guard.js');
   appState = (await import('../../public/app/app-state.js')).appState;
+  appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-1' };
   document.body.innerHTML += MODAL_HTML;
   reenableModule = await import('../../public/app/features/settings/account-reenable.js');
   return app;
@@ -365,7 +366,9 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
 
       // The capability check runs right when the modal opens (there is no labels step to advance
-      // past first), so the fake capability response queues immediately after the roster fetch.
+      // past). This fixture supplies a browser that supports passkey authentication.
+      Object.defineProperty(window, 'PublicKeyCredential', { value: class {}, configurable: true });
+      Object.defineProperty(navigator, 'credentials', { value: { get: vi.fn() }, configurable: true });
       mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
       fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true }) });
       await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
@@ -478,7 +481,7 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       expect(global.showToast).toHaveBeenCalledWith('keeperkim\u2019s access was restored.', 'success');
     });
 
-    it('retains the grant/review step for a safe retry when reconciliation shows the target still disabled at the same revision', async () => {
+    it('discards the grant on an uncertain outcome when reconciliation shows the target still disabled at the same revision', async () => {
       await boot('?terrarium=gaia');
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
@@ -490,7 +493,8 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       el('btn-account-reenable-confirm').click();
       await vi.waitFor(() => expect(el('account-reenable-review-message').hidden).toBe(false));
 
-      expect(el('account-reenable-review-message').textContent).toContain('has not been restored yet');
+      expect(el('account-reenable-review-message').textContent).toContain('It may still finish');
+      expect(el('btn-account-reenable-confirm').disabled).toBe(true);
       expect(el('account-reenable-step-review').hidden).toBe(false);
       expect(global.showToast).not.toHaveBeenCalled();
     });
@@ -661,14 +665,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
 
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
 
-      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
-      fetchMock.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
-      });
-      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
-      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
-
       Object.defineProperty(window, 'PublicKeyCredential', { value: class PublicKeyCredential {}, configurable: true, writable: true });
       Object.defineProperty(navigator, 'credentials', {
         value: {
@@ -686,6 +682,14 @@ describe('Evergreen EV-03B account restore-access modal', () => {
         },
         configurable: true
       });
+
+      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
+      });
+      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
+      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
 
       fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision on passkey submit
       fetchMock.mockResolvedValueOnce({
@@ -757,14 +761,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
 
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
 
-      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
-      fetchMock.mockResolvedValueOnce({
-        ok: true,
-        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
-      });
-      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
-      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
-
       Object.defineProperty(window, 'PublicKeyCredential', { value: class PublicKeyCredential {}, configurable: true, writable: true });
       Object.defineProperty(navigator, 'credentials', {
         value: {
@@ -782,6 +778,14 @@ describe('Evergreen EV-03B account restore-access modal', () => {
         },
         configurable: true
       });
+
+      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
+      });
+      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
+      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
 
       fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision on passkey submit
       fetchMock.mockResolvedValueOnce({

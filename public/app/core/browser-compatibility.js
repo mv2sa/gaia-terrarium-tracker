@@ -34,15 +34,16 @@ const INSTALL_WIDE_API_PATHS = new Set(['/api/version', '/api/sensors/map', '/ap
   '/api/diagnostics/client-telemetry', '/api/backup/retention/preview', '/api/backup/retention/apply',
   '/api/backup/retention/reconcile']);
 
-// The camera URL already names its enclosure. The active picker can point to
-// a different card or to a registered enclosure with a legacy Demo prefix.
-const CAMERA_API = /^\/api\/cameras\/[^/?#]+\/(?:config|live|test)(?:[/?#]|$)/;
+// These requests identify their target in the path. A selection in another tab
+// must not add a second enclosure scope to a camera or account operation.
+const PATH_SCOPED_API = /^\/api\/(?:auth\/(?:accounts|reauth|owner-operations)|auth-v2\/passkey|cameras\/[^/?#]+\/(?:config|live|test))(?:[/?#]|$)/;
 
 export function installScopedFetch(ctx, windowObj = window) {
   const originalFetch = windowObj.fetch;
   windowObj.fetch = function(input, init) {
     if (typeof input === 'string' && input.startsWith('/api/') && input !== '/api/demo' &&
-        !input.startsWith('/api/demo/') && !CAMERA_API.test(input) && !INSTALL_WIDE_API_PATHS.has(input.split(/[?#]/)[0])) {
+        !PATH_SCOPED_API.test(input) &&
+        !input.startsWith('/api/demo/') && !INSTALL_WIDE_API_PATHS.has(input.split(/[?#]/)[0])) {
       input = ctx.deps.apiPathForTerrarium(input, ctx.state?.activeTerrarium);
     }
     const method = String(init?.method || input?.method || 'GET').toUpperCase();

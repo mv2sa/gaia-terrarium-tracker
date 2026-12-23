@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lastLoadedFetchMock, loadApp } from './helpers/load-app.js';
+import { passkeyBrowser } from './helpers/passkey-browser.js';
 
 vi.mock('../../public/vendor/simplewebauthn-browser/index.js', () => ({
   startAuthentication: vi.fn(async () => ({ id: 'test-credential', type: 'public-key' }))
@@ -84,9 +85,11 @@ let ownerActionsModule;
 
 async function boot(search = '') {
   const app = await loadApp(search);
+  passkeyBrowser();
   idleReturn = await import('../../public/app/core/idle-return.js');
   unloadGuard = await import('../../public/app/core/unload-guard.js');
   appState = (await import('../../public/app/app-state.js')).appState;
+  appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-a' };
   document.body.innerHTML += MODAL_HTML;
   ownerActionsModule = await import('../../public/app/features/settings/account-owner-actions.js');
   return app;
@@ -645,7 +648,7 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
       expect(global.showToast).toHaveBeenCalledWith(expect.stringContaining('finishing in the background'), 'success');
     });
 
-    it('retains the grant/review step for a safe retry when reconciliation shows the target unchanged at the same revision', async () => {
+    it('discards the grant on an uncertain outcome when reconciliation shows the target unchanged at the same revision', async () => {
       await boot('?terrarium=gaia');
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
@@ -657,7 +660,8 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
       el('btn-account-owner-action-confirm').click();
       await vi.waitFor(() => expect(el('account-owner-action-review-message').hidden).toBe(false));
 
-      expect(el('account-owner-action-review-message').textContent).toContain('has not happened yet');
+      expect(el('account-owner-action-review-message').textContent).toContain('It may still finish');
+      expect(el('btn-account-owner-action-confirm').disabled).toBe(true);
       expect(el('account-owner-action-step-review').hidden).toBe(false);
       expect(global.showToast).not.toHaveBeenCalled();
     });
@@ -975,13 +979,14 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
       window.dispatchEvent(blockedEvent);
       expect(blockedEvent.defaultPrevented).toBe(true);
 
-      // Settle confirm with retry outcome
+      // An unchanged roster cannot rule out a delayed commit.
       fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ accounts: [OWNER_A, OWNER_B], authority_revision: 3 }) });
       resolveConfirm(Promise.reject(new Error('offline')));
 
       await vi.waitFor(() => expect(el('account-owner-action-review-message').hidden).toBe(false));
       expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
-      expect(el('btn-account-owner-action-confirm').disabled).toBe(false);
+      expect(el('btn-account-owner-action-confirm').disabled).toBe(true);
+      expect(el('account-owner-action-review-message').textContent).toContain('It may still finish');
     });
   });
 

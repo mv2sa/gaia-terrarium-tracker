@@ -67,6 +67,28 @@ afterEach(() => {
 });
 
 describe('authorization server integration', () => {
+  test('a registered demo-prefixed default preserves real account and camera controls until Demo is active', async () => {
+    const { app, root, notesDir } = makeApp();
+    const cookie = await setupUser(app, root);
+    const id = 'demo-garden';
+    fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify({
+      default_terrarium: id, terrariums: [{ id, name: 'Garden', has_camera: true, has_sensors: false }]
+    }));
+    const directory = path.join(root, 'public', 'timelapse', id);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, 'timelapse.mp4'), 'synthetic clip');
+    const read = url => request(app).get(url).set('Cookie', cookie);
+    const camera = `/api/cameras/${id}/config`, video = `/timelapse/${id}/timelapse.mp4`;
+    const accounts = await read('/api/auth/accounts').expect(200);
+    expect(accounts.body.accounts).toHaveLength(1);
+    expect((await read(camera).expect(200)).body.configured).toBe(false);
+    await read(video).set('Range', 'bytes=0-3').expect(206);
+    await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-06-18' }).expect(201);
+    await read('/api/auth/accounts').expect(403);
+    expect([403, 404]).toContain((await read(camera)).status);
+    await read(video).expect(404);
+  }, 15000);
+
   test('environment timing is available in an authenticated demo workspace without real fallback', async () => {
     const { app, root, notesDir } = makeApp();
     const cookie = await setupUser(app, root, 'admin');

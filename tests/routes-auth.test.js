@@ -499,6 +499,15 @@ describe('auth route factory', () => {
     expect(renderPasswordResetPage).toHaveBeenCalledTimes(1);
   });
 
+  test.each([['setup', 'email'], ['login', 'email'], ['login', 'username'], ['recover', 'identifier'],
+    ['reset-request', 'identifier']])('bounds %s %s before normalization', async (route, key) => {
+    const service = authService();
+    const { client } = mounted({ service });
+    const result = await client.post(`/api/auth/${route}`).send({ [key]: 'a'.repeat(321) }).expect(400);
+    expect(result.body.code).toBe('INVALID_IDENTIFIER');
+    for (const fun of ['setup', 'login', 'recover', 'requestPasswordReset']) expect(service[fun]).not.toHaveBeenCalled();
+  });
+
   test('handles reset-request route successfully', async () => {
     const service = authService({
       requestPasswordReset: jest.fn(() => ({
@@ -532,8 +541,8 @@ describe('auth route factory', () => {
       .post('/api/auth/reset-request')
       .send({ identifier: 'owner@example.com' });
 
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ requested: true });
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ error: 'Could not confirm the request. Try again later.', code: 'RESET_UNAVAILABLE' });
     expect(logger.error).toHaveBeenCalledWith('[auth/reset-request] Reset request failed safely:', 'Error');
 
     const unknownLogger = { error: jest.fn() };
@@ -581,10 +590,10 @@ describe('auth route factory', () => {
       .post('/api/auth/reset-complete')
       .send({ token: 'token123', password: 'new-password-123', confirmPassword: 'new-password-123' });
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(503);
     expect(response.body).toEqual({
-      error: 'Invalid or expired reset link.',
-      code: 'INVALID_RESET'
+      error: 'Could not confirm the change. Try signing in with the new password before retrying.',
+      code: 'RESET_UNAVAILABLE'
     });
     expect(logger.error).toHaveBeenCalledWith('[auth/reset-complete] Reset complete failed safely:', 'Error');
 

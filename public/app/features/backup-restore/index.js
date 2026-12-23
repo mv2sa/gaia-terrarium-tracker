@@ -5,6 +5,7 @@ import {
   formatRestorePreviewSummary as formatRestorePreviewSummaryViewModel,
 } from '../data-protection.js';
 import { currentRole } from '../auth/role.js';
+import { invalidateAccountScope } from '../settings/account-workflow.js';
 import { clearCarePreview, requestRestoreArchive } from './care-preview.js';
 import { blockingReasons, registerUnloadGuard } from '../../core/unload-guard.js';
 import { recordEditorBlocksNavigation } from '../evidence/paging.js';
@@ -257,6 +258,7 @@ function setDemoGlobalSurfaceAvailability(active) {
 }
 
 function setDemoModeRibbon(active, availabilityKnown = true, generation = null) {
+  if (active || !availabilityKnown) invalidateAccountScope();
   state().demoModeActive = active === true;
   state().demoWorkspaceGeneration = active && typeof generation === 'string' && generation.trim() ? generation : null;
   state().backupAvailabilityKnown = availabilityKnown;
