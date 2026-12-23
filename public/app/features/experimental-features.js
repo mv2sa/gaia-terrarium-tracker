@@ -7,7 +7,7 @@ import { syncBuzz } from './buzz/index.js';
 import { syncLiveCameraAccess } from './overview/live-camera.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 import { syncHardwareCardsSurface } from './settings/hardware-cards.js';
-import { holdAccountScope, invalidateAccountScope, invalidateAccountWorkflow, settleAccountReceipt } from './settings/account-workflow.js';
+import { holdAccountScope, invalidateAccountScope, settleAccountReceipt } from './settings/account-workflow.js';
 
 const SETTINGS_URL = '/api/experimental-features';
 const ROWS = {
@@ -287,7 +287,7 @@ function checkRecordIdentity(ctx) {
     clearTimeout(timer);
     if (s.recordProbe === probe) {
       s.recordProbe = null;
-      if (s.recordCheckRequired) invalidateAccountWorkflow();
+      if (s.recordCheckRequired && !s.scopeChanged) holdAccountScope();
       renderAccountCheck(ctx);
       syncLiveCameraAccess(ctx);
       if (!s.recordCheckRequired && !s.scopeChanged && !s.suspended) {

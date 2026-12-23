@@ -232,6 +232,49 @@ for (const change of ['reenable', 'promotion', 'demote', 'remove']) {
   });
 }
 
+it.each(['reenable', 'promotion', 'demote', 'remove', 'self'])('a gateway timeout keeps %s uncertain through roster refresh', async change => {
+  const self = change === 'self';
+  const kind = ['reenable', 'promotion'].includes(change) ? change : 'owner-action';
+  const f = await dialog(kind, change === 'demote' ? 'demote_owner' : 'remove_owner_access', self);
+  const { __configureSelfRedirectForTests } = await import('../../public/app/features/settings/account-owner-actions.js');
+  const { loadAccountRoster } = await import('../../public/app/features/settings/account-management.js');
+  const { holdAccountScope } = await import('../../public/app/features/settings/account-workflow.js');
+  const navigate = vi.fn(), sent = Promise.withResolvers(), reply = Promise.withResolvers();
+  const checking = Promise.withResolvers(), readback = Promise.withResolvers();
+  __configureSelfRedirectForTests({ navigate, delayMs: 0 });
+  let writes = 0, reads = 0;
+  lastLoadedFetchMock.mockImplementation(async (url, options) => {
+    if (url === '/api/auth/accounts') {
+      if (writes && ++reads === 1) { checking.resolve(); return readback.promise; }
+      return response({ accounts: f.accounts, authority_revision: 3 });
+    }
+    if (url.includes('/reauth/password')) return response({ grant: 'example' });
+    if (options?.method) { writes++; sent.resolve(); return reply.promise; }
+    return response({});
+  });
+  await f.show();
+  f.input('password').value = 'synthetic';
+  f.button('password').click();
+  await vi.waitFor(() => expect(f.input('step-review').hidden).toBe(false));
+  if (self) f.input('self-ack').click();
+  f.button('confirm').click();
+  await sent.promise;
+  if (self) holdAccountScope();
+  reply.resolve({ ok: false, status: 504, json: async () => ({}) });
+  await checking.promise;
+  if (self) await loadAccountRoster();
+  readback.resolve(self ? { ok: false, status: 401, json: async () => { throw new Error('unavailable'); } }
+    : response({ accounts: f.accounts, authority_revision: 3 }));
+  await new Promise(setImmediate);
+  if (self) expect(navigate).toHaveBeenCalledOnce();
+  else {
+    expect(f.input('review-message').textContent).toContain('It may still finish');
+    expect(f.button('confirm').disabled).toBe(true);
+    f.button('cancel').click();
+  }
+  expect(writes).toBe(1);
+});
+
 it.each(['demote_owner', 'remove_owner_access'])('keeps the %s sign-out handler through an uncertain readback', async action => {
   const f = await dialog('owner-action', action, true);
   const { initializeExperimentalFeatures } = await import('../../public/app/features/experimental-features.js');
@@ -270,6 +313,20 @@ it.each(['demote_owner', 'remove_owner_access'])('keeps the %s sign-out handler 
   } finally { life.abort(); }
 });
 
+it.each([401, 403, 200])('keeps received denial status through a body timeout (%i)', async status => {
+  await boot();
+  const { accountRequest } = await import('../../public/app/features/settings/account-workflow.js');
+  const { fetchAccountRoster } = await import('../../public/app/domain/owner-accounts.js');
+  vi.useFakeTimers();
+  try {
+    lastLoadedFetchMock.mockResolvedValueOnce({ ok: status === 200, status, json: () => new Promise(() => {}) });
+    const reading = fetchAccountRoster({ fetchImpl: accountRequest });
+    await vi.advanceTimersByTimeAsync(15001);
+    expect(await reading).toMatchObject({ ok: false, authLoss: status !== 200 });
+    expect(lastLoadedFetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+  } finally { vi.useRealTimers(); }
+});
+
 it.each([401, 403, 503, 200])('keeps non-JSON account responses generic and preserves denial (%i)', async status => {
   await boot();
   const { accountRequest } = await import('../../public/app/features/settings/account-workflow.js');
@@ -281,7 +338,7 @@ it.each([401, 403, 503, 200])('keeps non-JSON account responses generic and pres
   expect(el('account-management-fault-detail').textContent).not.toContain('private');
 });
 
-it.each(['prompt', 'verify'])('focus during an owned %s waits for the same verified Owner', async phase => {
+it.each(['prompt', 'verify', 'cancelled', 'rejected', 'check failed'])('focus during an owned %s waits for the same verified Owner', async phase => {
   const f = await dialog('reenable');
   const { initializeExperimentalFeatures } = await import('../../public/app/features/experimental-features.js');
   const life = new AbortController(), held = Promise.withResolvers(), status = Promise.withResolvers();
@@ -293,25 +350,38 @@ it.each(['prompt', 'verify'])('focus during an owned %s waits for the same verif
   lastLoadedFetchMock.mockImplementation(async url => {
     if (url.startsWith('/api/auth/accounts')) return response({ accounts: f.accounts, authority_revision: 3 });
     if (url.endsWith('/options')) return response({ options: {}, ceremonyHandle: 'synthetic' });
-    if (url.endsWith('/verify')) { verifies++; return phase === 'verify' ? held.promise : grant; }
+      if (url.endsWith('/verify')) { verifies++; return ['verify', 'rejected'].includes(phase) ? held.promise : grant; }
     return response({ secureContextEligible: true, signinEnabled: true });
   });
-  authenticate.mockImplementation(() => phase === 'prompt' ? held.promise : { id: 'synthetic' });
+  const verifying = ['verify', 'rejected'].includes(phase);
+  authenticate.mockImplementation(() => verifying ? { id: 'synthetic' } : held.promise);
   try {
     await initializeExperimentalFeatures({ state: f.state, deps: { document, window, fetch: probe }, actions: {} }, { signal: life.signal });
     await f.show();
     f.button('passkey').click();
     await vi.waitFor(() => expect(authenticate).toHaveBeenCalledOnce());
+    f.input('password').focus();
     returning = true;
     window.dispatchEvent(new Event('focus'));
-    held.resolve(phase === 'prompt' ? { id: 'synthetic' } : grant);
+    if (['cancelled', 'rejected', 'check failed'].includes(phase)) held.reject(new Error('interrupted'));
+    else held.resolve(phase === 'prompt' ? { id: 'synthetic' } : grant);
     await new Promise(setImmediate);
     expect(f.input('modal').hidden).toBe(false);
     expect(f.input('step-review').hidden).toBe(true);
-    expect(verifies).toBe(Number(phase === 'verify'));
-    status.resolve(account);
-    await vi.waitFor(() => expect(f.input('step-review').hidden).toBe(false));
-    expect(verifies).toBe(1);
+    expect(verifies).toBe(Number(verifying));
+    const failed = phase === 'check failed';
+    const success = ['prompt', 'verify'].includes(phase);
+    status.resolve(failed ? { ok: false } : account);
+    await f.state.experimentalFeatures.recordProbe.result;
+    await new Promise(setImmediate);
+    expect(f.input('modal').hidden).toBe(failed);
+    expect(f.input('step-review').hidden).toBe(!success);
+    expect(verifies).toBe(Number(verifying || success));
+    if (failed) expect(document.activeElement).toBe(el('account-management-section').querySelector('h3'));
+    else {
+      expect(f.button('password').disabled).toBe(false);
+      expect(f.button('passkey').disabled).toBe(false);
+    }
     f.button('cancel').click();
   } finally { life.abort(); }
 });

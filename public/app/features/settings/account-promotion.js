@@ -30,7 +30,7 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
+import { accountMutation, accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
 import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 // The shared appContext singleton (same registry public/app.js populates) rather than a `ctx`
@@ -573,7 +573,7 @@ async function handleConfirmPromotion() {
     const boundAuthorityRevision = modalState.authorityRevision;
     const finish = session.trackMutation(undefined, targetId);
     const result = await confirmPromotion({
-      fetchImpl: accountRequest,
+      fetchImpl: accountMutation,
       targetId,
       grant: modalState.grant,
       authorityRevision: boundAuthorityRevision,

@@ -47,7 +47,7 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
+import { accountMutation, accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
 import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { currentUserId } from '../auth/role.js';
@@ -384,13 +384,14 @@ export function __configureSelfRedirectForTests({ navigate, delayMs } = {}) {
   if (Number.isFinite(delayMs)) selfRedirectDelayMs = delayMs;
 }
 
-function redirectAfterSelfChange({ pending, transitionAction }) {
+function redirectAfterSelfChange({ pending, transitionAction, pushCleanupPending }) {
   const { modal, selfAck } = elements();
   resetLabelFields();
   if (selfAck) selfAck.checked = false;
   releaseFieldDrafts(modal, { owner: 'settings' });
   const copy = ACTION_COPY[transitionAction];
-  const message = `${pending ? copy.selfPending : copy.selfComplete} Signing you out\u2026`;
+  const cleanup = pushCleanupPending ? ' Alert cleanup is pending.' : '';
+  const message = `${pending ? copy.selfPending : copy.selfComplete}${cleanup} Signing you out\u2026`;
   setReviewMessage(message);
   announce(message);
   const { confirmBtn, cancelBtn } = elements();
@@ -428,7 +429,9 @@ async function finishNonSelfSuccess(result, session) {
   const copy = ACTION_COPY[transitionAction];
   const label = accountDisplayName(account);
   if (result.operationId) rememberPendingOperation(account.id, result.operationId, result.phase);
-  showToast(result.pending ? copy.toastPending(label) : copy.toastComplete(label), 'success');
+  const message = result.pending ? copy.toastPending(label) : copy.toastComplete(label);
+  if (result.pushCleanupPending) showToast(`${message} Alert cleanup is pending.`, 'warning');
+  else showToast(message, 'success');
   await closeModalAfterRosterOutcome(account.id, session);
 }
 
@@ -644,7 +647,7 @@ async function handleConfirmOwnerAction() {
     const targetId = account.id;
     const finish = session.trackMutation(isSelf ? navigateToLogin : undefined, targetId);
     const result = await requestOwnerTransition({
-      fetchImpl: accountRequest,
+      fetchImpl: accountMutation,
       targetId,
       action: transitionAction,
       grant: modalState.grant,
@@ -652,10 +655,17 @@ async function handleConfirmOwnerAction() {
       actorLabel,
       subjectLabel
     });
-    if (!finish(() => {
+    if (!finish(async current => {
       if (result.ok && isSelf) { navigateToLogin(); return; }
+      if (isSelf) {
+        // A roster repaint can supersede another repaint, but cannot discard
+        // the separate evidence that the original Owner was signed out.
+        const roster = await fetchAccountRoster({ fetchImpl: accountRequest });
+        if (!current()) return;
+        if (roster.authLoss) { navigateToLogin(); return; }
+      }
       if (result.operationId) rememberPendingOperation(targetId, result.operationId, result.phase);
-      return call('loadAccountRoster', { uncertain: !result.ok, onAuthLoss: isSelf ? navigateToLogin : undefined });
+      return call('loadAccountRoster', { uncertain: !result.ok });
     })) return;
     if (isStaleSession(session)) return;
     if (!result.ok) {
@@ -671,7 +681,7 @@ async function handleConfirmOwnerAction() {
     modalState.grant = null;
     modalState.expiresAt = null;
     if (isSelf) {
-      redirectAfterSelfChange({ pending: result.pending, transitionAction });
+      redirectAfterSelfChange({ pending: result.pending, transitionAction, pushCleanupPending: result.pushCleanupPending });
       return;
     }
     await finishNonSelfSuccess(result, session);

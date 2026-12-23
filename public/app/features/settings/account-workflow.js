@@ -100,13 +100,18 @@ export async function accountRequest(url, options) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   options?.signal?.addEventListener('abort', cancel, { once: true });
-  let timer;
-  const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => { controller.abort(); reject(new Error('Account request timed out.')); }, 15000);
+  let timer, denial;
+  const deadline = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      if (denial && !options?.signal?.aborted) resolve(denial);
+      else reject(new Error('Account request timed out.'));
+    }, 15000);
   });
   async function read() {
     const response = await fetch(url, { ...options, signal: controller.signal });
     if (controller.signal.aborted) throw new Error('Late account response.');
+    if (!response.ok) denial = { ok: false, status: response.status, json: async () => ({}) };
     let data;
     try { data = await response.json(); }
     catch {
@@ -121,6 +126,14 @@ export async function accountRequest(url, options) {
     clearTimeout(timer);
     options?.signal?.removeEventListener('abort', cancel);
   }
+}
+
+// A gateway can time out while the upstream change is still running. Use
+// the same readback as a lost connection, regardless of response encoding.
+export async function accountMutation(url, options) {
+  const response = await accountRequest(url, options);
+  if (response.status === 408 || response.status >= 500) throw new Error('Account change unconfirmed.');
+  return response;
 }
 
 export function beginAccountWorkflow(dismiss, busy = () => false) {
@@ -144,14 +157,23 @@ export function beginAccountWorkflow(dismiss, busy = () => false) {
   function check() {
     if (!current()) throw new Error('Account action cancelled.');
   }
+  async function resumePrompt() {
+    while (workflow.prompt && active === workflow && appState.experimentalFeatures?.recordProbe) {
+      const probe = appState.experimentalFeatures.recordProbe;
+      await probe.result;
+      if (appState.experimentalFeatures.recordProbe === probe) break;
+    }
+    check();
+  }
   async function fetchImpl(url, options) {
-    if (workflow.prompt && accountScopeHeld()) await appState.experimentalFeatures?.recordProbe?.result;
+    if (workflow.prompt && accountScopeHeld()) await resumePrompt();
     check();
     if (url === '/api/auth/reauth/password') workflow.prompt = true;
-    const response = await accountRequest(url, { ...options, signal: abort.signal });
-    if (workflow.prompt && accountScopeHeld()) await appState.experimentalFeatures?.recordProbe?.result;
-    check();
-    return response;
+    try { return await accountRequest(url, { ...options, signal: abort.signal }); }
+    finally {
+      if (workflow.prompt && accountScopeHeld()) await resumePrompt();
+      check();
+    }
   }
   async function authenticate(submit) {
     if (!current() || authenticating || busy()) return;
@@ -182,7 +204,10 @@ export function beginAccountWorkflow(dismiss, busy = () => false) {
     const controller = WebAuthnAbortService.controller;
     if (controller !== previous) owned = controller;
     try { return await result; }
-    finally { if (owned === controller) owned = null; }
+    finally {
+      if (owned === controller) owned = null;
+      if (accountScopeHeld()) await resumePrompt();
+    }
   }
   const workflow = active = { busy, current, cancel, release, fetchImpl, ceremony, authenticate, trackMutation, completed, signal: abort.signal };
   subscribeAuthState(() => { if (!current()) cancel(); }, { signal: abort.signal });

@@ -22,7 +22,7 @@ import { requestReenable, reconcileAmbiguousReenableOutcome } from '../../domain
 import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '../../domain/passkey-signin.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
+import { accountMutation, accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
 import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { appContext } from '../../runtime-context.js';
@@ -462,7 +462,7 @@ async function handleConfirmReenable() {
     const boundAuthorityRevision = modalState.authorityRevision;
     const finish = session.trackMutation(undefined, targetId);
     const result = await requestReenable({
-      fetchImpl: accountRequest,
+      fetchImpl: accountMutation,
       targetId,
       grant: modalState.grant,
       authorityRevision: boundAuthorityRevision

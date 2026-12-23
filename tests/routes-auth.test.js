@@ -499,6 +499,15 @@ describe('auth route factory', () => {
     expect(renderPasswordResetPage).toHaveBeenCalledTimes(1);
   });
 
+  test.each([['setup', 'email'], ['login', 'email'], ['login', 'username'], ['recover', 'identifier'],
+    ['reset-request', 'identifier']])('bounds %s %s before normalization', async (route, key) => {
+    const service = authService();
+    const { client } = mounted({ service });
+    const result = await client.post(`/api/auth/${route}`).send({ [key]: 'a'.repeat(321) }).expect(400);
+    expect(result.body.code).toBe('INVALID_IDENTIFIER');
+    for (const fun of ['setup', 'login', 'recover', 'requestPasswordReset']) expect(service[fun]).not.toHaveBeenCalled();
+  });
+
   test('handles reset-request route successfully', async () => {
     const service = authService({
       requestPasswordReset: jest.fn(() => ({

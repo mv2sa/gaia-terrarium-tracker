@@ -72,6 +72,36 @@ test.each(['demote_owner', 'remove_owner_access'])('paused startup handles a pen
   expect(store.statusForUser(target.user.id).subscriptionCount).toBe(Number(action === 'demote_owner'));
 });
 
+test('a completed removal with failed alert storage reports pending cleanup and retries locally while paused', async () => {
+  const saved = new Set(['actor', 'subject']);
+  let cleanup, removed = false;
+  const clearIntervalFn = jest.fn(), acquire = jest.fn();
+  const pushStore = {
+    revokeUser: () => { throw new Error('unavailable'); },
+    listSubscriptions: () => [...saved].map(userId => ({ userId })),
+    pruneIneligibleUsers: ids => { for (const id of saved) if (!ids.has(id)) saved.delete(id); }
+  };
+  const buzz = createBuzzService({ store: { snapshot: () => ({ monitoring: false }) }, acquire, pushStore, pushSender: {},
+    readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(removed ? ['actor'] : ['actor', 'subject']) }),
+    setIntervalFn: callback => { cleanup = callback; return 7; }, clearIntervalFn, featureEnabled: () => true, logger });
+  const client = accounts(buzz, {
+    requestOwnerAuthority: () => { removed = true; return { status: 200, phase: 'complete', operation_id: 'fixture', pendingCommitted: true }; },
+    listAccounts: () => [{ id: 'actor' }, { id: 'subject', removed, disabled: removed }]
+  });
+  buzz.start();
+  const result = await client.delete('/api/auth/accounts/subject').send(confirmation).expect(200);
+  expect(result.body).toMatchObject({ phase: 'complete', pushCleanupPending: true });
+  expect((await client.get('/api/auth/accounts')).body.accounts).toEqual([
+    { id: 'actor' }, { id: 'subject', removed: true, disabled: true, pushCleanupPending: true }
+  ]);
+  cleanup();
+  expect(clearIntervalFn).toHaveBeenCalledWith(7);
+  expect((await client.get('/api/auth/accounts')).body.accounts[1]).not.toHaveProperty('pushCleanupPending');
+  expect([...saved]).toEqual(['actor']);
+  expect(acquire).not.toHaveBeenCalled();
+  buzz.stop();
+});
+
 function pausedBuzz(eligibleIds) {
   const subscriptions = new Set(['subject', 'actor']);
   const pushStore = {
@@ -102,7 +132,7 @@ function accounts(buzz, service) {
   app.use(createAuthAccountsRouter({
     localAuthEnabled: () => true, getLocalAuthService: () => ({
       sessionFromRequest: () => ({ user: { role: 'owner', id: 'actor' }, session: { id: 'synthetic' } }), ...service
-    }), revokeDisabledPush: buzz.revokeDisabledPush, logger
+    }), revokeDisabledPush: buzz.revokeDisabledPush, pendingPushCleanup: buzz.pendingPushCleanup, logger
   }));
   return request(app);
 }

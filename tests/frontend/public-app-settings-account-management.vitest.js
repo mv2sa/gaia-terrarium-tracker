@@ -218,6 +218,43 @@ describe('settings account management card', () => {
     expect(lastLoadedFetchMock.mock.calls.some(([, opts]) => opts?.method === 'PATCH')).toBe(false);
   });
 
+  it('shows saved alert cleanup separately from a completed account disable', async () => {
+    await boot();
+    enableLocalAuthOwner();
+    const data = fullRoster();
+    data[1].disabled = true;
+    data[1].pushCleanupPending = true;
+    lastLoadedFetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ accounts: data }) });
+    await accountManagementModule.loadAccountRoster();
+    const row = document.querySelector('[data-account-id="u-keeper"]');
+    expect(row.textContent).toContain('Disabled');
+    expect(row.textContent).toContain('Alert cleanup pending');
+    expect(document.querySelector('[data-account-id="u-owner"]').textContent).not.toContain('Alert cleanup pending');
+  });
+
+  it('restores a replacement Disable button after a definitive refusal', async () => {
+    await boot();
+    enableLocalAuthOwner();
+    const receipt = Promise.withResolvers();
+    global.showConfirmDialog = vi.fn().mockResolvedValue(true);
+    global.showToast = vi.fn();
+    lastLoadedFetchMock.mockImplementation(async (_url, options) => options?.method === 'PATCH' ? receipt.promise
+      : { ok: true, json: async () => ({ accounts: fullRoster() }) });
+    accountManagementModule.setupAccountManagementControls();
+    await accountManagementModule.loadAccountRoster();
+    const toggle = () => document.querySelector('.account-management-toggle');
+    const first = toggle();
+    first.click();
+    await vi.waitFor(() => expect(lastLoadedFetchMock).toHaveBeenCalledTimes(2));
+    await accountManagementModule.loadAccountRoster();
+    expect(toggle()).not.toBe(first);
+    expect(toggle().disabled).toBe(true);
+    receipt.resolve({ ok: false, status: 403, json: async () => ({}) });
+    await vi.waitFor(() => expect(toggle()?.disabled).toBe(false));
+    expect(global.showToast).toHaveBeenCalledWith(expect.stringContaining('permission'), 'error');
+    expect(lastLoadedFetchMock.mock.calls.filter(([, opts]) => opts?.method === 'PATCH')).toHaveLength(1);
+  });
+
   it.each(['confirmed', 'offline'])('reconciles a disable reply after another roster read: %s', async outcome => {
     await boot();
     enableLocalAuthOwner();

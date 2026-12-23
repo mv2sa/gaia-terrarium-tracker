@@ -1177,6 +1177,15 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   demotion retains the browser for the eventual Keeper but suspends delivery. The first native
   run found two outdated counts after adding `account-signin.spec.js`. Both inventories now
   require 59 active smoke specs. Visual comparison exclusions and baselines are unchanged.
+- [Account access review 2](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7972144837)
+  found three timing issues. Tests now hold a cancelled or rejected confirmation across an
+  identity check, replace a Disable button before a denial arrives and return a gateway timeout
+  during each account change. A separate read establishes self sign-out even when Settings
+  refreshes the displayed list concurrently.
+- [Supplemental review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#pullrequestreview-6470667699)
+  added denial-body timeouts, bounded Local Auth identifiers and pending alert cleanup after
+  account removal. The synthetic paused monitor retries storage cleanup with fresh eligibility
+  and no device contact. The Owner can distinguish account completion from alert cleanup.
 
 ## Original audit
 

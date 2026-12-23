@@ -19,7 +19,7 @@
 import { appState } from '../../app-state.js';
 import { appContext } from '../../runtime-context.js';
 import { currentRole, subscribeAuthState } from '../auth/role.js';
-import { accountChangePending, accountRequest, accountScopeHeld, beginAccountWorkflow, bindRosterCleanup, invalidateAccountScope } from './account-workflow.js';
+import { accountChangePending, accountMutation, accountRequest, accountScopeHeld, beginAccountWorkflow, bindRosterCleanup, invalidateAccountScope } from './account-workflow.js';
 
 let activeCtx = appContext;
 // Cache of the last successfully loaded roster, keyed for the toggle handler to look up the
@@ -192,6 +192,7 @@ function renderAccountRow(account) {
       <div class="setup-check-actions">
         <span class="setup-check-badge ${badge.variant}">${badge.text}</span>
         ${statusBadge}
+        ${account.pushCleanupPending === true ? '<span class="account-management-hint">Alert cleanup pending. Check storage and reload accounts.</span>' : ''}
         ${actionHtml}
       </div>
     </div>
@@ -218,7 +219,7 @@ function renderAccountRoster(accounts) {
   import('./account-reenable.js').then(({ enhanceRoster }) => enhanceRoster(list, lastAccounts));
 }
 
-export async function loadAccountRoster({ uncertain, onAuthLoss } = {}) {
+export async function loadAccountRoster({ uncertain } = {}) {
   bindRosterCleanup(clearAccountDetails);
   // Owner-only data: never fetch it for a Keeper/Demo session, even though role-aware nav already
   // hides the whole Data & Support subpage from those roles. Also skip when Local Auth is disabled
@@ -239,7 +240,6 @@ export async function loadAccountRoster({ uncertain, onAuthLoss } = {}) {
     const resp = await accountRequest('/api/auth/accounts');
     const data = await resp.json().catch(() => ({}));
     if (generation !== rosterGeneration || !canManageAccounts() || appState.auth.userId !== owner) return false;
-    if (!resp.ok && (resp.status === 401 || resp.status === 403) && onAuthLoss) { onAuthLoss(); return false; }
     if (!resp.ok || !Array.isArray(data?.accounts)) throw new Error(data?.error || 'Failed to load accounts.');
     renderAccountRoster(data.accounts);
     return true;
@@ -271,7 +271,7 @@ async function disableAccount(account, btn, review) {
     btn.textContent = 'Disabling\u2026';
   }
   try {
-    const resp = await accountRequest(`/api/auth/accounts/${encodeURIComponent(account.id)}`, {
+    const resp = await accountMutation(`/api/auth/accounts/${encodeURIComponent(account.id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ disabled: true })
@@ -283,13 +283,15 @@ async function disableAccount(account, btn, review) {
     setAccountUncertainty(false);
     if (lastAccounts.includes(account)) {
       account.disabled = true;
+      account.pushCleanupPending = data.pushCleanupPending === true;
       renderAccountRoster(lastAccounts);
     } else {
       // Another read may have replaced the row with a pre-mutation snapshot.
       await loadAccountRoster();
       if (!current()) return;
     }
-    showToast(`${accountDisplayName(account)} disabled.`, 'success');
+    if (data.pushCleanupPending) showToast('Account disabled. Alert cleanup is pending.', 'warning');
+    else showToast(`${accountDisplayName(account)} disabled.`, 'success');
   } catch {
     if (!finish(() => loadAccountRoster({ uncertain: !denial })) || !current()) return;
     const message = denial || 'Could not confirm the change. Reload accounts to check.';
@@ -305,7 +307,14 @@ async function disableAccount(account, btn, review) {
       btn.disabled = false;
       btn.textContent = originalText;
     }
-  } finally { review.completed(); }
+  } finally {
+    review.completed();
+    if (denial && current() && !btn?.isConnected) {
+      const row = Array.from(elements().list?.children || []).find(el => el.dataset.accountId === String(account.id));
+      const replacement = row?.querySelector('.account-management-toggle');
+      if (replacement && !accountChangePending(account.id)) replacement.disabled = false;
+    }
+  }
 }
 
 async function handleAccountToggleClick(event) {
