@@ -161,6 +161,24 @@ Never create a marker, regenerate text or replace a retained preimage to qualify
 The CLI checks the records against each other. The rescue administrator authenticates their
 sources and preserves the originals. A separate Owner review is required in both cases.
 
+### Disjoint completed jobs
+
+For each completed pair, compare the original review, the preview saved in the Apply result,
+the retained upload and both write lists. Use the same effective file selection as the writer.
+Do not substitute today's installation for the historical Apply preview. Later independent
+edits may have changed those files. Leave the complete pair in place.
+
+| Writer decision | Required evidence |
+| --- | --- |
+| Additive, matching references only | Reconstruct reviewed rows and the prior default. Proposed aliases or a fallback default may remain unpublished. Require empty creation and update lists. |
+| A new row, a mixed addition or an overwrite | Check the prior registry, created and updated IDs, canonical target and publication records together. A matching reference may still retain files. |
+| JSON or Markdown written | Require its effective path in both write lists. Only written JSON supplies a restored epoch and normalized aliases. |
+| Archive-identical reference JSON arrives after Preview | Apply may keep it. Verify the Apply snapshot against the archive and the original absence against the frozen review. Retention alone supplies no epoch or alias change. |
+| Matching Markdown arrives beside reviewed JSON | Apply may keep both. A missing companion may instead be written from retained JSON. Standalone keeper text still requires its reviewed preimage. |
+| Notice in the archive | Ignore the notice and the Markdown it suppresses. Neither can appear in the effective Apply list or the write checkpoints. Check JSON independently. |
+| Resume after a completed write | The last preview may show a matching file as kept. Reconcile the earlier checkpoint with the prepared bytes, original review, plan and epochs. |
+| Conflicting result, duplicate or excluded path, unverifiable snapshot or changed review | Stop before moving evidence. Preserve all jobs, uploads and the active lock. |
+
 ## Prepare the rescue environment
 
 Use a trusted Linux image capable of booting directly to an interactive PID 1 shell

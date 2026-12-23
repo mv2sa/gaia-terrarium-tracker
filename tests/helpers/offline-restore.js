@@ -252,5 +252,136 @@ async function interrupt(f, args, method, when, after = false) {
   } finally { spy.mockRestore(); }
 }
 
+async function interruptCompletion(apply) {
+  const original = fs.writeFileSync;
+  const spy = jest.spyOn(fs, 'writeFileSync').mockImplementation((file, content, ...args) => {
+    if (/restore-job-.*\.json\..*\.tmp$/.test(String(file)) && String(content).includes('"status":"applied"')) {
+      throw new Error('interrupted completion');
+    }
+    return original(file, content, ...args);
+  });
+  try {
+    const response = await apply().expect(500);
+    expect(response.body.code).toBe('RESTORE_APPLY_INTERRUPTED');
+  } finally { spy.mockRestore(); }
+}
+
+// A matching Room Reference can be kept even when another row publishes.
+// Each case uses a real completed upload, followed by a different stranded restore.
+const completedHistories = ['direct', 'staged'].flatMap(kind => [
+  ['additive', 'unpublished'], ['additive', 'mixed'], ['overwrite', 'published']
+].flatMap(([mode, publication]) => ['late JSON', 'late Markdown', 'retained pair', 'written pair',
+  'ignored text', 'ignored text with JSON', 'retained JSON with written text', 'resumed JSON', 'resumed text',
+  'written JSON with retained text', 'ordinary write', 'ordinary retained', 'late observation',
+  'retained observation', 'written observation'].map(name => [mode, publication, kind, name])));
+
+async function checkCompletedHistory({ mode, publication, scenario, room, baseline, before, registryFile, notes,
+  complete, incident, refuseBoth, finish }) {
+  const legacy = { ...room, resident: '', species: '' };
+  write(registryFile, { ...before, terrariums: [...before.terrariums, legacy] });
+  const roster = publication === 'mixed' ? [legacy, { ...room, id: 'separate' }] : [legacy];
+  const root = path.join(notes, room.id);
+  fs.mkdirSync(root, { mode: 0o700 });
+  const entry = (ext, content) => ({ path: `notes/room/enclosure_baseline.${ext}`, buffer: Buffer.from(content) });
+  const json = entry('json', JSON.stringify(baseline, null, 2));
+  const text = entry('txt', 'archived room');
+  const marker = entry('txt.regeneration-required', require('../../lib/occupancy-persistence').REGENERATION_NOTICE);
+  const config = { path: 'notes/room/config.json', buffer: Buffer.from('{}') };
+  const log = { path: 'notes/room/observations/2026-07-03-observations.jsonl', buffer: Buffer.from('{"value":1}\n') };
+  const materialize = file => {
+    const destination = path.join(notes, file.path.slice('notes/'.length));
+    fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(destination, file.buffer, { mode: 0o600 });
+  };
+  // Archive, already present at Preview, arrival before Apply, effective writes.
+  const [archive, prior, arrival, writes] = {
+    'late JSON': [[json], [], json, []],
+    'late Markdown': [[json, text], [json], text, []],
+    'retained pair': [[json, text], [json, text], null, []],
+    'written pair': [[json, text], [], null, [json, text]],
+    'ignored text': [[text, marker], [], null, []],
+    'ignored text with JSON': [[json, text, marker], [], null, [json]],
+    'retained JSON with written text': [[json, text], [json], null, [text]],
+    'written JSON with retained text': [[json, text], [text], null, [json]],
+    'resumed JSON': [[json], [], null, [json]],
+    'resumed text': [[text], [], null, [text]],
+    'ordinary write': [[config], [], null, [config]],
+    'ordinary retained': [[config], [config], null, []],
+    'late observation': [[log], [], log, []],
+    'retained observation': [[log], [log], null, []],
+    'written observation': [[log], [], null, [log]]
+  }[scenario];
+  const earlier = publication === 'mixed' ? await complete([legacy], []) : [];
+  // Keep completed non-reference creation and overwrite beside the reference
+  // history. The first upload's bytes need not equal the later installation.
+  if (scenario === 'ignored text with JSON') {
+    const animal = { id: 'unrelated', role: 'animal', name: 'Unrelated', has_camera: false, has_sensors: false };
+    const file = { path: 'notes/unrelated/enclosure_baseline.json', buffer: json.buffer };
+    const created = await complete([animal], [file]);
+    const replacement = require('../../lib/occupancy-authority').createOccupancyAuthority({
+      baseline: { residents: [], primary_resident_id: null, bioactive: true }, installationTimezone: 'Etc/UTC'
+    });
+    const changed = { ...file, buffer: Buffer.from(JSON.stringify(replacement)) };
+    const updated = await complete([{ ...animal, name: 'Updated' }], [changed], { mode: 'overwrite' });
+    const reference = { ...room, id: 'previous' };
+    const referenceFile = { ...file, path: 'notes/previous/enclosure_baseline.json' };
+    const initial = await complete([reference], [referenceFile]);
+    const edited = await complete([{ ...reference, name: 'Edited' }], [referenceFile], { mode: 'overwrite' });
+    earlier.push(...created, ...updated, ...initial, ...edited, path.join(notes, animal.id), path.join(notes, reference.id));
+  }
+  prior.forEach(materialize);
+  const resume = scenario.startsWith('resumed');
+  const pair = await complete(roster, archive, { mode, resume, afterPreview() { if (arrival) materialize(arrival); } });
+  const job = read(pair[0]);
+  const expected = writes.map(file => file.path);
+  const effective = archive.filter(file => file !== marker && (file !== text || !archive.includes(marker)));
+  expect(Boolean(job.registryChange)).toBe(publication !== 'unpublished');
+  expect(job.filesWritten).toEqual(expected);
+  expect(job.result.files_written).toEqual(expected);
+  expect(job.result.preview.files.map(file => [file.path, file.action])).toEqual(effective.map(file =>
+    [file.path, writes.includes(file) && !resume ? 'write' : 'keep']));
+  expect(job.registryPlan.expected.room).toEqual(legacy);
+  expect(job.registryPlan.target.room).toEqual(writes.includes(json) ? room : legacy);
+  expect(Object.hasOwn(job.restoredEpochs, 'room')).toBe(writes.includes(json));
+  const f = await incident();
+  const args = f.approve(await f.preview());
+  const changes = archive.map(file => candidate => {
+    const list = expected.includes(file.path) ? expected.filter(key => key !== file.path) : [...expected, file.path];
+    candidate.filesWritten = candidate.result.files_written = list;
+  });
+  changes.push(candidate => { candidate.result.preview.files.push({ path: marker.path, action: 'write' }); });
+  if (effective.length) changes.push(candidate => { candidate.result.preview.files.pop(); });
+  if (arrival) changes.push(candidate => { candidate.result.preview.files.at(-1).action = 'write'; });
+  if (archive.includes(log)) changes.push(candidate => { delete candidate.result.preview.files[0].observation_baseline; });
+  if (archive.includes(marker)) changes.push(candidate => {
+    candidate.filesWritten = candidate.result.files_written = [...expected, text.path];
+    candidate.result.preview.files.push({ path: text.path, action: 'write', auth_protected: false });
+    candidate.result.preview.archive.files++;
+  });
+  if (archive.includes(json)) changes.push(candidate => {
+    candidate.result.preview.files[0].baseline_json_snapshot.sha256 = 'a'.repeat(64);
+  });
+  if (scenario === 'retained pair') changes.push(candidate => {
+    candidate.result.preview.files[0].action = 'replace_conflict';
+    candidate.filesWritten = candidate.result.files_written = [json.path];
+  });
+  if (scenario === 'written pair') changes.push(candidate => {
+    candidate.filesWritten = candidate.result.files_written = [json.path];
+    candidate.result.preview.files[1].action = 'keep';
+  });
+  for (const change of changes) {
+    const candidate = structuredClone(job);
+    change(candidate);
+    write(pair[0], candidate);
+    await refuseBoth(f, args);
+  }
+  write(pair[0], job);
+  const preserved = [...earlier, ...pair, registryFile, root];
+  const original = preserved.map(snapshot);
+  await finish(f);
+  expect(preserved.map(snapshot)).toEqual(original);
+}
+
 module.exports = { offlineCase, hash, pin, read, write, verifyOfflineRetirement, verifyResumable, snapshot, rescueSystem,
+  completedHistories, checkCompletedHistory, interruptCompletion,
   modifyJob, modifyIntent, replace, replaceDirectory, interrupt };

@@ -18,7 +18,8 @@ const { sha256Hex } = require('../lib/archive-helper');
 const { REGENERATION_NOTICE } = require('../lib/occupancy-persistence');
 const { parse } = require('../tools/offline-restore/files');
 const { createRoutesBackupFixtures } = require('./routes-backup-demo-fixtures');
-const { offlineCase, hash, read, pin, write, snapshot } = require('./helpers/offline-restore');
+const { offlineCase, hash, read, pin, write, snapshot, completedHistories, checkCompletedHistory,
+  interruptCompletion } = require('./helpers/offline-restore');
 
 const { testDir, archiveFor, mountedBackup, cleanTestDir } = createRoutesBackupFixtures('offline-layout');
 afterEach(cleanTestDir);
@@ -250,15 +251,39 @@ test.each(['additive', 'overwrite'])('identical observation arriving between Pre
   expect(snapshot(file)).toEqual(original);
 });
 
-async function completeReference(history, terrariums, files) {
+async function completeReference(history, terrariums, files, { mode = 'additive', afterPreview, status = 200, resume } = {}) {
   const client = legacyClient(history.deployment.bindings.notes.destination, { interrupt: false });
   const other = await archiveFor({ terrariums, files });
   const upload = await client.post('/api/backup/restore/jobs').attach('archive', other.buffer, 'reference.zip').expect(201);
   const url = `/api/backup/restore/jobs/${upload.body.id}`;
   const preview = await client.post(url + '/preview').send({ mode }).expect(200);
-  await client.post(url + '/apply').send({ sha256: upload.body.sha256, mode, review_id: preview.body.review_id }).expect(200);
+  afterPreview?.();
+  const apply = () => client.post(url + '/apply').send({ sha256: upload.body.sha256, mode, review_id: preview.body.review_id });
+  if (resume) await interruptCompletion(apply);
+  await apply().expect(status);
   return ['json', 'upload'].map(ext => path.join(stage, `restore-job-${upload.body.id}.${ext}`));
 }
+
+test.each(completedHistories)('completed %s %s before %s retirement: %s', async (mode, publication, kind, scenario) => {
+  const history = layout('native');
+  await checkCompletedHistory({ mode, publication, scenario, room, baseline, before, registryFile, notes,
+    complete: (...args) => completeReference(history, ...args), refuseBoth, finish, async incident() {
+      const { buffer } = await archiveFor({ terrariums: incoming, files: animalFiles(baseline) });
+      return strand(kind, buffer, history);
+    } });
+});
+
+test.each(['json', 'txt'])('matching reference refuses divergent late %s at Apply', async ext => {
+  const history = layout('native');
+  write(registryFile, { ...before, terrariums: [...before.terrariums, room] });
+  fs.mkdirSync(paths('room').notesDir, { mode: 0o700 });
+  const files = [{ path: file('room', ext), buffer: Buffer.from(ext === 'json' ? JSON.stringify(baseline) : 'original') }];
+  const target = path.join(data, files[0].path);
+  await completeReference(history, [room], files, { status: 409, afterPreview() {
+    fs.writeFileSync(target, '{}', { mode: 0o600 });
+  } });
+  expect(fs.readFileSync(target, 'utf8')).toBe('{}');
+});
 
 const completedCases = [['direct', 'existing'], ['staged', 'existing'], ['staged', 'null'], ['staged', 'omitted'], ['staged', 'archive']];
 test.each(completedCases)('unrelated completed matching Room Reference survives %s retirement (default: %s)', async (kind, prior) => {

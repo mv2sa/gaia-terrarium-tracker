@@ -1437,6 +1437,16 @@ alongside the alert and Demo fixes in #113, bringing the merged total to **68 of
   Reconstruct the reviewed registry before computing proposed aliases, require absence or a
   verified archived JSON sibling and reconcile both write lists with the upload. These checks
   preserve the original job pair and reviewed data. Rollout remains on hold.
+- [Round 4 checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8002760250)
+  (2 → 2 → 2 → 2 signed blocker classes). Returned #115 to Draft under the existing split-once
+  direction. [Review 4](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8002616248)
+  traced both defects to completed-job checks added in `2d62911c`. The
+  [synthetic guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8002420924)
+  applies only to that tree. Use the writer's effective file list and distinguish the frozen
+  review from the persisted Apply preview. The [completed-job decision table](../operations/offline-restore-retirement.md#disjoint-completed-jobs)
+  covers written, retained, ignored and resumed files. Synthetic route tests exercise direct
+  and staged retirement beside multiple completed pairs. No operating condition changed;
+  independent approval and exact CI remain mandatory. Rollout remains on hold.
 
 ## Original audit
 
