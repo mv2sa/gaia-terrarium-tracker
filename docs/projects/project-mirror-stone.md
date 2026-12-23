@@ -1186,6 +1186,10 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   added denial-body timeouts, bounded Local Auth identifiers and pending alert cleanup after
   account removal. The synthetic paused monitor retries storage cleanup with fresh eligibility
   and no device contact. The Owner can distinguish account completion from alert cleanup.
+- [Account access review 3](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7972945375)
+  identified premature clearance of cleanup warnings and loss of explicit refusal guidance.
+  Tests distinguish pending removal from demotion, hold a directory sync failure across a
+  retry and compare operation-specific refusals with gateway timeouts and unreadable responses.
 
 ## Original audit
 

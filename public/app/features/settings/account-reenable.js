@@ -22,7 +22,7 @@ import { requestReenable, reconcileAmbiguousReenableOutcome } from '../../domain
 import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '../../domain/passkey-signin.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountMutation, accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
+import { accountMutation, accountRequest, beginAccountWorkflow, changeUncertain, uncertainAccountChange } from './account-workflow.js';
 import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { appContext } from '../../runtime-context.js';
@@ -402,7 +402,7 @@ async function handleReenableDenied(result, session, prefetchedRoster) {
   const targetId = modalState.account.id;
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(targetId));
   if (!roster.ok || !isRestorableKeeperAccount(fresh)) {
-    showToast('This account is no longer available to restore.', 'error');
+    showToast(!roster.ok && result.message ? result.message : 'This account is no longer available to restore.', 'error');
     await closeModalAfterRosterOutcome(targetId, session);
     return;
   }
@@ -467,10 +467,10 @@ async function handleConfirmReenable() {
       grant: modalState.grant,
       authorityRevision: boundAuthorityRevision
     });
-    if (!finish(() => call('loadAccountRoster', { uncertain: !result.ok }))) return;
+    if (!finish(() => call('loadAccountRoster', { uncertain: changeUncertain(result), refusal: result.message }))) return;
     if (isStaleSession(session)) return;
     if (!result.ok) {
-      if (result.code === 'NETWORK_ERROR') {
+      if (changeUncertain(result)) {
         await handleConfirmNetworkError({ targetId, boundAuthorityRevision, session });
         return;
       }

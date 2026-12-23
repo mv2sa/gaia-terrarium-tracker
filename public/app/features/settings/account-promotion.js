@@ -30,7 +30,7 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountMutation, accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
+import { accountMutation, accountRequest, beginAccountWorkflow, changeUncertain, uncertainAccountChange } from './account-workflow.js';
 import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 // The shared appContext singleton (same registry public/app.js populates) rather than a `ctx`
@@ -507,7 +507,7 @@ async function handlePromotionDenied(result, session, prefetchedRoster) {
   const targetId = modalState.account.id;
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(targetId));
   if (!roster.ok || !isActiveKeeperAccount(fresh)) {
-    showToast('This account is no longer available to promote.', 'error');
+    showToast(!roster.ok && result.message ? result.message : 'This account is no longer available to promote.', 'error');
     await closeModalAfterRosterOutcome(targetId, session);
     return;
   }
@@ -580,13 +580,13 @@ async function handleConfirmPromotion() {
       actorLabel: modalState.actorLabel,
       subjectLabel
     });
-    if (!finish(() => call('loadAccountRoster', { uncertain: !result.ok }))) return;
+    if (!finish(() => call('loadAccountRoster', { uncertain: changeUncertain(result), refusal: result.message }))) return;
     if (isStaleSession(session)) return; // modal was replaced; never touch its new state
     if (!result.ok) {
       // A network error means the server's response was lost, not necessarily the request itself --
       // reconcile against a fresh roster read rather than assuming failure. Keep the modal protected
       // until that reconciliation establishes a final/unknown outcome.
-      if (result.code === 'NETWORK_ERROR') {
+      if (changeUncertain(result)) {
         await handleConfirmNetworkError({ targetId, subjectLabel, boundAuthorityRevision, session });
         return;
       }

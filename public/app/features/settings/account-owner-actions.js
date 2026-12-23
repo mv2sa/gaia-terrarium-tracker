@@ -47,7 +47,7 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
-import { accountMutation, accountRequest, beginAccountWorkflow, uncertainAccountChange } from './account-workflow.js';
+import { accountMutation, accountRequest, beginAccountWorkflow, changeUncertain, uncertainAccountChange } from './account-workflow.js';
 import { accountDisplayName, resetAccountReauthControls } from './account-management.js';
 import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { currentUserId } from '../auth/role.js';
@@ -568,7 +568,7 @@ async function handleOwnerActionDenied(result, session, prefetchedRoster) {
   const targetId = modalState.account.id;
   const fresh = roster.ok && roster.accounts.find(acc => String(acc.id) === String(targetId));
   if (!roster.ok || !isActiveOwnerAccount(fresh) || countActiveOwners(roster.accounts) <= 1) {
-    showToast('This account is no longer available for this change.', 'error');
+    showToast(!roster.ok && result.message ? result.message : 'This account is no longer available for this change.', 'error');
     await closeModalAfterRosterOutcome(targetId, session);
     return;
   }
@@ -665,11 +665,11 @@ async function handleConfirmOwnerAction() {
         if (roster.authLoss) { navigateToLogin(); return; }
       }
       if (result.operationId) rememberPendingOperation(targetId, result.operationId, result.phase);
-      return call('loadAccountRoster', { uncertain: !result.ok });
+      return call('loadAccountRoster', { uncertain: changeUncertain(result), refusal: result.message });
     })) return;
     if (isStaleSession(session)) return;
     if (!result.ok) {
-      if (result.code === 'NETWORK_ERROR') {
+      if (changeUncertain(result)) {
         await handleConfirmNetworkError({ targetId, boundAuthorityRevision, transitionAction, isSelf, session });
         return;
       }

@@ -384,7 +384,8 @@ If a foreground check confirms sign-out during a self-demotion or self-removal, 
 to sign-in without inferring whether the change committed. Account changes and roster reads
 have a 15-second deadline including the response body. A timeout leaves the outcome uncertain
 and permits a fresh roster check without repeating the write. HTTP gateway timeouts follow
-the same rule. A roster refresh cannot supersede the separate sign-out check. If verification
+the same rule. A recognized pre-write refusal keeps its recovery guidance. A roster refresh
+cannot supersede the separate sign-out check. If verification
 finishes during a cancelled device prompt or a rejected request, restore both confirmation
 methods only for the same verified Owner. A failed identity check dismisses the dialog and
 restores focus to Account Management.
@@ -400,6 +401,8 @@ enrollment. Pending removal retires enrollment. A timed-out change may still com
 roster read. Do not repeat confirmation with the same grant.
 If storage prevents retirement, the Owner sees **Alert cleanup pending** separately from
 the account result. The server retries local cleanup against current verified eligibility
-even during a monitoring pause. It does not contact a device. Restoring Keeper access waits
+even during a monitoring pause. If a directory sync fails after replacement, the next cleanup
+must confirm durable storage even if no rows remain to remove. It does not contact a device.
+Restoring Keeper access waits
 for another cleanup attempt to succeed.
 Restoring access does not re-enroll the old browsers. See [monitoring incidents](buzz-monitoring-incidents.md).

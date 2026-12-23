@@ -62,14 +62,56 @@ test.each(['demote_owner', 'remove_owner_access'])('paused startup handles a pen
   expect(result.status).toBe(202);
   const settings = createSettingsComposition({ core: { fs, path }, paths: { NOTES_DIR: notesDir }, constants: {}, services: {},
     auth: { localAuthEnabled: () => true, getLocalAuthService: () => auth } }, () => false);
+  const pending = settings.buzz.pendingPushCleanup(auth.listAccounts());
+  expect(pending.has(target.user.id)).toBe(action === 'remove_owner_access');
   try { settings.startBuzz(); } finally { settings.buzz.stop(); }
   const subject = auth.listAccounts().find(a => a.id === target.user.id);
+  expect(settings.buzz.pendingPushCleanup([subject]).size).toBe(0);
   expect(subject.revocation_pending).toBe(true);
   expect(require('../lib/application-authorization').canAccessMonitoring(subject, false)).toBe(false);
   expect(store.statusForUser(target.user.id).subscriptionCount).toBe(Number(action === 'demote_owner'));
   await auth.recoverOwnerAuthority();
   expect(auth.listAccounts().find(a => a.id === subject.id).revocation_pending).toBe(false);
   expect(store.statusForUser(target.user.id).subscriptionCount).toBe(Number(action === 'demote_owner'));
+});
+
+test.each(['retirement', 'startup'])('a failed directory sync during %s stays pending through an unsuccessful retry', mode => {
+  const { createBuzzPushStore } = require('../lib/buzz-push-store');
+  const crypto = require('node:crypto');
+  const notesDir = temp(), storage = Object.create(fs);
+  const pushStore = createBuzzPushStore({ fs: storage, path, notesDir });
+  for (const id of ['actor', 'subject']) pushStore.subscribe(id, { endpoint: `https://web.push.apple.com/${id}`, keys: {
+    p256dh: crypto.createECDH('prime256v1').generateKeys().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } });
+  let cleanup, retired = mode === 'startup';
+  const clearIntervalFn = jest.fn(), acquire = jest.fn();
+  const buzz = createBuzzService({ store: { snapshot: () => ({ monitoring: false }) }, acquire, pushStore, pushSender: {},
+    readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(retired ? ['actor'] : ['actor', 'subject']) }),
+    setIntervalFn: fn => { cleanup = fn; return 7; }, clearIntervalFn, featureEnabled: () => true, logger });
+  storage.fsyncSync = fd => {
+    if (fs.fstatSync(fd).isDirectory()) throw new Error('storage unavailable');
+    fs.fsyncSync(fd);
+  };
+  const accounts = [{ id: 'subject', revocation_pending: true }, { id: 'actor' }];
+  const fail = jest.fn();
+  buzz.start();
+  if (!retired) {
+    retired = true;
+    try { buzz.revokeDisabledPush('subject'); } catch { fail(); }
+  }
+  expect(fail).toHaveBeenCalledTimes(Number(mode === 'retirement'));
+  expect(pushStore.statusForUser('subject').subscriptionCount).toBe(0);
+  expect(buzz.pendingPushCleanup(accounts)).toEqual(new Set(['subject']));
+  cleanup();
+  expect(clearIntervalFn).not.toHaveBeenCalled();
+  expect(buzz.pendingPushCleanup(accounts)).toEqual(new Set(['subject']));
+  expect(() => buzz.revokeDisabledPush('subject')).toThrow();
+  storage.fsyncSync = fs.fsyncSync;
+  cleanup();
+  expect(clearIntervalFn).toHaveBeenCalledWith(7);
+  expect(buzz.pendingPushCleanup(accounts).size).toBe(0);
+  expect(pushStore.statusForUser('actor').subscriptionCount).toBe(1);
+  expect(acquire).not.toHaveBeenCalled();
+  buzz.stop();
 });
 
 test('a completed removal with failed alert storage reports pending cleanup and retries locally while paused', async () => {

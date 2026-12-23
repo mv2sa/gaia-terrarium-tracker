@@ -219,7 +219,7 @@ function renderAccountRoster(accounts) {
   import('./account-reenable.js').then(({ enhanceRoster }) => enhanceRoster(list, lastAccounts));
 }
 
-export async function loadAccountRoster({ uncertain } = {}) {
+export async function loadAccountRoster({ uncertain, refusal } = {}) {
   bindRosterCleanup(clearAccountDetails);
   // Owner-only data: never fetch it for a Keeper/Demo session, even though role-aware nav already
   // hides the whole Data & Support subpage from those roles. Also skip when Local Auth is disabled
@@ -235,6 +235,7 @@ export async function loadAccountRoster({ uncertain } = {}) {
     return false;
   }
   if (uncertain !== undefined) setAccountUncertainty(uncertain);
+  if (refusal && !uncertain) showToast(refusal, 'error');
   showLoading();
   try {
     const resp = await accountRequest('/api/auth/accounts');
@@ -250,6 +251,7 @@ export async function loadAccountRoster({ uncertain } = {}) {
 }
 
 function accountManagementErrorMessage(status, data) {
+  if (status === 503) return 'Account changes are temporarily unavailable. Try again shortly.';
   if (data?.code === 'CANNOT_DISABLE_OWNER') return "Owner accounts can't be disabled.";
   if (data?.code === 'ACCOUNT_NOT_FOUND') return 'That account no longer exists. Refresh the list and try again.';
   if (status === 403) return "You don't have permission to manage accounts.";
@@ -277,7 +279,7 @@ async function disableAccount(account, btn, review) {
       body: JSON.stringify({ disabled: true })
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok && resp.status < 500) denial = accountManagementErrorMessage(resp.status, data);
+    if (!resp.ok) denial = accountManagementErrorMessage(resp.status, data);
     if (!resp.ok || data?.disabled !== true || data.user?.id !== account.id) throw new Error();
     if (!finish(() => loadAccountRoster({ uncertain: false })) || !current()) return;
     setAccountUncertainty(false);
@@ -293,7 +295,7 @@ async function disableAccount(account, btn, review) {
     if (data.pushCleanupPending) showToast('Account disabled. Alert cleanup is pending.', 'warning');
     else showToast(`${accountDisplayName(account)} disabled.`, 'success');
   } catch {
-    if (!finish(() => loadAccountRoster({ uncertain: !denial })) || !current()) return;
+    if (!finish(() => loadAccountRoster({ uncertain: !denial, refusal: denial })) || !current()) return;
     const message = denial || 'Could not confirm the change. Reload accounts to check.';
     showToast(message, 'error');
     if (!denial) {

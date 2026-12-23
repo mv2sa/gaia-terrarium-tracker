@@ -232,6 +232,23 @@ describe('settings account management card', () => {
     expect(document.querySelector('[data-account-id="u-owner"]').textContent).not.toContain('Alert cleanup pending');
   });
 
+  it('a typed auth-readiness refusal leaves Disable available without an uncertain result', async () => {
+    await boot();
+    enableLocalAuthOwner();
+    global.showConfirmDialog = vi.fn().mockResolvedValue(true);
+    global.showToast = vi.fn();
+    lastLoadedFetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ accounts: fullRoster() }) })
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ code: 'AUTH_RECOVERY_REQUIRED' }) });
+    accountManagementModule.setupAccountManagementControls();
+    await accountManagementModule.loadAccountRoster();
+    const toggle = document.querySelector('.account-management-toggle');
+    toggle.click();
+    await vi.waitFor(() => expect(global.showToast).toHaveBeenCalledWith(expect.stringMatching(/temporarily unavailable/i), 'error'));
+    expect(toggle.isConnected).toBe(true);
+    expect(toggle.disabled).toBe(false);
+    expect(document.getElementById('account-management-fault').hidden).toBe(true);
+  });
+
   it('restores a replacement Disable button after a definitive refusal', async () => {
     await boot();
     enableLocalAuthOwner();

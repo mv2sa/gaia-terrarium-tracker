@@ -93,6 +93,7 @@ export function reconcileAmbiguousPromotionOutcome({ freshAccount, freshAuthorit
 // generic on purpose).
 function promoteErrorResult(status, data) {
   const code = data && data.code;
+  if (status === 503) return { ok: false, stale: true, code, message: 'Promotion is temporarily unavailable. Try again shortly.' };
   if (status === 429) {
     return { ok: false, stale: false, code: code || 'REAUTH_RATE_LIMITED', message: 'Too many attempts. Wait a moment and try again.' };
   }

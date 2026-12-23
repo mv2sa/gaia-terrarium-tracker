@@ -128,12 +128,24 @@ export async function accountRequest(url, options) {
   }
 }
 
-// A gateway can time out while the upstream change is still running. Use
-// the same readback as a lost connection, regardless of response encoding.
+// Only these 503 responses explicitly refuse the operation before writing.
+function refusedBeforeWrite(url, method, code) {
+  if (code === 'AUTH_RECOVERY_REQUIRED') return true;
+  if (url.endsWith('/reenable')) return code === 'ACCOUNT_REENABLE_DENIED';
+  if (url.endsWith('/promote')) return code === 'OWNER_CONTINUITY_OUTBOX_FULL';
+  return (method === 'DELETE' || url.endsWith('/demote')) &&
+    ['OWNER_CONTINUITY_OUTBOX_FULL', 'OWNER_OPERATION_CAPACITY', 'OWNER_CREDENTIAL_CLEANUP_UNAVAILABLE', 'OWNER_AUTHORITY_UNAVAILABLE'].includes(code);
+}
+
 export async function accountMutation(url, options) {
   const response = await accountRequest(url, options);
+  if (response.status === 503 && refusedBeforeWrite(url, options.method, (await response.json())?.code)) return response;
   if (response.status === 408 || response.status >= 500) throw new Error('Account change unconfirmed.');
   return response;
+}
+
+export function changeUncertain(result) {
+  return !result.ok && (result.code === 'NETWORK_ERROR' || result.code?.endsWith?.('_MALFORMED'));
 }
 
 export function beginAccountWorkflow(dismiss, busy = () => false) {
