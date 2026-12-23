@@ -1428,6 +1428,15 @@ alongside the alert and Demo fixes in #113, bringing the merged total to **68 of
   exposed two further gaps in seven synthetic cases. Reconstruct an unpublished fallback from
   a completed reference job and verify written baseline generations independently of repair
   journals. Retain unchanged files and disjoint job pairs. Rollout remains on hold.
+- The [Round 3 guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8001335345)
+  covers only `b8efbf61064fd5cda9a23ebcac044ed2927c1e66` on synthetic staged native ext4.
+  [Offline review 3](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8001531926)
+  identified unpublished alias changes and unreviewed JSON beside a text-only write.
+  [CodeRabbit](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#discussion_r5035956424)
+  identified contradictory completed write lists. Eight synthetic cases failed on that head.
+  Reconstruct the reviewed registry before computing proposed aliases, require absence or a
+  verified archived JSON sibling and reconcile both write lists with the upload. These checks
+  preserve the original job pair and reviewed data. Rollout remains on hold.
 
 ## Original audit
 

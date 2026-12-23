@@ -112,10 +112,10 @@ function layout(service) {
     bindings, runtimeDevice: null } };
 }
 
-function legacyClient(runtimeNotes) {
+function legacyClient(runtimeNotes, { interrupt = true } = {}) {
   const storage = Object.create(fs);
   storage.rmSync = (file, ...args) => {
-    if (file === registryFile + '.publication-journal') throw new Error('interrupted legacy journal cleanup');
+    if (interrupt && file === registryFile + '.publication-journal') throw new Error('interrupted legacy journal cleanup');
     fs.rmSync(file, ...args);
   };
   const registry = createRegistryService({ fs: storage, path, notesDir: notes, registryFile });
@@ -250,6 +250,16 @@ test.each(['additive', 'overwrite'])('identical observation arriving between Pre
   expect(snapshot(file)).toEqual(original);
 });
 
+async function completeReference(history, terrariums, files) {
+  const client = legacyClient(history.deployment.bindings.notes.destination, { interrupt: false });
+  const other = await archiveFor({ terrariums, files });
+  const upload = await client.post('/api/backup/restore/jobs').attach('archive', other.buffer, 'reference.zip').expect(201);
+  const url = `/api/backup/restore/jobs/${upload.body.id}`;
+  const preview = await client.post(url + '/preview').send({ mode }).expect(200);
+  await client.post(url + '/apply').send({ sha256: upload.body.sha256, mode, review_id: preview.body.review_id }).expect(200);
+  return ['json', 'upload'].map(ext => path.join(stage, `restore-job-${upload.body.id}.${ext}`));
+}
+
 const completedCases = [['direct', 'existing'], ['staged', 'existing'], ['staged', 'null'], ['staged', 'omitted'], ['staged', 'archive']];
 test.each(completedCases)('unrelated completed matching Room Reference survives %s retirement (default: %s)', async (kind, prior) => {
   const history = layout('native');
@@ -257,16 +267,10 @@ test.each(completedCases)('unrelated completed matching Room Reference survives 
   const start = prior === 'existing' ? { ...before, terrariums: [...before.terrariums, room] }
     : { ...(prior === 'omitted' ? {} : { default_terrarium: null }), terrariums: [first, room] };
   write(registryFile, start);
-  const client = legacyClient(history.deployment.bindings.notes.destination);
   const archived = { default_terrarium: 'room', terrariums: [room] };
-  const other = await archiveFor({ terrariums: [room], files: prior === 'archive' ? [
+  const pair = await completeReference(history, [room], prior === 'archive' ? [
     { path: 'notes/terrariums.json', buffer: Buffer.from(JSON.stringify(archived)) }
-  ] : [] });
-  const upload = await client.post('/api/backup/restore/jobs').attach('archive', other.buffer, 'reference.zip').expect(201);
-  const url = `/api/backup/restore/jobs/${upload.body.id}`;
-  const preview = await client.post(url + '/preview').send({ mode }).expect(200);
-  await client.post(url + '/apply').send({ sha256: upload.body.sha256, mode, review_id: preview.body.review_id }).expect(200);
-  const pair = ['json', 'upload'].map(ext => path.join(stage, `restore-job-${upload.body.id}.${ext}`));
+  ] : []);
   const job = read(pair[0]);
   expect(job.registryChange).toBeUndefined();
   expect(job.registryPublication).toBeUndefined();
@@ -299,6 +303,94 @@ test.each(completedCases)('unrelated completed matching Room Reference survives 
   await finish(f);
   expect(pair.map(snapshot)).toEqual(original);
   expect(snapshot(registryFile)).toEqual(installed);
+});
+
+test.each(['null', 'omitted', 'existing', 'retained', 'direct'])('completed reference preserves unpublished aliases: %s', async prior => {
+  const history = layout('native');
+  const legacy = { ...room, resident: '', species: '' };
+  const first = { ...room, id: 'first' };
+  const start = prior === 'direct' ? { ...before, terrariums: [...before.terrariums, legacy] } : { terrariums: [first, legacy] };
+  if (!['omitted', 'direct'].includes(prior)) start.default_terrarium = prior === 'existing' ? 'first' : null;
+  write(registryFile, start);
+  const name = file('room', 'json');
+  const bytes = Buffer.from(JSON.stringify(baseline, null, 2));
+  const kept = prior === 'retained';
+  if (kept) {
+    fs.mkdirSync(paths('room').notesDir, { mode: 0o700 });
+    fs.writeFileSync(paths('room').baselineJsonFile, bytes, { mode: 0o600 });
+  }
+  const pair = await completeReference(history, [legacy], [{ path: name, buffer: bytes }]);
+  const job = read(pair[0]);
+  expect(job.registryChange).toBeUndefined();
+  expect(job.registryPlan.expected.room).toEqual(legacy);
+  expect(job.registryPlan.target.room).toEqual(kept ? legacy : room);
+  expect(job.filesWritten).toEqual(kept ? [] : [name]);
+  expect(read(registryFile)).toEqual(start);
+  const { buffer } = await archiveFor({ terrariums: incoming, files: animalFiles(baseline) });
+  const f = await strand(prior === 'direct' ? 'direct' : 'staged', buffer, history);
+  const args = f.approve(await f.preview());
+  for (const alter of [j => { j.registryPlan.expected.room.resident = 'changed'; }, j => {
+    j.registryPlan.target.room.resident = 'changed';
+    j.registryPlan.targetRegistry.terrariums[1].resident = 'changed';
+  }, j => {
+    j.registryPlan.target.room.name = 'different';
+    j.registryPlan.targetRegistry.terrariums[1].name = 'different';
+  }, j => { j.filesWritten = j.result.files_written = kept ? [name] : []; }, j => { j.restoredEpochs.room = 'a'.repeat(64); }]) {
+    const changed = structuredClone(job);
+    alter(changed);
+    write(pair[0], changed);
+    await refuseBoth(f, args);
+  }
+  write(pair[0], job);
+  const original = [...pair, registryFile, paths('room').notesDir].map(snapshot);
+  await finish(f);
+  expect([...pair, registryFile, paths('room').notesDir].map(snapshot)).toEqual(original);
+});
+
+test.each(['published', 'unpublished'])('completed %s job must agree on archived writes', async state => {
+  const history = layout('native');
+  if (state === 'unpublished') write(registryFile, { ...before, terrariums: [...before.terrariums, room] });
+  const name = file('room', 'txt');
+  const pair = await completeReference(history, [room], [{ path: name, buffer: Buffer.from('room') }]);
+  const job = read(pair[0]);
+  expect(Boolean(job.registryChange)).toBe(state === 'published');
+  expect(job.filesWritten).toEqual([name]);
+  expect(job.result.files_written).toEqual(job.filesWritten);
+  const { buffer } = await archiveFor({ terrariums: incoming, files: animalFiles(baseline) });
+  const f = await strand('staged', buffer, history);
+  const args = f.approve(await f.preview());
+  for (const [filesWritten, result] of [[[], [name]], [[name], []], [[], []], [[name, name], [name, name]], [['unknown'], ['unknown']]]) {
+    write(pair[0], { ...job, filesWritten, result: { ...job.result, files_written: result } });
+    await refuseBoth(f, args);
+  }
+  write(pair[0], job);
+  const saved = pair.map(snapshot);
+  await finish(f);
+  expect(pair.map(snapshot)).toEqual(saved);
+});
+
+test.each(['additive', 'overwrite'])('staged %s text-only reference forbids an unreviewed JSON sibling', async mode => {
+  const history = layout('native');
+  write(registryFile, { ...before, terrariums: [...before.terrariums, room] });
+  const { buffer } = await archiveFor({ terrariums: [...incoming, room], files: [
+    ...animalFiles(baseline), { path: file('room', 'txt'), buffer: Buffer.from('standalone') }
+  ] });
+  const f = await strand('staged', buffer, history, { mode, reference: true });
+  const job = read(f.checkpoint);
+  expect(job.filesWritten).toContain(file('room', 'txt'));
+  expect(job.targetSnapshots[file('room', 'json')]).toBeUndefined();
+  const args = f.approve(await f.preview());
+  const json = paths('room').baselineJsonFile;
+  expect(fs.existsSync(json)).toBe(false);
+  write(json, baseline);
+  await refuseBoth(f, args);
+  fs.unlinkSync(json);
+  fs.mkdirSync(json, { mode: 0o700 });
+  await refuseBoth(f, args);
+  fs.rmdirSync(json);
+  const original = snapshot(paths('room').notesDir);
+  await finish(f);
+  expect(snapshot(paths('room').notesDir)).toEqual(original);
 });
 
 test.each(['additive', 'overwrite'].flatMap(mode => ['retained', 'written', 'created'].map(state => [mode, state])))(

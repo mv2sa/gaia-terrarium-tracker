@@ -113,7 +113,11 @@ retirement. Keep authenticated records outside the incident volume.
     that appeared after Preview and was retained without a write, require its Apply-time
     snapshot and current bytes to match the prepared archive exactly. A disjoint completed
     additive job containing only unchanged Room References can legitimately have no registry
-    publication checkpoint. Preserve its job and upload together.
+    publication checkpoint. The planned rows may normalize resident aliases for a written
+    baseline. Compare the original rows with the frozen review and reconstruct the proposed
+    aliases from the upload. Retained JSON contributes no new aliases. Check that completed
+    write lists match the result and name distinct files in the retained archive. Preserve
+    the job and upload together.
 4. **Direct:** authenticate a record of the direct Apply independently. For example, match an
    operator's restore log and client request record to this deployment, the backup in step 2,
    requested mode and **all** intended additions. Confirm the prior default and the original
@@ -150,6 +154,8 @@ If the repair specifies Markdown, require the matching target without a regenera
 Apply the same checks to staged Room Reference writes, even when there is no repair journal.
 An unchanged reference file needs no new generation proof. A written Markdown companion still
 requires its exact target and a cleared marker, even when the JSON was retained.
+For a text-only write without archived JSON, the JSON sibling must still be absent. If an
+unreviewed sibling appears, preserve both files and stop. Do not remove it to qualify the job.
 Never create a marker, regenerate text or replace a retained preimage to qualify a case.
 
 The CLI checks the records against each other. The rescue administrator authenticates their

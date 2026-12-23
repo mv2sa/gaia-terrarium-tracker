@@ -82,6 +82,12 @@ function validateGeneration({ files, visible, direct }, id, job, { entries, plan
   if (marker) check(marker.sha256 === digest(REGENERATION_NOTICE));
   if (!written && !job?.filesWritten.includes(md)) return;
   if (entries[md]) {
+    // The writer permits text alone only beside absent JSON or an archived,
+    // retained companion already matched to the frozen review by verifySnapshots.
+    if (!written) {
+      check(!entries[name]);
+      if (files.has(name)) check(validHash(files.get(name).sha256) && job.targetSnapshots[name] === files.get(name).sha256);
+    }
     check(!marker && files.get(md)?.sha256 === digest(entries[md].buffer));
   } else if (!marker) {
     const authority = parse(entries[name].buffer);

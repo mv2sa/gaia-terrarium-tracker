@@ -3,7 +3,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isValidRegistryPlan } = require('../../lib/restore-jobs');
-const { registryMatchesUnchangedPlan } = require('../../lib/restore-job/registry-recovery');
 const { hasTargetReview } = require('../../lib/restore-job/target-review');
 const { reviewRestoreZones, zoneSnapshots } = require('../../lib/restore-job/zone-policy');
 const { makeRegistryPlan, canonicalRegistryFromPreparedPlan } = require('../../lib/restore-job/registry-plan');
@@ -39,18 +38,39 @@ function jobFields(job, fields) {
     Number.isSafeInteger(job.previewedAt) && job.previewedAt >= job.createdAt);
 }
 
-// A reference-only registry may have no default. The writer still computes
-// a fallback in its plan, but never publishes it on a no-change Apply.
-async function verifyUnpublishedPlan(job, upload) {
-  const plan = job.registryPlan;
-  if (registryMatchesUnchangedPlan(plan, plan.targetRegistry)) return;
+async function completedManifest(job, upload) {
+  check(job.size <= 512 * MiB && ['additive', 'overwrite'].includes(job.mode) && job.mode === job.result.mode &&
+    job.error === null && Number.isSafeInteger(job.appliedAt) && job.appliedAt >= job.createdAt && Array.isArray(job.filesWritten));
+  same(job.filesWritten, job.result.files_written);
+  const manifest = await source(upload, job.registryPlan.repairIds, false);
+  const names = new Set(manifest.files.map(file => file.path).filter(name => name !== registryName));
+  const written = new Set(job.filesWritten);
+  check(written.size === job.filesWritten.length && job.filesWritten.every(name => names.has(name)));
+  // A missing standalone Markdown target must have been written. Identical
+  // retained companions and archives carrying a notice are separate cases.
+  for (const name of names) {
+    if (name.endsWith('/enclosure_baseline.txt') && job.targetSnapshots[name] === null &&
+        !names.has(`${name}.regeneration-required`)) check(written.has(name));
+  }
+  return manifest;
+}
+
+// No-change Apply can propose aliases and a fallback default without publishing
+// either. Recover the reviewed rows before replaying the writer's merge in memory.
+function unpublishedRegistry(plan) {
   const original = plan.topLevel.default_terrarium;
-  same(original, original.exists ? { exists: true, value: null } : { exists: false });
-  const before = { ...plan.targetRegistry };
-  if (original.exists) before.default_terrarium = null;
+  const terrariums = rows(plan.targetRegistry).map(row => Object.hasOwn(plan.expected, row.id) ? plan.expected[row.id] : row);
+  const before = { ...plan.targetRegistry, terrariums };
+  if (original.exists) before.default_terrarium = original.value;
   else delete before.default_terrarium;
-  check(rows(before).every(row => row.role === 'reference') && job.size <= 512 * MiB);
-  const manifest = await source(upload, plan.repairIds, false);
+  if (before.default_terrarium == null) check(terrariums.every(row => row.role === 'reference'));
+  else check(terrariums.some(row => row.id === before.default_terrarium));
+  return before;
+}
+
+async function verifyUnpublishedPlan(job, upload, manifest, notesDir) {
+  const plan = job.registryPlan;
+  const before = unpublishedRegistry(plan);
   const { apply } = engine();
   const incoming = await apply.restoreRegistryFromArchive(upload, manifest, { logger: { error: () => check(false) } });
   same(rows(incoming).map(row => row.id).sort(), plan.repairIds);
@@ -59,27 +79,44 @@ async function verifyUnpublishedPlan(job, upload) {
   const proposal = apply.mergeRegistryForRestore(before, rows(incoming), job.mode, incoming.default_terrarium);
   same(proposal.created, []);
   same(proposal.updated, []);
-  same(JSON.parse(JSON.stringify(makeRegistryPlan(before, proposal.registry, plan.repairIds, rows))), plan);
+  // Only written JSON contributes aliases or epochs. Use the original upload
+  // and frozen review, never a possibly newer baseline from the installation.
+  const writes = manifest.files.filter(file => {
+    if (!file.path.endsWith('/enclosure_baseline.json')) return false;
+    const original = job.targetSnapshots[file.path];
+    check(original === null || original === file.sha256);
+    same(job.baselineJsonSnapshots[file.path], { exists: original !== null, sha256: original });
+    check(job.filesWritten.includes(file.path) === (original === null));
+    return original === null;
+  });
+  const prepared = await apply.preflightRestoreFiles({ buffer: upload, notesDir, writes,
+    legacyPathRewrites: [], incomingTerrariums: rows(incoming), comparisonOnly: true,
+    migrationInstant: job.migrationInstant, installationTimezone: job.installationTimezone });
+  const canonical = canonicalRegistryFromPreparedPlan(proposal.registry, rows(incoming), prepared, rows);
+  same(job.restoredEpochs, preparedEpochs(prepared.entries, plan.repairIds));
+  same(JSON.parse(JSON.stringify(makeRegistryPlan(before, canonical, plan.repairIds, rows))), plan);
 }
 
 // A refused later Apply may have left an unrelated preview, and an unrelated
 // restore can already have finished beside an old direct intent. Leave them alone.
-async function unrelated(job, enclosures, upload) {
+async function unrelated(job, enclosures, upload, notesDir) {
   if (job.status === 'applied') {
     check(job.result?.success === true && job.result.job_id === job.id && isValidRegistryPlan(job.registryPlan) &&
       job.registryPlan.repairIds.every(id => !enclosures.includes(id)));
-    if (!Object.hasOwn(job, 'registryChange')) {
+    const published = Object.hasOwn(job, 'registryChange');
+    jobFields(job, published ? [...ordinaryFields, 'registryPublication'] : ordinaryFields.filter(key => key !== 'registryChange'));
+    const manifest = await completedManifest(job, upload);
+    if (!published) {
       // The writer only records publication when a registry mutation ran.
-      jobFields(job, ordinaryFields.filter(key => key !== 'registryChange'));
-      check(job.mode === 'additive' && job.result.mode === job.mode && job.error === null &&
-        Number.isSafeInteger(job.appliedAt) && job.appliedAt >= job.createdAt && !job.registryPlan.publication.completed &&
+      check(job.mode === 'additive' && !job.registryPlan.publication.completed &&
         job.registryPlan.repairIds.every(id => job.registryPlan.target[id].role === 'reference'));
       same(job.result.terrariums_created, []);
       same(job.result.terrariums_updated, []);
-      await verifyUnpublishedPlan(job, upload);
+      await verifyUnpublishedPlan(job, upload, manifest, notesDir);
     } else {
-      jobFields(job, [...ordinaryFields, 'registryPublication']);
       check(job.registryPlan.publication.completed && job.registryPublication?.completed === true);
+      same(job.result.terrariums_created, job.registryChange.created);
+      same(job.result.terrariums_updated, job.registryChange.updated);
     }
     return;
   }
@@ -120,7 +157,7 @@ async function readStage({ files, json, config, roots }) {
     check(job.id === match[1] && Number.isSafeInteger(job.createdAt) && job.createdAt > 0 &&
       validHash(job.sha256) && files.get(upload).sha256 === job.sha256 && files.get(upload).size === job.size);
     if (job.id !== lock?.jobId) {
-      await unrelated(job, enclosures, fileAt(roots, upload));
+      await unrelated(job, enclosures, fileAt(roots, upload), roots.notes);
       continue;
     }
     // A later read-only Preview refreshes previewedAt. jobFields checks the
@@ -270,6 +307,15 @@ function directEffects({ direct, visible, files }, entries) {
   }
 }
 
+function preparedEpochs(entries, ids) {
+  const epochs = {};
+  for (const id of ids) {
+    const entry = entries[`notes/${id}/enclosure_baseline.json`];
+    if (entry) epochs[id] = parse(entry.buffer).context_epoch;
+  }
+  return epochs;
+}
+
 // Both paths use the independently retained archive. For staged work its
 // digest must also match the upload and the historical target review.
 async function reconstruct(context, active) {
@@ -320,11 +366,7 @@ async function reconstruct(context, active) {
   const plan = JSON.parse(JSON.stringify(makeRegistryPlan(before, canonical, config.enclosures, rows)));
   const entries = prepared.entries;
   keys(entries, writes.map(item => item.path));
-  const epochs = {};
-  for (const id of config.enclosures) {
-    const entry = entries[`notes/${id}/enclosure_baseline.json`];
-    if (entry) epochs[id] = parse(entry.buffer).context_epoch;
-  }
+  const epochs = preparedEpochs(entries, config.enclosures);
   same(Object.keys(config.repairs).sort(), Object.keys(epochs).filter(id => plan.target[id].role !== 'reference').sort());
   if (job) {
     same(job.registryPlan, plan);
