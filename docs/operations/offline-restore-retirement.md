@@ -33,6 +33,9 @@ preview and comparison-only preparation. Staged jobs supply the frozen clock and
 snapshots. Direct cases require canonical format-2 baseline inputs. It checks exact current
 rows and default, baseline bytes, epochs, aliases, recorded Markdown and journal membership.
 An unrelated pristine upload, ordinary preview or disjoint completed ordinary job may remain.
+An additive job that kept matching Room References can propose a default without publishing it.
+If the old default was null or omitted, verify the proposal against the retained upload and
+original plan. Preserve the completed pair. Do not install its proposed default.
 A missing or changed upload, incomplete roster, changed checkpoint or competing operation stops
 retirement. There is no force, single-enclosure or manual lock-release option.
 
@@ -144,6 +147,9 @@ For a landed JSON-only baseline, preserve the exact regeneration notice beside t
 or verify the Markdown matches Gaia's projection from that authority and registration byte
 for byte. A leftover Markdown file without that marker can otherwise enter a future backup.
 If the repair specifies Markdown, require the matching target without a regeneration marker.
+Apply the same checks to staged Room Reference writes, even when there is no repair journal.
+An unchanged reference file needs no new generation proof. A written Markdown companion still
+requires its exact target and a cleared marker, even when the JSON was retained.
 Never create a marker, regenerate text or replace a retained preimage to qualify a case.
 
 The CLI checks the records against each other. The rescue administrator authenticates their

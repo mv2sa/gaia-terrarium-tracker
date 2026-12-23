@@ -1421,6 +1421,13 @@ alongside the alert and Demo fixes in #113, bringing the merged total to **68 of
   also identified the index container count. Synthetic tests reproduced eight failures. Preserve
   the original review and independent archive comparison. Count containers separately from
   literals and verify the landed baseline generation before moving evidence. Rollout stays held.
+- The [Owner accepted rescue-only recovery](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-7997395982)
+  under exclusive offline custody with the original persistent roots on one local ext4 or XFS
+  filesystem. Each incident requires separate authorization. The [synthetic guest demonstration](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-7997492958)
+  covers only Round 2 (`0d6dc0bb`), staged native ext4. [Offline review 2](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-7997707537)
+  exposed two further gaps in seven synthetic cases. Reconstruct an unpublished fallback from
+  a completed reference job and verify written baseline generations independently of repair
+  journals. Retain unchanged files and disjoint job pairs. Rollout remains on hold.
 
 ## Original audit
 

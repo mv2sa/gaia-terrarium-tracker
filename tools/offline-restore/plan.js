@@ -71,7 +71,26 @@ function discover({ config, roots, files }) {
   same(lifecycle.discoverRestoreRepairIds({ notesDir, terrariumIdPattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/ }), expected);
 }
 
-function validateRepair(context, id, job, { entries, plan, generateBaselineMarkdown }) {
+// A Room Reference can have published baseline files but no lifecycle repair.
+// Use the staged write set (not the archive roster) for both kinds of row.
+function validateGeneration({ files, visible, direct }, id, job, { entries, plan, generateBaselineMarkdown }) {
+  const name = `notes/${id}/enclosure_baseline.json`;
+  const md = `notes/${id}/enclosure_baseline.txt`;
+  const written = job ? job.filesWritten.includes(name)
+    : visible.has(id) || (files.get(name)?.sha256 ?? null) !== direct.preimages[name];
+  const marker = files.get(`${md}.regeneration-required`);
+  if (marker) check(marker.sha256 === digest(REGENERATION_NOTICE));
+  if (!written && !job?.filesWritten.includes(md)) return;
+  if (entries[md]) {
+    check(!marker && files.get(md)?.sha256 === digest(entries[md].buffer));
+  } else if (!marker) {
+    const authority = parse(entries[name].buffer);
+    const generated = generateBaselineMarkdown(authority, plan.target[id], { authority: true });
+    check(files.get(md)?.sha256 === digest(generated));
+  }
+}
+
+function validateRepair(context, id, job, { entries, plan }) {
   const { files, json, visible, data } = context;
   const current = visible.get(id);
   const intent = json(journal(id), 8 * MiB);
@@ -103,14 +122,7 @@ function validateRepair(context, id, job, { entries, plan, generateBaselineMarkd
     const retained = json(name, 16 * MiB);
     check(retained.schema_version === 2 && validateOccupancyAuthority(retained).valid);
   }
-  const marker = files.get(`${md}.regeneration-required`);
-  if (marker) check(marker.sha256 === digest(REGENERATION_NOTICE));
-  const generationWritten = landed && (Boolean(current) || original.hash !== intent.target_authority.hash || job?.filesWritten.includes(name));
-  if (generationWritten && intent.markdown) {
-    check(!marker && files.get(md)?.sha256 === intent.markdown.hash);
-  } else if (generationWritten && !marker) {
-    check(files.get(md)?.sha256 === digest(generateBaselineMarkdown(authority, row, { authority: true })));
-  } else if (intent.markdown && landed && files.get(md)?.sha256 !== intent.markdown.hash) {
+  if (intent.markdown && landed && files.get(md)?.sha256 !== intent.markdown.hash) {
     // Identical JSON alone cannot tell whether an absent addition was written.
     // Retain only an authenticated, untouched Markdown preimage in that case.
     check(!current && original.hash === intent.target_authority.hash);
@@ -196,6 +208,7 @@ function transitions(context, active, reconstruction) {
       const baseline = context.json(name, 16 * MiB);
       check(baseline.schema_version === 2 && validateOccupancyAuthority(baseline).valid);
     }
+    validateGeneration(context, id, job, reconstruction);
     const addition = job ? job.registryPlan.expected[id] === null : repair;
     const camera = addition ? clearance(id, active?.binding, registered) : 'unchanged';
     const contents = byEnclosure.get(id);
@@ -217,7 +230,7 @@ async function prepare(boundary) {
   const context = { roots, config, json, files, direct: boundary.direct, archive: boundary.archive };
   Object.assign(context, validateStore(context));
   discover(context);
-  const active = readStage(context);
+  const active = await readStage(context);
   const changes = transitions(context, active, await reconstruct(context, active));
   boundary.verify();
   same(inventory(roots), files);

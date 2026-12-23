@@ -18,7 +18,7 @@ const { createBaselineResidentHelpers } = require('../../lib/baseline-residents'
 const { CAMERA_LOCATION_VALUES, CAMERA_LOCATION_LABELS } = require('../../lib/resident-baseline-constants');
 const { careSnapshots } = require('../../lib/resident-care-backup');
 const { cameraConfigurationValidation } = require('../../lib/camera-filename');
-const { check, keys, same, validHash, parse, digest, fingerprint, MiB } = require('./files');
+const { check, keys, same, validHash, parse, digest, fingerprint, fileAt, MiB } = require('./files');
 
 const baseFields = ['id', 'createdAt', 'status', 'sha256', 'size', 'previewedAt', 'appliedAt',
   'mode', 'error', 'filesWritten', 'result'];
@@ -39,9 +39,32 @@ function jobFields(job, fields) {
     Number.isSafeInteger(job.previewedAt) && job.previewedAt >= job.createdAt);
 }
 
+// A reference-only registry may have no default. The writer still computes
+// a fallback in its plan, but never publishes it on a no-change Apply.
+async function verifyUnpublishedPlan(job, upload) {
+  const plan = job.registryPlan;
+  if (registryMatchesUnchangedPlan(plan, plan.targetRegistry)) return;
+  const original = plan.topLevel.default_terrarium;
+  same(original, original.exists ? { exists: true, value: null } : { exists: false });
+  const before = { ...plan.targetRegistry };
+  if (original.exists) before.default_terrarium = null;
+  else delete before.default_terrarium;
+  check(rows(before).every(row => row.role === 'reference') && job.size <= 512 * MiB);
+  const manifest = await source(upload, plan.repairIds, false);
+  const { apply } = engine();
+  const incoming = await apply.restoreRegistryFromArchive(upload, manifest, { logger: { error: () => check(false) } });
+  same(rows(incoming).map(row => row.id).sort(), plan.repairIds);
+  same(zoneSnapshots(incoming, before), job.zoneSnapshots);
+  for (const row of rows(incoming)) same(row, plan.expected[row.id]);
+  const proposal = apply.mergeRegistryForRestore(before, rows(incoming), job.mode, incoming.default_terrarium);
+  same(proposal.created, []);
+  same(proposal.updated, []);
+  same(JSON.parse(JSON.stringify(makeRegistryPlan(before, proposal.registry, plan.repairIds, rows))), plan);
+}
+
 // A refused later Apply may have left an unrelated preview, and an unrelated
 // restore can already have finished beside an old direct intent. Leave them alone.
-function unrelated(job, enclosures) {
+async function unrelated(job, enclosures, upload) {
   if (job.status === 'applied') {
     check(job.result?.success === true && job.result.job_id === job.id && isValidRegistryPlan(job.registryPlan) &&
       job.registryPlan.repairIds.every(id => !enclosures.includes(id)));
@@ -50,10 +73,10 @@ function unrelated(job, enclosures) {
       jobFields(job, ordinaryFields.filter(key => key !== 'registryChange'));
       check(job.mode === 'additive' && job.result.mode === job.mode && job.error === null &&
         Number.isSafeInteger(job.appliedAt) && job.appliedAt >= job.createdAt && !job.registryPlan.publication.completed &&
-        job.registryPlan.repairIds.every(id => job.registryPlan.target[id].role === 'reference') &&
-        registryMatchesUnchangedPlan(job.registryPlan, job.registryPlan.targetRegistry));
+        job.registryPlan.repairIds.every(id => job.registryPlan.target[id].role === 'reference'));
       same(job.result.terrariums_created, []);
       same(job.result.terrariums_updated, []);
+      await verifyUnpublishedPlan(job, upload);
     } else {
       jobFields(job, [...ordinaryFields, 'registryPublication']);
       check(job.registryPlan.publication.completed && job.registryPublication?.completed === true);
@@ -71,7 +94,7 @@ function unrelated(job, enclosures) {
   jobFields(job, previewFields);
 }
 
-function readStage({ files, json, config }) {
+async function readStage({ files, json, config, roots }) {
   const { origin, enclosures } = config;
   const lockName = 'stage/restore.lock';
   const staged = origin.kind === 'staged';
@@ -97,7 +120,7 @@ function readStage({ files, json, config }) {
     check(job.id === match[1] && Number.isSafeInteger(job.createdAt) && job.createdAt > 0 &&
       validHash(job.sha256) && files.get(upload).sha256 === job.sha256 && files.get(upload).size === job.size);
     if (job.id !== lock?.jobId) {
-      unrelated(job, enclosures);
+      await unrelated(job, enclosures, fileAt(roots, upload));
       continue;
     }
     // A later read-only Preview refreshes previewedAt. jobFields checks the
@@ -153,7 +176,9 @@ async function source(upload, enclosures, direct) {
     check(file.path === registryName || enclosures.includes(file.path.split('/')[1]));
     if (file.path === registryName || file.path.endsWith('/enclosure_baseline.json')) {
       check(file.size <= 16 * MiB);
-      const value = parse(await readZipEntryBuffer(upload, file.path, { limits }));
+      const bytes = await readZipEntryBuffer(upload, file.path, { limits });
+      check(digest(bytes) === file.sha256);
+      const value = parse(bytes);
       if (file.path === registryName) same(value.terrariums.map(item => item.id).sort(), enclosures);
       else if (direct) check(value.schema_version === 2);
     }

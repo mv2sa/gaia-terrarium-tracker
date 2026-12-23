@@ -250,11 +250,18 @@ test.each(['additive', 'overwrite'])('identical observation arriving between Pre
   expect(snapshot(file)).toEqual(original);
 });
 
-test.each(['direct', 'staged'])('unrelated completed matching Room Reference survives %s retirement', async kind => {
+const completedCases = [['direct', 'existing'], ['staged', 'existing'], ['staged', 'null'], ['staged', 'omitted'], ['staged', 'archive']];
+test.each(completedCases)('unrelated completed matching Room Reference survives %s retirement (default: %s)', async (kind, prior) => {
   const history = layout('native');
-  write(registryFile, { ...before, terrariums: [...before.terrariums, room] });
+  const first = { ...room, id: 'first' };
+  const start = prior === 'existing' ? { ...before, terrariums: [...before.terrariums, room] }
+    : { ...(prior === 'omitted' ? {} : { default_terrarium: null }), terrariums: [first, room] };
+  write(registryFile, start);
   const client = legacyClient(history.deployment.bindings.notes.destination);
-  const other = await archiveFor({ terrariums: [room], files: [] });
+  const archived = { default_terrarium: 'room', terrariums: [room] };
+  const other = await archiveFor({ terrariums: [room], files: prior === 'archive' ? [
+    { path: 'notes/terrariums.json', buffer: Buffer.from(JSON.stringify(archived)) }
+  ] : [] });
   const upload = await client.post('/api/backup/restore/jobs').attach('archive', other.buffer, 'reference.zip').expect(201);
   const url = `/api/backup/restore/jobs/${upload.body.id}`;
   const preview = await client.post(url + '/preview').send({ mode }).expect(200);
@@ -264,11 +271,22 @@ test.each(['direct', 'staged'])('unrelated completed matching Room Reference sur
   expect(job.registryChange).toBeUndefined();
   expect(job.registryPublication).toBeUndefined();
   expect(job.registryPlan.publication.completed).toBe(false);
+  expect(read(registryFile)).toEqual(start);
+  expect(job.registryPlan.targetRegistry.default_terrarium).toBe(prior === 'existing' ? 'primary' : prior === 'archive' ? 'room' : 'first');
   const { buffer } = await archiveFor({ terrariums: incoming, files: animalFiles(baseline) });
   const f = await strand(kind, buffer, history);
   const args = f.approve(await f.preview());
+  const registry = read(registryFile);
+  write(registryFile, { ...registry, default_terrarium: 'room' });
+  await refuseBoth(f, args);
+  write(registryFile, registry);
   for (const alter of [j => { j.registryPlan.expected.room.name = 'different'; },
-    j => { j.registryPlan.topLevel.default_terrarium.value = 'room'; }, j => { j.registryPublication = { completed: true }; },
+    j => { j.registryPlan.topLevel.default_terrarium = { exists: true, value: prior === 'archive' ? 'first' : 'room' }; },
+    j => {
+      const proposed = prior === 'archive' ? 'first' : 'room';
+      j.registryPlan.topLevel.target.default_terrarium.value = proposed;
+      j.registryPlan.targetRegistry.default_terrarium = proposed;
+    }, j => { j.registryPublication = { completed: true }; },
     j => { j.appliedAt = null; }, j => { j.result.terrariums_created.push('room'); }]) {
     const changed = structuredClone(job);
     alter(changed);
@@ -277,9 +295,66 @@ test.each(['direct', 'staged'])('unrelated completed matching Room Reference sur
   }
   write(pair[0], job);
   const original = pair.map(snapshot);
+  const installed = snapshot(registryFile);
   await finish(f);
   expect(pair.map(snapshot)).toEqual(original);
+  expect(snapshot(registryFile)).toEqual(installed);
 });
+
+test.each(['additive', 'overwrite'].flatMap(mode => ['retained', 'written', 'created'].map(state => [mode, state])))(
+  'staged %s %s reference JSON checks regeneration only for a written generation', async (mode, state) => {
+    const history = layout('native');
+    if (state !== 'created') write(registryFile, { ...before, terrariums: [...before.terrariums, room] });
+    const root = path.join(notes, 'room');
+    fs.mkdirSync(root, { mode: 0o700 });
+    const bytes = Buffer.from(JSON.stringify(baseline, null, 2));
+    const text = path.join(root, 'enclosure_baseline.txt');
+    const notice = text + '.regeneration-required';
+    const kept = state === 'retained';
+    if (kept) fs.writeFileSync(paths('room').baselineJsonFile, bytes, { mode: 0o600 });
+    fs.writeFileSync(text, 'older text', { mode: 0o600 });
+    const { buffer } = await archiveFor({ terrariums: [...incoming, room], files: [
+      ...animalFiles(baseline), { path: file('room', 'json'), buffer: bytes }
+    ] });
+    const f = await strand('staged', buffer, history, { mode, reference: true });
+    expect(read(f.checkpoint).filesWritten.includes(file('room', 'json'))).toBe(!kept);
+    expect(fs.existsSync(f.repair('room'))).toBe(false);
+    expect(fs.existsSync(notice) && fs.readFileSync(notice, 'utf8')).toBe(!kept && REGENERATION_NOTICE);
+    const plan = await f.preview();
+    const args = f.approve(plan);
+    if (kept) {
+      fs.writeFileSync(notice, REGENERATION_NOTICE, { mode: 0o600 });
+      await refuseStaleApproval(f, args);
+      fs.writeFileSync(notice, 'damaged');
+      await refuseBoth(f, args);
+      fs.unlinkSync(notice);
+    } else {
+      const intact = fs.readFileSync(notice);
+      fs.unlinkSync(notice);
+      await refuseBoth(f, args);
+      fs.unlinkSync(text);
+      await refuseBoth(f, args);
+      fs.writeFileSync(notice, 'damaged', { mode: 0o600 });
+      await refuseBoth(f, args);
+      fs.unlinkSync(notice);
+      fs.writeFileSync(text, generateBaselineMarkdown(baseline, room), { mode: 0o600 });
+      await f.preview();
+      if (state === 'created') {
+        fs.writeFileSync(text, 'older text');
+        fs.writeFileSync(notice, intact, { mode: 0o600 });
+      }
+    }
+    const original = snapshot(root);
+    await finish(f);
+    expect(snapshot(root)).toEqual(original);
+  });
+
+async function refuseStaleApproval(f, args) {
+  const before = snapshot(mount);
+  expect((await f.preview()).state).toBe('preview');
+  expect(await f.run(args)).toMatchObject({ status: 1, stdout: '' });
+  expect(snapshot(mount)).toEqual(before);
+}
 
 test.each(['direct', 'staged'])('a landed JSON-only %s generation requires a real marker or exact regeneration', async kind => {
   const history = layout('native');
@@ -364,6 +439,11 @@ test.each(['additive', 'overwrite'].flatMap(mode => ['retained', 'generated', 'n
     fs.appendFileSync(text, 'changed');
     await refuseBoth(f, args);
     fs.writeFileSync(text, saved);
+    const notice = text + '.regeneration-required';
+    fs.writeFileSync(notice, REGENERATION_NOTICE, { mode: 0o600 });
+    if (kind === 'retained') await refuseStaleApproval(f, args);
+    else await refuseBoth(f, args);
+    fs.unlinkSync(notice);
     const updated = snapshot(roomDir);
     await finish(f);
     expect(snapshot(roomDir)).toEqual(updated);
