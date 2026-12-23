@@ -8,7 +8,12 @@ const { readSlot, containsPeer } = require('./ae05/slot-binding');
 
 const HEADROOM_BYTES = 512 * 1024 ** 2;
 const MAX_PROCESS_COUNT = 32768;
-const MAX_PROCESS_ARGUMENT_BYTES = 8192;
+const PROCESS_READ_BYTES = 8192;
+const MAX_PROCESS_ARGUMENT_BYTES = 2 * 1024 ** 2;
+// Both observations of every same-UID command share these scan-wide limits.
+const MAX_SCAN_BYTES = MAX_PROCESS_COUNT * PROCESS_READ_BYTES;
+const MAX_SCAN_READS = MAX_PROCESS_COUNT * 3;
+const PF_KTHREAD = 0x00200000; // Linux include/linux/sched.h, /proc/<pid>/stat field 9.
 const MAX_LEASE_BYTES = 4096;
 const MAX_TREE_ENTRIES = 100000;
 const OWNER_TOKEN = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -259,13 +264,94 @@ function processParents(pid = process.pid, { procRoot = '/proc', fsImpl: io = fs
   return parents;
 }
 
-function looksLikeHeavyRun(commandLine) {
-  const args = commandLine.split('\0').filter(Boolean);
-  const scripts = args.filter(arg => /(?:^|[/\\])scripts[/\\]/.test(arg));
-  if (scripts.some(arg => /(?:^|[/\\])scripts[/\\](?:local-ci\.js|local-ci[/\\](?:cli|full-gate|node-tests)\.js|detect-flaky-tests\.js)$/.test(arg))) return true;
-  const deliveryEntrypoint = scripts.some(arg => /(?:^|[/\\])scripts[/\\]delivery\.js$/.test(arg));
-  return deliveryEntrypoint && args.some(arg => ['validate', 'preflight', 'ready'].includes(arg)) ||
-    args.some((arg, index) => arg === 'ci:all' && args[index - 1] === 'run');
+const HEAVY_SCRIPTS = ['scripts/local-ci.js', 'scripts/local-ci/cli.js', 'scripts/local-ci/full-gate.js',
+  'scripts/local-ci/node-tests.js', 'scripts/detect-flaky-tests.js'];
+const DELIVERY_SCRIPT = 'scripts/delivery.js';
+// Only exact words and path suffixes matter. Include the preceding byte so a
+// long argument ending in e.g. "other-scripts/local-ci.js" cannot become a hit.
+const ARGUMENT_TAIL = 1 + Math.max(DELIVERY_SCRIPT.length, ...HEAVY_SCRIPTS.map(name => name.length));
+
+function recordArgument(state, arg) {
+  const normalized = arg.replaceAll('\\', '/');
+  const matches = script => normalized === script || normalized.endsWith('/' + script);
+  if (matches(DELIVERY_SCRIPT)) state.delivery = true;
+  if (['validate', 'preflight', 'ready'].includes(arg)) state.deliveryAction = true;
+  if (HEAVY_SCRIPTS.some(matches) || (state.delivery && state.deliveryAction) || (state.run && arg === 'ci:all')) state.heavy = true;
+  state.run = arg === 'run';
+}
+
+function scanArguments(state, bytes) {
+  let start = 0;
+  while (start < bytes.length) {
+    const nul = bytes.indexOf(0, start);
+    const end = nul < 0 ? bytes.length : nul;
+    // Linux arguments are bytes. The signatures are ASCII, so preserve one
+    // character per byte even when a read splits a multibyte sequence.
+    const tail = bytes.toString('latin1', Math.max(start, end - ARGUMENT_TAIL), end);
+    state.tail = (state.tail + tail).slice(-ARGUMENT_TAIL);
+    if (nul < 0) return;
+    if (state.tail) recordArgument(state, state.tail);
+    state.tail = '';
+    start = nul + 1;
+  }
+}
+
+function readCommand(io, fd, budget) {
+  const state = { tail: '', heavy: false };
+  const hash = crypto.createHash('sha256');
+  let position = 0;
+  for (;;) {
+    if (budget.reads-- === 0) return { status: 'unknown' };
+    const remaining = Math.min(MAX_PROCESS_ARGUMENT_BYTES - position, budget.bytes);
+    const length = Math.min(PROCESS_READ_BYTES, remaining + 1);
+    const size = io.readSync(fd, budget.buffer, 0, length, position);
+    if (!Number.isSafeInteger(size) || size < 0 || size > length || size > remaining) return { status: 'unknown' };
+    if (size === 0) {
+      if (!position) return { status: 'empty' };
+      // A single NUL is a complete empty argument. A pending suffix is not.
+      if (state.tail) return { status: 'unknown' };
+      return { status: state.heavy ? 'active' : 'clear', digest: hash.digest() };
+    }
+    const bytes = budget.buffer.subarray(0, size);
+    hash.update(bytes);
+    scanArguments(state, bytes);
+    budget.bytes -= size;
+    position += size;
+  }
+}
+
+function scanCommand(io, fd, budget) {
+  // The PID, start time and open descriptor can all survive exec. Compare a
+  // second complete read from offset zero, including every argument boundary.
+  // Never return the command fingerprint or retain it in admission evidence.
+  const first = readCommand(io, fd, budget);
+  if (!first.digest) return first.status;
+  const second = readCommand(io, fd, budget);
+  if (second.status === 'empty') return 'empty'; // Still requires positive process-state evidence.
+  if (first.status !== second.status || !first.digest.equals(second.digest)) return 'unknown';
+  return first.status;
+}
+
+function processGone(io, directory, error) {
+  if (!['ENOENT', 'ESRCH'].includes(error.code)) return false;
+  try { io.statSync(directory); }
+  catch (again) { return ['ENOENT', 'ESRCH'].includes(again.code); }
+  return false;
+}
+
+function emptyCommandIsInactive(io, directory, pid, uid) {
+  // A zero-byte cmdline alone is inconclusive, even for UID 0.
+  try {
+    const stat = readBoundedFile(path.join(directory, 'stat'), 4096, io);
+    const close = stat.lastIndexOf(')');
+    if (!stat.startsWith(`${pid} (`) || close < 0 || stat[close + 1] !== ' ') return false;
+    const fields = stat.slice(close + 2).trim().split(/\s+/);
+    if (!/^\d+$/.test(fields[19] || '')) return false;
+    if (['Z', 'X'].includes(fields[0])) return true;
+    const flags = Number(fields[6]);
+    return uid === 0 && /^[RSDTtWPI]$/.test(fields[0]) && /^\d+$/.test(fields[6]) &&
+      Number.isSafeInteger(flags) && flags <= 0xffffffff && (flags & PF_KTHREAD) !== 0;
+  } catch (error) { return processGone(io, directory, error); }
 }
 
 function scanHeavyProcesses({ fsImpl: io = fs, procRoot = '/proc', currentPid = process.pid, uid = process.getuid?.(), qualificationSlot } = {}) {
@@ -275,16 +361,30 @@ function scanHeavyProcesses({ fsImpl: io = fs, procRoot = '/proc', currentPid = 
     const parents = processParents(currentPid, { procRoot, fsImpl: io });
     const pids = io.readdirSync(procRoot).filter(name => /^\d+$/.test(name));
     if (pids.length > MAX_PROCESS_COUNT) return { status: 'unknown' };
+    const budget = { buffer: Buffer.alloc(PROCESS_READ_BYTES), bytes: MAX_SCAN_BYTES, reads: MAX_SCAN_READS };
     for (const name of pids) {
       const pid = Number(name);
       if (!Number.isSafeInteger(pid) || parents.has(pid)) continue;
+      const directory = path.join(procRoot, name);
+      let fd;
       try {
-        const stat = io.statSync(path.join(procRoot, name));
+        const stat = io.statSync(directory);
         if (uid !== undefined && stat.uid !== uid) continue;
-        const commandLine = readBoundedFile(path.join(procRoot, name, 'cmdline'), MAX_PROCESS_ARGUMENT_BYTES, io);
-        if (looksLikeHeavyRun(commandLine) && !(qualificationSlot && containsPeer(qualificationSlot, pid))) return { status: 'active' };
+        fd = io.openSync(path.join(directory, 'cmdline'), fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
       } catch (error) {
-        if (['ENOENT', 'ESRCH'].includes(error.code)) continue;
+        if (processGone(io, directory, error)) continue;
+        return { status: 'unknown' };
+      }
+      let status;
+      try { status = scanCommand(io, fd, budget); }
+      catch (error) {
+        if (processGone(io, directory, error)) continue;
+        return { status: 'unknown' };
+      }
+      finally { budget.buffer.fill(0); io.closeSync(fd); }
+      if (status === 'active') {
+        if (!qualificationSlot || !containsPeer(qualificationSlot, pid)) return { status: 'active' };
+      } else if (status !== 'clear' && !(status === 'empty' && emptyCommandIsInactive(io, directory, pid, uid))) {
         return { status: 'unknown' };
       }
     }
