@@ -122,6 +122,8 @@ function legacyClient(runtimeNotes, { interrupt = true } = {}) {
   const registry = createRegistryService({ fs: storage, path, notesDir: notes, registryFile });
   const lifecycleService = createResidentLifecycleService({ fs, ...registry });
   const lifecycleRestoreHooks = createRestoreLifecycleAdapter({ fs, ...registry, lifecycleService,
+    // Completed-job fixtures use the full reference lock set. No devices are configured.
+    assertSmartPlugRestoreAllowed: interrupt ? undefined : () => {},
     getTerrariumPathsStrict: id => paths(id, runtimeNotes) });
   return mountedBackup({ notesDir: notes, restoreStagingDir: stage, crypto, generateBaselineMarkdown,
     evergreenCutover: { baseline_migration: true }, lifecycleRestoreHooks, loadRegistry: registry.loadRegistry,
@@ -259,7 +261,7 @@ async function completeReference(history, terrariums, files, { mode = 'additive'
   const preview = await client.post(url + '/preview').send({ mode }).expect(200);
   afterPreview?.();
   const apply = () => client.post(url + '/apply').send({ sha256: upload.body.sha256, mode, review_id: preview.body.review_id });
-  if (resume) await interruptCompletion(apply);
+  if (resume) await interruptCompletion(apply, resume);
   await apply().expect(status);
   return ['json', 'upload'].map(ext => path.join(stage, `restore-job-${upload.body.id}.${ext}`));
 }

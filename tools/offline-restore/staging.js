@@ -2,22 +2,25 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { buffer } = require('node:stream/consumers');
 const { isValidRegistryPlan } = require('../../lib/restore-jobs');
-const { hasTargetReview, requiresMarkdownPreimage } = require('../../lib/restore-job/target-review');
+const { hasTargetReview, requiresMarkdownPreimage, isLedger } = require('../../lib/restore-job/target-review');
 const { isRestoreObservationPath } = require('../../lib/restore-job/conflict-check');
-const { reviewRestoreZones, zoneSnapshots } = require('../../lib/restore-job/zone-policy');
+const { reviewRestoreZones, zoneSnapshots, requiresRestoreBaseline } = require('../../lib/restore-job/zone-policy');
 const { makeRegistryPlan, canonicalRegistryFromPreparedPlan } = require('../../lib/restore-job/registry-plan');
 const { registryPlanSha256, validateRegistryRestoreBinding } = require('../../lib/restore-job/registry-publication-proof');
 const { buildRestorePreview, effectiveBaselineManifestFiles, fileTargetPath, RestorePreviewError,
-  assertRestoreManifestPathAllowed, validateManifest, verifyManifestChecksums } = require('../../lib/restore-preview');
+  assertRestoreManifestPathAllowed, validateManifest } = require('../../lib/restore-preview');
 const { createRestoreApplyEngine } = require('../../lib/restore-apply');
-const { listZipEntries, readZipEntryBuffer, assertNoSymlinkPathComponents } = require('../../lib/archive-helper');
+const { listZipEntries, readZipEntryBuffer, assertNoSymlinkPathComponents, iterateZipEntries, sha256Hex } = require('../../lib/archive-helper');
+const { canonicalizeBaseline } = require('../../lib/legacy-baseline-classifier');
+const { bioactiveState } = require('../../lib/bioactive');
 const { assertNotAuthProtectedPath } = require('../../lib/auth-data-protection');
 const { createBaselineService } = require('../../lib/services/baseline');
 const { formatScheduleEntry } = require('../../lib/environment-events');
 const { createBaselineResidentHelpers } = require('../../lib/baseline-residents');
 const { CAMERA_LOCATION_VALUES, CAMERA_LOCATION_LABELS } = require('../../lib/resident-baseline-constants');
-const { careSnapshots } = require('../../lib/resident-care-backup');
+const { careSnapshots, residentCareTerrarium } = require('../../lib/resident-care-backup');
 const { cameraConfigurationValidation } = require('../../lib/camera-filename');
 const { check, keys, same, validHash, parse, digest, fingerprint, fileAt, MiB } = require('./files');
 
@@ -40,21 +43,48 @@ function jobFields(job, fields) {
     Number.isSafeInteger(job.previewedAt) && job.previewedAt >= job.createdAt);
 }
 
-function checkOrdinaryFile(job, file, archived, written) {
+function checkCareFile(job, file, archived, original) {
+  const frozen = job.careFileSnapshots[file.path];
+  if (original === null || validHash(original)) same(frozen, { exists: original !== null, sha256: original });
+  else check(frozen.exists === true && validHash(frozen.sha256) && frozen.sha256 !== archived);
+  const current = file.care_file_snapshot;
+  if (file.action === 'write') same(current, { exists: false, sha256: null });
+  else if (file.action === 'keep' || isLedger(file.path) || original === null) same(current, { exists: true, sha256: archived });
+  else check(current.exists === true && [original, archived].includes(current.sha256));
+}
+
+function checkOrdinaryFile(job, file, archived, written, reference) {
   const name = file.path;
   const original = job.targetSnapshots[name];
-  if (file.action === 'write') check(written);
-  if (isRestoreObservationPath(name) || file.observation_baseline) {
-    // The observation snapshot was captured on the first Apply. A later
-    // Resume can see the checkpointed bytes as an existing identical log.
-    const existing = { exists: true, sha256: archived };
-    const absent = { exists: false, sha256: null };
-    same(file.observation_baseline, file.action === 'write' ? absent : existing);
-    same(job.observationBaselines[name], written ? absent : existing);
-  } else if (!/\.jsonl$/i.test(name)) {
-    if (file.action === 'keep') check(written ? original !== archived : original === archived);
-    else check(written);
+  const create = file.action === 'write', keep = file.action === 'keep';
+  const care = residentCareTerrarium(name);
+  if (create) check(written);
+  if (care) checkCareFile(job, file, archived, original);
+  if (isLedger(name)) {
+    check(original === null || original === archived || ['divergent', 'local_append'].includes(original));
+    if (create) check(file.ledger === undefined);
+    else check(file.ledger === 'identical' && keep === reference);
+    if (isRestoreObservationPath(name)) {
+      // This snapshot belongs to the first Apply, not the original review.
+      const existing = { exists: true, sha256: archived }, absent = { exists: false, sha256: null };
+      same(file.observation_baseline, create ? absent : existing);
+      same(job.observationBaselines[name], written ? absent : existing);
+      return;
+    }
+    if (care && keep && !written) return;
+    if (original === archived) check(!written && !create);
+    else {
+      // An interrupted link can be kept on Resume before its first checkpoint.
+      check(original === null && (written || keep));
+    }
+    return;
   }
+  // An identical care preference can arrive after Preview and be kept.
+  if (care && keep && !written) return;
+  if (reference && original === archived) return check(keep && !written);
+  check(written && (original === null || job.mode === 'overwrite'));
+  if (create) check(original === null);
+  if (file.action === 'replace_conflict' && reference) check(original !== null);
 }
 
 function checkCompletedJson(job, file, archived, original, matchingReference, replay) {
@@ -73,6 +103,19 @@ function checkCompletedJson(job, file, archived, original, matchingReference, re
   }
 }
 
+function checkRetainedCare(job, file, written) {
+  if (!written.has(file.path) || file.action === 'keep') return;
+  for (const kind of ['weight', 'length']) {
+    const name = file.path.replace('enclosure_baseline.json', `care/resident-${kind}s.jsonl`);
+    if (written.has(name)) continue;
+    const snapshot = file[`retained_${kind}_snapshot`];
+    const reviewed = job.careFileSnapshots[name];
+    if (snapshot === undefined && !reviewed?.exists) continue;
+    if (reviewed === undefined) same(snapshot, { exists: false, sha256: null });
+    else same(snapshot, reviewed);
+  }
+}
+
 // The completed result records Apply's preview. A later inspection of the
 // installation cannot establish what this unrelated job kept or wrote.
 function completedFiles(job, manifest, references) {
@@ -86,39 +129,46 @@ function completedFiles(job, manifest, references) {
   same(job.filesWritten, job.result.files_written);
   const written = new Set(job.filesWritten);
   check(written.size === job.filesWritten.length && job.filesWritten.every(name => Object.hasOwn(job.targetSnapshots, name)));
-  const writes = [], retained = [], replay = new Map();
+  const replay = new Map();
   for (const [index, file] of preview.files.entries()) {
     const name = file.path;
     if (name === registryName) { check(file.action === 'registry_merge'); continue; }
     const original = job.targetSnapshots[name];
-    check(!file.target_unverified && file.auth_protected === false && (original === null || validHash(original)));
+    check(!file.target_unverified && file.auth_protected === false);
+    if (!isLedger(name)) check(original === null || validHash(original));
     const kept = file.action === 'keep';
     const matchingReference = references.has(name.split('/')[1]);
     if (kept) check(matchingReference);
     else check(file.action === 'write' || file.action === 'replace_conflict');
     const archived = effective[index].sha256;
-    if (!name.endsWith('/enclosure_baseline.json') && !name.endsWith('/enclosure_baseline.txt')) {
-      checkOrdinaryFile(job, file, archived, written.has(name));
+    const json = name.endsWith('/enclosure_baseline.json');
+    const sibling = name.replace(/\.txt$/, '.json');
+    const companion = name.endsWith('/enclosure_baseline.txt') && Object.hasOwn(job.baselineJsonSnapshots, sibling);
+    if (!json && !companion) {
+      checkOrdinaryFile(job, file, archived, written.has(name), matchingReference);
       continue;
     }
     check(written.has(name) || kept);
+    if (companion && written.has(name) && !written.has(sibling)) {
+      // Only a reviewed, retained authority can authorize a new companion.
+      check(job.baselineJsonSnapshots[sibling].exists === true);
+      if (file.action === 'write') check(original === null);
+      if (matchingReference) check(original !== archived);
+    }
     // On Resume the last preview can say keep for an earlier checkpoint.
     // Require a possible original write and its exact prepared generation.
-    if (written.has(name)) {
-      if (kept) {
-        check(original !== archived);
-        replay.set(name, archived);
-      }
-      writes.push(effective[index]);
-    } else retained.push(file);
-    if (name.endsWith('.json')) {
+    if (written.has(name) && kept) {
+      check(original !== archived);
+      replay.set(name, archived);
+    }
+    if (json) {
       checkCompletedJson(job, file, archived, original, matchingReference, replay);
+      checkRetainedCare(job, file, written);
     } else if (!written.has(name) && requiresMarkdownPreimage(name, job.baselineJsonSnapshots, replay)) {
       check(original === archived);
     }
   }
-  const companions = retained.filter(file => file.path.endsWith('.json') && written.has(file.path.replace(/\.json$/, '.txt')));
-  return { writes: [...writes, ...companions], companions, replay };
+  return { written, replay };
 }
 
 // No-change Apply can propose aliases and a fallback default without publishing
@@ -134,11 +184,35 @@ function unpublishedRegistry(plan) {
   return before;
 }
 
-async function verifyCompletedPlan(job, upload, notesDir, published) {
+// A completed job cannot authorize reads of today's destination. Derive only
+// the generations that supplied aliases, epochs or checkpoint comparisons.
+function historicalEntries(job, archive, incoming, created, decisions, render) {
+  const { written, replay } = decisions;
+  const entries = {};
+  for (const row of incoming) {
+    const name = `notes/${row.id}/enclosure_baseline.json`;
+    const md = name.replace(/\.json$/, '.txt');
+    const kept = !written.has(name);
+    if (kept) check(!requiresRestoreBaseline(row, created));
+    if (kept && !replay.has(md)) continue;
+    const value = parse(archive.get(name));
+    const roomOnly = kept && value.schema_version === undefined && value.residents === undefined && value.resident === undefined;
+    const authority = roomOnly ? value : canonicalizeBaseline(value, {
+      migrationInstant: job.migrationInstant, installationTimezone: job.installationTimezone
+    });
+    if (!kept) entries[name] = { buffer: Buffer.from(JSON.stringify(authority, null, 2)) };
+    if (replay.has(name)) check(digest(entries[name].buffer) === replay.get(name));
+    if (replay.has(md)) check(digest(render(authority, row)) === replay.get(md));
+  }
+  return entries;
+}
+
+async function verifyCompletedPlan(job, upload, published) {
   const plan = job.registryPlan;
   const before = published ? job.registryChange.registry : unpublishedRegistry(plan);
-  const manifest = await source(upload, plan.repairIds, false, true);
-  const { apply } = engine();
+  const archive = new Map();
+  const manifest = await source(upload, plan.repairIds, false, archive);
+  const { apply, generateBaselineMarkdown } = engine();
   const incoming = await apply.restoreRegistryFromArchive(upload, manifest, { logger: { error: () => check(false) } });
   same(rows(incoming).map(row => row.id).sort(), plan.repairIds);
   same(zoneSnapshots(incoming, before), job.zoneSnapshots);
@@ -146,21 +220,15 @@ async function verifyCompletedPlan(job, upload, notesDir, published) {
   reviewRestoreZones(zones, rows(incoming), before);
   same(job.result.preview.terrariums.map(({ id, action }) => ({ id, action })), zones.terrariums);
   const references = new Set(zones.terrariums.filter(row => row.action === 'keep').map(row => row.id));
-  const { writes, companions, replay } = completedFiles(job, manifest, references);
+  const decisions = completedFiles(job, manifest, references);
   const proposal = apply.mergeRegistryForRestore(before, rows(incoming), job.mode, incoming.default_terrarium);
   same(proposal.created, job.result.terrariums_created);
   same(proposal.updated, job.result.terrariums_updated);
   check(published === Boolean(proposal.created.length || proposal.updated.length));
   if (job.mode === 'additive') check(zones.terrariums.every(row => row.action !== 'conflict'));
-  // Only written JSON contributes aliases or epochs. Use the original upload
-  // and frozen review, never a possibly newer baseline from the installation.
-  const prepared = await apply.preflightRestoreFiles({ buffer: upload, notesDir, writes,
-    legacyPathRewrites: [], incomingTerrariums: rows(incoming), comparisonOnly: true,
-    requireBaselineFor: new Set(proposal.created), migrationInstant: job.migrationInstant, installationTimezone: job.installationTimezone });
-  for (const file of companions) delete prepared.entries[file.path];
-  for (const [name, checksum] of replay) check(digest(prepared.entries[name].buffer) === checksum);
-  const canonical = canonicalRegistryFromPreparedPlan(proposal.registry, rows(incoming), prepared, rows);
-  same(job.restoredEpochs, preparedEpochs(prepared.entries, plan.repairIds));
+  const entries = historicalEntries(job, archive, rows(incoming), new Set(proposal.created), decisions, generateBaselineMarkdown);
+  const canonical = canonicalRegistryFromPreparedPlan(proposal.registry, rows(incoming), { entries }, rows);
+  same(job.restoredEpochs, preparedEpochs(entries, plan.repairIds));
   const reconstructed = makeRegistryPlan(before, canonical, plan.repairIds, rows);
   reconstructed.publication.completed = published;
   same(JSON.parse(JSON.stringify(reconstructed)), plan);
@@ -168,7 +236,7 @@ async function verifyCompletedPlan(job, upload, notesDir, published) {
 
 // A refused later Apply may have left an unrelated preview, and an unrelated
 // restore can already have finished beside an old direct intent. Leave them alone.
-async function unrelated(job, enclosures, upload, notesDir) {
+async function unrelated(job, enclosures, upload) {
   if (job.status === 'applied') {
     check(job.result?.success === true && job.result.job_id === job.id && isValidRegistryPlan(job.registryPlan) &&
       job.registryPlan.repairIds.every(id => !enclosures.includes(id)));
@@ -187,7 +255,7 @@ async function unrelated(job, enclosures, upload, notesDir) {
       same(job.result.terrariums_created, job.registryChange.created);
       same(job.result.terrariums_updated, job.registryChange.updated);
     }
-    return verifyCompletedPlan(job, upload, notesDir, published);
+    return verifyCompletedPlan(job, upload, published);
   }
   check(job.mode === null && job.appliedAt === null && job.result === null && job.error === null);
   same(job.filesWritten, []);
@@ -226,7 +294,7 @@ async function readStage({ files, json, config, roots }) {
     check(job.id === match[1] && Number.isSafeInteger(job.createdAt) && job.createdAt > 0 &&
       validHash(job.sha256) && files.get(upload).sha256 === job.sha256 && files.get(upload).size === job.size);
     if (job.id !== lock?.jobId) {
-      await unrelated(job, enclosures, fileAt(roots, upload), roots.notes);
+      await unrelated(job, enclosures, fileAt(roots, upload));
       continue;
     }
     // A later read-only Preview refreshes previewedAt. jobFields checks the
@@ -263,7 +331,7 @@ function engine() {
   return { apply, generateBaselineMarkdown };
 }
 
-async function source(upload, enclosures, direct, completed = false) {
+async function source(upload, enclosures, direct, historical) {
   const limits = { maxEntries: 5000, maxEntryBytes: 50 * MiB, maxTotalBytes: 512 * MiB };
   const archive = await listZipEntries(upload, { limits });
   const entries = new Map(archive.map(entry => [entry.name, entry]));
@@ -282,6 +350,7 @@ async function source(upload, enclosures, direct, completed = false) {
     check(file.path === registryName || enclosures.includes(file.path.split('/')[1]));
     if (file.path === registryName || file.path.endsWith('/enclosure_baseline.json')) {
       check(file.size <= 16 * MiB);
+      if (historical && file.path !== registryName) continue;
       const bytes = await readZipEntryBuffer(upload, file.path, { limits });
       check(digest(bytes) === file.sha256);
       const value = parse(bytes);
@@ -291,7 +360,20 @@ async function source(upload, enclosures, direct, completed = false) {
   }
   // Active reconstruction checks these in buildRestorePreview. Completed
   // histories use the persisted Apply preview, so verify the upload here.
-  if (completed) check((await verifyManifestChecksums(upload, manifest, { limits })).every(item => item.ok));
+  if (historical) {
+    const expected = new Map(manifest.files.map(file => [file.path, file.sha256]));
+    for await (const entry of iterateZipEntries(upload, { limits })) {
+      if (entry.name === name) continue;
+      const stream = await entry.openReadStream();
+      const content = entry.name.endsWith('/enclosure_baseline.json') ? await buffer(stream) : stream;
+      check(await sha256Hex(content) === expected.get(entry.name) && expected.delete(entry.name));
+      if (Buffer.isBuffer(content)) {
+        check(bioactiveState(parse(content)).valid);
+        historical.set(entry.name, content);
+      }
+    }
+    check(!expected.size);
+  }
   return manifest;
 }
 

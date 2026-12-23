@@ -252,10 +252,15 @@ async function interrupt(f, args, method, when, after = false) {
   } finally { spy.mockRestore(); }
 }
 
-async function interruptCompletion(apply) {
-  const original = fs.writeFileSync;
-  const spy = jest.spyOn(fs, 'writeFileSync').mockImplementation((file, content, ...args) => {
-    if (/restore-job-.*\.json\..*\.tmp$/.test(String(file)) && String(content).includes('"status":"applied"')) {
+async function interruptCompletion(apply, point) {
+  const method = point === 'link' ? 'linkSync' : 'writeFileSync';
+  const original = fs[method];
+  const spy = jest.spyOn(fs, method).mockImplementation((file, content, ...args) => {
+    if (method === 'linkSync' && String(content).endsWith('/events.jsonl')) {
+      original(file, content, ...args);
+      throw new Error('interrupted after linking');
+    }
+    if (method === 'writeFileSync' && /restore-job-.*\.json\..*\.tmp$/.test(String(file)) && String(content).includes('"status":"applied"')) {
       throw new Error('interrupted completion');
     }
     return original(file, content, ...args);
@@ -266,6 +271,51 @@ async function interruptCompletion(apply) {
   } finally { spy.mockRestore(); }
 }
 
+async function laterCare(complete, notes, file, kind) {
+  const animal = { id: 'later', role: 'animal', name: 'Later', has_camera: false, has_sensors: false };
+  const archived = { ...file, path: 'notes/later/enclosure_baseline.json' };
+  const original = await complete([animal], [archived]);
+  const authority = require('../../lib/occupancy-authority').createOccupancyAuthority({ installationTimezone: 'Etc/UTC', baseline: {
+    residents: [{ id: 'new', name: 'New', species: 'Example' }], primary_resident_id: 'new',
+    periods: [{ resident_id: 'new', primary: true, start_at: '2025-01-01T00:00:00.000Z', end_at: null }]
+  } });
+  const updated = await complete([animal], [{ ...archived, buffer: Buffer.from(JSON.stringify(authority)) }], { mode: 'overwrite' });
+  const root = path.join(notes, animal.id);
+  const lifecycle = require('../../lib/services/resident-lifecycle').createResidentLifecycleService({ fs });
+  const create = kind === 'weight' ? require('../../lib/services/resident-weights').createResidentWeightsService
+    : require('../../lib/services/resident-lengths').createResidentLengthsService;
+  const crypto = require('node:crypto');
+  const service = create({ fs, path, crypto, now: () => new Date('2026-10-02T12:00:00Z'), loadAuthority: lifecycle.load,
+    assertRepairClearLocked: lifecycle.assertRepairClearLocked, authorize: () => ({ kind: 'keeper', label: 'Keeper' }),
+    resolveScope: () => ({ terrariumId: animal.id, notesDir: root, baselineJsonFile: path.join(root, 'enclosure_baseline.json') }),
+    restoreBlocked: () => false, installationTimezone: 'Etc/UTC' });
+  await service.record({ request: {}, query: { terrarium: animal.id, resident_id: 'new' }, body: {
+    operation_id: crypto.randomUUID(), context_epoch: authority.context_epoch, measured_date: '2026-06-01', source_value: '42.50',
+    ...(kind === 'weight' ? { source_unit: 'g' } : { source_unit: 'mm', measurement_type: 'svl', measurement_label: null })
+  } });
+  const ledger = path.join(root, 'care', `resident-${kind}s.jsonl`);
+  expect(fs.statSync(ledger).size).toBeGreaterThan(0);
+  // The classifier receives only staging. The separate inventory still covers
+  // the actual mount during inspection, refusal, retirement and replay.
+  const stage = path.dirname(original[0]);
+  const files = new Map(fs.readdirSync(stage).map(name => {
+    const file = path.join(stage, name);
+    return [`stage/${name}`, { size: fs.statSync(file).size, sha256: hash(file) }];
+  }));
+  const classify = () => require('../../tools/offline-restore/staging').readStage({ files,
+    roots: { stage, get notes() { throw new Error('historical classification accessed current notes'); } },
+    json: key => read(path.join(stage, path.basename(key))), config: { origin: { kind: 'direct' }, enclosures: ['fern', 'aloe'] }
+  });
+  await expect(classify()).resolves.toBeUndefined();
+  for (const name of [ledger, path.join(root, 'enclosure_baseline.json')]) {
+    const saved = name + '.saved';
+    fs.renameSync(name, saved);
+    try { await expect(classify()).resolves.toBeUndefined(); }
+    finally { fs.renameSync(saved, name); }
+  }
+  return [...original, ...updated, root];
+}
+
 // A matching Room Reference can be kept even when another row publishes.
 // Each case uses a real completed upload, followed by a different stranded restore.
 const completedHistories = ['direct', 'staged'].flatMap(kind => [
@@ -273,7 +323,10 @@ const completedHistories = ['direct', 'staged'].flatMap(kind => [
 ].flatMap(([mode, publication]) => ['late JSON', 'late Markdown', 'retained pair', 'written pair',
   'ignored text', 'ignored text with JSON', 'retained JSON with written text', 'resumed JSON', 'resumed text',
   'written JSON with retained text', 'ordinary write', 'ordinary retained', 'late observation',
-  'retained observation', 'written observation'].map(name => [mode, publication, kind, name])));
+  'retained observation', 'written observation', 'divergent', 'local_append', 'retained text', 'retained ledger',
+  'written ledger', 'resumed ledger', 'resumed config', 'link', 'later weight', 'later length',
+  'retained preference', 'late preference', 'resumed preference', 'written preference', 'retained care',
+  'late care', 'written care', 'resumed care'].map(name => [mode, publication, kind, name])));
 
 async function checkCompletedHistory({ mode, publication, scenario, room, baseline, before, registryFile, notes,
   complete, incident, refuseBoth, finish }) {
@@ -288,6 +341,9 @@ async function checkCompletedHistory({ mode, publication, scenario, room, baseli
   const marker = entry('txt.regeneration-required', require('../../lib/occupancy-persistence').REGENERATION_NOTICE);
   const config = { path: 'notes/room/config.json', buffer: Buffer.from('{}') };
   const log = { path: 'notes/room/observations/2026-07-03-observations.jsonl', buffer: Buffer.from('{"value":1}\n') };
+  const ledger = { ...log, path: 'notes/room/events.jsonl' };
+  const pref = { path: 'notes/room/care/resident-weight-preferences.json', buffer: Buffer.from('{"version":1,"residents":{}}') };
+  const care = { path: 'notes/room/care/resident-lengths.jsonl', buffer: Buffer.from('\n') };
   const materialize = file => {
     const destination = path.join(notes, file.path.slice('notes/'.length));
     fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
@@ -309,9 +365,28 @@ async function checkCompletedHistory({ mode, publication, scenario, room, baseli
     'ordinary retained': [[config], [config], null, []],
     'late observation': [[log], [], log, []],
     'retained observation': [[log], [log], null, []],
-    'written observation': [[log], [], null, [log]]
+    'written observation': [[log], [], null, [log]],
+    divergent: [[log], [{ ...log, buffer: Buffer.from('{"value":2}\n') }], log, []],
+    local_append: [[log], [{ ...log, buffer: Buffer.concat([log.buffer, log.buffer]) }], log, []],
+    'retained text': [[text], [text], null, []],
+    'retained ledger': [[ledger], [ledger], null, []],
+    'written ledger': [[ledger], [], null, [ledger]],
+    'resumed ledger': [[ledger], [], null, [ledger]],
+    'resumed config': [[config], [], null, [config]],
+    'retained preference': [[pref], [pref], null, []],
+    'late preference': [[pref], [], pref, []],
+    'resumed preference': [[pref], [], null, [pref]],
+    'written preference': [[pref], [], null, [pref]],
+    'retained care': [[care], [care], null, []],
+    'late care': [[care], [], care, []],
+    'written care': [[care], [], null, [care]],
+    'resumed care': [[care], [], null, [care]],
+    link: [[ledger], [], null, []],
+    'later weight': [[], [], null, []],
+    'later length': [[], [], null, []]
   }[scenario];
   const earlier = publication === 'mixed' ? await complete([legacy], []) : [];
+  if (scenario.startsWith('later ')) earlier.push(...await laterCare(complete, notes, json, scenario.split(' ')[1]));
   // Keep completed non-reference creation and overwrite beside the reference
   // history. The first upload's bytes need not equal the later installation.
   if (scenario === 'ignored text with JSON') {
@@ -330,14 +405,18 @@ async function checkCompletedHistory({ mode, publication, scenario, room, baseli
     earlier.push(...created, ...updated, ...initial, ...edited, path.join(notes, animal.id), path.join(notes, reference.id));
   }
   prior.forEach(materialize);
-  const resume = scenario.startsWith('resumed');
-  const pair = await complete(roster, archive, { mode, resume, afterPreview() { if (arrival) materialize(arrival); } });
+  const resume = scenario === 'link' ? 'link' : scenario.startsWith('resumed');
+  const pair = await complete(roster, archive, { mode, resume, afterPreview() {
+    if (arrival && prior.some(file => file.path === arrival.path)) fs.renameSync(path.join(root, 'observations'), path.join(root, 'saved'));
+    if (arrival) materialize(arrival);
+  } });
   const job = read(pair[0]);
   const expected = writes.map(file => file.path);
   const effective = archive.filter(file => file !== marker && (file !== text || !archive.includes(marker)));
   expect(Boolean(job.registryChange)).toBe(publication !== 'unpublished');
   expect(job.filesWritten).toEqual(expected);
   expect(job.result.files_written).toEqual(expected);
+  if (['divergent', 'local_append'].includes(scenario)) verifyClassification(job, log.path, scenario);
   expect(job.result.preview.files.map(file => [file.path, file.action])).toEqual(effective.map(file =>
     [file.path, writes.includes(file) && !resume ? 'write' : 'keep']));
   expect(job.registryPlan.expected.room).toEqual(legacy);
@@ -348,7 +427,18 @@ async function checkCompletedHistory({ mode, publication, scenario, room, baseli
   const changes = archive.map(file => candidate => {
     const list = expected.includes(file.path) ? expected.filter(key => key !== file.path) : [...expected, file.path];
     candidate.filesWritten = candidate.result.files_written = list;
+    // The link and completion faults both resume as keep, with opposite real
+    // checkpoint histories. A divergent ledger contradicts either history.
+    if (['link', 'resumed ledger'].includes(scenario)) candidate.result.preview.files[0].ledger = 'divergent';
+    if (file === pref || file === care) candidate.result.preview.files[0].care_file_snapshot.sha256 = 'b'.repeat(64);
   });
+  if (['ordinary retained', 'retained text', 'retained ledger', 'retained preference', 'retained care'].includes(scenario)) {
+    for (const action of ['replace_conflict', 'write']) changes.unshift(candidate => {
+      candidate.result.preview.files[0].action = action;
+      if (action === 'write') delete candidate.result.preview.files[0].ledger;
+      candidate.filesWritten = candidate.result.files_written = [archive[0].path];
+    });
+  }
   changes.push(candidate => { candidate.result.preview.files.push({ path: marker.path, action: 'write' }); });
   if (effective.length) changes.push(candidate => { candidate.result.preview.files.pop(); });
   if (arrival) changes.push(candidate => { candidate.result.preview.files.at(-1).action = 'write'; });
@@ -364,6 +454,13 @@ async function checkCompletedHistory({ mode, publication, scenario, room, baseli
   if (scenario === 'retained pair') changes.push(candidate => {
     candidate.result.preview.files[0].action = 'replace_conflict';
     candidate.filesWritten = candidate.result.files_written = [json.path];
+  }, candidate => {
+    candidate.result.preview.files[1].action = 'write';
+    candidate.filesWritten = candidate.result.files_written = [text.path];
+  });
+  if (writes.includes(json)) changes.push(candidate => {
+    candidate.result.preview.files[0].retained_length_snapshot = { exists: true, sha256: 'a'.repeat(64) };
+    candidate.result.preview.files[0].action = 'write';
   });
   if (scenario === 'written pair') changes.push(candidate => {
     candidate.filesWritten = candidate.result.files_written = [json.path];
@@ -380,6 +477,11 @@ async function checkCompletedHistory({ mode, publication, scenario, room, baseli
   const original = preserved.map(snapshot);
   await finish(f);
   expect(preserved.map(snapshot)).toEqual(original);
+}
+
+function verifyClassification(job, name, expected) {
+  expect(job.targetSnapshots[name]).toBe(expected);
+  expect(job.result.preview.files[0].ledger).toBe('identical');
 }
 
 module.exports = { offlineCase, hash, pin, read, write, verifyOfflineRetirement, verifyResumable, snapshot, rescueSystem,

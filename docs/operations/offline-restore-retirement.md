@@ -168,6 +168,12 @@ the retained upload and both write lists. Use the same effective file selection 
 Do not substitute today's installation for the historical Apply preview. Later independent
 edits may have changed those files. Leave the complete pair in place.
 
+Historical comparison uses the upload, recorded migration context and job descriptors only.
+It cannot revalidate the contents of an omitted care ledger from a hash. Do not test a later
+resident's measurements against an older archived roster. The separate safety inventory still
+binds every current file, and live restore and interrupted-job checks still apply to their
+own destinations. Preserve all current care data.
+
 | Writer decision | Required evidence |
 | --- | --- |
 | Additive, matching references only | Reconstruct reviewed rows and the prior default. Proposed aliases or a fallback default may remain unpublished. Require empty creation and update lists. |
@@ -177,6 +183,10 @@ edits may have changed those files. Leave the complete pair in place.
 | Matching Markdown arrives beside reviewed JSON | Apply may keep both. A missing companion may instead be written from retained JSON. Standalone keeper text still requires its reviewed preimage. |
 | Notice in the archive | Ignore the notice and the Markdown it suppresses. Neither can appear in the effective Apply list or the write checkpoints. Check JSON independently. |
 | Resume after a completed write | The last preview may show a matching file as kept. Reconcile the earlier checkpoint with the prepared bytes, original review, plan and epochs. |
+| Ordinary file or standalone keeper text | A matching reference with identical reviewed bytes keeps the file. An original absence can lead to creation; replacing a different reviewed file requires overwrite. Check the action together with both write lists. |
+| Observation log | A divergent log or one with local additions at Preview can match the archive at Apply. Check the first Apply snapshot separately from the final preview. Never replace a different log. |
+| Other linked ledger | An identical reviewed ledger stays unwritten. If initially absent, an interruption just after linking can leave the same final retained file with or without a checkpoint. Neither outcome alone proves who wrote it. |
+| Care preferences and ledgers | Match the frozen care descriptors and the Apply snapshots. Distinguish an identical late arrival from a checkpoint observed on Resume. Preserve retained siblings. |
 | Conflicting result, duplicate or excluded path, unverifiable snapshot or changed review | Stop before moving evidence. Preserve all jobs, uploads and the active lock. |
 
 ## Prepare the rescue environment

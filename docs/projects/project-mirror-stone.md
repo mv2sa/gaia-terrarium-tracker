@@ -1447,6 +1447,15 @@ alongside the alert and Demo fixes in #113, bringing the merged total to **68 of
   covers written, retained, ignored and resumed files. Synthetic route tests exercise direct
   and staged retirement beside multiple completed pairs. No operating condition changed;
   independent approval and exact CI remain mandatory. Rollout remains on hold.
+- [Round 5 checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8004141310)
+  (2 → 2 → 2 → 2 → 2 signed classes). [Review 5](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8004031553)
+  confirmed the previous fixes and identified dependence on current care data, rejected
+  historical ledger snapshots and contradictory actions paired with matching write lists.
+  The [guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8003820336)
+  applies only to `441860b9`. The next Draft correction compares completed records without
+  destination access. Synthetic histories cover later weight and length records, retained logs,
+  joint mutations and interruptions before and after checkpointing. The active restore and
+  online care checks are unchanged. Rollout remains on hold.
 
 ## Original audit
 
