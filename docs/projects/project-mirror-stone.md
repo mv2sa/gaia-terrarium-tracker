@@ -1341,6 +1341,12 @@ provides historical feedback only.
   failed before correction. A ninth check caught a second disposal attempt after failed sealing.
   The 424-test sweep verified both refusal and successful recovery on isolated fixtures. These
   protections belong in #114. Keep rollout on hold and the offline recovery tool separate.
+- **[Camera review 9](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7986941216)**
+  confirmed the occupied creation and legacy removal fixes. A paused synthetic snapshot still
+  returned a frame when the configuration was deleted before changing a reviewed registration.
+  The edit now cancels the old read even if the file is absent. Three typed publication paths
+  also invoked a declared asynchronous receipt callback before rejecting it. Fresh publication
+  and both replay states now reject it before any mutation. Neither change alters recovery files.
 
 ## Original audit
 

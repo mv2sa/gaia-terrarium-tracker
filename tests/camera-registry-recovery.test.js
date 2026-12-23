@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { createRegistryGroup } = require('../lib/server-wiring/registry-baseline-group');
+const { changeDuringSnapshot, rejectAsyncSeal } = require('./helpers/camera-restore-faults');
 const { makeRegistryPlan } = require('../lib/restore-job/registry-plan');
 const { registryPlanSha256 } = require('../lib/restore-job/registry-publication-proof');
 const { writeCameraLiveConfig } = require('../lib/camera-credentials');
@@ -393,7 +394,7 @@ test('a completed legacy plan without camera proof must establish vacancy before
   expect(service.cameraRetirement.isHeld('east')).toBe(true);
 });
 
-test('changing a reviewed registration fences its live camera before the next read', () => {
+test.each([true, false])('changing a reviewed registration fences its in-flight snapshot (config deleted: %s)', async removed => {
   const f = fixture();
   fs.writeFileSync(f.registryFile, encode(f.target));
   f.seed('east'); f.seed('west');
@@ -402,12 +403,16 @@ test('changing a reviewed registration fences its live camera before the next re
   const { service } = lockedJob(f);
   service.holdUnsettledCameras(null);
   const active = service.cameraRetirement.registration('east');
-  service.mutateRegistryDurablySync(r => { r.terrariums[1].name = 'Changed'; return r; });
+  await changeDuringSnapshot(f, service, removed);
   expect(active.controller.signal.aborted).toBe(true);
-  expect(() => service.cameraRetirement.registration('east')).toThrow();
-  expect(f.open().cameraRetirement.isHeld('east')).toBe(true);
+  expect(f.open().cameraRetirement.isHeld('east')).toBe(!removed);
   expect(service.cameraRetirement.registration('west')).toBeTruthy();
 });
+
+for (const phase of ['fresh', 'preimage', 'published']) {
+  test.each(['async', 'bound async', 'async generator', 'missing'])(`%s receipt callback refuses typed ${phase} before any writes`,
+    kind => rejectAsyncSeal(fixture(), phase, kind));
+}
 
 test.each(['fresh', 'preimage', 'published', 'seal retry'])('typed cleanup evidence preserves a later configuration on Resume: %s', async phase => {
   const f = fixture();

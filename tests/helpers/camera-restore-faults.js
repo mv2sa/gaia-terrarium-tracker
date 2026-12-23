@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
 
 function independentChange(f, storage, phase) {
   const occupied = phase.includes('occupied');
@@ -40,4 +41,50 @@ function interruptRosterRetirement(storage, registry, lifecycle) {
   finally { storage.renameSync = fs.renameSync; }
 }
 
-module.exports = { independentChange, interruptRosterRetirement };
+async function changeDuringSnapshot(f, service, removeConfig) {
+  const started = Promise.withResolvers();
+  const frame = Promise.withResolvers();
+  const app = require('express')();
+  app.use(require('../../routes/camera-live').createCameraLiveRouter({
+    authDir: path.join(path.dirname(f.registryFile), 'auth'),
+    cameraRetirement: service.cameraRetirement,
+    createClient: ({ signal }) => ({ getSnapshot() { started.resolve(signal); return frame.promise; } })
+  }));
+  const client = require('supertest')(app);
+  const url = '/api/cameras/east/config';
+  const editor = await client.get(url).expect(200);
+  const pending = client.get('/api/cameras/east/live').then(res => res);
+  const signal = await started.promise;
+  try {
+    const removed = removeConfig && await client.delete(url).set('X-Camera-Revision', editor.headers['x-camera-revision']);
+    expect(removed && removed.status).toBe(removeConfig ? 200 : false);
+    expect(fs.existsSync(f.active('east'))).toBe(!removeConfig);
+    service.mutateRegistryDurablySync(r => { r.terrariums[1].name = 'Changed'; return r; });
+  } finally { frame.resolve(Buffer.from([255, 216, 255])); }
+  const response = await pending;
+  expect([signal.aborted, response.status, response.body.code]).toEqual([true, 404, 'CAMERA_NOT_CONFIGURED']);
+  await client.get(url).expect(removeConfig ? 200 : 503);
+}
+
+async function rejectAsyncSeal(f, phase, kind) {
+  f.seed('east');
+  if (phase !== 'fresh') f.pending(true, phase === 'published');
+  const files = [f.registryFile, f.journal, f.active('east'), f.inactive, f.registryFile + '.camera-restore'];
+  const identities = () => files.map(file => fs.existsSync(file) && [fs.statSync(file).ino, fs.readFileSync(file)]);
+  const before = identities();
+  const called = jest.fn();
+  const options = { ...f.options, buildParticipant: () => f.participant, async sealReceipt() { called(); } };
+  if (kind === 'bound async') options.sealReceipt = options.sealReceipt.bind(null);
+  if (kind === 'async generator') options.sealReceipt = async function* () { called(); yield true; };
+  if (kind === 'missing') delete options.sealReceipt;
+  const mutate = jest.fn(() => f.target);
+  const service = f.open();
+  const run = phase === 'fresh' ? service.mutateRestoreRegistryDurably(mutate, options)
+    : service.resumeRestoreRegistryPublication(f.participant, options);
+  await expect(run).rejects.toThrow('sealReceipt must be synchronous');
+  expect(called).not.toHaveBeenCalled();
+  expect(mutate).not.toHaveBeenCalled();
+  expect(identities()).toEqual(before);
+}
+
+module.exports = { independentChange, interruptRosterRetirement, changeDuringSnapshot, rejectAsyncSeal };
