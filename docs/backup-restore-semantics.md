@@ -42,6 +42,16 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   landed. Check the enclosure list and storage before a fresh preview. If a staged job owns an
   unpublished baseline repair, startup leaves the matching intent for explicit same-job Resume.
   Only the original job can recheck its files and complete that registration.
+- **Legacy direct apply exception.** If the request adds a non-reference enclosure with a
+  canonical baseline and its private camera storage has a collision or cannot be verified,
+  direct apply returns `409 RESTORE_JOB_REQUIRED`, `files_written: []`, `partial_apply: false`.
+  This stops the entire archive, including updates to existing enclosures, before any restore
+  file or repair intent is written. Start a fresh upload-once restore job and preview it before
+  confirming. The normal browser workflow already uses jobs. Safe additions, requests without
+  a new canonical baseline and existing registrations retain their direct route. Gaia checks
+  again under the baseline locks and enforces cleanup during publication. If another registry
+  edit wins after files land, `409 REGISTRY_CAS_MISMATCH` includes `partial_apply: true` and
+  guidance to preview again. Never assume that a conflict reverted earlier writes.
 - An ordinary journal records the preimage and target digests, membership changes and whether
   the operation is a restore. On restart, a matching private job and plan can establish the
   additions for an older journal. A local `terrariums.json.camera-restore` confirmation records
@@ -55,8 +65,10 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   preserve unrelated edits and continue to accept unrelated numeric metadata. A legacy journal
   without a bound digest requires the exact original checkpoint and target for disposal. A
   manifest refresh cannot establish that a restore published the registry.
-- New ordinary restores that add IDs use a version 4 publication envelope. This is a temporary
-  local recovery barrier. The previous reader refuses replay while that journal exists. The
+- **[Require recovery first](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7981564045).**
+  A new ordinary direct or staged restore adding at least one enclosure uses a version 4
+  publication envelope, even without orphan credentials. While the journal exists, a compatible
+  build must complete recovery before rollback, including after the target is on disk. The
   enclosed registry and manifests still pass the existing publication checks. A disjoint legacy
   mutation cannot claim another job's authority. See [rollback preflight](#external-rollback-preflight-ev-01b).
 - Typed recovery checks the authorized participant and the durable per-ID plan before sealing
@@ -601,9 +613,10 @@ bytes staged at upload time.
   original synchronous restore path leaves them (see "Auth and secrets exclusion" above) —
   upload-once staging changes nothing about what gets restored, only how the bytes are staged,
   confirmed, and applied.
-- **API/route compatibility.** The original synchronous `/api/backup/restore/dry-run` and
-  `/api/backup/restore/apply` endpoints, their request/response shapes, and the original v1 reader
-  are unchanged; the job queue is an additive, preferred alternative, not a replacement.
+- **API/route compatibility.** BW-02 retained the synchronous `/api/backup/restore/dry-run` and
+  `/api/backup/restore/apply` routes and the original v1 reader. The later [camera recovery
+  exception](#live-camera-ownership-during-registry-recovery) requires a job for unsafe new
+  baseline additions and reports partial writes using the existing error response fields.
 - **Out of scope for this milestone.** Encryption, manifest v2 selection, scheduling/storage UI,
   sensor import, restic, and first-run UI are unaffected by this milestone and are not implemented
   here.
@@ -805,9 +818,12 @@ resolved, repeat the read-only preflight. Empty review and disposal lists and a 
 confirmation do not impose a new rollback floor. This does not change backup manifest versions,
 the existing authority schema and format-2 restrictions below, or the [separate authorization
 and compatibility requirements for rollback](operations/delivery.md#interruption-and-recovery).
-The isolated regression loads the actual `c3800218` publication reader before and after recovery,
-with an active or inactive orphan. It verifies refusal without writes and successful ordinary
-registry reads and manifest refresh after recovery, preserving the unrelated camera throughout.
+The isolated regression loads the actual `c3800218` publication reader before and after recovery
+with an active orphan, an inactive orphan, an already-written target and a new registration with
+no orphan. All four cases verify refusal without writes and successful ordinary registry reads
+and manifest refresh after recovery, preserving the unrelated camera throughout. An ownership
+hold still blocks preflight after the version 4 journal clears. The check examines active and
+detached file metadata even when a failed storage write prevented recording the ownership hold.
 
 ## Evergreen EV-01A2 rollback and restore contract
 

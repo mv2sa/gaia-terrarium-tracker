@@ -155,8 +155,9 @@ ID's old configuration and inactive artifact out of the active store to restrict
 Owner disposition. For an unchanged registration, verify the original association independently.
 With Gaia stopped, remove only the independently verified ID from the review list. Preserve
 every other entry and the private file permissions. If uncertain, leave that feed offline.
-An active file beside a detached original after failed rollback
-also blocks reads and edits. Restart and configure a reused ID afresh. Do not share credential
+An active replacement beside a distinct detached original after failed rollback blocks reads,
+edits, removal and rollback preflight even if no hold could be saved. The verified two-link
+intermediate still has its original recovery path. Restart and configure a reused ID afresh. Do not share credential
 contents, edit an in-progress restore plan or remove a publication journal to bypass recovery.
 
 If deletion was selected, Gaia checks the saved data and generated video directories separately

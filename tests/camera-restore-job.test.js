@@ -33,7 +33,7 @@ test.each(['plan only', 'file only'])('a valid locked %s job carries no authorit
   expect(fs.existsSync(f.registryFile + '.camera-review')).toBe(false);
 });
 
-function open(storage, baseline = false) {
+function open(storage, baseline = false, { beforeLockedCheck, beforePublication } = {}) {
   const registryFile = path.join(notesDir, 'terrariums.json');
   const registry = createRegistryGroup({ fs: storage, notesDir, registryFile, path });
   const restoreStagingDir = path.join(testDir, 'restore-staging');
@@ -44,24 +44,164 @@ function open(storage, baseline = false) {
   const paths = id => ({ terrariumId: id, terrarium: { id }, notesDir: path.join(notesDir, id),
     baselineJsonFile: path.join(notesDir, id, 'enclosure_baseline.json'), baselineFile: path.join(notesDir, id, 'enclosure_baseline.txt') });
   const hooks = require('../lib/restore-lifecycle-adapter').createRestoreLifecycleAdapter({ fs, ...registry,
-    lifecycleService: lifecycle, getTerrariumPathsStrict: paths });
+    lifecycleService: lifecycle, getTerrariumPathsStrict: paths, assertSmartPlugRestoreAllowed: beforeLockedCheck });
   const { client, router } = mountedBackup({ restoreStagingDir, registryRestoreRecovery, crypto: require('node:crypto'),
     ...(baseline ? { evergreenCutover: { baseline_migration: true }, lifecycleRestoreHooks: hooks } : {}),
     confirmOrdinaryRegistryPublication: registry.confirmOrdinaryRegistryPublication,
-    loadRegistry: registry.loadRegistry, mutateRegistryDurably: registry.mutateBackupRegistryDurably });
+    requireStagedCameraRestore: registry.requireStagedCameraRestore,
+    requireStagedCameraRestore: registry.requireStagedCameraRestore,
+    loadRegistry: registry.loadRegistry, mutateRegistryDurably: (...args) => {
+      beforePublication?.(registry);
+      return registry.mutateBackupRegistryDurably(...args);
+    } });
   return { registry, client, router, registryFile, journal: registryFile + '.publication-journal', lifecycle, paths };
 }
+
+function legacyBaseline() {
+  const baseline = { schema_version: 1, residents: [], primary_resident_id: null, periods: [],
+    installation_timezone: 'UTC', provenance: { source: 'restore-test' } };
+  baseline.context_epoch = require('../lib/occupancy-authority').contextEpoch(baseline);
+  return Buffer.from(JSON.stringify(baseline));
+}
+
+async function directApply(client, archive, mode = 'additive') {
+  const body = { archiveBase64: archive.buffer.toString('base64'), mode };
+  const preview = await client.post('/api/backup/restore/dry-run').send(body).expect(200);
+  return client.post('/api/backup/restore/apply').send({ ...body, care_preimage_token: preview.body.care_preimage_token });
+}
+
+test.each(['active', 'inactive', 'unreadable'])('mixed direct restore with %s camera storage refuses before any writes', async state => {
+  const storage = Object.create(fs);
+  const f = open(storage, true);
+  const authDir = path.join(notesDir, 'auth');
+  const active = path.join(authDir, 'camera-credentials', 'fern.json');
+  const inactive = path.join(authDir, 'camera-credentials', '.fern.json.disconnecting');
+  writeCameraLiveConfig({ authDir, terrariumId: 'fern', host: 'fixture.invalid', username: 'example', password: 'synthetic' });
+  if (state === 'inactive') fs.renameSync(active, inactive);
+  if (state === 'unreadable') storage.openSync = (file, ...args) => {
+    if (file.endsWith('/camera-credentials')) throw new Error('private fixture error');
+    return fs.openSync(file, ...args);
+  };
+  const primary = f.registry.loadRegistry({ strict: true }).terrariums[0];
+  const archive = await archiveFor({ terrariums: [primary, { id: 'fern', name: 'Fern', role: 'animal', has_camera: false, has_sensors: false }],
+    files: [{ path: 'notes/primary/config.json', buffer: Buffer.from('{"updated":true}') },
+      { path: 'notes/fern/enclosure_baseline.json', buffer: legacyBaseline() }, { path: 'notes/fern/config.json', buffer: Buffer.from('{}') }] });
+  const journalWrite = jest.fn();
+  storage.renameSync = (from, to) => {
+    if (to === f.journal) { journalWrite(); throw new Error('journal unavailable'); }
+    return fs.renameSync(from, to);
+  };
+  const snapshot = () => fs.readdirSync(notesDir, { recursive: true }).sort().map(name => {
+    const file = path.join(notesDir, name);
+    const stat = fs.lstatSync(file);
+    return [name, stat.ino, stat.isFile() ? fs.readFileSync(file) : null];
+  });
+  const before = snapshot();
+  f.router.onRestoreMutation = jest.fn();
+  const result = await directApply(f.client, archive, 'overwrite');
+  expect(result.status).toBe(409);
+  expect(result.body).toMatchObject({ code: 'RESTORE_JOB_REQUIRED', files_written: [], partial_apply: false });
+  expect(result.body.error).toMatch(/preview.*restore job/i);
+  expect(JSON.stringify(result.body)).not.toMatch(/fixture|synthetic|camera-credentials|\.json/);
+  expect(journalWrite).not.toHaveBeenCalled();
+  expect(f.router.onRestoreMutation).not.toHaveBeenCalled();
+  expect(snapshot()).toEqual(before);
+  expect(fs.existsSync(f.journal)).toBe(false);
+  expect(fs.existsSync(path.join(notesDir, 'fern'))).toBe(false);
+  expect(f.lifecycle.hasPendingRepair(f.paths('fern'))).toBe(false);
+  storage.openSync = fs.openSync;
+  storage.renameSync = fs.renameSync;
+  const restart = open(storage, true);
+  expect(restart.registry.recoverPendingPublicationAtStartup(restart.lifecycle)).toBe(false);
+  expect(restart.registry.cameraRetirement.registration('fern')).toBeNull();
+  expect(snapshot()).toEqual(before);
+  const upload = await restart.client.post('/api/backup/restore/jobs').attach('archive', archive.buffer, 'fixture.zip').expect(201);
+  const url = `/api/backup/restore/jobs/${upload.body.id}`;
+  await restart.client.post(url + '/preview').send({ mode: 'overwrite' }).expect(200);
+  const staged = await restart.client.post(url + '/apply').send({ mode: 'overwrite', sha256: upload.body.sha256 });
+  expect(staged.body).toMatchObject({ success: true, job_id: upload.body.id });
+  expect(fs.existsSync(active) || fs.existsSync(inactive)).toBe(false);
+  expect(fs.readFileSync(path.join(notesDir, 'primary', 'config.json'), 'utf8')).toBe('{"updated":true}');
+  expect(fs.existsSync(restart.paths('fern').baselineJsonFile)).toBe(true);
+});
+
+test('a collision appearing between preflight and the locked check stops before any write or repair', async () => {
+  const authDir = path.join(notesDir, 'auth');
+  const file = path.join(authDir, 'camera-credentials', 'fern.json');
+  let identity;
+  const beforeLockedCheck = jest.fn(() => {
+    writeCameraLiveConfig({ authDir, terrariumId: 'fern', host: 'fixture.invalid', username: 'sample', password: 'synthetic' });
+    identity = [fs.statSync(file).ino, fs.readFileSync(file)];
+  });
+  const f = open(fs, true, { beforeLockedCheck });
+  f.router.onRestoreMutation = jest.fn();
+  const archive = await archiveFor({ terrariums: [{ id: 'fern', role: 'animal', has_camera: false, has_sensors: false }],
+    files: [{ path: 'notes/fern/enclosure_baseline.json', buffer: legacyBaseline() }] });
+  const before = fs.readFileSync(f.registryFile);
+  const result = await directApply(f.client, archive);
+  expect(beforeLockedCheck).toHaveBeenCalledTimes(1);
+  expect(f.router.onRestoreMutation).not.toHaveBeenCalled();
+  expect(result.status).toBe(409);
+  expect(result.body).toMatchObject({ code: 'RESTORE_JOB_REQUIRED', files_written: [], partial_apply: false });
+  expect(fs.existsSync(f.paths('fern').baselineJsonFile)).toBe(false);
+  expect(f.lifecycle.hasPendingRepair(f.paths('fern'))).toBe(false);
+  expect(fs.existsSync(f.journal)).toBe(false);
+  expect(fs.readFileSync(f.registryFile)).toEqual(before);
+  expect([fs.statSync(file).ino, fs.readFileSync(file)]).toEqual(identity);
+});
+
+test('a competing registration after a direct write keeps its configuration and reports a partial 409', async () => {
+  const authDir = path.join(notesDir, 'auth');
+  const config = path.join(authDir, 'camera-credentials', 'fern.json');
+  let saved;
+  const f = open(fs, false, { beforePublication(registry) {
+    registry.mutateRegistryDurablySync(current => ({ ...current, terrariums: [...current.terrariums, { id: 'fern', name: 'Other' }] }));
+    writeCameraLiveConfig({ authDir, terrariumId: 'fern', host: 'fixture.invalid', username: 'sample', password: 'synthetic' });
+    saved = [fs.statSync(config).ino, fs.readFileSync(config)];
+  } });
+  const archive = await archiveFor({ terrariums: [{ id: 'fern', name: 'Fern', role: 'animal', has_camera: false, has_sensors: false }],
+    files: [{ path: 'notes/fern/config.json', buffer: Buffer.from('{"fixture":true}') }] });
+  const result = await directApply(f.client, archive);
+  expect(result.status).toBe(409);
+  expect(result.body).toMatchObject({ retryable: true, code: 'REGISTRY_CAS_MISMATCH', partial_apply: true });
+  expect(result.body.error).toMatch(/preview.*again/i);
+  expect(fs.readFileSync(path.join(notesDir, 'fern', 'config.json'), 'utf8')).toBe('{"fixture":true}');
+  expect(f.registry.loadRegistry({ strict: true }).terrariums.at(-1).name).toBe('Other');
+  expect([fs.statSync(config).ino, fs.readFileSync(config)]).toEqual(saved);
+});
+
+test.each(['new', 'existing'])('safe direct canonical baseline remains compatible for a %s enclosure', async state => {
+  const f = open(fs, true);
+  const id = state === 'new' ? 'fern' : 'primary';
+  const entry = state === 'new' ? { id, name: 'Fern', role: 'animal', has_camera: false, has_sensors: false }
+    : f.registry.loadRegistry({ strict: true }).terrariums[0];
+  const authDir = path.join(notesDir, 'auth');
+  writeCameraLiveConfig({ authDir, terrariumId: 'primary', host: 'fixture.invalid', username: 'example', password: 'synthetic' });
+  const existing = path.join(authDir, 'camera-credentials', 'primary.json');
+  const prior = fs.readFileSync(existing);
+  const archive = await archiveFor({ terrariums: [entry], files: [
+    { path: `notes/${id}/enclosure_baseline.json`, buffer: legacyBaseline() }] });
+  const result = await directApply(f.client, archive, state === 'new' ? 'additive' : 'overwrite');
+  expect(result.body.success).toBe(true);
+  expect(fs.existsSync(f.paths(id).baselineJsonFile)).toBe(true);
+  expect(fs.readFileSync(existing)).toEqual(prior);
+});
 
 test.each(['direct', 'job', 'changed intent', 'journal refusal'])('canonical baseline recovery after camera storage repair: %s', async mode => {
   const storage = Object.create(fs);
   const f = open(storage, true);
   const authDir = path.join(notesDir, 'auth');
-  writeCameraLiveConfig({ authDir, terrariumId: 'fern', host: 'fixture.invalid', username: 'example', password: 'synthetic' });
-  const baseline = { schema_version: 1, residents: [], primary_resident_id: null, periods: [],
-    installation_timezone: 'UTC', provenance: { source: 'restore-test' } };
-  baseline.context_epoch = require('../lib/occupancy-authority').contextEpoch(baseline);
+  const seed = () => writeCameraLiveConfig({ authDir, terrariumId: 'fern', host: 'fixture.invalid', username: 'example', password: 'synthetic' });
+  if (mode === 'direct') {
+    // Simulate a late collision at the publication boundary. The preflight
+    // was clean; the locked publisher must still enforce actual cleanup.
+    storage.renameSync = (source, target) => {
+      fs.renameSync(source, target);
+      if (target === f.journal) seed();
+    };
+  } else seed();
   const archive = await archiveFor({ terrariums: [{ id: 'fern', name: 'Fern', role: 'animal', has_camera: false, has_sensors: false }],
-    files: [{ path: 'notes/fern/enclosure_baseline.json', buffer: Buffer.from(JSON.stringify(baseline)) },
+    files: [{ path: 'notes/fern/enclosure_baseline.json', buffer: legacyBaseline() },
       { path: 'notes/fern/config.json', buffer: Buffer.from('{"fixture":true}') }] });
   const refused = mode === 'journal refusal';
   if (refused) storage.renameSync = (source, target) => {
@@ -76,12 +216,7 @@ test.each(['direct', 'job', 'changed intent', 'journal refusal'])('canonical bas
     await f.client.post(url + '/preview').send({ mode: 'additive' });
     resume = client => client.post(url + '/apply').send({ sha256: upload.body.sha256, mode: 'additive' });
   }
-  const body = { archiveBase64: archive.buffer.toString('base64') };
-  const direct = async () => {
-    const preview = await f.client.post('/api/backup/restore/dry-run').send(body).expect(200);
-    return f.client.post('/api/backup/restore/apply').send({ ...body, care_preimage_token: preview.body.care_preimage_token });
-  };
-  const response = resume ? await resume(f.client) : await direct();
+  const response = resume ? await resume(f.client) : await directApply(f.client, archive);
   expect(response.body.code).toBe(refused ? 'RESTORE_APPLY_INTERRUPTED' : 'REGISTRY_PUBLICATION_PENDING');
   const paths = f.paths('fern');
   const files = [paths.baselineJsonFile, path.join(paths.notesDir, 'config.json')];
@@ -165,28 +300,33 @@ test.each(['unchanged', 'appended'])('a no-op observation ledger remains %s acro
   expect(fs.readFileSync(file, 'utf8')).toBe(bytes + extra);
 });
 
-test.each(['cleanup', 'journal'])('direct apply reports a partial %s failure without exposing private details', async fault => {
+test.each(['cleanup', 'journal', 'conflict'])('direct apply reports a partial %s failure without exposing private details', async fault => {
   const storage = Object.create(fs);
   const f = open(storage);
   const authDir = path.join(notesDir, 'auth');
   writeCameraLiveConfig({ authDir, terrariumId: 'fern', host: 'fixture.invalid', username: 'example', password: 'synthetic' });
   const archive = await archiveFor({ terrariums: [{ id: 'fern', name: 'Fern', role: 'animal', has_camera: false, has_sensors: false }],
     files: [{ path: 'notes/fern/config.json', buffer: Buffer.from('{"fixture":true}') }] });
-  if (fault === 'cleanup') storage.linkSync = () => { throw new Error('private fixture error'); };
+  if (fault === 'conflict') storage.renameSync = (from, to) => {
+    if (to === f.journal) throw Object.assign(new Error('private fixture error'), { code: 'REGISTRY_CAS_MISMATCH' });
+    fs.renameSync(from, to);
+  };
+  else if (fault === 'cleanup') storage.linkSync = () => { throw new Error('private fixture error'); };
   else storage.renameSync = (from, to) => {
     if (to === f.journal) throw new Error('private fixture error');
     fs.renameSync(from, to);
   };
   const result = await f.client.post('/api/backup/restore/apply').send({ archiveBase64: archive.buffer.toString('base64') });
-  expect(result.status).toBe(503);
-  expect(result.body).toMatchObject({ partial_apply: true, code: fault === 'cleanup' ? 'REGISTRY_PUBLICATION_PENDING' : 'RESTORE_APPLY_INTERRUPTED' });
+  expect(result.status).toBe(fault === 'conflict' ? 409 : 503);
+  expect(result.body).toMatchObject({ partial_apply: true, code: { cleanup: 'REGISTRY_PUBLICATION_PENDING', journal: 'RESTORE_APPLY_INTERRUPTED', conflict: 'REGISTRY_CAS_MISMATCH' }[fault] });
+  expect(result.body.error).toMatch(/preview|recover the registry/i);
   expect(JSON.stringify(result.body)).not.toMatch(/private fixture|fixture\.invalid|synthetic|camera-credentials/);
   expect(fs.readFileSync(path.join(notesDir, 'fern', 'config.json'), 'utf8')).toBe('{"fixture":true}');
   expect(fs.existsSync(f.journal)).toBe(fault === 'cleanup');
   storage.linkSync = fs.linkSync;
   storage.renameSync = fs.renameSync;
   expect(f.registry.recoverPendingPublicationAtStartup()).toBe(fault === 'cleanup');
-  expect(fs.existsSync(path.join(authDir, 'camera-credentials', 'fern.json'))).toBe(fault === 'journal');
+  expect(fs.existsSync(path.join(authDir, 'camera-credentials', 'fern.json'))).toBe(fault !== 'cleanup');
 });
 
 test.each(['current', 'legacy preimage', 'legacy target', 'receipt interruption'])('a written file survives failed inactive cleanup and same-job resume: %s', async mode => {

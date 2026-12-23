@@ -216,14 +216,12 @@ function lockedJob(f, checkpoint = f.before) {
   return { service, registryJob: { id, sha256, mode, registryPlan: f.plan } };
 }
 
-test.each(['contradictory checkpoint', 'manifest refresh', 'different publication'])(
+test.each(['contradictory checkpoint', 'different publication'])(
   'an already-written legacy target cannot justify disposal with a %s', fault => {
     const f = fixture();
     f.seed('east'); f.seed('west');
     const bytes = fs.readFileSync(f.active('east'));
     const journal = JSON.parse(f.pending(false));
-    if (fault === 'manifest refresh') journal.manifests.push({ path: path.join(path.dirname(f.registryFile), 'east', 'terrarium.json'),
-      bytes: Buffer.from(encode(f.plan.target.east)).toString('base64') });
     if (fault === 'different publication') {
       const unrelated = encode({ ...f.target, change: 'other' });
       fs.writeFileSync(f.registryFile, unrelated);
@@ -237,6 +235,33 @@ test.each(['contradictory checkpoint', 'manifest refresh', 'different publicatio
     expect(() => service.cameraRetirement.registration('east')).toThrow();
     expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
   });
+
+test('a legacy manifest refresh following an interrupted restore preserves the camera and independently established feeds', () => {
+  const f = fixture();
+  f.seed('east'); f.seed('west');
+  const bytes = fs.readFileSync(f.active('east'));
+  const journal = JSON.parse(f.pending(false));
+  journal.manifests.push({ path: path.join(path.dirname(f.registryFile), 'east', 'terrarium.json'),
+    bytes: Buffer.from(encode(f.plan.target.east)).toString('base64') });
+  fs.writeFileSync(f.journal, encode(journal));
+  const { service } = lockedJob(f);
+  expect(service.recoverPendingPublicationAtStartup()).toBe(true);
+  expect(fs.existsSync(f.journal)).toBe(false);
+  expect(fs.readFileSync(f.active('east'))).toEqual(bytes);
+  expect(() => service.cameraRetirement.registration('east')).toThrow();
+  expect(service.cameraRetirement.registration('west')).toBeTruthy();
+  expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
+});
+
+test('an interrupted plan without a repair cannot veto startup after an unrelated edit', () => {
+  const f = fixture();
+  const { service } = lockedJob(f);
+  fs.writeFileSync(f.registryFile, encode({ ...f.before, terrariums: [{ id: 'west', label: 'Renamed' }] }));
+  expect(service.deferOrdinaryRestoreRepair({ terrariumId: 'west' })).toBe(false);
+  expect(service.deferOrdinaryRestoreRepair({ terrariumId: 'east' })).toBe(false);
+  expect(service.recoverPendingPublicationAtStartup()).toBe(false);
+  expect(service.loadRegistry({ strict: true }).terrariums[0].label).toBe('Renamed');
+});
 
 test('fresh restore preserves an unrelated rename made after checkpointing, including on retry', async () => {
   const f = fixture();
@@ -517,6 +542,14 @@ test.each([true, false])('a replacement during rollback stays blocked across res
   expect(() => f.open().cameraRetirement.registration('east')).toThrow();
   expect(() => f.open().cameraRetirement.prepareSave('east')).toThrow();
   expect(fs.existsSync(f.registryFile + '.camera-review')).toBe(writable);
+  const originals = [f.active('east'), f.inactive].map(file => [fs.statSync(file).ino, fs.readFileSync(file)]);
+  const { scan } = require('../scripts/evergreen-rollback-preflight');
+  const result = scan({ notesDir: path.dirname(f.registryFile), maxSchema: 2 });
+  expect(result.errors).toContain('registry: conflicting camera files; verify ownership before rollback');
+  expect(managerFor(f, f.open()).deleteTerrarium('east', { preserveData: false }).body.code).toBe('CAMERA_REVIEW_REQUIRED');
+  expect(fs.existsSync(f.journal)).toBe(false);
+  expect([f.active('east'), f.inactive].map(file => [fs.statSync(file).ino, fs.readFileSync(file)])).toEqual(originals);
+  expect(f.open().loadRegistry({ strict: true })).toEqual(f.target);
   expect(fs.existsSync(f.active('east'))).toBe(true);
   expect(fs.existsSync(f.inactive)).toBe(true);
 });

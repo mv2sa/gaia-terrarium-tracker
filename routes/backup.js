@@ -624,6 +624,8 @@ function createBackupRouter(deps) {
 
 
   operation('post', '/api/backup/restore/apply', parseRestoreArchiveUpload, async (req, res) => {
+    const requireJob = () => res.status(409).json({ code: 'RESTORE_JOB_REQUIRED', files_written: [], partial_apply: false,
+      error: 'Start a fresh preview with an upload-once restore job so camera cleanup can be resumed safely.' });
     const mode = req.body?.mode || 'additive';
     if (!['additive', 'overwrite'].includes(mode)) {
       return res.status(400).json({ error: 'Restore mode must be additive or overwrite.', code: 'UNSUPPORTED_RESTORE_MODE' });
@@ -754,13 +756,16 @@ function createBackupRouter(deps) {
         try { authority = entry && JSON.parse(entry.buffer.toString('utf8')); } catch (_) { /* write path reports malformed input */ }
         return [item.id, authority?.context_epoch];
       }));
+      const needsJob = () => deps.requireStagedCameraRestore?.({ created: merged.created, restoredEpochs, registryPlan });
+      if (needsJob()) return requireJob();
       const restoreAudit = restoreApplyEngine.createRestoreAudit(incomingTerrariums);
       let filesWritten;
       let legacyPathCorrections;
       await restoreApplyEngine.withOrderedRestoreApplyLocks({ terrariumIds: incomingTerrariums.map(item => item.id), baselineWriteIds: baselineWriteTerrariumIds(writes), incomingTerrariums, expectedRegistry: existingRegistry }, async ({ baselineLocksHeld }) => {
-        router.onRestoreMutation?.();
         restoreApplyEngine.validateCarePreimages({ notesDir, writes, careFileSnapshots, baselineLocksHeld });
         await restoreApplyEngine.validateCarePlan({ notesDir, writes, preparedPlan });
+        if (needsJob()) throw Object.assign(new Error('Restore job required.'), { code: 'RESTORE_JOB_REQUIRED' });
+        router.onRestoreMutation?.();
         await restoreApplyEngine.prepareRestoreLifecycle({ terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, preparedPlan, registryPlan, expectedRegistry: existingRegistry, lockHeld: baselineLocksHeld });
         const result = await restoreApplyEngine.writeRestoreFiles({
           buffer, notesDir, writes, legacyPathRewrites, preparedPlan, audit: restoreAudit,
@@ -808,6 +813,7 @@ function createBackupRouter(deps) {
         preview
       });
     } catch (err) {
+      if (err?.code === 'RESTORE_JOB_REQUIRED' && !err.partial_apply) return requireJob();
       if (err?.code === 'SMART_PLUG_SYNC_RESTORE_BLOCKED') {
         return res.status(409).json({ error: 'Stop smart plug synchronization before restoring this terrarium.', code: err.code, files_written: [], partial_apply: false });
       }
@@ -830,7 +836,9 @@ function createBackupRouter(deps) {
         });
       }
       if (err && err.code === 'REGISTRY_CAS_MISMATCH') {
-        logger.error('[backup/restore/apply] Registry CAS mismatch:', err.message);
+        logger.error('[backup/restore/apply] Registry changed during restore.');
+        if (err.partial_apply) return res.status(409).json({ code: err.code, retryable: true, partial_apply: true,
+          error: 'The enclosure list changed after file writes. Some files may already be restored. Preview the archive again before retrying.' });
         return res.status(409).json({ error: err.message, code: err.code, retryable: true });
       }
       if (err?.partial_apply) {

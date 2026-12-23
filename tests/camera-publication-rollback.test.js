@@ -41,7 +41,7 @@ function preflight(main, notesDir) {
   return { status, text: output.join('') };
 }
 
-test.each(['active', 'inactive'])('a pending %s restore holds only until compatible recovery completes', async phase => {
+test.each(['active', 'inactive', 'target written', 'no orphan'])('a pending %s restore holds only until compatible recovery completes', async phase => {
   const notesDir = trackTempDir(path.join(os.tmpdir(), 'camera-rollback-'));
   const registryFile = path.join(notesDir, 'terrariums.json'), journal = registryFile + '.publication-journal';
   const authDir = path.join(notesDir, 'auth');
@@ -56,7 +56,7 @@ test.each(['active', 'inactive'])('a pending %s restore holds only until compati
       periods: [], provenance: { source: 'test' } };
     baseline.context_epoch = contextEpoch(baseline);
     fs.writeFileSync(path.join(notesDir, id, 'enclosure_baseline.json'), JSON.stringify(baseline));
-    writeCameraLiveConfig({ authDir, terrariumId: id, host: 'fixture.invalid', username: 'example', password: 'synthetic' });
+    if (phase !== 'no orphan' || id === 'one') writeCameraLiveConfig({ authDir, terrariumId: id, host: 'fixture.invalid', username: 'example', password: 'synthetic' });
   }
   const deps = { fs, path, notesDir, registryFile };
   const previousReader = old(deps);
@@ -69,10 +69,14 @@ test.each(['active', 'inactive'])('a pending %s restore holds only until compati
   const storage = Object.create(fs);
   const fail = () => { throw new Error('synthetic failure'); };
   if (phase === 'active') storage.linkSync = fail;
-  else storage.unlinkSync = file => file.endsWith('.disconnecting') ? fail() : fs.unlinkSync(file);
+  else if (phase === 'inactive') storage.unlinkSync = file => file.endsWith('.disconnecting') ? fail() : fs.unlinkSync(file);
+  else storage.rmSync = (file, ...args) => file === journal ? fail() : fs.rmSync(file, ...args);
   await expect(createRegistryGroup({ ...deps, fs: storage }).mutateBackupRegistryDurably(() => after)).rejects.toThrow();
   const outstanding = phase === 'active' ? active : inactive;
-  const observed = () => [registryFile, journal, outstanding, kept].map(file => [fs.statSync(file).ino, fs.readFileSync(file)]);
+  const published = ['target written', 'no orphan'].includes(phase);
+  expect(JSON.parse(fs.readFileSync(registryFile))).toEqual(published ? after : before);
+  expect(fs.existsSync(outstanding)).toBe(!published);
+  const observed = () => [registryFile, journal, kept, ...(published ? [] : [outstanding])].map(file => [fs.statSync(file).ino, fs.readFileSync(file)]);
   const snapshot = observed();
   expect(JSON.parse(fs.readFileSync(journal)).version).toBe(4);
   expect(() => previousReader.recoverPendingPublicationAtStartup()).toThrow(expect.objectContaining({ code: 'REGISTRY_PUBLICATION_PENDING' }));
@@ -85,6 +89,7 @@ test.each(['active', 'inactive'])('a pending %s restore holds only until compati
   expect(blocked.text).toContain('publication pending');
   expect(blocked.text).not.toContain(notesDir);
   expect(observed()).toEqual(snapshot);
+  expect([active, inactive].map(file => fs.existsSync(file))).toEqual([phase === 'active', phase === 'inactive']);
   expect(createRegistryGroup(deps).recoverPendingPublicationAtStartup()).toBe(true);
   expect([active, inactive, journal].map(file => fs.existsSync(file))).toEqual([false, false, false]);
   expect(preflight(currentPreflight, notesDir).status).toBe(0);
@@ -95,4 +100,9 @@ test.each(['active', 'inactive'])('a pending %s restore holds only until compati
   expect(restarted.loadRegistry({ strict: true })).toEqual(after);
   expect(fs.readFileSync(kept)).toEqual(unrelated);
   expect(fs.statSync(kept).ino).toBe(inode);
+  fs.writeFileSync(registryFile + '.camera-review', JSON.stringify(['one']));
+  expect(preflight(oldPreflight, notesDir).status).toBe(0);
+  expect(preflight(currentPreflight, notesDir).status).toBe(1);
+  expect(() => createRegistryGroup(deps).cameraRetirement.registration('one')).toThrow();
+  expect(fs.readFileSync(kept)).toEqual(unrelated);
 });

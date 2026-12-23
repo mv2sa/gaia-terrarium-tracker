@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { createHash } = require('node:crypto');
 const { validateOccupancyAuthority } = require('../lib/occupancy-authority');
+const { cameraFilesPresent } = require('../lib/camera-retirement-store');
 
 function parseArgs(argv) {
   if (argv.length !== 2 || argv[0] !== '--max-schema' || !/^\d+$/.test(argv[1])) throw new Error('Usage: --max-schema <n>');
@@ -48,6 +49,11 @@ function scan({ fsImpl = fs, notesDir, maxSchema, loadRegistry }) {
   for (const item of items) {
     if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(item.id)) { errors.push('registry: invalid terrarium entry'); continue; }
     if (seen.has(item.id)) errors.push(`${item.id}: duplicate ID`); seen.add(item.id);
+    try {
+      if (cameraFilesPresent({ fs: fsImpl, path, authDir: path.join(root, 'auth'), terrariumId: item.id }, true)) {
+        errors.push('registry: conflicting camera files; verify ownership before rollback');
+      }
+    } catch { errors.push('registry: cannot verify camera file ownership'); }
     if (!['animal', 'reference'].includes(item.role || 'animal')) errors.push(`${item.id}: invalid role`);
     if (item.camera !== undefined && (typeof item.camera !== 'object' || item.camera === null || Array.isArray(item.camera))) errors.push(`${item.id}: invalid camera configuration`);
     if (item.camera !== undefined && (typeof item.camera !== 'object' || item.camera === null || Array.isArray(item.camera))) continue;

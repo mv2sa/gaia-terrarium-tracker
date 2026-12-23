@@ -120,12 +120,14 @@ test('a fresh configuration cleans up an inactive leftover without reviving it',
   expect(fs.readdirSync(f.directory)).toEqual([]);
 });
 
-test('a valid fresh config beside an earlier inactive file can be retired after restart', () => {
+test('a distinct valid replacement beside an earlier inactive file stays held even on removal', () => {
   const f = fixture();
   f.stage()('hold');
   f.configureCamera();
-  expect(f.start().remove(true).body.removed).toBe(id);
-  expect(fs.readdirSync(f.directory)).toEqual([]);
+  const original = [f.target, f.staged].map(file => [fs.statSync(file).ino, fs.readFileSync(file)]);
+  expect(f.start().remove(true).body.code).toBe('CAMERA_REVIEW_REQUIRED');
+  expect([f.target, f.staged].map(file => [fs.statSync(file).ino, fs.readFileSync(file)])).toEqual(original);
+  expect(f.service.loadRegistry({ strict: true })).toEqual(f.registry);
 });
 
 test.each(['typed', 'ordinary'])('a %s restore retires only new registry IDs before publication', async mode => {

@@ -1273,6 +1273,18 @@ provides historical feedback only.
   completed. The earlier reader then loaded the result and refreshed manifests. Unrelated
   configuration bytes and file identity matched. The temporary hold does not change existing
   authority rollback floors or the archive format.
+- **[Require recovery first](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7981564045).**
+  Marcos confirmed the [Round 2 rollback question](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7981319905).
+  While an ordinary restore adding any enclosure has a version 4 journal, finish recovery on a
+  compatible build before rollback. This includes already-written targets and additions without
+  orphan credentials. The four isolated predecessor cases verify the temporary boundary. Separate
+  camera ownership and repair holds remain in force.
+- **Round 2 corrections.** A mixed archive adding an enclosure baseline with an active, inactive
+  or unverifiable camera now receives a pre-write 409 on direct apply. The fixture inventory stayed
+  unchanged and each fresh job preview led to successful staged recovery. Safe direct and existing
+  enclosure cases remain available. A later competing registration retained its camera and the
+  response identified a partial conflict. Additional checks cover manifest recovery, unrelated
+  registry edits without repair intents and removal after a failed ownership hold write.
 
 ## Original audit
 
