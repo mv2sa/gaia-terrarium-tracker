@@ -750,8 +750,9 @@ export async function removeActiveTerrarium() {
   try {
     const confirmed = await showConfirmDialog({
       title: preserveData ? `Remove ${currentT.name || currentT.id}?` : 'Delete saved data and remove from list?',
-      message: preserveData ? `Remove ${target} from the switcher? Its saved data will stay on disk. Generated videos are kept too.`
-        : `Remove ${target} from the switcher and permanently delete its notes, photos, reports, settings and generated videos? Original camera frames stay unchanged.`,
+      message: (preserveData ? `Remove ${target} from the switcher? Its saved data will stay on disk. Generated videos are kept too.`
+        : `Remove ${target} from the switcher and permanently delete its notes, photos, reports, settings and generated videos? Original camera frames stay unchanged.`)
+        + ' This will disconnect the live camera and clear its saved credentials.',
       icon: '🗑️', signal: review.signal, scrollable: true, actionReview: true, reviewLabel: 'Enclosure removal',
       confirmLabel: preserveData ? 'Remove from list' : 'Delete data and remove',
       cancelLabel: 'Cancel', variant: preserveData ? 'primary' : 'danger'
@@ -802,7 +803,12 @@ export async function removeActiveTerrarium() {
       || !data.terrariums.some(t => t.role !== 'reference' && (data.default_terrarium === null || t.id === data.default_terrarium))) {
       throw new Error('Removal could not be verified. Reload the enclosure list before retrying.');
     }
-    const outcome = `Removed ${target} from the switcher. Saved data and generated videos were ${preserveData ? 'kept' : 'deleted'}.`;
+    const incomplete = [data.dataCleanupPending && 'saved data', data.videoCleanupPending && 'generated videos'].filter(Boolean);
+    const pending = data.cameraCleanupPending === true || incomplete.length > 0;
+    const files = incomplete.length ? `Check storage. Manual cleanup is needed for ${incomplete.join(' and ')}.`
+      : `Saved data and generated videos were ${preserveData ? 'kept' : 'deleted'}.`;
+    const outcome = `Removed ${target} from the switcher. ${files}`
+      + (data.cameraCleanupPending ? ' Live camera disconnected. Credential cleanup is pending. Check camera storage.' : ' Live camera settings were cleared.');
     appState.configCacheByTerrarium.delete(currentT.id);
     // The exact removal receipt settles the reviewed drafts even when a
     // competing registry update requires a separate refresh that may fail.
@@ -814,7 +820,7 @@ export async function removeActiveTerrarium() {
       populateSwitcher(appState.activeTerrarium);
     }
     // The validated receipt confirms this removal even if a newer list is still loading.
-    showToast(outcome, 'success');
+    showToast(outcome, pending ? 'warning' : 'success');
   } catch (err) {
     if (sameActor()) showToast(err.message, 'error');
   } finally {

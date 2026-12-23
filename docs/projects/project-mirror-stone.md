@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Account access, sign-in recovery, Demo separation and account alert retirement are under verification."
-next: "Verify MS-71 and MS-72. Keep MS-73 open for camera retirement and registry recovery before mobile controls."
-updated: "2026-12-22"
+current: "Wave 4: Account access and recovery merged in #113. Camera retirement and registry recovery are under verification."
+next: "Verify MS-73 across removal, re-creation, interrupted publication and restore. Keep mobile controls separate."
+updated: "2026-12-23"
 availability: "partial"
-availability_note: "65 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "67 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -1200,6 +1200,61 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   contact. The tests also cover a thrown read, repeated failures and shutdown during retry.
   The [supplemental review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#pullrequestreview-6471306387)
   identified the same retry gap and clarified which tests exercise gateway timeouts.
+
+### W4 · Account access accepted · 2026-12-23
+
+[Account access #113](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113) merged as
+`c3800218` on `d77edc14`, with the same tree `6f137dcb` as reviewed head `b59984f8`.
+MS-71 and MS-72 bring the merged total to **67 of 88**. The alert and Demo portions of MS-73
+landed with them. MS-73 remains open for the enclosure camera lifecycle.
+
+- [Review 6](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7974557271)
+  confirmed retry after an unavailable roster. Native smoke then exposed an incomplete
+  synthetic Owner and Demo context. The [fixture correction](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7975321580)
+  preserved the draft assertions and passed three serial and six concurrent repetitions.
+- [Review 7](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7975430890)
+  approved the corrected fixture. All 59 final file versions were covered. [Public CI](https://github.com/mv2sa/gaia-terrarium-tracker/actions/runs/51221078825)
+  and native run `b8f2d8b4-28b9-430f-bee6-d5018a79f61f` passed on the same head, including all
+  44 native commands. All twelve discussions were resolved and ten public captures verified.
+
+### W4 · Camera retirement and registry recovery · MS-73
+
+This milestone starts from the accepted account tree. The separate camera projection matches
+the 20 paths checked against #113, including the removal notice and regenerated page. Shared
+server wiring retains the account alert cleanup hooks. The [combined draft](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7969615168)
+provides historical feedback only.
+
+- **Disconnect automatically.** The [Owner decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7968605686)
+  applies to a committed removal with either data choice. A verified refusal preserves the
+  prior connection and consent. An uncertain publication keeps the camera inactive.
+- **Require cleanup before continuing.** Marcos selected this for the [restore question](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7968924298)
+  repeated in [review 3](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-7969515806).
+  A restore must remove the verified orphan credentials for a newly restored ID even if already
+  inactive. Keep interrupted work resumable. This grants no authority to delete an unrelated
+  configuration or let Keeper creation discard an Owner's camera settings.
+- **Recovery evidence.** Six synthetic failures reproduced against the earlier projection,
+  including already-written targets, missing or mismatched typed plans and ordinary numeric
+  metadata. A separate staged restore reproduced a registry conflict after successful replay.
+  Recovery now checks the original lock, job, immutable plan and published bytes. The interrupted
+  job resumed after cleanup without rewriting the checkpointed file. The matrix covers both
+  sides of publication, an interrupted receipt, changed targets and unproven ownership.
+- **Removal evidence.** Paired 390px browser captures show the original and updated panel and
+  both keyboard confirmations. Cancelling sent no writes or camera requests. The removal button
+  and checkbox announce the same consequence. A storage refusal and a rejected journal write
+  preserved the synthetic weekly consent, binding and camera. Committed removal disconnected
+  both preservation choices and retired stale editors. The test did not contact a device.
+- **Independent review corrections.** Both first-pass reviewers found the same two gaps:
+  recovery with a canonical baseline and preservation of a later camera after a receipt was
+  sealed. The correctness review also covered missing ordinary journals, unrelated concurrent
+  edits and large metadata. Regression cases use production lifecycle hooks on direct and staged
+  restore, retain the exact baseline and config files, reject changed repair intents and verify
+  an expanded manifest journal above 32 MiB. The frozen publishers and lifecycle service remain
+  unchanged.
+- **Follow-up review.** Both reviewers confirmed their initial cases and identified further
+  recovery paths. Nine synthetic failures reproduced across plan-only jobs, a later restore's
+  new intent, an unchanged observation log and contradictory legacy publication evidence.
+  Tests preserve the log's bytes and inode, reject a later append and keep ambiguous credentials
+  intact. The final corrections require independent hosted coverage on the submitted commit.
 
 ## Original audit
 

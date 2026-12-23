@@ -99,7 +99,37 @@ function createCameraLiveRouter(deps = {}) {
   const assertHostAllowed = deps.assertCameraHostAllowed || assertCameraHostAllowed;
   const logger = deps.logger || console;
 
-  const clients = new Map();
+  const clients = deps.cameraRetirement ? new WeakMap() : new Map();
+
+  function unavailable(res) {
+    return res.status(404).json({ code: 'CAMERA_NOT_CONFIGURED' });
+  }
+
+  // Camera routes identify their own target. A default tPaths or another enclosure's query
+  // does not establish that this path ID still exists. Keep live camera independent of FTP.
+  router.use('/api/cameras/:terrariumId', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.tPaths?.demo === true) return unavailable(res);
+    if (deps.cameraRetirement) {
+      try {
+        req.cameraRegistration = deps.cameraRetirement.registration(req.params.terrariumId);
+      } catch {
+        return res.status(503).json({ code: 'CAMERA_CONFIG_UNAVAILABLE', status: 'unavailable' });
+      }
+      if (!req.cameraRegistration) return unavailable(res);
+    }
+    return next();
+  });
+
+  async function mutate(req, operation) {
+    const scope = req.cameraRegistration;
+    if (scope?.retired) return null;
+    return barrier.mutate(scope?.key ?? req.params.terrariumId, req.get(REVISION), async () => {
+      if (scope) scope.writing = true;
+      try { return await operation(); }
+      finally { if (scope) scope.writing = false; }
+    });
+  }
 
   function sendMutation(res, terrariumId, committed, body) {
     if (!committed) return conflict(res);
@@ -139,6 +169,7 @@ function createCameraLiveRouter(deps = {}) {
     let config;
     try {
       config = await readConfig(terrariumId);
+      if (req.cameraRegistration?.retired) return unavailable(res);
     } catch (err) {
       const code = err?.code || 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config load failed for enclosure: ${code}`);
@@ -156,7 +187,7 @@ function createCameraLiveRouter(deps = {}) {
 
     let client;
     try {
-      client = resolveClient(terrariumId, config);
+      client = resolveClient(req.cameraRegistration ?? terrariumId, config);
     } catch (err) {
       const code = err.code || 'CAMERA_UNAVAILABLE';
       logger.error(`[camera-live] Client instantiation failed: ${code}`);
@@ -166,6 +197,7 @@ function createCameraLiveRouter(deps = {}) {
 
     try {
       const image = await client.getSnapshot();
+      if (req.cameraRegistration?.retired) return unavailable(res);
       if (!Buffer.isBuffer(image) || image.length < 3 || image[0] !== 0xFF || image[1] !== 0xD8 || image[2] !== 0xFF) {
         logger.error('[camera-live] Snapshot validation failed: invalid JPEG format');
         return res.status(502).json({ code: 'CAMERA_RESPONSE_INVALID', status: 'unavailable' });
@@ -188,7 +220,8 @@ function createCameraLiveRouter(deps = {}) {
     res.setHeader('Cache-Control', 'no-store');
     let config = null;
     try {
-      const snapshot = await barrier.read(terrariumId, () => readConfig(terrariumId), req.get('X-Camera-Recover'));
+      const snapshot = await barrier.read(req.cameraRegistration?.key ?? terrariumId, () => readConfig(terrariumId), req.get('X-Camera-Recover'));
+      if (req.cameraRegistration?.retired) return unavailable(res);
       if (!snapshot) return conflict(res);
       res.setHeader(REVISION, snapshot.revision);
       config = snapshot.value;
@@ -257,7 +290,7 @@ function createCameraLiveRouter(deps = {}) {
 
     // A removed camera is a conflict for an older editor, not a missing password.
     const revision = req.get(REVISION);
-    if (!barrier.isCurrent(terrariumId, revision)) return conflict(res);
+    if (req.cameraRegistration?.retired || !barrier.isCurrent(req.cameraRegistration?.key ?? terrariumId, revision)) return conflict(res);
 
     let password = typeof body.password === 'string' ? body.password : '';
     if (!password) {
@@ -303,18 +336,12 @@ function createCameraLiveRouter(deps = {}) {
     }
 
     try {
-      const saved = await barrier.mutate(terrariumId, revision, () => writeConfig({
-        authDir: deps.authDir,
-        terrariumId,
-        host,
-        port,
-        channel,
-        username,
-        password,
-        pinnedFingerprint,
-        snapshotQuality
-      }));
-      return sendMutation(res, terrariumId, saved, {
+      const saved = await mutate(req, () => {
+        deps.cameraRetirement?.prepareSave(terrariumId);
+        return writeConfig({ authDir: deps.authDir, terrariumId, host, port, channel,
+          username, password, pinnedFingerprint, snapshotQuality });
+      });
+      return sendMutation(res, req.cameraRegistration ?? terrariumId, saved, {
         configured: true,
         host,
         port,
@@ -325,7 +352,7 @@ function createCameraLiveRouter(deps = {}) {
         hasPassword: true
       });
     } catch (err) {
-      clients.delete(terrariumId);
+      clients.delete(req.cameraRegistration ?? terrariumId);
       const code = err.code === 'CAMERA_CREDENTIAL_STORAGE_INSECURE' ? err.code : 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config write failed for enclosure: ${code}`);
       return res.status(502).json({ code, status: 'unavailable' });
@@ -337,10 +364,10 @@ function createCameraLiveRouter(deps = {}) {
     const { terrariumId } = req.params;
     res.setHeader('Cache-Control', 'no-store');
     try {
-      const removed = await barrier.mutate(terrariumId, req.get(REVISION), () => deleteConfig(terrariumId));
-      return sendMutation(res, terrariumId, removed, { ok: true, deleted: Boolean(removed?.value?.deleted) });
+      const removed = await mutate(req, () => deleteConfig(terrariumId));
+      return sendMutation(res, req.cameraRegistration ?? terrariumId, removed, { ok: true, deleted: Boolean(removed?.value?.deleted) });
     } catch (err) {
-      clients.delete(terrariumId);
+      clients.delete(req.cameraRegistration ?? terrariumId);
       const code = err.code || 'CAMERA_CONFIG_UNAVAILABLE';
       logger.error(`[camera-live] Config delete failed for enclosure: ${code}`);
       return res.status(502).json({ code, status: 'unavailable' });
@@ -357,6 +384,7 @@ function createCameraLiveRouter(deps = {}) {
     try {
       stored = await readConfig(terrariumId);
     } catch (_) {}
+    if (req.cameraRegistration?.retired) return unavailable(res);
 
     const host = typeof body.host === 'string' ? body.host.trim() : (stored?.host || '');
     if (!host || host.length > 256 || /[\x00-\x1F\x7F]/.test(host)) {
@@ -386,6 +414,7 @@ function createCameraLiveRouter(deps = {}) {
     let validatedAddresses;
     try {
       validatedAddresses = await assertHostAllowed(host);
+      if (req.cameraRegistration?.retired) return unavailable(res);
     } catch (err) {
       const code = err.code || 'CAMERA_HOST_INVALID';
       logger.error(`[camera-live] Host validation failed during test: ${code}`);
@@ -404,6 +433,7 @@ function createCameraLiveRouter(deps = {}) {
           validatedAddresses,
           probe: true
         });
+        if (req.cameraRegistration?.retired) return unavailable(res);
         const fingerprint = extractCertFingerprint(cert);
         return res.status(200).json({
           requiresPinApproval: true,
@@ -437,6 +467,7 @@ function createCameraLiveRouter(deps = {}) {
       });
 
       await testClient.getSnapshot();
+      if (req.cameraRegistration?.retired) return unavailable(res);
       return res.status(200).json({
         ok: true,
         fingerprint: candidatePin

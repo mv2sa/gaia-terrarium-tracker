@@ -781,7 +781,7 @@ function createBackupRouter(deps) {
             const validation = cameraConfigurationValidation(getRegistryTerrariums(current), getRegistryTerrariums(currentMerged.registry));
             if (validation) throw Object.assign(new Error(validation.body.error), { code: validation.body.code });
             Object.assign(merged, currentMerged); return currentMerged.registry;
-          });
+          }, { registryPlan, restoredEpochs });
           registryPlan.publication = { completed: true };
           }
           await restoreApplyEngine.markRestorePublicationCompleted({ terrariumIds: incomingTerrariums.map(item => item.id), incomingTerrariums, expectedRegistry: existingRegistry, lockHeld: baselineLocksHeld });
@@ -832,6 +832,10 @@ function createBackupRouter(deps) {
       if (err && err.code === 'REGISTRY_CAS_MISMATCH') {
         logger.error('[backup/restore/apply] Registry CAS mismatch:', err.message);
         return res.status(409).json({ error: err.message, code: err.code, retryable: true });
+      }
+      if (err?.partial_apply && err.code === 'REGISTRY_PUBLICATION_PENDING') {
+        return res.status(503).json({ code: err.code, partial_apply: true,
+          error: 'Restore stopped during enclosure publication. Some files may already be restored. Check storage and recover the registry before retrying.' });
       }
       logger.error('[backup/restore/apply] Failed to apply restore:', err.message);
       res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });

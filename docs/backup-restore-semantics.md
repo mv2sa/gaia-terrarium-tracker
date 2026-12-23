@@ -23,6 +23,44 @@ Backup/Restore and diagnostics bundles must use `lib/auth-data-protection.js` to
 
 Archives must not include `.env`, AI credentials, setup tokens, local auth state, passkey material, SMTP credentials, raw support logs, or derived `.keeper-reports` snapshots (see [latest-report contract](features/reports-latest-snapshot.md)); restore must reject the same derived subtree.
 
+## Live camera ownership during registry recovery
+
+The [enclosure removal contract](features/live-camera.md#removing-an-enclosure) applies whether
+the keeper keeps or deletes enclosure data. Live camera credentials are private to this
+installation and remain excluded from backups. For a confirmed restore, the Owner selected
+**Require cleanup before continuing**: a proven new registration must have its old credentials
+removed, including inactive leftovers. A disconnected camera alone is insufficient. An existing
+registration keeps its camera. Ordinary creation has no authority to dispose of an orphan.
+
+- The registry is published late. Other files may already be on disk when cleanup stops a
+  restore. The upload-once job retains its lock, file checkpoints and pending publication.
+  Repair private storage, recover any ordinary publication on restart and resume the same
+  job with its original archive hash and mode. Rechecked files are not written a second time.
+  Aborting a job does not undo applied files. The older direct request has no resumable upload;
+  a partial publication error requires registry recovery and a fresh preview before another apply.
+- An ordinary journal records the preimage and target digests, membership changes and whether
+  the operation is a restore. On restart, a matching private job and plan can establish the
+  additions for an older journal. A local `terrariums.json.camera-restore` confirmation records
+  the exact target digest and matching baseline repair IDs and digests. For a staged job it also
+  binds the completed write to the lock, job, archive, mode and plan. It grants no authority to
+  a different job or changed target and contains no credentials. Startup checks the locked
+  baseline and original intent before acknowledging its publication. The completed repair list
+  is retired so a later restore can prepare a different baseline. Resume rechecks file checkpoints
+  and verifies byte-identical logs under lock without recording or repeating a write. A plan
+  without a registry change grants no authority to discard credentials. Fresh ordinary writes
+  preserve unrelated edits and continue to accept unrelated numeric metadata. A legacy journal
+  without a bound digest requires the exact original checkpoint and target for disposal. A
+  manifest refresh cannot establish that a restore published the registry.
+- Typed recovery checks the authorized participant and the durable per-ID plan before sealing
+  a receipt, including when the target was already written. A missing or inconsistent proof
+  cannot authorize deletion. A previously sealed receipt cannot authorize a further deletion,
+  even if the publication journal still exists. Startup also checks the ordinary job lock
+  after journal removal so a replacement configuration cannot be inherited in that window.
+  Where an old publication cannot establish ownership, Gaia preserves the files and holds
+  ambiguous cameras for [Owner review](features/live-camera.md#removing-an-enclosure). Manifest
+  presence and ID order do not establish ownership. Local review and confirmation files are
+  operational state outside the archive.
+
 ## Future server-authority sensor history
 
 Current behavior remains Pi-authoritative until BW-07 PR4. Future PR6a logical backup/restore adds

@@ -1,0 +1,401 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { createRegistryGroup } = require('../lib/server-wiring/registry-baseline-group');
+const { makeRegistryPlan } = require('../lib/restore-job/registry-plan');
+const { registryPlanSha256 } = require('../lib/restore-job/registry-publication-proof');
+const { writeCameraLiveConfig } = require('../lib/camera-credentials');
+const { writeFileAtomicDurable } = require('../lib/atomic-write');
+const { trackTempDir, cleanupTempDirs } = require('./temp-dir-cleanup')(fs);
+afterAll(cleanupTempDirs);
+
+const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const encode = value => JSON.stringify(value, null, 2);
+const fail = () => { throw new Error('synthetic storage fault'); };
+
+function fixture() {
+  const notesDir = trackTempDir(path.join(os.tmpdir(), 'camera-publication-'));
+  const registryFile = path.join(notesDir, 'terrariums.json');
+  const journal = registryFile + '.publication-journal';
+  const authDir = path.join(notesDir, 'auth');
+  const storage = Object.create(fs);
+  const open = (overrides = {}) => createRegistryGroup({ fs: storage, path, notesDir, registryFile, ...overrides });
+  const before = { default_terrarium: 'west', terrariums: [{ id: 'west', label: 'Original' }] };
+  const target = { ...before, terrariums: [...before.terrariums, { id: 'east', label: 'New' }] };
+  const plan = makeRegistryPlan(before, target, ['east', 'west'], data => data.terrariums);
+  const participant = { jobId: '12345678-1234-4123-8123-123456789abc', archiveSha256: 'a'.repeat(64),
+    mode: 'additive', lockToken: 'b'.repeat(48), planSha256: registryPlanSha256(plan), repairSha256: 'd'.repeat(64),
+    preimageSha256: digest(encode(before)), targetSha256: digest(encode(target)) };
+  const active = id => path.join(authDir, 'camera-credentials', `${id}.json`);
+  const inactive = path.join(authDir, 'camera-credentials', '.east.json.disconnecting');
+  const seed = id => writeCameraLiveConfig({ authDir, terrariumId: id, host: 'fixture.invalid', username: 'example', password: 'synthetic' });
+  const pending = (typed, published = true) => {
+    const registry = Buffer.from(encode(target)).toString('base64');
+    const value = typed ? { version: 2, registry, restoreParticipant: participant } : { version: 1, registry, manifests: [] };
+    fs.writeFileSync(registryFile, encode(published ? target : before));
+    fs.writeFileSync(journal, encode(value));
+    return encode(value);
+  };
+  const options = { verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt: jest.fn(),
+    readCameraPlan: () => plan, allowRegistryWrite: true };
+  fs.writeFileSync(registryFile, encode(before));
+  return { open, active, inactive, seed, pending, participant, plan, options, storage, journal, registryFile, target, before };
+}
+
+test('ordinary refresh and its interrupted replay accept unrelated non-round-tripping metadata', () => {
+  const f = fixture();
+  f.seed('west');
+  fs.writeFileSync(f.registryFile, encode(f.before).replace('"Original"', '9007199254740993'));
+  const service = f.open({ writeFileAtomicDurable(io, file, bytes) {
+    if (file === f.registryFile) fail();
+    writeFileAtomicDurable(io, file, bytes);
+  } });
+  expect(() => service.ensureTerrariumManifests()).toThrow();
+  const restarted = f.open();
+  expect(restarted.recoverPendingPublicationAtStartup()).toBe(true);
+  restarted.ensureTerrariumManifests();
+  expect(restarted.cameraRetirement.registration('west')).toBeTruthy();
+  expect(fs.existsSync(f.journal)).toBe(false);
+});
+
+test('a legacy target already on disk cannot grant camera ownership from manifests or ID order', () => {
+  const f = fixture();
+  for (const id of ['west', 'east', 'outside']) f.seed(id);
+  const files = ['west', 'east', 'outside'].map(f.active);
+  const bytes = files.map(file => fs.readFileSync(file));
+  f.pending(false);
+  const service = f.open();
+  expect(service.recoverPendingPublicationAtStartup()).toBe(true);
+  expect(() => service.cameraRetirement.registration('east')).toThrow();
+  const restarted = f.open();
+  restarted.ensureTerrariumManifests();
+  expect(() => restarted.cameraRetirement.registration('west')).toThrow();
+  expect(restarted.cameraRetirement.registration('outside')).toBeNull();
+  expect(files.map(file => fs.readFileSync(file))).toEqual(bytes);
+});
+
+test.each([false, true])('typed recovery needs actual cleanup before sealing a receipt (published: %s)', async published => {
+  const f = fixture();
+  f.seed('west'); f.seed('east');
+  const other = fs.readFileSync(f.active('west'));
+  const pending = f.pending(true, published);
+  f.storage.unlinkSync = file => file.endsWith('.disconnecting') ? fail() : fs.unlinkSync(file);
+  const recover = () => f.open().resumeRestoreRegistryPublication(f.participant, f.options);
+  await expect(recover()).rejects.toThrow();
+  expect(fs.readFileSync(f.journal, 'utf8')).toBe(pending);
+  expect(fs.readFileSync(f.registryFile, 'utf8')).toBe(encode(published ? f.target : f.before));
+  expect(f.options.sealReceipt).not.toHaveBeenCalled();
+  expect(fs.existsSync(f.active('east'))).toBe(false);
+  expect(fs.existsSync(f.inactive)).toBe(true);
+  f.storage.unlinkSync = fs.unlinkSync;
+  await recover();
+  expect(f.options.sealReceipt).toHaveBeenCalledTimes(1);
+  expect(fs.existsSync(f.journal)).toBe(false);
+  expect(fs.existsSync(f.inactive)).toBe(false);
+  expect(fs.readFileSync(f.active('west'))).toEqual(other);
+});
+
+test.each(['missing', 'mismatched', 'wrong target', 'authority refused', 'changed registry'])(
+  'unverified typed history cannot erase a camera or seal a receipt: %s', async fault => {
+    const f = fixture();
+    f.seed('east'); f.seed('west');
+    const original = fs.readFileSync(f.active('east'));
+    if (fault === 'missing') delete f.options.readCameraPlan;
+    if (fault === 'mismatched') f.plan.expected.west = null;
+    if (fault === 'wrong target') {
+      f.plan.target.east = { id: 'east', label: 'Wrong' };
+      f.participant.planSha256 = registryPlanSha256(f.plan);
+    }
+    if (fault === 'authority refused') f.options.verifyAuthority = () => false;
+    const pending = f.pending(true);
+    if (fault === 'changed registry') fs.appendFileSync(f.registryFile, '\n');
+    await expect(f.open().resumeRestoreRegistryPublication(f.participant, f.options)).rejects.toThrow();
+    expect(f.options.sealReceipt).not.toHaveBeenCalled();
+    expect(fs.readFileSync(f.journal, 'utf8')).toBe(pending);
+    expect(fs.readFileSync(f.active('east'))).toEqual(original);
+    expect(fs.existsSync(f.active('west'))).toBe(true);
+  });
+
+test('a completed typed receipt cannot authorize a later credential deletion or an inherited feed', async () => {
+  const f = fixture();
+  f.seed('east'); f.seed('west');
+  fs.writeFileSync(f.registryFile, encode(f.target));
+  const ownerBytes = fs.readFileSync(f.active('east'));
+  const service = f.open();
+  const proof = { receipt: f.participant, job: { registryPlan: f.plan },
+    registrySnapshot: { registry: f.target, sha256: f.participant.targetSha256 } };
+  service.holdUnsettledCameras(proof);
+  await expect(service.verifyCompletedRestoreRegistryPublication(f.participant, f.options)).rejects.toThrow();
+  expect(fs.readFileSync(f.active('east'))).toEqual(ownerBytes);
+  expect(() => f.open().cameraRetirement.registration('east')).toThrow();
+  expect(f.open().cameraRetirement.registration('west')).toBeTruthy();
+});
+
+test.each(['active', 'inactive', 'during resume'])('a sealed typed receipt with a remaining journal protects a later %s file', async kind => {
+  const f = fixture();
+  const journal = f.pending(true);
+  f.seed('east');
+  if (kind === 'inactive') fs.renameSync(f.active('east'), f.inactive);
+  const file = kind === 'inactive' ? f.inactive : f.active('east');
+  const original = fs.readFileSync(file);
+  const service = f.open();
+  const proof = { receipt: f.participant, pending: f.participant, job: { registryPlan: f.plan },
+    registrySnapshot: { registry: f.target, sha256: f.participant.targetSha256 } };
+  service.setCameraRecovery({ readReceipt: () => f.participant });
+  if (kind !== 'during resume') service.holdUnsettledCameras(proof);
+  await expect(service.resumeRestoreRegistryPublication(f.participant, f.options)).rejects.toThrow();
+  expect(fs.readFileSync(file)).toEqual(original);
+  expect(fs.readFileSync(f.journal, 'utf8')).toBe(journal);
+  expect(f.options.sealReceipt).not.toHaveBeenCalled();
+  expect(f.open().cameraRetirement.isHeld('east')).toBe(true);
+});
+
+test('large supported registry metadata survives an expanded manifest journal and restart', () => {
+  const f = fixture();
+  f.before.terrariums[0].description = 'x'.repeat(13 * 1024 * 1024);
+  fs.writeFileSync(f.registryFile, encode(f.before));
+  const service = f.open({ writeFileAtomicDurable(io, file, bytes) {
+    if (file === f.registryFile) fail();
+    writeFileAtomicDurable(io, file, bytes);
+  } });
+  expect(() => service.ensureTerrariumManifests()).toThrow();
+  expect(fs.statSync(f.journal).size).toBeGreaterThan(32 * 1024 * 1024);
+  const restarted = f.open();
+  expect(restarted.recoverPendingPublicationAtStartup()).toBe(true);
+  restarted.ensureTerrariumManifests();
+  expect(restarted.loadRegistry({ strict: true }).terrariums[0].description.length).toBe(13 * 1024 * 1024);
+  expect(fs.existsSync(f.journal)).toBe(false);
+}, 30000);
+
+function lockedJob(f, checkpoint = f.before) {
+  const { jobId: id, archiveSha256: sha256, mode, ...rest } = f.participant;
+  const binding = { jobId: id, archiveSha256: sha256, mode, lockToken: rest.lockToken, planSha256: registryPlanSha256(f.plan) };
+  const proof = { binding, before: checkpoint, plan: f.plan, created: ['east'] };
+  const service = f.open();
+  service.setCameraRecovery({ ordinaryCameraRestore: () => proof });
+  return { service, registryJob: { id, sha256, mode, registryPlan: f.plan } };
+}
+
+test.each(['contradictory checkpoint', 'manifest refresh', 'different publication'])(
+  'an already-written legacy target cannot justify disposal with a %s', fault => {
+    const f = fixture();
+    f.seed('east'); f.seed('west');
+    const bytes = fs.readFileSync(f.active('east'));
+    const journal = JSON.parse(f.pending(false));
+    if (fault === 'manifest refresh') journal.manifests.push({ path: path.join(path.dirname(f.registryFile), 'east', 'terrarium.json'),
+      bytes: Buffer.from(encode(f.plan.target.east)).toString('base64') });
+    if (fault === 'different publication') {
+      const unrelated = encode({ ...f.target, change: 'other' });
+      fs.writeFileSync(f.registryFile, unrelated);
+      journal.registry = Buffer.from(unrelated).toString('base64');
+    }
+    fs.writeFileSync(f.journal, encode(journal));
+    const { service } = lockedJob(f, fault === 'contradictory checkpoint' ? f.target : f.before);
+    expect(() => service.recoverPendingPublicationAtStartup()).toThrow();
+    expect(fs.readFileSync(f.active('east'))).toEqual(bytes);
+    expect(fs.readFileSync(f.journal, 'utf8')).toBe(encode(journal));
+    expect(() => service.cameraRetirement.registration('east')).toThrow();
+    expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
+  });
+
+test('fresh restore preserves an unrelated rename made after checkpointing, including on retry', async () => {
+  const f = fixture();
+  f.seed('east'); f.seed('west');
+  const renamed = { ...f.before, terrariums: [{ id: 'west', label: 'Updated' }] };
+  f.plan.repairIds = ['east'];
+  delete f.plan.expected.west; delete f.plan.target.west;
+  const { service, registryJob } = lockedJob(f);
+  fs.writeFileSync(f.registryFile, encode(renamed));
+  const target = { ...renamed, terrariums: [...renamed.terrariums, f.plan.target.east] };
+  f.storage.linkSync = fail;
+  await expect(service.mutateBackupRegistryDurably(() => target, { registryJob })).rejects.toThrow();
+  expect(fs.existsSync(f.journal)).toBe(true);
+  f.storage.linkSync = fs.linkSync;
+  const restarted = lockedJob(f);
+  expect(restarted.service.recoverPendingPublicationAtStartup()).toBe(true);
+  expect(service.loadRegistry({ strict: true })).toEqual(target);
+  expect(fs.existsSync(f.active('east'))).toBe(false);
+  expect(fs.existsSync(f.active('west'))).toBe(true);
+});
+
+test('a missing ordinary journal with an outstanding job isolates a legacy published addition only', () => {
+  const f = fixture();
+  f.seed('east'); f.seed('west');
+  fs.writeFileSync(f.registryFile, encode(f.target));
+  const { service } = lockedJob(f);
+  const bytes = fs.readFileSync(f.active('east'));
+  service.holdUnsettledCameras(null);
+  service.recoverPendingPublicationAtStartup();
+  service.ensureTerrariumManifests();
+  expect(() => f.open().cameraRetirement.registration('east')).toThrow();
+  expect(fs.readFileSync(f.active('east'))).toEqual(bytes);
+  expect(f.open().cameraRetirement.registration('west')).toBeTruthy();
+});
+
+test('a leftover ordinary journal cannot repeat credential removal after confirmation', () => {
+  const f = fixture();
+  const { service } = lockedJob(f);
+  f.pending(false);
+  f.storage.rmSync = (file, ...args) => file === f.journal ? fail() : fs.rmSync(file, ...args);
+  expect(() => service.recoverPendingPublicationAtStartup()).toThrow();
+  expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(true);
+  f.storage.rmSync = fs.rmSync;
+  f.seed('east');
+  const bytes = fs.readFileSync(f.active('east'));
+  expect(() => lockedJob(f).service.recoverPendingPublicationAtStartup()).toThrow();
+  expect(fs.readFileSync(f.active('east'))).toEqual(bytes);
+  expect(fs.existsSync(f.journal)).toBe(true);
+});
+
+test('an unsealed restore with two different camera files cannot decide which configuration is obsolete', async () => {
+  const f = fixture();
+  f.seed('east');
+  fs.renameSync(f.active('east'), f.inactive);
+  f.seed('east');
+  const ids = [f.active('east'), f.inactive].map(file => fs.statSync(file).ino);
+  const journal = f.pending(true);
+  await expect(f.open().resumeRestoreRegistryPublication(f.participant, f.options)).rejects.toThrow();
+  expect([f.active('east'), f.inactive].map(file => fs.statSync(file).ino)).toEqual(ids);
+  expect(fs.readFileSync(f.journal, 'utf8')).toBe(journal);
+  expect(f.options.sealReceipt).not.toHaveBeenCalled();
+});
+
+test('an interrupted occupied creation with an already published target isolates only the new ID', () => {
+  const f = fixture();
+  f.seed('west'); f.seed('east');
+  const original = fs.readFileSync(f.active('east'));
+  const entry = { id: 'east', name: 'New', species: 'Example', resident: 'Sample' };
+  const target = { ...f.before, terrariums: [...f.before.terrariums, entry] };
+  const registry = Buffer.from(encode(target)).toString('base64');
+  const creation = { id: 'east', markdown: 'Example', baseline: { bioactive: false, primary_resident_id: 'r',
+    residents: [{ id: 'r', name: 'Sample', species: 'Example' }] } };
+  const preimageSha256 = digest(encode(f.before));
+  const sha256 = digest(JSON.stringify([registry, creation, preimageSha256]));
+  const root = path.join(path.dirname(f.registryFile), 'east');
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'terrarium.json'), encode(entry));
+  fs.writeFileSync(path.join(root, 'enclosure_baseline.json'), encode(creation.baseline));
+  fs.writeFileSync(path.join(root, 'enclosure_baseline.txt'), creation.markdown);
+  fs.writeFileSync(f.registryFile, encode(target));
+  fs.writeFileSync(f.journal, encode({ version: 3, registry, creation, preimageSha256, sha256 }));
+  expect(f.open().recoverPendingPublicationAtStartup()).toBe(true);
+  expect(fs.readFileSync(f.active('east'))).toEqual(original);
+  expect(() => f.open().cameraRetirement.registration('east')).toThrow();
+  expect(f.open().cameraRetirement.registration('west')).toBeTruthy();
+});
+
+test('ordinary unrelated writes and startup require no camera storage', async () => {
+  const f = fixture();
+  const cameraRead = jest.fn();
+  f.storage.openSync = (file, ...args) => {
+    if (file.endsWith('camera-credentials')) { cameraRead(); fail(); }
+    return fs.openSync(file, ...args);
+  };
+  const service = f.open();
+  expect(service.recoverPendingPublicationAtStartup()).toBe(false);
+  service.ensureTerrariumManifests();
+  await service.mutateRegistryDurably(current => ({ ...current, unrelated: 123 }));
+  expect(service.loadRegistry({ strict: true }).unrelated).toBe(123);
+  expect(cameraRead).not.toHaveBeenCalled();
+});
+
+test('legacy camera storage failure isolates the arriving ID without preventing unrelated startup', () => {
+  const f = fixture();
+  f.seed('east'); f.seed('west');
+  f.pending(false, false);
+  f.storage.openSync = (file, ...args) => {
+    if (file.endsWith('/camera-credentials')) fail();
+    return fs.openSync(file, ...args);
+  };
+  expect(f.open().recoverPendingPublicationAtStartup()).toBe(true);
+  f.storage.openSync = fs.openSync;
+  const service = f.open();
+  expect(() => service.cameraRetirement.registration('east')).toThrow();
+  expect(service.cameraRetirement.registration('west')).toBeTruthy();
+  expect(fs.existsSync(f.active('east'))).toBe(true);
+});
+
+test('a failed final directory sync remains pending across restart even with both camera names absent', async () => {
+  const f = fixture();
+  f.seed('east');
+  fs.renameSync(f.active('east'), f.inactive);
+  const journal = f.pending(true);
+  f.storage.fsyncSync = fd => {
+    if (fs.readlinkSync(`/proc/self/fd/${fd}`) === path.dirname(f.inactive)) fail();
+    fs.fsyncSync(fd);
+  };
+  const recover = () => f.open().resumeRestoreRegistryPublication(f.participant, f.options);
+  await expect(recover()).rejects.toThrow();
+  expect(fs.existsSync(f.inactive)).toBe(false);
+  await expect(recover()).rejects.toThrow();
+  expect(fs.readFileSync(f.journal, 'utf8')).toBe(journal);
+  expect(f.options.sealReceipt).not.toHaveBeenCalled();
+  f.storage.fsyncSync = fs.fsyncSync;
+  await recover();
+  expect(f.options.sealReceipt).toHaveBeenCalledTimes(1);
+});
+
+test.each(['preimage drift', 'target drift', 'invalid history', 'damaged camera'])(
+  'ordinary restore never retires unverified storage on %s', async fault => {
+    const f = fixture();
+    f.seed('east');
+    f.storage.linkSync = fail;
+    await expect(f.open().mutateBackupRegistryDurably(() => f.target)).rejects.toThrow();
+    f.storage.linkSync = fs.linkSync;
+    const record = JSON.parse(fs.readFileSync(f.journal));
+    if (fault === 'preimage drift') fs.appendFileSync(f.registryFile, '\n');
+    if (fault === 'target drift') record.registry = Buffer.from(encode({ ...f.target, unrelated: 1 })).toString('base64');
+    if (fault === 'invalid history') record.cameraTransition.change.added.push('west');
+    if (fault === 'damaged camera') fs.writeFileSync(f.active('east'), 'not a camera');
+    fs.writeFileSync(f.journal, encode(record));
+    const before = [f.active('east'), f.registryFile, f.journal].map(file => fs.readFileSync(file));
+    expect(() => f.open().recoverPendingPublicationAtStartup()).toThrow();
+    expect([f.active('east'), f.registryFile, f.journal].map(file => fs.readFileSync(file))).toEqual(before);
+  });
+
+test.each(['active', 'inactive'])('a Keeper cannot discard a stored %s orphan when claiming an absent ID', async kind => {
+  const f = fixture();
+  f.seed('east');
+  if (kind === 'inactive') fs.renameSync(f.active('east'), f.inactive);
+  const file = kind === 'inactive' ? f.inactive : f.active('east');
+  const bytes = fs.readFileSync(file);
+  const write = jest.fn(fail);
+  const service = f.open({ writeFileAtomicDurable: write });
+  await expect(service.mutateRegistryDurably(() => f.target)).rejects.toMatchObject({ code: 'CAMERA_REVIEW_REQUIRED' });
+  expect(write).not.toHaveBeenCalled();
+  expect(fs.readFileSync(file)).toEqual(bytes);
+  expect(fs.existsSync(f.journal)).toBe(false);
+  expect(service.loadRegistry({ strict: true })).toEqual(f.before);
+});
+
+test('a refused journal write keeps weekly consent and the original camera; durable intent retires both before publication', () => {
+  const f = fixture();
+  fs.writeFileSync(f.registryFile, encode(f.target));
+  f.seed('east');
+  const original = fs.readFileSync(f.active('east'));
+  const revoke = jest.fn();
+  const publications = [];
+  let refuse = true;
+  const service = f.open({ writeFileAtomicDurable(io, file, bytes) {
+    if (file === f.journal && refuse) fail();
+    if (file === f.registryFile) publications.push({ revocations: revoke.mock.calls.length, connected: fs.existsSync(f.active('east')) });
+    writeFileAtomicDurable(io, file, bytes);
+  } });
+  service.setRemovalConsentHandler(revoke);
+  const manager = require('../lib/services/terrariums').createTerrariumsService({ ...service, fs, path,
+    notesDir: path.dirname(f.registryFile), logger: { error: jest.fn() }, renderStates: new Map(),
+    getTerrariumTimelapseOutputDir: () => path.join(path.dirname(f.registryFile), 'video') });
+  expect(manager.deleteTerrarium('east', { preserveData: true }).status).toBe(500);
+  expect(revoke).not.toHaveBeenCalled();
+  expect(fs.readFileSync(f.active('east'))).toEqual(original);
+  expect(service.loadRegistry({ strict: true })).toEqual(f.target);
+  refuse = false;
+  expect(manager.deleteTerrarium('east', { preserveData: true }).body.removed).toBe('east');
+  expect(publications).toEqual([{ revocations: 1, connected: false }]);
+  expect(revoke).toHaveBeenCalledWith('east', { kind: 'enclosure' });
+  expect(revoke).toHaveBeenCalledTimes(1);
+  expect(fs.existsSync(f.inactive)).toBe(false);
+});

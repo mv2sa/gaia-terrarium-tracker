@@ -466,8 +466,9 @@ if (require.main === module) {
     const startupRestoreProof = registryRestoreRecovery.probe();
     if (!restoredContext?.enabled) {
       if (!TERRARIUM_HELPERS_ONLY) {
+        registryService.holdUnsettledCameras(startupRestoreProof);
         if (!startupRestoreProof) {
-          registryService.recoverPendingPublicationAtStartup();
+          registryService.recoverPendingPublicationAtStartup(lifecycleService);
           ensureTerrariumManifests();
         }
         const startupRegistry = startupRestoreProof

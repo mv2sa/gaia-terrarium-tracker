@@ -148,9 +148,13 @@ test('removal defaults to keeping data after Escape, switching and refusal', asy
   await page.goto('/?tab=tab-settings&settings=setup-hardware&section=manage-terrariums-section');
   const preserve = page.locator('#preserve-terrarium-data');
   const remove = page.locator('#btn-remove-terrarium');
+  for (const control of [preserve, remove]) {
+    await expect(control).toHaveAccessibleDescription(/Either choice clears the live camera connection and its saved credentials/);
+  }
   await preserve.uncheck();
   await remove.press('Enter');
   await expect(page.locator('#system-dialog-modal')).toContainText('East');
+  await expect(page.locator('#system-dialog-modal')).toContainText('disconnect the live camera and clear its saved credentials');
   await page.keyboard.press('Escape');
   await expect(preserve).toBeChecked();
   await preserve.uncheck();
@@ -172,12 +176,14 @@ test('removal defaults to keeping data after Escape, switching and refusal', asy
   expect(writes.map(url => new URL(url).pathname)).toEqual(['/api/terrariums/west']);
   await page.route('**/api/terrariums/west', route => {
     expect(route.request().postDataJSON()).toEqual({ preserveData: true });
-    return route.fulfill({ json: { removed: 'west', preservedData: true, default_terrarium: 'example-treebark',
+    return route.fulfill({ json: { removed: 'west', preservedData: true, cameraCleanupPending: true, default_terrarium: 'example-treebark',
       terrariums: [{ id: 'example-treebark', name: 'East', has_camera: true, has_sensors: true }] } });
   });
   await remove.click();
   await expect(page.locator('#system-dialog-confirm')).toHaveText('Remove from list');
+  await expect(page.locator('#system-dialog-modal')).toContainText('disconnect the live camera and clear its saved credentials');
   await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#toast-container')).toContainText('Live camera disconnected. Credential cleanup is pending.');
   await expect(page.locator('#terrarium-logo-name')).toHaveText('East');
   await expect(preserve).toBeChecked();
   await expect(remove).toBeHidden();

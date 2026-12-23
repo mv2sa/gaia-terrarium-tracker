@@ -190,6 +190,7 @@ function attachRestoreJobRoutes(router, deps, restoreState) {
     saveRegistry,
     mutateRegistryDurably,
     registryRestoreRecovery: deps.registryRestoreRecovery,
+    confirmOrdinaryRegistryPublication: deps.confirmOrdinaryRegistryPublication,
     mutateRestoreRegistryDurably: deps.mutateRestoreRegistryDurably,
     resumeRestoreRegistryPublication: deps.resumeRestoreRegistryPublication,
     verifyCompletedRestoreRegistryPublication: deps.verifyCompletedRestoreRegistryPublication,

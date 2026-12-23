@@ -126,8 +126,10 @@ test('server source preserves lifecycle construction, injection, and fail-stop s
   expect(source).toContain('careBaselineConfigGroup.baselineService.setRepairFence(lifecycleService.assertRepairClearLocked);');
   const order = [
     'const startupRestoreProof = registryRestoreRecovery.probe();',
+    'registryService.holdUnsettledCameras(startupRestoreProof);',
     'if (!startupRestoreProof) {',
-    'registryService.recoverPendingPublicationAtStartup();',
+    'registryService.recoverPendingPublicationAtStartup(lifecycleService);',
+    'ensureTerrariumManifests();',
     'const startupRegistry = startupRestoreProof',
     ': registryService.loadRegistry({ strict: true });',
     'const discovered = lifecycleService.discoverRestoreRepairIds({',
