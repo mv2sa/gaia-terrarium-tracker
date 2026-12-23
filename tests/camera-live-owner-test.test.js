@@ -52,6 +52,39 @@ function createApp(depsOverrides = {}) {
 }
 
 describe('POST /api/cameras/:terrariumId/test (OWNER)', () => {
+  test.each(['live', 'test'].flatMap(route => ['probe', 'login', 'snapshot'].map(step => [route, step])))(
+    'removal during %s %s prevents any later client dispatch', async (route, step) => {
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      const calls = [];
+      const pause = async phase => {
+        calls.push(phase);
+        if (step === phase) { started.resolve(); await release.promise; }
+      };
+      const cameras = require('../lib/camera-retirement').createCameraRetirement({
+        loadRegistry: () => ({ terrariums: [{ id: 'gaia' }] }), stageConfig: jest.fn()
+      });
+      const { app } = createApp({ cameraRetirement: cameras, assertCameraHostAllowed: async () => ['192.168.1.50'],
+        createClient: config => require('../lib/reolink-client').createReolinkClient(config, {
+          dnsLookup: async () => [{ address: '192.168.1.50', family: 4 }],
+          tlsConnect: () => pause('probe'),
+          requestImpl: async ({ method }) => {
+            await pause(method === 'POST' ? 'login' : 'snapshot');
+            const value = method === 'POST' ? { code: 0, value: { Token: { name: 'fixture', leaseTime: 60 } } }
+              : { code: 1, error: { rspCode: -6 } };
+            return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify([value])) };
+          }
+        }) });
+      const pending = (route === 'live' ? request(app).get('/api/cameras/gaia/live') :
+        request(app).post('/api/cameras/gaia/test').send({ host: '192.168.1.50', pinnedFingerprint: VALID_HEX64 })).then(res => res);
+      await started.promise;
+      const before = [...calls];
+      cameras.retire('gaia');
+      release.resolve();
+      const response = await pending;
+      expect(calls).toEqual(before);
+      expect(response.status).toBe(404);
+    });
+
   test.each(['read', 'host', 'probe', 'snapshot'])('retirement during %s suppresses the result and later camera calls', async phase => {
     const started = Promise.withResolvers(), release = Promise.withResolvers();
     const steps = [];

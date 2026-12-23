@@ -1,11 +1,39 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('node:crypto');
 const { validateOccupancyAuthority } = require('../lib/occupancy-authority');
 
 function parseArgs(argv) {
   if (argv.length !== 2 || argv[0] !== '--max-schema' || !/^\d+$/.test(argv[1])) throw new Error('Usage: --max-schema <n>');
   return Number(argv[1]);
+}
+// A baseline-only pass cannot establish that an older reader may replay the
+// installation. Inspect local coordination records without opening cameras.
+function pendingPublication(fsImpl, registryFile) {
+  const errors = [];
+  for (const suffix of ['publication-journal', 'camera-review', 'camera-disposals', 'camera-restore']) {
+    const file = `${registryFile}.${suffix}`;
+    let stat;
+    try { stat = fsImpl.lstatSync(file); }
+    catch (error) {
+      if (error.code !== 'ENOENT') errors.push('registry: cannot verify publication state');
+      continue;
+    }
+    if (suffix === 'publication-journal') {
+      errors.push('registry: publication pending; recover with a compatible build before rollback');
+      continue;
+    }
+    try {
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size > 32 * 1024 * 1024) throw new Error();
+      const record = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
+      if (suffix === 'camera-restore' && (!record?.value ||
+          createHash('sha256').update(JSON.stringify(record.value)).digest('hex') !== record.digest)) throw new Error();
+      const pending = suffix === 'camera-restore' ? record.value.repairs : record;
+      if (!Array.isArray(pending) || pending.length) errors.push('registry: camera recovery pending; resolve before rollback');
+    } catch { errors.push('registry: cannot verify camera recovery state'); }
+  }
+  return errors;
 }
 function scan({ fsImpl = fs, notesDir, maxSchema, loadRegistry }) {
   const root = path.resolve(notesDir);
@@ -14,7 +42,7 @@ function scan({ fsImpl = fs, notesDir, maxSchema, loadRegistry }) {
   try { registry = loadRegistry ? loadRegistry({ strict: true }) : JSON.parse(fsImpl.readFileSync(registryFile, 'utf8')); }
   catch (error) { return { checked: 0, errors: [`registry: unreadable or invalid (${error.message})`] }; }
   const items = registry && typeof registry === 'object' && !Array.isArray(registry) && Array.isArray(registry.terrariums) ? registry.terrariums : null;
-  const errors = [];
+  const errors = pendingPublication(fsImpl, registryFile);
   if (!items) return { checked: 0, errors: ['registry: terrariums must be an array'] };
   const seen = new Set();
   for (const item of items) {

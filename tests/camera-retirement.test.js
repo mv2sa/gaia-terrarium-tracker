@@ -8,6 +8,8 @@ const { cameraCredentialFile, readCameraLiveConfig, writeCameraLiveConfig } = re
 const { stageCameraRemoval } = require('../lib/camera-retirement-store');
 const { createCameraRetirement } = require('../lib/camera-retirement');
 const { createRegistryGroup } = require('../lib/server-wiring/registry-baseline-group');
+const { makeRegistryPlan } = require('../lib/restore-job/registry-plan');
+const { registryPlanSha256 } = require('../lib/restore-job/registry-publication-proof');
 const { createRegistryService } = require('../lib/services/registry');
 const { createTerrariumsService } = require('../lib/services/terrariums');
 const { trackTempDir, cleanupTempDirs } = require('./temp-dir-cleanup')(fs);
@@ -129,12 +131,14 @@ test('a valid fresh config beside an earlier inactive file can be retired after 
 test.each(['typed', 'ordinary'])('a %s restore retires only new registry IDs before publication', async mode => {
   const f = fixture();
   const current = { ...f.registry, default_terrarium: 'orchid', terrariums: [{ id: 'orchid' }] };
+  f.registry.terrariums.reverse();
+  const plan = makeRegistryPlan(current, f.registry, [id], registry => registry.terrariums);
   fs.writeFileSync(f.registryFile, JSON.stringify(current));
   const other = path.join(f.directory, 'orchid.json');
   fs.writeFileSync(other, 'unrelated', { mode: 0o600 });
   const options = { buildParticipant: hashes => ({ jobId: '12345678-1234-4123-8123-123456789abc', archiveSha256: 'a'.repeat(64),
-    mode: 'additive', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64), repairSha256: 'd'.repeat(64), ...hashes }),
-    verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt: () => {} };
+    mode: 'additive', lockToken: 'b'.repeat(48), planSha256: registryPlanSha256(plan), repairSha256: 'd'.repeat(64), ...hashes }),
+    readCameraPlan: () => plan, verifyAuthority: () => true, assertBeforeCommit: () => {}, sealReceipt: () => {} };
   const open = () => createRegistryGroup({ fs: f.storage, path, notesDir: path.dirname(f.registryFile), registryFile: f.registryFile });
   const service = open();
   const restore = mode === 'typed' ? service.mutateRestoreRegistryDurably : service.mutateBackupRegistryDurably;
@@ -158,10 +162,12 @@ test.each(['ordinary', 'typed'])('pre-upgrade %s replay fences orphaned cameras 
   const crypto = require('node:crypto');
   const f = fixture();
   const initial = JSON.stringify({ default_terrarium: 'orchid', terrariums: [{ id: 'orchid' }] });
+  f.registry.terrariums.reverse();
+  const plan = makeRegistryPlan(JSON.parse(initial), f.registry, [id], registry => registry.terrariums);
   const target = JSON.stringify(f.registry, null, 2);
   const hash = value => crypto.createHash('sha256').update(value).digest('hex');
   const participant = { jobId: '12345678-1234-4123-8123-123456789abc', archiveSha256: 'a'.repeat(64),
-    mode: 'additive', lockToken: 'b'.repeat(48), planSha256: 'c'.repeat(64), repairSha256: 'd'.repeat(64),
+    mode: 'additive', lockToken: 'b'.repeat(48), planSha256: registryPlanSha256(plan), repairSha256: 'd'.repeat(64),
     preimageSha256: hash(initial), targetSha256: hash(target) };
   const journal = f.registryFile + '.publication-journal';
   const registry = Buffer.from(target).toString('base64');
@@ -175,7 +181,7 @@ test.each(['ordinary', 'typed'])('pre-upgrade %s replay fences orphaned cameras 
   const recover = async () => {
     const service = createRegistryGroup({ fs: f.storage, path, notesDir: path.dirname(f.registryFile), registryFile: f.registryFile });
     if (mode === 'ordinary') return service.recoverPendingPublicationAtStartup();
-    return service.resumeRestoreRegistryPublication(participant, { verifyAuthority: () => true,
+    return service.resumeRestoreRegistryPublication(participant, { verifyAuthority: () => true, readCameraPlan: () => plan,
       assertBeforeCommit: () => {}, sealReceipt, allowRegistryWrite: true });
   };
   f.storage.linkSync = failure;
@@ -211,7 +217,7 @@ test('a replacement file wins over rollback and neither copy is overwritten', ()
   expect(original.retired).toBe(true);
   expect(fs.readFileSync(f.target, 'utf8')).toBe('replacement');
   expect(fs.readFileSync(f.staged)).toEqual(bytes);
-  expect(f.remove(true).body.code).toBe('CAMERA_RETIREMENT_FAILED');
+  expect(f.remove(true).body.code).toBe('CAMERA_REVIEW_REQUIRED');
 });
 
 test('storage failure after commitment never restores the camera and authorized retirement can retry', () => {

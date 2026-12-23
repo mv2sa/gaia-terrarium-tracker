@@ -52,7 +52,7 @@ function open(storage, baseline = false) {
   return { registry, client, router, registryFile, journal: registryFile + '.publication-journal', lifecycle, paths };
 }
 
-test.each(['direct', 'job', 'changed intent'])('canonical baseline recovery after camera storage repair: %s', async mode => {
+test.each(['direct', 'job', 'changed intent', 'journal refusal'])('canonical baseline recovery after camera storage repair: %s', async mode => {
   const storage = Object.create(fs);
   const f = open(storage, true);
   const authDir = path.join(notesDir, 'auth');
@@ -63,7 +63,12 @@ test.each(['direct', 'job', 'changed intent'])('canonical baseline recovery afte
   const archive = await archiveFor({ terrariums: [{ id: 'fern', name: 'Fern', role: 'animal', has_camera: false, has_sensors: false }],
     files: [{ path: 'notes/fern/enclosure_baseline.json', buffer: Buffer.from(JSON.stringify(baseline)) },
       { path: 'notes/fern/config.json', buffer: Buffer.from('{"fixture":true}') }] });
-  storage.linkSync = () => { throw new Error('camera storage unavailable'); };
+  const refused = mode === 'journal refusal';
+  if (refused) storage.renameSync = (source, target) => {
+    if (target === f.journal) throw new Error('journal unavailable');
+    fs.renameSync(source, target);
+  };
+  else storage.linkSync = () => { throw new Error('camera storage unavailable'); };
   let resume;
   if (mode !== 'direct') {
     const upload = await f.client.post('/api/backup/restore/jobs').attach('archive', archive.buffer, 'fixture.zip');
@@ -77,14 +82,15 @@ test.each(['direct', 'job', 'changed intent'])('canonical baseline recovery afte
     return f.client.post('/api/backup/restore/apply').send({ ...body, care_preimage_token: preview.body.care_preimage_token });
   };
   const response = resume ? await resume(f.client) : await direct();
-  expect(response.body.code).toBe('REGISTRY_PUBLICATION_PENDING');
+  expect(response.body.code).toBe(refused ? 'RESTORE_APPLY_INTERRUPTED' : 'REGISTRY_PUBLICATION_PENDING');
   const paths = f.paths('fern');
   const files = [paths.baselineJsonFile, path.join(paths.notesDir, 'config.json')];
   const identities = () => files.map(file => [fs.statSync(file).ino, fs.readFileSync(file)]);
   const saved = identities();
   expect(f.lifecycle.hasPendingRepair(paths)).toBe(true);
-  expect(fs.existsSync(f.journal)).toBe(true);
+  expect(fs.existsSync(f.journal)).toBe(!refused);
   storage.linkSync = fs.linkSync;
+  storage.renameSync = fs.renameSync;
   const restart = open(storage, true);
   const journal = `${paths.baselineJsonFile}.restore-repair-journals/fern.json`;
   const original = fs.readFileSync(journal);
@@ -99,10 +105,14 @@ test.each(['direct', 'job', 'changed intent'])('canonical baseline recovery afte
   if (mode === 'changed intent') fs.writeFileSync(journal, original);
   restart.registry.recoverPendingPublicationAtStartup(restart.lifecycle);
   restart.registry.ensureTerrariumManifests();
-  await restart.lifecycle.recoverAtStartup(paths);
-  expect(restart.lifecycle.hasPendingRepair(paths)).toBe(false);
+  const deferred = restart.registry.deferOrdinaryRestoreRepair?.(paths);
+  expect(Boolean(deferred)).toBe(refused);
+  if (!deferred) await restart.lifecycle.recoverAtStartup(paths);
+  expect(restart.lifecycle.hasPendingRepair(paths)).toBe(refused);
+  expect(fs.existsSync(path.join(authDir, 'camera-credentials/fern.json'))).toBe(refused);
   const settled = resume ? (await resume(restart.client)).body : restart.registry.loadRegistry({ strict: true });
   expect(settled).toMatchObject(resume ? { success: true } : { terrariums: expect.arrayContaining([expect.objectContaining({ id: 'fern' })]) });
+  expect(restart.lifecycle.hasPendingRepair(paths)).toBe(false);
   expect(identities()).toEqual(saved);
   expect(fs.existsSync(path.join(authDir, 'camera-credentials/fern.json'))).toBe(false);
   expect(JSON.parse(fs.readFileSync(f.registryFile + '.camera-restore')).value.repairs).toEqual([]);
@@ -155,23 +165,28 @@ test.each(['unchanged', 'appended'])('a no-op observation ledger remains %s acro
   expect(fs.readFileSync(file, 'utf8')).toBe(bytes + extra);
 });
 
-test('direct apply reports a partial publication without exposing camera or filesystem details', async () => {
+test.each(['cleanup', 'journal'])('direct apply reports a partial %s failure without exposing private details', async fault => {
   const storage = Object.create(fs);
   const f = open(storage);
   const authDir = path.join(notesDir, 'auth');
   writeCameraLiveConfig({ authDir, terrariumId: 'fern', host: 'fixture.invalid', username: 'example', password: 'synthetic' });
   const archive = await archiveFor({ terrariums: [{ id: 'fern', name: 'Fern', role: 'animal', has_camera: false, has_sensors: false }],
     files: [{ path: 'notes/fern/config.json', buffer: Buffer.from('{"fixture":true}') }] });
-  storage.linkSync = () => { throw new Error('private fixture error'); };
+  if (fault === 'cleanup') storage.linkSync = () => { throw new Error('private fixture error'); };
+  else storage.renameSync = (from, to) => {
+    if (to === f.journal) throw new Error('private fixture error');
+    fs.renameSync(from, to);
+  };
   const result = await f.client.post('/api/backup/restore/apply').send({ archiveBase64: archive.buffer.toString('base64') });
   expect(result.status).toBe(503);
-  expect(result.body).toMatchObject({ partial_apply: true, code: 'REGISTRY_PUBLICATION_PENDING' });
+  expect(result.body).toMatchObject({ partial_apply: true, code: fault === 'cleanup' ? 'REGISTRY_PUBLICATION_PENDING' : 'RESTORE_APPLY_INTERRUPTED' });
   expect(JSON.stringify(result.body)).not.toMatch(/private fixture|fixture\.invalid|synthetic|camera-credentials/);
   expect(fs.readFileSync(path.join(notesDir, 'fern', 'config.json'), 'utf8')).toBe('{"fixture":true}');
-  expect(fs.existsSync(f.journal)).toBe(true);
+  expect(fs.existsSync(f.journal)).toBe(fault === 'cleanup');
   storage.linkSync = fs.linkSync;
-  expect(f.registry.recoverPendingPublicationAtStartup()).toBe(true);
-  expect(fs.existsSync(path.join(authDir, 'camera-credentials', 'fern.json'))).toBe(false);
+  storage.renameSync = fs.renameSync;
+  expect(f.registry.recoverPendingPublicationAtStartup()).toBe(fault === 'cleanup');
+  expect(fs.existsSync(path.join(authDir, 'camera-credentials', 'fern.json'))).toBe(fault === 'journal');
 });
 
 test.each(['current', 'legacy preimage', 'legacy target', 'receipt interruption'])('a written file survives failed inactive cleanup and same-job resume: %s', async mode => {
@@ -207,6 +222,7 @@ test.each(['current', 'legacy preimage', 'legacy target', 'receipt interruption'
   expect(fs.readFileSync(f.registryFile)).toEqual(prior);
   if (mode.startsWith('legacy')) {
     const legacy = JSON.parse(fs.readFileSync(f.journal));
+    legacy.version = 1;
     delete legacy.cameraTransition;
     fs.writeFileSync(f.journal, JSON.stringify(legacy));
     if (mode === 'legacy target') fs.writeFileSync(f.registryFile, Buffer.from(legacy.registry, 'base64'));

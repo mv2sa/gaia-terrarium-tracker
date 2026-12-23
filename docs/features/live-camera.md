@@ -120,7 +120,9 @@ A camera write in progress blocks removal. During registry publication, Gaia mov
 credential file out of the active location in its private directory. This requires hard links
 within that directory. A refusal before publication restores the original file only when the
 registry is unchanged, no publication is pending and the original location is free. Old editors
-and delayed snapshots cannot cross a committed removal.
+and delayed snapshots cannot cross a committed removal. Both live reads and Owner tests share
+the registration's cancellation signal. Once retired, the client stops before another camera
+request, including any login retry or deferred write to a newly connected socket.
 
 Camera staging precedes weekly consent revocation. A rejected staging step or refused journal
 write preserves the previous consent and binding. Once the removal journal is durable, replay
@@ -136,18 +138,25 @@ restore has a narrower cleanup rule for proven new registrations: [registry reco
 If publication is uncertain, recover the registry first. The inactive file never reconnects
 automatically, including after restore. A successful receipt with `cameraCleanupPending: true`
 means removal committed and the camera is disconnected, but private storage needs attention.
-Check storage and permissions before reusing the ID. Never rename an inactive credential file
-onto a new enclosure or include it in a backup.
+Before registry publication, Gaia records the exact detached file identity. The local
+`terrariums.json.camera-disposals` record survives removal of the publication journal. On
+restart Gaia removes only a matching inactive file for an absent enclosure, then syncs the
+directory before clearing the obligation. A replacement or failed sync leaves the affected ID
+blocked and a warning in the server log. Check storage and permissions before reusing the ID.
+Never rename an inactive credential file onto a new enclosure or include it in a backup.
 
-**Owner recovery for uncertain history.** If Gaia cannot establish which installation owned a
-camera, Settings and live requests for that ID stay unavailable. Ask the installation operator
-to stop writers and inspect the registry and private storage locally. A `terrariums.json.camera-review`
+**Allow offline recovery.** If older records cannot establish camera ownership, Settings and
+live requests for the affected ID stay unavailable, even if that enclosure may be unchanged.
+Other independently verified feeds remain available. The operator can stop Gaia and verify
+ownership locally with the Owner. A `terrariums.json.camera-review`
 file lists held IDs only. Keep the original credentials private and unchanged until the Owner
 confirms their origin. Preserve any unrelated files. For a reused ID, move only the reviewed
 ID's old configuration and inactive artifact out of the active store to restricted storage for
 Owner disposition. For an unchanged registration, verify the original association independently.
-With the server stopped, clear only that ID from the review list after resolving the collision.
-If uncertain, leave it held. Restart and configure a reused ID afresh. Do not share credential
+With Gaia stopped, remove only the independently verified ID from the review list. Preserve
+every other entry and the private file permissions. If uncertain, leave that feed offline.
+An active file beside a detached original after failed rollback
+also blocks reads and edits. Restart and configure a reused ID afresh. Do not share credential
 contents, edit an in-progress restore plan or remove a publication journal to bypass recovery.
 
 If deletion was selected, Gaia checks the saved data and generated video directories separately

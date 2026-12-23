@@ -39,6 +39,31 @@ test('strict argument parsing rejects unknown, missing, duplicate, apply, and ma
   for (const args of [[], ['--unknown', '2'], ['--max-schema'], ['--max-schema', '2', '--max-schema', '2'], ['--max-schema', '2', '--apply'], ['--max-schema', '-1']]) expect(() => parseArgs(args)).toThrow('Usage:');
 });
 
+test.each(['camera-review', 'camera-disposals'])('preflight holds only unresolved %s entries without changing storage', suffix => {
+  const notesDir = rootWith({ terrariums: [{ id: 'a' }] }, { a: valid(1) });
+  const marker = path.join(notesDir, `terrariums.json.${suffix}`);
+  fs.writeFileSync(marker, '["pending"]');
+  expect(scan({ notesDir, maxSchema: 1 }).errors).toEqual(['registry: camera recovery pending; resolve before rollback']);
+  expect(fs.readFileSync(marker, 'utf8')).toBe('["pending"]');
+  fs.writeFileSync(marker, '[]');
+  expect(scan({ notesDir, maxSchema: 1 })).toEqual({ checked: 1, errors: [] });
+});
+
+test('completed recovery adds no new schema floor and unsafe evidence cannot clear a hold', () => {
+  const notesDir = rootWith({ terrariums: [{ id: 'a' }] }, { a: valid(2) });
+  const marker = path.join(notesDir, 'terrariums.json.camera-restore');
+  const value = { target: 'a'.repeat(64), receipt: null, repairs: [] };
+  const digest = require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  fs.writeFileSync(marker, JSON.stringify({ value, digest }));
+  expect(scan({ notesDir, maxSchema: 2 })).toEqual({ checked: 1, errors: [] });
+  expect(scan({ notesDir, maxSchema: 1 }).errors).toEqual(['a: invalid/higher schema 2']);
+  fs.writeFileSync(marker, JSON.stringify({ value, digest: 'invalid' }));
+  expect(scan({ notesDir, maxSchema: 2 }).errors).toEqual(['registry: cannot verify camera recovery state']);
+  fs.unlinkSync(marker);
+  fs.symlinkSync('missing', marker);
+  expect(scan({ notesDir, maxSchema: 2 }).errors).toEqual(['registry: cannot verify camera recovery state']);
+});
+
 test('CLI output and exit status are isolated and do not mutate process state', () => {
   const root = rootWith({ terrariums: [{ id: 'a' }] }, { a: valid(1) }); const out = { stdout: '', stderr: '', write(value) { this[this === out ? 'stdout' : 'stderr'] += value; } };
   const io = { stdout: { write: value => { out.stdout += value; } }, stderr: { write: value => { out.stderr += value; } } }; const previous = process.exitCode;

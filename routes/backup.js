@@ -833,9 +833,15 @@ function createBackupRouter(deps) {
         logger.error('[backup/restore/apply] Registry CAS mismatch:', err.message);
         return res.status(409).json({ error: err.message, code: err.code, retryable: true });
       }
-      if (err?.partial_apply && err.code === 'REGISTRY_PUBLICATION_PENDING') {
-        return res.status(503).json({ code: err.code, partial_apply: true,
-          error: 'Restore stopped during enclosure publication. Some files may already be restored. Check storage and recover the registry before retrying.' });
+      if (err?.partial_apply) {
+        const pending = err.code === 'REGISTRY_PUBLICATION_PENDING';
+        const reason = err.cause?.code || err.code;
+        const safe = ['ENOSPC', 'EACCES', 'EIO', 'CAMERA_RETIREMENT_FAILED', 'CAMERA_RECOVERY_REQUIRED',
+          'LIFECYCLE_REPAIR_PENDING', 'REGISTRY_PUBLICATION_PENDING'].includes(reason) ? reason : 'RESTORE_APPLY_INTERRUPTED';
+        logger.error('[backup/restore/apply] Interrupted after file writes:', safe);
+        return res.status(503).json({ code: pending ? err.code : 'RESTORE_APPLY_INTERRUPTED', partial_apply: true,
+          error: pending ? 'Restore stopped during enclosure publication. Some files may already be restored. Check storage and recover the registry before retrying.'
+            : 'Restore stopped after file writes. Check storage and the enclosure list, then preview the archive again before retrying.' });
       }
       logger.error('[backup/restore/apply] Failed to apply restore:', err.message);
       res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });

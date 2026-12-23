@@ -38,6 +38,10 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   job with its original archive hash and mode. Rechecked files are not written a second time.
   Aborting a job does not undo applied files. The older direct request has no resumable upload;
   a partial publication error requires registry recovery and a fresh preview before another apply.
+  A refusal before a publication journal exists also reports partial application if files have
+  landed. Check the enclosure list and storage before a fresh preview. If a staged job owns an
+  unpublished baseline repair, startup leaves the matching intent for explicit same-job Resume.
+  Only the original job can recheck its files and complete that registration.
 - An ordinary journal records the preimage and target digests, membership changes and whether
   the operation is a restore. On restart, a matching private job and plan can establish the
   additions for an older journal. A local `terrariums.json.camera-restore` confirmation records
@@ -51,15 +55,26 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   preserve unrelated edits and continue to accept unrelated numeric metadata. A legacy journal
   without a bound digest requires the exact original checkpoint and target for disposal. A
   manifest refresh cannot establish that a restore published the registry.
+- New ordinary restores that add IDs use a version 4 publication envelope. This is a temporary
+  local recovery barrier. The previous reader refuses replay while that journal exists. The
+  enclosed registry and manifests still pass the existing publication checks. A disjoint legacy
+  mutation cannot claim another job's authority. See [rollback preflight](#external-rollback-preflight-ev-01b).
 - Typed recovery checks the authorized participant and the durable per-ID plan before sealing
   a receipt, including when the target was already written. A missing or inconsistent proof
-  cannot authorize deletion. A previously sealed receipt cannot authorize a further deletion,
+  cannot authorize deletion, including when the registry still matches its original preimage.
+  A legacy completion flag alone proves no cleanup: a conflicting file blocks success. A
+  previously sealed receipt cannot authorize a further deletion,
   even if the publication journal still exists. Startup also checks the ordinary job lock
   after journal removal so a replacement configuration cannot be inherited in that window.
   Where an old publication cannot establish ownership, Gaia preserves the files and holds
   ambiguous cameras for [Owner review](features/live-camera.md#removing-an-enclosure). Manifest
   presence and ID order do not establish ownership. Local review and confirmation files are
   operational state outside the archive.
+- **Allow offline recovery** applies only to that ambiguity. A feed may be temporarily unavailable
+  even for an unchanged enclosure. Independently proven feeds remain available while Gaia runs.
+  An installation operator can stop Gaia and review the association privately with the Owner.
+  Clear only an individually verified hold. Leave unresolved IDs offline. This procedure neither
+  authorizes a production operation nor relaxes cleanup of proven orphan credentials.
 
 ## Future server-authority sensor history
 
@@ -776,6 +791,23 @@ from source inventories and backup exports, and any matching manifest or archive
 This is an exclusion, not a new archive category. Preflight validates the complete registry shape,
 safe arbitrary IDs, references, camera values, and every supported authority before reporting the
 exact number of checked non-reference baselines; it performs no writes.
+
+**Temporary camera recovery hold.** Run the preflight from the current build. The older
+standalone preflight reads the registry directly and can report compatible baselines while a
+publication is pending. The current check also refuses a publication journal, unresolved camera
+review or disposal entries, and outstanding baseline repairs recorded with camera recovery.
+Unreadable recovery evidence must be resolved first. Do not delete or rewrite a journal to make
+the check pass. An older server cannot enforce an outstanding camera review hold.
+
+Finish the interrupted operation with a build that understands its journal. Once the original
+cleanup is durable, registry publication completes and the outstanding recovery entries are
+resolved, repeat the read-only preflight. Empty review and disposal lists and a settled restore
+confirmation do not impose a new rollback floor. This does not change backup manifest versions,
+the existing authority schema and format-2 restrictions below, or the [separate authorization
+and compatibility requirements for rollback](operations/delivery.md#interruption-and-recovery).
+The isolated regression loads the actual `c3800218` publication reader before and after recovery,
+with an active or inactive orphan. It verifies refusal without writes and successful ordinary
+registry reads and manifest refresh after recovery, preserving the unrelated camera throughout.
 
 ## Evergreen EV-01A2 rollback and restore contract
 

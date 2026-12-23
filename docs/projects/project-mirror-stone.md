@@ -1243,6 +1243,12 @@ provides historical feedback only.
   and checkbox announce the same consequence. A storage refusal and a rejected journal write
   preserved the synthetic weekly consent, binding and camera. Committed removal disconnected
   both preservation choices and retired stale editors. The test did not contact a device.
+- **[Allow offline recovery](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7978480383).**
+  Marcos approved a temporary hold only on genuinely ambiguous feeds, including potentially
+  unchanged enclosures. An operator can stop Gaia and verify each association locally with
+  the Owner. Keep unresolved credentials private and offline. The synthetic check exercises
+  two holds, a separately verified feed and release of exactly one hold. No in-app resolution
+  flow or live intervention is part of this milestone.
 - **Independent review corrections.** Both first-pass reviewers found the same two gaps:
   recovery with a canonical baseline and preservation of a later camera after a receipt was
   sealed. The correctness review also covered missing ordinary journals, unrelated concurrent
@@ -1255,6 +1261,18 @@ provides historical feedback only.
   new intent, an unchanged observation log and contradictory legacy publication evidence.
   Tests preserve the log's bytes and inode, reject a later append and keep ambiguous credentials
   intact. The final corrections require independent hosted coverage on the submitted commit.
+- [Camera review 1](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7977914668)
+  covered all 38 submitted files, including the ten later edits. The correction matrix interrupts
+  removal on either side of journal unlink, substitutes a different file, refuses a restore
+  journal after baseline writes and stops a synthetic camera client between requests. Earlier
+  readers refuse a pending camera-dependent restore. Directory sync failures retain the cleanup
+  obligation. No hardware, live backup or deployment was involved.
+- **Rollback evidence.** The `c3800218` reader refused both incomplete restore cases before
+  changing the registry, journal, manifests or either camera. Its earlier standalone preflight
+  missed the hold. The updated read-only check refused both cases until compatible recovery
+  completed. The earlier reader then loaded the result and refreshed manifests. Unrelated
+  configuration bytes and file identity matched. The temporary hold does not change existing
+  authority rollback floors or the archive format.
 
 ## Original audit
 

@@ -147,6 +147,7 @@ function createCameraLiveRouter(deps = {}) {
     }
 
     const client = createClient({
+      signal: terrariumId?.controller?.signal,
       host: config.host,
       port: config.port,
       channel: config.channel,
@@ -207,6 +208,7 @@ function createCameraLiveRouter(deps = {}) {
       res.setHeader('Cache-Control', 'no-store');
       return res.send(image);
     } catch (err) {
+      if (req.cameraRegistration?.retired) return unavailable(res);
       const code = err.code || 'CAMERA_UNAVAILABLE';
       logger.error(`[camera-live] Snapshot fetch failed for enclosure: ${code}`);
       const status = STATUS_CODE_MAP[code] || 502;
@@ -457,6 +459,7 @@ function createCameraLiveRouter(deps = {}) {
 
     try {
       const testClient = createClient({
+        signal: req.cameraRegistration?.controller?.signal,
         host,
         port,
         channel,
@@ -473,6 +476,7 @@ function createCameraLiveRouter(deps = {}) {
         fingerprint: candidatePin
       });
     } catch (err) {
+      if (req.cameraRegistration?.retired) return unavailable(res);
       const code = err.code || 'CAMERA_UNAVAILABLE';
       logger.error(`[camera-live] Connection test failed for enclosure: ${code}`);
       const status = STATUS_CODE_MAP[code] || 502;

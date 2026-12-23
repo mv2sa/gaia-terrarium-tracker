@@ -498,7 +498,7 @@ if (require.main === module) {
           if (startupRestoreProof && lifecycleService.hasPendingRepair(tPaths)) {
             throw Object.assign(new Error('Unrelated lifecycle recovery is blocked by pending registry restore proof.'), { code: 'RESTORE_REGISTRY_PROOF_REQUIRED' });
           }
-          if (!startupRestoreProof) await lifecycleService.recoverAtStartup(tPaths);
+          if (!startupRestoreProof && !registryService.deferOrdinaryRestoreRepair(tPaths)) await lifecycleService.recoverAtStartup(tPaths);
         }
       }
       if (!startupRestoreProof) {
