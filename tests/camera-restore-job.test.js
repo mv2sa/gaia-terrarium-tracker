@@ -33,13 +33,14 @@ test.each(['plan only', 'file only'])('a valid locked %s job carries no authorit
   expect(fs.existsSync(f.registryFile + '.camera-review')).toBe(false);
 });
 
-function open(storage, baseline = false, { beforeLockedCheck, beforePublication } = {}) {
+function open(storage, baseline = false, { beforeLockedCheck, beforePublication, legacy = false } = {}) {
   const registryFile = path.join(notesDir, 'terrariums.json');
-  const registry = createRegistryGroup({ fs: storage, notesDir, registryFile, path });
+  const create = legacy ? require('../lib/services/registry').createRegistryService : createRegistryGroup;
+  const registry = create({ fs: storage, notesDir, registryFile, path });
   const restoreStagingDir = path.join(testDir, 'restore-staging');
   const registryRestoreRecovery = createRegistryRestoreRecovery({ fsImpl: storage, stagingDir: restoreStagingDir, notesDir,
     readRegistryPublicationState: registry.readRegistryPublicationState, readRegistrySnapshot: registry.readRestoreRegistrySnapshot });
-  registry.setCameraRecovery(registryRestoreRecovery);
+  if (!legacy) registry.setCameraRecovery(registryRestoreRecovery);
   const lifecycle = require('../lib/services/resident-lifecycle').createResidentLifecycleService({ fs, ...registry });
   const paths = id => ({ terrariumId: id, terrarium: { id }, notesDir: path.join(notesDir, id),
     baselineJsonFile: path.join(notesDir, id, 'enclosure_baseline.json'), baselineFile: path.join(notesDir, id, 'enclosure_baseline.txt') });
@@ -52,7 +53,7 @@ function open(storage, baseline = false, { beforeLockedCheck, beforePublication 
     requireStagedCameraRestore: registry.requireStagedCameraRestore,
     loadRegistry: registry.loadRegistry, mutateRegistryDurably: (...args) => {
       beforePublication?.(registry);
-      return registry.mutateBackupRegistryDurably(...args);
+      return legacy ? registry.mutateRegistryDurably(...args) : registry.mutateBackupRegistryDurably(...args);
     } });
   return { registry, client, router, registryFile, journal: registryFile + '.publication-journal', lifecycle, paths };
 }
@@ -69,6 +70,49 @@ async function directApply(client, archive, mode = 'additive') {
   const preview = await client.post('/api/backup/restore/dry-run').send(body).expect(200);
   return client.post('/api/backup/restore/apply').send({ ...body, care_preimage_token: preview.body.care_preimage_token });
 }
+
+test('an old direct baseline intent without a job or publication journal holds the orphan and keeps startup available', async () => {
+  const storage = Object.create(fs);
+  const prior = open(storage, true, { legacy: true });
+  const authDir = path.join(notesDir, 'auth');
+  const active = path.join(authDir, 'camera-credentials', 'fern.json');
+  for (const id of ['primary', 'fern']) writeCameraLiveConfig({ authDir, terrariumId: id, host: 'fixture.invalid', username: 'sample', password: 'synthetic' });
+  const original = fs.readFileSync(active);
+  const archive = await archiveFor({ terrariums: [{ id: 'fern', name: 'Fern', role: 'animal', has_camera: false, has_sensors: false }],
+    files: [{ path: 'notes/fern/enclosure_baseline.json', buffer: legacyBaseline() }] });
+  storage.renameSync = (src, dest) => {
+    if (dest === prior.journal) throw new Error('journal unavailable');
+    fs.renameSync(src, dest);
+  };
+  const response = await directApply(prior.client, archive);
+  expect(response.body.partial_apply).toBe(true);
+  const paths = prior.paths('fern');
+  expect(prior.lifecycle.hasPendingRepair(paths)).toBe(true);
+  const baseline = fs.readFileSync(paths.baselineJsonFile);
+  expect(fs.existsSync(prior.journal)).toBe(false);
+  const current = open(fs, true);
+  current.registry.holdUnsettledCameras(null);
+  current.registry.recoverPendingPublicationAtStartup(current.lifecycle);
+  current.registry.ensureTerrariumManifests();
+  expect(current.registry.deferOrdinaryRestoreRepair(paths)).toBe(true);
+  expect(current.registry.cameraRetirement.registration('primary')).toBeTruthy();
+  expect(current.registry.cameraRetirement.registration('fern')).toBeNull();
+  expect(current.registry.cameraRetirement.isHeld('fern')).toBe(true);
+  expect(fs.readFileSync(active)).toEqual(original);
+  expect(current.lifecycle.hasPendingRepair(paths)).toBe(true);
+  // Only after simulated offline verification and isolation may the legacy
+  // repair finish. No generic repair is allowed to dispose of credentials.
+  fs.renameSync(active, path.join(testDir, 'isolated.json'));
+  fs.writeFileSync(current.registryFile + '.camera-review', '[]');
+  const again = open(fs, true);
+  expect(again.registry.deferOrdinaryRestoreRepair(paths)).toBe(false);
+  await again.lifecycle.recoverAtStartup(paths);
+  expect(again.lifecycle.hasPendingRepair(paths)).toBe(false);
+  expect(fs.readFileSync(paths.baselineJsonFile)).toEqual(baseline);
+  expect(again.registry.cameraRetirement.registration('fern')).toBeTruthy();
+  expect(fs.existsSync(active)).toBe(false);
+  expect(fs.readFileSync(path.join(testDir, 'isolated.json'))).toEqual(original);
+});
 
 test.each(['active', 'inactive', 'unreadable'])('mixed direct restore with %s camera storage refuses before any writes', async state => {
   const storage = Object.create(fs);
@@ -356,6 +400,9 @@ test.each(['current', 'legacy preimage', 'legacy target', 'receipt interruption'
   expect(interrupted.status).toBe(500);
   expect(JSON.stringify(interrupted.body)).not.toContain('private fixture');
   expect(f.router.restoreJobs.get(id).status).toBe('interrupted');
+  const checkpoint = f.router.restoreJobs.get(id);
+  expect(checkpoint.registryPlan.expected.fern).toBeNull();
+  expect(checkpoint.registryChange.registry.terrariums.map(t => t.id)).not.toContain('fern');
   const written = path.join(notesDir, 'fern', 'config.json');
   const identity = fs.statSync(written).ino;
   expect(fs.readFileSync(written, 'utf8')).toBe('{"fixture":true}');

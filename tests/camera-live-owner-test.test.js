@@ -114,6 +114,24 @@ describe('POST /api/cameras/:terrariumId/test (OWNER)', () => {
   });
 
   describe('Probe mode (no candidate pin)', () => {
+    test('retirement cancels a pending certificate probe and suppresses a late failure', async () => {
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      const cameras = require('../lib/camera-retirement').createCameraRetirement({
+        loadRegistry: () => ({ terrariums: [{ id: 'garden' }] }), stageConfig: () => null
+      });
+      const { app, defaultCreateClient } = createApp({ cameraRetirement: cameras,
+        assertCameraHostAllowed: async () => [], tlsConnect: ({ signal }) => { started.resolve(signal); return release.promise; } });
+      const response = request(app).post('/api/cameras/garden/test').send({ host: 'fixture.invalid' }).then(res => res);
+      const signal = await started.promise;
+      cameras.retire('garden');
+      release.reject(new Error('synthetic failure'));
+      const result = await response;
+      expect(result.status).toBe(404);
+      expect(result.body).toEqual({ code: 'CAMERA_NOT_CONFIGURED' });
+      expect(signal?.aborted).toBe(true);
+      expect(defaultCreateClient).not.toHaveBeenCalled();
+    });
+
     test('performs TLS-only probe with NO credentials sent and returns requiresPinApproval', async () => {
       const { app, defaultCreateClient, defaultTlsConnect } = createApp();
       const res = await request(app)

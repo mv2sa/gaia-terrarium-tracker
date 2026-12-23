@@ -428,6 +428,7 @@ function createCameraLiveRouter(deps = {}) {
     if (!candidatePin) {
       try {
         const cert = await tlsConnect({
+          signal: req.cameraRegistration?.controller?.signal,
           host,
           port,
           timeoutMs: 5000,
@@ -442,6 +443,7 @@ function createCameraLiveRouter(deps = {}) {
           fingerprint
         });
       } catch (err) {
+        if (req.cameraRegistration?.retired) return unavailable(res);
         const code = err.code || 'CAMERA_UNREACHABLE';
         logger.error(`[camera-live] TLS probe failed for enclosure: ${code}`);
         const status = STATUS_CODE_MAP[code] || 502;

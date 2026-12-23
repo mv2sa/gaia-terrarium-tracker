@@ -1285,6 +1285,17 @@ provides historical feedback only.
   enclosure cases remain available. A later competing registration retained its camera and the
   response identified a partial conflict. Additional checks cover manifest recovery, unrelated
   registry edits without repair intents and removal after a failed ownership hold write.
+- [Camera review 3](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7981964947)
+  identified two legacy replay gaps. Tests exercise both sides of registry publication with an
+  identical re-created row and an independent removal. The [supplemental review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#pullrequestreview-6474304601)
+  also prompted a pre-upgrade direct-interruption test and cancellation of a pending certificate
+  probe. The pinned `c3800218` planner and real interrupted job checkpoints confirm that an ID
+  expected to be absent is excluded from the original membership checkpoint.
+- **[Require resumable restore](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7982227948).**
+  Marcos accepted the narrow legacy compatibility exception. A conflicting or unverifiable
+  camera for a new non-reference enclosure with a canonical baseline requires a fresh staged
+  preview and resumable job. Direct apply refuses the entire archive with HTTP 409 before
+  restore writes. Safe direct requests and the browser workflow remain unchanged.
 
 ## Original audit
 

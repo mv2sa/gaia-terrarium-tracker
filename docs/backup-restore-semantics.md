@@ -42,9 +42,10 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   landed. Check the enclosure list and storage before a fresh preview. If a staged job owns an
   unpublished baseline repair, startup leaves the matching intent for explicit same-job Resume.
   Only the original job can recheck its files and complete that registration.
-- **Legacy direct apply exception.** If the request adds a non-reference enclosure with a
-  canonical baseline and its private camera storage has a collision or cannot be verified,
-  direct apply returns `409 RESTORE_JOB_REQUIRED`, `files_written: []`, `partial_apply: false`.
+- **[Require resumable restore](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7982227948).**
+  This Owner-approved exception applies to legacy direct requests adding a non-reference enclosure with a
+  canonical baseline. If private camera storage has a collision or cannot be verified, direct
+  apply returns `409 RESTORE_JOB_REQUIRED`, `files_written: []`, `partial_apply: false`.
   This stops the entire archive, including updates to existing enclosures, before any restore
   file or repair intent is written. Start a fresh upload-once restore job and preview it before
   confirming. The normal browser workflow already uses jobs. Safe additions, requests without
@@ -52,6 +53,12 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   again under the baseline locks and enforces cleanup during publication. If another registry
   edit wins after files land, `409 REGISTRY_CAS_MISMATCH` includes `partial_apply: true` and
   guidance to preview again. Never assume that a conflict reverted earlier writes.
+- **Older direct interruptions.** A previous server could leave a new enclosure's baseline and
+  repair intent without either a job or a registry publication journal. When the new ID still
+  has a camera conflict, Gaia leaves the enclosure unpublished and preserves its intent and
+  private files. Other registrations can start. Use the individual offline review procedure
+  before retrying startup. With the old configuration isolated and that hold resolved, normal
+  lifecycle recovery can finish. It never receives permission to delete a camera.
 - An ordinary journal records the preimage and target digests, membership changes and whether
   the operation is a restore. On restart, a matching private job and plan can establish the
   additions for an older journal. A local `terrariums.json.camera-restore` confirmation records
@@ -64,7 +71,10 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   without a registry change grants no authority to discard credentials. Fresh ordinary writes
   preserve unrelated edits and continue to accept unrelated numeric metadata. A legacy journal
   without a bound digest requires the exact original checkpoint and target for disposal. A
-  manifest refresh cannot establish that a restore published the registry.
+  manifest refresh or independent removal cannot establish that a restore published the registry.
+  A historical row identical to the target can belong to a re-created enclosure. Treat additions
+  in the locked preimage comparison as unverified. When a legacy target is already written and the
+  original membership is unknown, preserve and hold the ambiguous configurations individually.
 - **[Require recovery first](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7981564045).**
   A new ordinary direct or staged restore adding at least one enclosure uses a version 4
   publication envelope, even without orphan credentials. While the journal exists, a compatible

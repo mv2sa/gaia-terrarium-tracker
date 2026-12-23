@@ -41,6 +41,17 @@ function preflight(main, notesDir) {
   return { status, text: output.join('') };
 }
 
+test('the #113 ordinary job checkpoint reconstructs expected membership, excluding planned additions', () => {
+  const planner = previous('lib/restore-job/registry-plan.js', '37b2f60891b779a9b29fdb6979c244b0c995be39');
+  const before = { default_terrarium: 'one', terrariums: [{ id: 'one', name: 'Original' }] };
+  const target = { ...before, terrariums: [{ id: 'one', name: 'Updated' }, { id: 'two' }] };
+  const rows = r => r.terrariums;
+  const plan = planner.makeRegistryPlan(before, target, ['one', 'two'], rows);
+  expect(planner.plannedRegistry(before, plan, rows)).toEqual(before);
+  expect(planner.plannedRegistry(target, plan, rows)).toEqual(before);
+  expect(planner.applyRegistryPlan(before, plan, rows, { allowPublishedTarget: false })).toEqual(target);
+});
+
 test.each(['active', 'inactive', 'target written', 'no orphan'])('a pending %s restore holds only until compatible recovery completes', async phase => {
   const notesDir = trackTempDir(path.join(os.tmpdir(), 'camera-rollback-'));
   const registryFile = path.join(notesDir, 'terrariums.json'), journal = registryFile + '.publication-journal';

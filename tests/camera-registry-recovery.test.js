@@ -236,7 +236,7 @@ test.each(['contradictory checkpoint', 'different publication'])(
     expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
   });
 
-test('a legacy manifest refresh following an interrupted restore preserves the camera and independently established feeds', () => {
+test('a legacy manifest refresh cannot establish camera continuity after publication', () => {
   const f = fixture();
   f.seed('east'); f.seed('west');
   const bytes = fs.readFileSync(f.active('east'));
@@ -249,8 +249,45 @@ test('a legacy manifest refresh following an interrupted restore preserves the c
   expect(fs.existsSync(f.journal)).toBe(false);
   expect(fs.readFileSync(f.active('east'))).toEqual(bytes);
   expect(() => service.cameraRetirement.registration('east')).toThrow();
-  expect(service.cameraRetirement.registration('west')).toBeTruthy();
+  expect(() => service.cameraRetirement.registration('west')).toThrow();
   expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
+});
+
+test.each([false, true])('an identical historical row cannot authorize a re-created camera (published: %s)', published => {
+  const f = fixture();
+  f.seed('east'); f.seed('west');
+  const before = [f.active('east'), f.active('west')].map(file => [fs.statSync(file).ino, fs.readFileSync(file)]);
+  const journal = JSON.parse(f.pending(false, published));
+  journal.manifests.push({ path: path.join(path.dirname(f.registryFile), 'east', 'terrarium.json'),
+    bytes: Buffer.from(encode(f.plan.target.east)).toString('base64') });
+  fs.writeFileSync(f.journal, encode(journal));
+  const historic = { ...f.target, terrariums: [...f.target.terrariums, { id: 'other' }] };
+  f.plan = makeRegistryPlan(historic, { ...historic, terrariums: [...historic.terrariums, { id: 'third' }] }, ['third'], r => r.terrariums);
+  const service = f.open();
+  service.setCameraRecovery({ ordinaryCameraRestore: () => ({ plan: f.plan, before: historic, created: ['third'] }) });
+  expect(service.recoverPendingPublicationAtStartup()).toBe(true);
+  expect(() => f.open().cameraRetirement.registration('east')).toThrow();
+  expect(f.open().cameraRetirement.isHeld('west')).toBe(published);
+  expect([f.active('east'), f.active('west')].map(file => [fs.statSync(file).ino, fs.readFileSync(file)])).toEqual(before);
+});
+
+test.each([false, true])('independent legacy removal can retain a restored ID without claiming the restore (published: %s)', published => {
+  const f = fixture();
+  f.seed('east'); f.seed('west'); f.seed('other');
+  const original = ['east', 'west', 'other'].map(id => fs.readFileSync(f.active(id)));
+  const checkpoint = { ...f.before, terrariums: [...f.before.terrariums, { id: 'other' }] };
+  const preimage = { ...f.target, terrariums: [...checkpoint.terrariums, f.plan.target.east] };
+  const removal = { version: 1, registry: Buffer.from(encode(f.target)).toString('base64'), manifests: [] };
+  fs.writeFileSync(f.registryFile, encode(published ? f.target : preimage));
+  fs.writeFileSync(f.journal, JSON.stringify(removal));
+  const { service } = lockedJob(f, checkpoint);
+  expect(service.recoverPendingPublicationAtStartup()).toBe(true);
+  expect(service.loadRegistry({ strict: true })).toEqual(f.target);
+  expect(fs.existsSync(f.journal)).toBe(false);
+  expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
+  expect(() => f.open().cameraRetirement.registration('east')).toThrow();
+  expect(f.open().cameraRetirement.isHeld('west')).toBe(published);
+  expect(['east', 'west', 'other'].map(id => fs.readFileSync(f.active(id)))).toEqual(original);
 });
 
 test('an interrupted plan without a repair cannot veto startup after an unrelated edit', () => {
