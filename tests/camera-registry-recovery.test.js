@@ -414,21 +414,26 @@ for (const phase of ['fresh', 'preimage', 'published']) {
     kind => rejectAsyncSeal(fixture(), phase, kind));
 }
 
-test.each(['fresh', 'preimage', 'published', 'seal retry'])('typed cleanup evidence preserves a later configuration on Resume: %s', async phase => {
+test.each(['fresh', 'preimage', 'published', 'seal retry', 'marker retry'])('typed cleanup evidence preserves a later configuration on Resume: %s', async phase => {
   const f = fixture();
   f.seed('east');
   const service = f.open();
   let attempt;
-  if (phase === 'seal retry') {
+  if (phase.endsWith('retry')) {
     f.pending(true, false);
-    f.options.sealReceipt.mockImplementationOnce(fail);
+    if (phase === 'seal retry') f.options.sealReceipt.mockImplementationOnce(fail);
+    else f.storage.renameSync = (from, to) => to.endsWith('.camera-restore') ? fail() : fs.renameSync(from, to);
     [attempt] = await Promise.allSettled([service.resumeRestoreRegistryPublication(f.participant, f.options)]);
+    f.storage.renameSync = fs.renameSync;
   }
-  expect(attempt?.reason?.message).toBe(phase === 'seal retry' ? 'synthetic storage fault' : undefined);
-  expect(fs.existsSync(f.journal)).toBe(phase === 'seal retry');
+  expect(attempt?.reason?.message).toBe(phase.endsWith('retry') ? 'synthetic storage fault' : undefined);
+  expect(fs.existsSync(f.journal)).toBe(phase.endsWith('retry'));
+  expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(phase === 'seal retry');
+  expect(f.options.sealReceipt).toHaveBeenCalledTimes(phase === 'seal retry' ? 1 : 0);
+  expect(fs.existsSync(f.active('east'))).toBe(!phase.endsWith('retry'));
   if (phase === 'fresh') await service.mutateRestoreRegistryDurably(() => f.target, { ...f.options, buildParticipant: () => f.participant });
   else {
-    if (phase !== 'seal retry') f.pending(true, phase === 'published');
+    if (!phase.endsWith('retry')) f.pending(true, phase === 'published');
     await f.open().resumeRestoreRegistryPublication(f.participant, f.options);
   }
   expect(f.options.sealReceipt).toHaveBeenCalledTimes(phase === 'seal retry' ? 2 : 1);

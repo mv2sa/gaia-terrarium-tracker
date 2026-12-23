@@ -1354,6 +1354,13 @@ provides historical feedback only.
   authority writer before mutation and distinguishes validation before publication from an
   interruption after writes. The failed run grants no acceptance credit. Require fresh review
   and full validation for the correction; the separate offline recovery scope remains unchanged.
+- **[Camera review 11](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7988253287)**
+  confirmed the three direct-route corrections. Two injected directory sync failures after
+  real renames exposed a remaining progress gap. The one-shot route now tracks the individual
+  observation or registry journal destination through publication. Tests cover failed renames,
+  unrelated writes, independent writers, visible contents, replay and repeat startup. This
+  implements the [existing direct-route scope](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7982227948)
+  without changing frozen writers or recovery formats. Rollout remains on hold.
 
 ## Original audit
 

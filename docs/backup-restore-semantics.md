@@ -59,6 +59,10 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   file has landed, the registry has committed or its publication is pending, failures report
   `partial_apply: true`. Check storage and the enclosure list before retrying. Storage exception
   details stay out of these responses and diagnostics.
+  An observation or registry journal can already be visible when its directory sync fails.
+  Only a successful rename to this operation's publication destination counts as visibility.
+  A temporary rename or another writer's file cannot establish it. Visibility does not prove
+  durability or complete a job. Recover a pending registry journal before retrying the request.
 - **Older direct interruptions.** A previous server could leave a new enclosure's baseline and
   repair intent without either a job or a registry publication journal. When the new ID still
   has a camera conflict, Gaia leaves the enclosure unpublished and preserves its intent and

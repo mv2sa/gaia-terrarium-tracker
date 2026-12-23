@@ -776,6 +776,7 @@ function createBackupRouter(deps) {
         await restoreApplyEngine.prepareRestoreLifecycle({ terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, preparedPlan, registryPlan, expectedRegistry: existingRegistry, lockHeld: baselineLocksHeld });
         const result = await restoreApplyEngine.writeRestoreFiles({
           buffer, notesDir, writes, legacyPathRewrites, preparedPlan, audit: restoreAudit,
+          onFileVisible: () => { wroteFiles = true; },
           onFileWritten: () => { wroteFiles = true; },
           baselineLocksHeld,
           careFileSnapshots,
@@ -792,7 +793,7 @@ function createBackupRouter(deps) {
             const validation = cameraConfigurationValidation(getRegistryTerrariums(current), getRegistryTerrariums(currentMerged.registry));
             if (validation) throw Object.assign(new Error(validation.body.error), { code: validation.body.code });
             Object.assign(merged, currentMerged); return currentMerged.registry;
-          }, { registryPlan, restoredEpochs });
+          }, { registryPlan, restoredEpochs, onJournalVisible: () => { publication = 'journal-visible'; } });
           publication = 'completed';
           registryPlan.publication = { completed: true };
         }
@@ -817,7 +818,7 @@ function createBackupRouter(deps) {
     } catch (err) {
       // Locked validation can reject a registry-only request before any write.
       // Conversely, a later writer can fail before returning its file list.
-      const pending = publication !== 'not-started' && err?.code === 'REGISTRY_PUBLICATION_PENDING';
+      const pending = publication === 'journal-visible' || (publication !== 'not-started' && err?.code === 'REGISTRY_PUBLICATION_PENDING');
       const partial = wroteFiles || publication === 'completed' || pending || err?.partial_apply === true ||
         err?.replacementVisible === true || err?.filesWritten?.length > 0;
       if (err?.code === 'RESTORE_JOB_REQUIRED' && !partial) return requireJob();
@@ -830,7 +831,7 @@ function createBackupRouter(deps) {
       if (!partial && (err instanceof RestorePreviewError || err?.name === 'ArchiveValidationError')) {
         return res.status(err.status || 400).json({ error: err.message, code: err.code || 'RESTORE_APPLY_FAILED' });
       }
-      if (err && err.code === 'RESTORE_CONFLICT') {
+      if (!pending && err?.code === 'RESTORE_CONFLICT') {
         // A concurrent observation append landed after this restore was previewed; writeRestoreFiles
         // fail-stopped (with array-valued fileConflicts/filesWritten) before overwriting it and before
         // the registry was saved. Report the partial state.
@@ -842,7 +843,7 @@ function createBackupRouter(deps) {
           partial_apply: partial
         });
       }
-      if (err && err.code === 'REGISTRY_CAS_MISMATCH') {
+      if (!pending && err?.code === 'REGISTRY_CAS_MISMATCH') {
         logger.error('[backup/restore/apply] Registry CAS mismatch:', 'registry changed');
         if (partial) return res.status(409).json({ code: err.code, retryable: true, partial_apply: true,
           error: 'The enclosure list changed after file writes. Some files may already be restored. Preview the archive again before retrying.' });
@@ -853,7 +854,7 @@ function createBackupRouter(deps) {
         'LIFECYCLE_REPAIR_PENDING', 'REGISTRY_PUBLICATION_PENDING'].includes(reason) ? reason : null;
       if (partial) {
         logger.error('[backup/restore/apply] Restore interrupted:', safe || 'RESTORE_APPLY_INTERRUPTED');
-        return res.status(503).json({ code: pending ? err.code : 'RESTORE_APPLY_INTERRUPTED', partial_apply: true,
+        return res.status(503).json({ code: pending ? 'REGISTRY_PUBLICATION_PENDING' : 'RESTORE_APPLY_INTERRUPTED', partial_apply: true,
           error: pending ? 'Restore stopped during enclosure publication. Some files may already be restored. Check storage and recover the registry before retrying.'
             : 'Restore stopped after file writes. Check storage and the enclosure list, then preview the archive again before retrying.' });
       }
