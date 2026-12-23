@@ -1465,6 +1465,14 @@ alongside the alert and Demo fixes in #113, bringing the merged total to **68 of
   against archived inputs, leaving omitted membership unverified. Additive and overwrite
   non-reference Resume both record the reconciled link; a matching reference can keep it
   without a checkpoint. Rollout remains on hold.
+- [Round 7 checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8007739266)
+  (2 → 2 → 2 → 2 → 2 → 2 → 1 signed classes). [Review 7](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8007589478)
+  confirmed the preceding fixes. The [guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8007364332)
+  covers only `13ba5d07`. Returned to Draft for the remaining observation comparison. In 14
+  route-derived histories an exact append after the snapshot caused a valid completed job to
+  block unrelated retirement. Compare the saved snapshots, later ledger classification and
+  checkpoint eligibility separately. Preserve the completed pair and log through direct and
+  staged retirement. No writer, operating condition or rollout authorization changed.
 
 ## Original audit
 

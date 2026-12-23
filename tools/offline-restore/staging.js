@@ -56,6 +56,15 @@ function checkCareFile(job, file, archived, original) {
   else check(current.exists === true && [original, archived].includes(current.sha256));
 }
 
+// Ordinary Apply samples the file before comparing its bytes. A missing row
+// can land between those reads. Resume keeps the first sample but replaces
+// the preview, so neither sample is a digest of the later ledger comparison.
+function observedLog(snapshot) {
+  keys(snapshot, ['exists', 'sha256']);
+  check(typeof snapshot.exists === 'boolean' && (snapshot.exists ? validHash(snapshot.sha256) : snapshot.sha256 === null));
+  return snapshot.exists;
+}
+
 function checkOrdinaryFile(job, file, archived, written, reference) {
   const name = file.path;
   const original = job.targetSnapshots[name];
@@ -68,13 +77,10 @@ function checkOrdinaryFile(job, file, archived, written, reference) {
     if (create) check(file.ledger === undefined);
     else check(file.ledger === 'identical' && keep === reference);
     if (observation(name)) {
-      // A publication can survive without its checkpoint. Resume then sees
-      // the exact log, even though the first Apply saw an absent destination.
-      const existing = { exists: true, sha256: archived }, absent = { exists: false, sha256: null };
-      same(file.observation_baseline, create ? absent : existing);
-      const first = job.observationBaselines[name];
-      if (first?.exists) check(!written);
-      same(first, first?.exists ? existing : absent);
+      check(observedLog(file.observation_baseline) === !create);
+      // An existing log is retained. An absent one can land before its
+      // checkpoint, leaving a later identical comparison and no write claim.
+      if (observedLog(job.observationBaselines[name])) check(!written);
       return;
     }
     if (care && keep && !written) return;

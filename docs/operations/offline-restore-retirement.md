@@ -189,6 +189,14 @@ own destinations. Preserve all current care data.
 | Care preferences and ledgers | Match the frozen care descriptors and the Apply snapshots. Distinguish an identical late arrival from a checkpoint observed on Resume. Preserve retained siblings. |
 | Conflicting result, duplicate or excluded path, unverifiable snapshot or changed review | Stop before moving evidence. Preserve all jobs, uploads and the active lock. |
 
+For a completed job, the first Apply snapshot and the last preview both precede their own
+byte comparisons. An append can supply the exact missing observation row between the two
+reads. The earlier digest can therefore describe a shorter file. Verify each snapshot's
+shape, the final action and the later `identical` classification independently. An existing
+first snapshot cannot authorize a write claim. A different append, a missing snapshot or a
+contradictory action stops retirement. An interrupted job has no completed result to supply
+this evidence; its own frozen review and current-file checks still apply.
+
 For included weight and length files, validate the archived preferences, measurement records
 and correction chains using the restore writer's rules. If the upload also contains the
 corresponding baseline, every recognized measurement must belong to a resident in that

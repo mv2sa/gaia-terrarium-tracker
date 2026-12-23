@@ -513,11 +513,91 @@ function verifyClassification(job, name, expected) {
 }
 
 const historicalCases = ['direct', 'staged'].flatMap(kind => [
+  ...['additive', 'overwrite'].flatMap(mode => ['reference', 'animal'].flatMap(role =>
+    ['exact', 'retry', 'different'].map(change => [kind, `append ${mode} ${role}`, change]))),
   ...['observations', 'nested/archive'].flatMap(dir => ['rename', 'checkpoint', 'retained', 'local_append'].map(point => [kind, dir, point])),
   ...['additive', 'overwrite'].flatMap(mode => ['non-reference link', 'non-reference observations',
     'non-reference nested'].map(name => [kind, name, mode])),
   ...['weight', 'length'].flatMap(type => ['preferences', 'ledger', 'version', 'roster'].map(input => [kind, type, input]))
 ]);
+
+// Apply snapshots the log before its separate target comparison. Append one
+// real row between those reads, without changing either writer or its result.
+async function interveningAppend(context, scenario, change) {
+  const { room, before, baseline, registryFile, notes, complete, incident, refuseBoth, finish } = context;
+  const [, mode, role] = scenario.split(' ');
+  const row = role === 'reference' ? room : { ...room, role, id: 'garden', name: 'Garden' };
+  const create = role === 'animal' && mode === 'additive';
+  if (!create) write(registryFile, { ...before, terrariums: [...before.terrariums, row] });
+  const prefix = Buffer.from('{"value":1}\n');
+  const missing = Buffer.from('{"value":2}\n');
+  const appended = change === 'different' ? Buffer.from('{"value":3}\n') : missing;
+  const relative = `${row.id}/observations/2026-07-03-observations.jsonl`;
+  const target = path.join(notes, relative);
+  fs.mkdirSync(path.dirname(target), { mode: 0o700, recursive: true });
+  fs.writeFileSync(target, prefix, { mode: 0o600 });
+  const identity = pin(target);
+  const short = { exists: true, sha256: hash(target) };
+  const log = { path: `notes/${relative}`, buffer: Buffer.concat([prefix, missing]) };
+  const files = create ? [log, { path: 'notes/garden/enclosure_baseline.json', buffer: Buffer.from(JSON.stringify(baseline)) }] : [log];
+  // A retry after the new animal row was already published fails the registry
+  // comparison. Keep that interrupted job out of completed-history eligibility.
+  const interrupted = create && change === 'retry';
+  const refused = change === 'different' || interrupted;
+  let spy, pair, observed;
+  const readFile = fs.readFileSync;
+  try {
+    pair = await complete([row], files, { mode, status: refused ? 409 : 200, resume: change === 'retry',
+      afterPreview() {
+        spy = jest.spyOn(fs, 'readFileSync').mockImplementation((name, ...args) => {
+          const bytes = readFile(name, ...args);
+          if (name === target && !observed) {
+            observed = bytes;
+            fs.appendFileSync(target, appended);
+          }
+          return bytes;
+        });
+      } });
+  } finally { spy?.mockRestore(); }
+  expect(observed).toEqual(prefix);
+  expect(pin(target)).toEqual(identity);
+  expect(fs.readFileSync(target)).toEqual(Buffer.concat([prefix, appended]));
+  const job = read(pair[0]);
+  expect(job.targetSnapshots[log.path]).toBe('divergent');
+  expect(job.filesWritten).not.toContain(log.path);
+  expect(job.status).toBe(interrupted ? 'interrupted' : refused ? 'failed' : 'applied');
+  if (refused) return verifyRefusedAppend(pair, interrupted);
+  const final = job.result.preview.files.find(file => file.path === log.path);
+  expect(job.result.files_written).toEqual(job.filesWritten);
+  expect(job.observationBaselines[log.path]).toEqual(short);
+  expect(final).toMatchObject({ ledger: 'identical', action: role === 'reference' ? 'keep' : 'replace_conflict',
+    observation_baseline: change === 'retry' ? { exists: true, sha256: hash(target) } : short });
+  const f = await incident();
+  const args = f.approve(await f.preview());
+  for (const alter of [copy => { copy.result.files_written = copy.filesWritten = [...copy.filesWritten, log.path]; },
+    copy => { copy.result.preview.files[0].ledger = 'divergent'; },
+    copy => { copy.result.preview.files[0].ledger = 'local_append'; },
+    copy => { copy.result.preview.files[0].observation_baseline.exists = false; },
+    copy => { copy.observationBaselines[log.path].exists = 'true'; },
+    copy => { copy.observationBaselines[log.path].sha256 = 'bad'; },
+    copy => { copy.result.preview.files[0].observation_baseline.sha256 = null; }]) {
+    const copy = structuredClone(job);
+    alter(copy);
+    write(pair[0], copy);
+    await refuseBoth(f, args);
+  }
+  write(pair[0], job);
+  const originals = [...pair, target, registryFile].map(snapshot);
+  await finish(f);
+  expect([...pair, target, registryFile].map(snapshot)).toEqual(originals);
+}
+
+async function verifyRefusedAppend(pair, interrupted) {
+  expect(read(pair[0]).error.code).toBe(interrupted ? 'REGISTRY_CAS_MISMATCH' : 'RESTORE_CONFLICT');
+  const preserved = pair.map(snapshot);
+  await expect(stageOnly(path.dirname(pair[0]))()).rejects.toThrow('Unverified recovery input');
+  expect(pair.map(snapshot)).toEqual(preserved);
+}
 
 async function historicalLog({ room, before, baseline, registryFile, notes, complete, incident, refuseBoth, finish }, scenario, variant) {
   const linked = scenario === 'non-reference link';
@@ -553,7 +633,16 @@ async function historicalLog({ room, before, baseline, registryFile, notes, comp
   const changes = [j => { j.result.preview.files[0].ledger = 'divergent'; }];
   if (linked) changes.push(j => { j.filesWritten = j.result.files_written = j.filesWritten.filter(key => key !== file.path); });
   else changes.push(j => { delete j.observationBaselines[file.path]; }, j => {
+    j.observationBaselines[file.path] = { exists: true, sha256: 'f'.repeat(63) };
+  }, j => {
+    // A different, well-formed first digest is possible on Resume. It still
+    // cannot accompany a create action and matching write claims.
     j.observationBaselines[file.path] = { exists: true, sha256: 'f'.repeat(64) };
+    const item = j.result.preview.files[0];
+    item.action = 'write';
+    delete item.ledger;
+    item.observation_baseline = { exists: false, sha256: null };
+    j.result.files_written = j.filesWritten = [file.path];
   }, j => {
     j.observationBaselines[file.path] = { exists: true, sha256: hash(target) };
     j.result.files_written = j.filesWritten = [file.path, ...j.filesWritten.filter(key => key !== file.path)];
@@ -571,6 +660,7 @@ async function historicalLog({ room, before, baseline, registryFile, notes, comp
 }
 
 async function checkHistoricalUpload(context, scenario, variant) {
+  if (scenario.startsWith('append ')) return interveningAppend(context, scenario, variant);
   if (!['weight', 'length'].includes(scenario)) return historicalLog(context, scenario, variant);
   const { baseline, notes, registryFile, complete, incident, reject, archiveFor, refuseBoth, finish } = context;
   const prior = await laterCare(complete, notes, { buffer: Buffer.from(JSON.stringify(baseline)) }, scenario);
