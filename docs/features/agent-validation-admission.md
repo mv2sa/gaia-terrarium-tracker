@@ -351,21 +351,27 @@ and other UIDs. Only a positive qualification-scope witness can exclude an activ
 
 | Observation for a same-UID process | Admission consequence |
 | --- | --- |
-| Complete unrelated arguments, including long commands | Continue checking the remaining processes and lease. |
+| Complete, stable unrelated arguments, including long commands and NUL-terminated empty arguments | Continue checking the remaining processes and lease. |
 | A recognized heavy command anywhere in the arguments | Report active. The queue waits before launch; it cannot confirm clean completion while another run is active. |
-| Unreadable, incomplete or over-budget record | Report unknown. Refuse acquisition or hold uncertain cleanup for reconciliation. |
-| Empty record | Skip only a confirmed exited process or zombie. |
+| Changing, unreadable, incomplete or over-budget record | Report unknown. Refuse acquisition or hold uncertain cleanup for operator reconciliation. |
+| Zero bytes | Skip only a confirmed exited process, zombie or UID-0 kernel thread identified by the kernel flag in process stat. |
 
-Reads use an 8 KiB scratch buffer. A short read or NUL ends neither the scan nor the command:
-the scanner needs EOF after a terminated argument list. Only a bounded argument suffix and
-match flags cross read boundaries. Limits are 2 MiB per command, 32,768 processes, 256 MiB
-of command bytes and 98,304 command reads per scan. Report only the admission state. Never
-collect process arguments in evidence or paste them into a support request.
+Reads use an 8 KiB scratch buffer and continue through short reads to EOF. The scanner
+checks each nonempty command twice from offset zero. Only bounded argument suffixes, match
+flags and a transient digest are needed. Both readings must agree, including separators.
+This detects a change between observations even if the PID and start time stay the same.
+It cannot guarantee that a process will stay unchanged after inspection. Both reads share
+the scan limits: 2 MiB per command observation, 32,768 processes, 256 MiB of command bytes
+and 98,304 command reads per scan. Report only admission state. Never publish arguments or
+their digests.
 
 For coordinator changes, follow the [idle queue and parity procedure](../operations/dependency-upgrades.md#6-worktree-permissions-toolset-preparation-and-ci-queue-admission).
 Until the dedicated service checkout matches the merged coordinator, new worktrees with that
-coordinator fail the parity check. A code-only sync needs no Dagu restart. Verify both the
-profile and coordinator parity before resuming queue submissions.
+coordinator fail the parity check. Before advancing the checkout, verify that the installed
+profile and binary already match the stock v2.31.1 pin. Only then is this a code-only sync
+that needs no Dagu restart. Otherwise stop and follow the separately authorized
+[migration procedure](#crash-recovery-reboot-fencing-and-host-service-boundaries) below.
+Verify both the profile and coordinator parity before resuming queue submissions.
 
 ### Crash recovery, reboot fencing, and host service boundaries
 

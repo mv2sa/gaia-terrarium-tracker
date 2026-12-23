@@ -6,6 +6,7 @@ const { acquireHeavyRunLease, assertHeavyRunAdmission, heavyRunAdmissionReleased
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 function logger() {
   return { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -24,8 +25,12 @@ describe('local-CI command-line admission', () => {
     fs.writeFileSync(path.join(dir, name), bytes, { mode: 0o600 });
   }
 
-  function stat(pid, state = 'S') {
-    return `${pid} (synthetic fixture) ${state} 0 ${'0 '.repeat(17)}12345 0\n`;
+  function stat(pid, state = 'S', flags = 0) {
+    const fields = Array(20).fill('0');
+    fields[0] = state;
+    fields[6] = String(flags);
+    fields[19] = '12345';
+    return `${pid} (synthetic fixture) ${fields.join(' ')}\n`;
   }
 
   // Real temporary files and lease operations; only the synthetic cmdline
@@ -152,11 +157,112 @@ describe('local-CI command-line admission', () => {
     expect(fs.existsSync(leasePath)).toBe(false);
   });
 
-  it.each(['', '\0\0', 'ordinary', 'ordinary\0partial'])('never clears incomplete live command data (%#)', bytes => {
+  it.each(['', 'ordinary', 'ordinary\0partial'])('never clears incomplete live command data (%#)', bytes => {
     processFile(peer, 'cmdline', bytes);
     expect(inspectHeavyRunAdmission(options)).toEqual({ status: 'unknown' });
     expect(() => acquireHeavyRunLease(options)).toThrow('blocks snapshot admission');
     expect(fs.existsSync(leasePath)).toBe(false);
+  });
+
+  it.each(['\0', '\0\0', '\0ordinary\0\0'])('accepts a terminated argument list containing empty arguments (%#)', bytes => {
+    processFile(peer, 'cmdline', bytes);
+    expect(inspectHeavyRunAdmission(options)).toEqual({ status: 'clear', lease: 'none' });
+    const release = acquireHeavyRunLease(options);
+    release();
+    expect(inspectHeavyRunAdmission(options)).toEqual({ status: 'clear', lease: 'none' });
+  });
+
+  it.each([
+    ['verified kernel thread', 0, 0x00200000, 'clear'],
+    ['kernel thread with other flags', 0, 0x00204000, 'clear'],
+    ['ordinary root process', 0, 0x00004000, 'unknown'],
+    ['unverified flag', 0, '2097152x', 'unknown'],
+    ['out-of-range flag', 0, 2 ** 32 + 0x00200000, 'unknown'],
+    ['unprivileged record', 1234, 0x00200000, 'unknown']
+  ])('classifies a zero-byte record for a %s using the process stat', (_case, uid, flags, status) => {
+    processFile(peer, 'cmdline', '');
+    processFile(peer, 'stat', stat(peer, 'I', flags));
+    const io = Object.create(fs);
+    io.statSync = () => ({ uid });
+    expect(scanHeavyProcesses({ ...options, fsImpl: io, uid })).toEqual({ status });
+    processFile(peer, 'cmdline', argv('node', 'scripts/local-ci.js'));
+    expect(scanHeavyProcesses({ ...options, fsImpl: io, uid })).toEqual({ status: 'active' });
+  });
+
+  it.each(['shorter', 'same length', 'different unrelated bytes'])(
+    'refuses mixed command reads across exec on one descriptor (%s)', change => {
+      const signature = argv('node', 'scripts/local-ci.js');
+      const prefix = padded(8192);
+      const original = Buffer.concat([prefix, signature]);
+      const replacement = change === 'shorter' ? signature : Buffer.concat([signature, prefix]);
+      const first = change === 'different unrelated bytes' ? argv('work', 'abc') : original;
+      const next = change === 'different unrelated bytes' ? argv('work', 'xyz') : replacement;
+      processFile(peer, 'cmdline', next);
+      let changed = false;
+      const io = commandIO((_fd, buf, off, length, pos) => {
+        const data = changed ? next : first;
+        changed = true;
+        return data.copy(buf, off, Math.min(pos, data.length), pos + length);
+      });
+      expect(inspectHeavyRunAdmission({ ...options, ...io })).toEqual({ status: 'unknown' });
+      expect(io.commands.size).toBe(0);
+      changed = false;
+      expect(() => acquireHeavyRunLease({ ...options, ...io })).toThrow('blocks snapshot admission');
+      expect(fs.existsSync(leasePath)).toBe(false);
+      expect(scanHeavyProcesses(options)).toEqual({ status: change === 'different unrelated bytes' ? 'clear' : 'active' });
+    });
+
+  it.each(['live', 'exited', 'interrupted'])('requires a complete verification read or a confirmed exit (%s)', state => {
+    processFile(peer, 'cmdline', padded(15360));
+    let starts = 0;
+    const io = commandIO((fd, buf, off, length, pos) => {
+      if (!pos) starts++;
+      if (starts === 1) return fs.readSync(fd, buf, off, length, pos);
+      if (state === 'interrupted') throw Object.assign(new Error('read interrupted'), { code: 'EIO' });
+      if (state === 'exited') processFile(peer, 'stat', stat(peer, 'Z'));
+      return 0;
+    });
+    expect(scanHeavyProcesses({ ...options, ...io })).toEqual({ status: state === 'exited' ? 'clear' : 'unknown' });
+    expect(starts).toBe(2);
+    expect(io.commands.size).toBe(0);
+  });
+
+  it.each([
+    ['unrelated', 'ordinary', false, 'clear'],
+    ['competing', 'scripts/local-ci/full-gate.js', false, 'active'],
+    ['changed during inspection', 'ordinary', true, 'unknown']
+  ])('reads a disposable Linux child’s own long %s command via procfs', (_case, last, change, expected) => {
+    // Only the fixture peer's cmdline is backed by real procfs. The inert
+    // child reads itself; no host enumeration or live lease is involved.
+    const input = `
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const { scanHeavyProcesses } = require('./scripts/local-ci/resource-readiness');
+      const [root, caller, peer, change] = process.argv.slice(2);
+      const io = Object.create(fs);
+      let command, starts = 0, long = false;
+      io.openSync = (file, flags) => {
+        if (file !== path.join(root, peer, 'cmdline')) return fs.openSync(file, flags);
+        command = fs.openSync('/proc/self/cmdline', flags);
+        return command;
+      };
+      io.readSync = (fd, buffer, offset, length, position) => {
+        const n = fs.readSync(fd, buffer, offset, length, position);
+        if (fd === command && position === 0 && ++starts === 1 && change === 'true') process.title = 'changed';
+        if (fd === command && position >= 8192 && n > 0) long = true;
+        return n;
+      };
+      const result = scanHeavyProcesses({ fsImpl: io, procRoot: root, currentPid: Number(caller) });
+      process.stdout.write(JSON.stringify({ result, starts, long }));
+    `;
+    const child = spawnSync(process.execPath, ['-', procRoot, String(current), String(peer), String(change), 'x'.repeat(15360), last],
+      { input, encoding: 'utf8', cwd: path.resolve(__dirname, '..'), env: {}, timeout: 5000, maxBuffer: 4096 });
+    expect(child.status).toBe(0);
+    expect(child.stderr).toBe('');
+    const observation = JSON.parse(child.stdout);
+    expect(observation.result).toEqual({ status: expected });
+    expect(observation.starts).toBe(2);
+    expect(observation.long || change).toBe(true);
   });
 
   it('distinguishes a confirmed zombie or exited process from missing live evidence', () => {

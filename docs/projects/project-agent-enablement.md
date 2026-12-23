@@ -5,7 +5,7 @@ status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
 current: "CI admission: verify complete long command lines before acquisition and after release. Stock Dagu v2.31.1 pin merged in #99."
-next: "Validate and review the coordinator change. After merge, synchronize the idle service checkout under operator authority and confirm parity at capacity one."
+next: "Verify the installed Dagu v2.31.1 pin before idle checkout sync and parity checks. Older pins still require separately authorized migration. Keep capacity one."
 updated: "2026-12-23"
 ---
 
@@ -32,7 +32,14 @@ The [process checks](../features/agent-validation-admission.md#heavy-run-process
 carry argument boundaries and existing heavy-command matches through bounded reads. Synthetic
 fixtures cover acquisition, concurrent work, partial reads, interruption and retry, witnessed
 peers and the queue worker's persisted cleanup outcome. The lease, capacity and host resource
-requirements are unchanged. Merge and operator activation remain separate steps.
+requirements are unchanged. A second bounded read checks that the command stayed consistent.
+Synthetic Linux children read only their own command lines through procfs. The scanner
+accepts a terminated empty argument and requires separate evidence for zero bytes.
+
+Merging the v2.31.1 pin does not confirm installation. A code-only service checkout update
+requires an idle queue and a verified matching installed profile and binary. Otherwise the
+[Dagu migration and restart procedure](../features/agent-validation-admission.md#crash-recovery-reboot-fencing-and-host-service-boundaries)
+remains pending under separate operator authorization.
 
 ## Stock Dagu v2.31.1 pin bump (2026-12-20)
 
