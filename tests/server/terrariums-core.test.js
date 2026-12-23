@@ -289,6 +289,24 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       expect(updatedPrimary.icon).toBeUndefined();
     });
 
+    it.each([true, false])('removing an enclosure disconnects its live camera (preserve: %s)', async preserveData => {
+      const { readCameraLiveConfig, writeCameraLiveConfig } = require('../../lib/camera-credentials');
+      const camera = { authDir: path.join(process.env.NOTES_DIR, 'auth'), terrariumId: 'secondary' };
+      writeCameraLiveConfig({ ...camera, host: 'fixture.invalid', username: 'example', password: 'synthetic' });
+      const editor = await request(app).get('/api/cameras/secondary/config').expect(200);
+      expect(editor.body.configured).toBe(true);
+      const response = await request(app).delete('/api/terrariums/secondary').send({ preserveData }).expect(200);
+      expect(response.body).toMatchObject({ removed: 'secondary', preservedData: preserveData });
+      expect(response.body).not.toHaveProperty('cameraCleanupPending');
+      expect(readCameraLiveConfig(camera)).toBeNull();
+      await request(app).get('/api/cameras/secondary/config').expect(404);
+      writeRegistry(defaultRegistry);
+      const restored = await request(app).get('/api/cameras/secondary/config').expect(200);
+      expect(restored.body.configured).toBe(false);
+      expect(restored.headers['x-camera-revision']).not.toBe(editor.headers['x-camera-revision']);
+      await request(app).delete('/api/cameras/secondary/config').set('X-Camera-Revision', editor.headers['x-camera-revision']).expect(409);
+    });
+
     it('should remove a terrarium from the registry while preserving its data by default', async () => {
       const secondaryDir = path.join(process.env.NOTES_DIR, 'secondary');
       fs.mkdirSync(secondaryDir, { recursive: true });

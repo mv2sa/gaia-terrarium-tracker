@@ -466,8 +466,9 @@ if (require.main === module) {
     const startupRestoreProof = registryRestoreRecovery.probe();
     if (!restoredContext?.enabled) {
       if (!TERRARIUM_HELPERS_ONLY) {
+        registryService.holdUnsettledCameras(startupRestoreProof);
         if (!startupRestoreProof) {
-          registryService.recoverPendingPublicationAtStartup();
+          registryService.recoverPendingPublicationAtStartup(lifecycleService);
           ensureTerrariumManifests();
         }
         const startupRegistry = startupRestoreProof
@@ -497,7 +498,7 @@ if (require.main === module) {
           if (startupRestoreProof && lifecycleService.hasPendingRepair(tPaths)) {
             throw Object.assign(new Error('Unrelated lifecycle recovery is blocked by pending registry restore proof.'), { code: 'RESTORE_REGISTRY_PROOF_REQUIRED' });
           }
-          if (!startupRestoreProof) await lifecycleService.recoverAtStartup(tPaths);
+          if (!startupRestoreProof && !registryService.deferOrdinaryRestoreRepair(tPaths)) await lifecycleService.recoverAtStartup(tPaths);
         }
       }
       if (!startupRestoreProof) {

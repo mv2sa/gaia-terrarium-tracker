@@ -23,6 +23,141 @@ Backup/Restore and diagnostics bundles must use `lib/auth-data-protection.js` to
 
 Archives must not include `.env`, AI credentials, setup tokens, local auth state, passkey material, SMTP credentials, raw support logs, or derived `.keeper-reports` snapshots (see [latest-report contract](features/reports-latest-snapshot.md)); restore must reject the same derived subtree.
 
+## Live camera ownership during registry recovery
+
+The [enclosure removal contract](features/live-camera.md#removing-an-enclosure) applies whether
+the keeper keeps or deletes enclosure data. Live camera credentials are private to this
+installation and remain excluded from backups. For a confirmed restore, the Owner selected
+**Require cleanup before continuing**: a proven new registration must have its old credentials
+removed, including inactive leftovers. A disconnected camera alone is insufficient. An existing
+registration keeps its camera. Ordinary creation has no authority to dispose of an orphan.
+
+- The registry is published late. Other files may already be on disk when cleanup stops a
+  restore. The upload-once job retains its lock, file checkpoints and pending publication.
+  Repair private storage, recover any ordinary publication on restart and resume the same
+  job with its original archive hash and mode. Rechecked files are not written a second time.
+  Aborting a job does not undo applied files. The older direct request has no resumable upload;
+  a partial publication error requires registry recovery and a fresh preview before another apply.
+  A refusal before a publication journal exists also reports partial application if files have
+  landed. Check the enclosure list and storage before a fresh preview. If a staged job owns an
+  unpublished baseline repair, startup leaves the matching intent for explicit same-job Resume.
+  Only the original job can recheck its files and complete that registration.
+- **[Require resumable restore](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7982227948).**
+  This Owner-approved exception applies to legacy direct requests adding a non-reference enclosure with a
+  canonical baseline. If private camera storage has a collision or cannot be verified, direct
+  apply returns `409 RESTORE_JOB_REQUIRED`, `files_written: []`, `partial_apply: false`.
+  This stops the entire archive, including updates to existing enclosures, before any restore
+  file or repair intent is written. Start a fresh upload-once restore job and preview it before
+  confirming. The normal browser workflow already uses jobs. Safe additions, requests without
+  a new canonical baseline and existing registrations retain their direct route. Gaia checks
+  again under the baseline locks and enforces cleanup during publication. If another registry
+  edit wins after files land, `409 REGISTRY_CAS_MISMATCH` includes `partial_apply: true` and
+  guidance to preview again. Never assume that a conflict reverted earlier writes.
+- **Direct apply failures.** If authority mode requires a durable registry writer and none is
+  available, Gaia rejects the request before preparing repairs or writing files. A registry-only
+  conflict or validation refusal before publication does not imply partial application. Once a
+  file has landed, the registry has committed or its publication is pending, failures report
+  `partial_apply: true`. Check storage and the enclosure list before retrying. Storage exception
+  details stay out of these responses and diagnostics.
+  An observation or registry journal can already be visible when its directory sync fails.
+  Only a successful rename to this operation's publication destination counts as visibility.
+  A temporary rename or another writer's file cannot establish it. Visibility does not prove
+  durability or complete a job. Recover a pending registry journal before retrying the request.
+  A refused ordinary write keeps HTTP 500 even if earlier files were restored. In that case
+  `RESTORE_APPLY_INTERRUPTED` and `partial_apply: true` identify the earlier changes. A failed
+  durability check after publication or a pending registry journal returns HTTP 503. Conflicts
+  retain HTTP 409. Inspect the response before deciding whether to retry.
+- **Older direct interruptions.** A previous server could leave a new enclosure's baseline and
+  repair intent without either a job or a registry publication journal. When the new ID still
+  has a camera conflict, Gaia leaves the enclosure unpublished and preserves its intent and
+  private files. Other registrations can start. Use the individual offline review procedure
+  before retrying startup. Only while the registration is still absent can normal lifecycle
+  recovery publish it after the old configuration is isolated and its hold resolved. This
+  does not authorize camera deletion.
+- An ordinary journal records the preimage and target digests, membership changes and whether
+  the operation is a restore. On restart, a matching private job and plan can establish the
+  additions for an older journal. A local `terrariums.json.camera-restore` confirmation records
+  the exact target digest and matching baseline repair IDs and digests. For a staged job it also
+  binds the completed write to the lock, job, archive, mode and plan. It grants no authority to
+  a different job or changed registration and contains no credentials. Startup checks the locked
+  baseline and original intent before acknowledging its publication. The completed repair list
+  is retired so a later restore can prepare a different baseline. Resume rechecks file checkpoints
+  and verifies byte-identical logs under lock without recording or repeating a write. A plan
+  without a registry change grants no authority to discard credentials. Fresh ordinary writes
+  preserve unrelated edits and continue to accept unrelated numeric metadata. A legacy journal
+  without a bound digest requires the exact original checkpoint, locked preimage and target for
+  disposal. If the target is already on disk, identical registry and journal bytes alone cannot
+  distinguish the original restore from removal of a later addition. Preserve the camera files,
+  keep unverified feeds offline and issue no new restore confirmation. A manifest refresh or
+  independent removal cannot establish that a restore published the registry. If an unrelated
+  edit makes the historical target differ, a valid ordinary journal can still replay without
+  attributing the write to that job. Preserve the credentials, original job and repairs.
+- If an older restore also left an unacknowledged canonical baseline repair, startup checks the
+  exact baseline, repair intent, affected registry entry and default. An exact match leaves the
+  repair pending and the unverified feed held while unrelated enclosures remain available.
+  This applies after an interrupted confirmation write and on later starts without the registry
+  journal. Deferral does not authorize the job, dispose of credentials or mark the repair done.
+  Preserve the job and repair evidence. Changed or conflicting repair data still fails closed.
+  A historical row identical to the target can belong to a re-created enclosure. Treat additions
+  in the locked preimage comparison as unverified. When a legacy target is already written and the
+  original membership is unknown, preserve and hold the ambiguous configurations individually.
+- **Already visible without confirmation.** Camera verification can restore feed access. It
+  cannot establish that a legacy publication belonged to this restore. Until the repair is
+  resolved, Gaia rejects changes to the dependent registration and default, including removal
+  with either data choice, and operations requiring a clear resident lifecycle. Other enclosures
+  remain readable and editable. Keep the original repair records, files and any job and lock.
+  An already-published legacy direct request with no job or surviving confirmation has no
+  supported way to finish that repair. Previewing the archive again cannot supply the missing
+  proof. An interrupted ordinary job with a visible addition, no publication acknowledgement
+  and no matching confirmation can also be unable to resume or abort. This includes mixed
+  additions: an absent sibling must stay with the same job. Its lock prevents other restore
+  applies across the installation even when uploads and previews succeed.
+- **[Separate offline recovery](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7985011327).**
+  The Owner authorized a dedicated follow-up PR for both the direct and stranded staged cases,
+  including mixed additions. The tool is unavailable in #114. These restrictions are interim;
+  permanent lockout was not accepted. Rollout remains on hold. Keep all evidence intact.
+- **Confirmed publication.** The local confirmation can prove cleanup for the original locked
+  job before its completion checkpoint. Resume that job. The confirmation's `registry` field
+  identifies the published registry file. An ordinary edit that preserves every dependent
+  entry and default can carry the previous receipt digest in `cameraTransition.change.resume`.
+  Replay checks the surviving confirmation, job and target before updating the file identity.
+  This permits Resume only. It cannot replace missing evidence or authorize another deletion.
+  A camera configured for the new registration after cleanup stays in place. A verified completed
+  job releases the restore lock. Never remove a lock or repair journal manually to force this outcome.
+  Before an unrelated edit carries a confirmation, Gaia verifies retirement of its finished
+  repair list. For occupied creation, `occupied` in the confirmation binds the exact creation
+  journal before changing the registry. If that write landed, replay can finish updating the
+  file identity under the same journal. A missing confirmation cannot be reconstructed this way.
+  An older completion flag alone cannot attribute a later identical removal journal to a job.
+  Allow the ambiguous replay, preserve credentials and enforce vacancy on explicit Resume.
+- **[Require recovery first](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7981564045).**
+  A new ordinary direct or staged restore adding at least one enclosure uses a version 4
+  publication envelope, even without orphan credentials. While the journal exists, a compatible
+  build must complete recovery before rollback, including after the target is on disk. The
+  enclosed registry and manifests still pass the existing publication checks. A disjoint legacy
+  mutation cannot claim another job's authority. See [rollback preflight](#external-rollback-preflight-ev-01b).
+- Typed recovery checks the authorized participant and the durable per-ID plan before sealing
+  a receipt, including when the target was already written. A missing or inconsistent proof
+  cannot authorize deletion, including when the registry still matches its original preimage.
+  A legacy completion flag alone proves no cleanup: a conflicting file blocks success. A
+  previously sealed receipt cannot authorize a further deletion,
+  even if the publication journal still exists. Startup also checks the ordinary job lock
+  after journal removal so a replacement configuration cannot be inherited in that window.
+  Where an old publication cannot establish ownership, Gaia preserves the files and holds
+  ambiguous cameras for [Owner review](features/live-camera.md#removing-an-enclosure). Manifest
+  presence and ID order do not establish ownership. Local review and confirmation files are
+  operational state outside the archive.
+- Typed cleanup records a `typed` participant digest in the local confirmation before sealing.
+  Only the matching sealed receipt, target, plan and registry file after journal removal can
+  preserve a later Owner configuration on Resume. Neither half alone grants clearance. A failed
+  seal after recorded cleanup cannot authorize a second deletion. Typed receipt and creation
+  journal formats are unchanged. This does not enable sensor-authority restore.
+- **Allow offline recovery** applies only to that ambiguity. A feed may be temporarily unavailable
+  even for an unchanged enclosure. Independently proven feeds remain available while Gaia runs.
+  An installation operator can stop Gaia and review the association privately with the Owner.
+  Clear only an individually verified hold. Leave unresolved IDs offline. This procedure neither
+  authorizes a production operation nor relaxes cleanup of proven orphan credentials.
+
 ## Future server-authority sensor history
 
 Current behavior remains Pi-authoritative until BW-07 PR4. Future PR6a logical backup/restore adds
@@ -548,9 +683,10 @@ bytes staged at upload time.
   original synchronous restore path leaves them (see "Auth and secrets exclusion" above) —
   upload-once staging changes nothing about what gets restored, only how the bytes are staged,
   confirmed, and applied.
-- **API/route compatibility.** The original synchronous `/api/backup/restore/dry-run` and
-  `/api/backup/restore/apply` endpoints, their request/response shapes, and the original v1 reader
-  are unchanged; the job queue is an additive, preferred alternative, not a replacement.
+- **API/route compatibility.** BW-02 retained the synchronous `/api/backup/restore/dry-run` and
+  `/api/backup/restore/apply` routes and the original v1 reader. The later [camera recovery
+  exception](#live-camera-ownership-during-registry-recovery) requires a job for unsafe new
+  baseline additions and reports partial writes using the existing error response fields.
 - **Out of scope for this milestone.** Encryption, manifest v2 selection, scheduling/storage UI,
   sensor import, restic, and first-run UI are unaffected by this milestone and are not implemented
   here.
@@ -738,6 +874,26 @@ from source inventories and backup exports, and any matching manifest or archive
 This is an exclusion, not a new archive category. Preflight validates the complete registry shape,
 safe arbitrary IDs, references, camera values, and every supported authority before reporting the
 exact number of checked non-reference baselines; it performs no writes.
+
+**Temporary camera recovery hold.** Run the preflight from the current build. The older
+standalone preflight reads the registry directly and can report compatible baselines while a
+publication is pending. The current check also refuses a publication journal, unresolved camera
+review or disposal entries, and outstanding baseline repairs recorded with camera recovery.
+Unreadable recovery evidence must be resolved first. Do not delete or rewrite a journal to make
+the check pass. An older server cannot enforce an outstanding camera review hold.
+
+Finish the interrupted operation with a build that understands its journal. Once the original
+cleanup is durable, registry publication completes and the outstanding recovery entries are
+resolved, repeat the read-only preflight. Empty review and disposal lists and a settled restore
+confirmation do not impose a new rollback floor. This does not change backup manifest versions,
+the existing authority schema and format-2 restrictions below, or the [separate authorization
+and compatibility requirements for rollback](operations/delivery.md#interruption-and-recovery).
+The isolated regression loads the actual `c3800218` publication reader before and after recovery
+with an active orphan, an inactive orphan, an already-written target and a new registration with
+no orphan. All four cases verify refusal without writes and successful ordinary registry reads
+and manifest refresh after recovery, preserving the unrelated camera throughout. An ownership
+hold still blocks preflight after the version 4 journal clears. The check examines active and
+detached file metadata even when a failed storage write prevented recording the ownership hold.
 
 ## Evergreen EV-01A2 rollback and restore contract
 

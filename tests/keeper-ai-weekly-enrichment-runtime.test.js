@@ -887,35 +887,56 @@ describe('KA-03 weekly AI enrichment runtime', () => {
       const bindingPath = path.join(h.dir, h.canopy.id, '.keeper-reports', '.consent-binding.json');
       expect(fs.existsSync(bindingPath)).toBe(true);
 
-      let registry = {
+      const registry = {
         default_terrarium: 'other',
         terrariums: [
           { id: h.canopy.id, name: 'Canopy', role: 'enclosure' },
           { id: 'other', name: 'Other', role: 'enclosure' }
         ]
       };
-      let revokedBeforeRegistryMutation = false;
+      const registryFile = path.join(h.dir, 'terrariums.json');
+      fs.writeFileSync(registryFile, JSON.stringify(registry));
+      const { createRegistryGroup } = require('../lib/server-wiring/registry-baseline-group');
+      const { writeFileAtomicDurable } = require('../lib/atomic-write');
+      const { writeCameraLiveConfig, cameraCredentialFile } = require('../lib/camera-credentials');
+      const authDir = path.join(h.dir, 'auth');
+      const file = cameraCredentialFile(authDir, h.canopy.id);
+      writeCameraLiveConfig({ authDir, terrariumId: h.canopy.id, host: 'fixture.invalid', username: 'sample', password: 'synthetic' });
+      const original = [bindingPath, file].map(name => fs.readFileSync(name));
+      const io = Object.create(fs);
+      io.linkSync = jest.fn(fs.linkSync).mockImplementationOnce(() => { throw new Error('Storage unavailable'); });
+      let revokedBeforePublication = false, refuseJournal = true;
+      const group = createRegistryGroup({ fs: io, path, notesDir: h.dir, registryFile,
+        writeFileAtomicDurable(storage, name, bytes) {
+          if (name === registryFile + '.publication-journal' && refuseJournal) throw new Error('Journal unavailable');
+          if (name === registryFile) revokedBeforePublication = !fs.existsSync(bindingPath) &&
+            h.service.getWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id) }).policy.enabled === false;
+          writeFileAtomicDurable(storage, name, bytes);
+        } });
+      group.setRemovalConsentHandler((id, info) => h.service.revokeScopeConsent(id, info));
       const terrariumsService = createTerrariumsService({
-        fs, path, notesDir: h.dir,
-        loadRegistry: () => registry,
-        getRegistryTerrariums: reg => reg.terrariums,
-        isReferenceZone: t => t?.role === 'reference',
+        ...group, fs, path, notesDir: h.dir,
         getTerrariumTimelapseOutputDir: id => path.join(h.dir, 'timelapse', id),
         renderStates: new Map(),
-        onBeforeDeleteTerrarium: (id, info) => h.service.revokeScopeConsent(id, info),
-        mutateRegistryDurablySync: mutator => {
-          revokedBeforeRegistryMutation = !fs.existsSync(bindingPath) &&
-            h.service.getWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id) }).policy.enabled === false;
-          registry = mutator(registry);
-          return registry;
-        },
         logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn() }
       });
 
+      const refused = terrariumsService.deleteTerrarium(h.canopy.id, { preserveData: true });
+      expect(refused.body.code).toBe('CAMERA_RETIREMENT_FAILED');
+      expect(group.loadRegistry({ strict: true })).toEqual(registry);
+      expect(fs.existsSync(bindingPath)).toBe(true);
+      expect(h.service.getWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id) }).policy.enabled).toBe(true);
+      const before = h.service.getWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id) }).policy;
+      expect(terrariumsService.deleteTerrarium(h.canopy.id, { preserveData: true }).status).toBe(500);
+      expect(group.loadRegistry({ strict: true })).toEqual(registry);
+      expect([bindingPath, file].map(name => fs.readFileSync(name))).toEqual(original);
+      expect(h.service.getWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id) }).policy).toEqual(before);
+      refuseJournal = false;
       const deleted = terrariumsService.deleteTerrarium(h.canopy.id, { preserveData: true });
       expect(deleted.status).toBeUndefined();
-      expect(revokedBeforeRegistryMutation).toBe(true);
+      expect(revokedBeforePublication).toBe(true);
       expect(fs.existsSync(bindingPath)).toBe(false);
+      expect(fs.existsSync(file)).toBe(false);
       // Recreating the same ID while preserved data remains on disk NEVER inherits consent or notes!
       const recreated = h.service.getWeeklyScope({ req: makeAuthReq(h.owner, h.canopy.id) });
       expect(recreated.policy).toMatchObject({ enabled: false, effective_enabled: false, include_notes: false, effective_include_notes: false });

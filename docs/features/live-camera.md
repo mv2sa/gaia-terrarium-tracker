@@ -109,6 +109,76 @@ destination it was captured from, so **Test connection** runs discovery again. T
 Owner-only: a Keeper/Demo session never renders it and it is never fetched for them, and an Owner
 in Demo Mode sees an explanatory state instead of live controls.
 
+### Removing an enclosure
+
+The removal confirmation covers the live camera even when the keeper preserves notes, photos,
+reports, settings and generated videos. Successful removal disconnects the feed and clears the
+stored credentials. Reusing an enclosure ID requires configuring the camera again. This does
+not change the camera itself or its original recordings.
+
+A camera write in progress blocks removal. During registry publication, Gaia moves the
+credential file out of the active location in its private directory. This requires hard links
+within that directory. A refusal before publication restores the original file only when the
+registry is unchanged, no publication is pending and the original location is free. Old editors
+and delayed snapshots cannot cross a committed removal. Both live reads and Owner tests share
+the registration's cancellation signal. Once retired, the client stops before another camera
+request, including any login retry or deferred write to a newly connected socket.
+
+Camera staging precedes weekly consent revocation. A rejected staging step or refused journal
+write preserves the previous consent and binding. Once the removal journal is durable, replay
+must finish the removal. Gaia revokes consent before publishing the new list. A retry recognizes
+an interrupted hard link only when the two expected names account for both links to the same
+private file. An unrelated extra link blocks removal. A fresh Owner save can clear a validated
+inactive leftover without restoring it.
+
+Creating an enclosure cannot adopt or erase an old camera. If either an active or an inactive
+configuration remains for an absent ID, creation stops for Owner review. A confirmed backup
+restore has a narrower cleanup rule for proven new registrations: [registry recovery](../backup-restore-semantics.md#live-camera-ownership-during-registry-recovery).
+
+If publication is uncertain, recover the registry first. The inactive file never reconnects
+automatically, including after restore. A successful receipt with `cameraCleanupPending: true`
+means removal committed and the camera is disconnected, but private storage needs attention.
+Before registry publication, Gaia records the exact detached file identity. The local
+`terrariums.json.camera-disposals` record survives removal of the publication journal. On
+restart Gaia removes only a matching inactive file for an absent enclosure, then syncs the
+directory before clearing the obligation. A replacement or failed sync leaves the affected ID
+blocked and a warning in the server log. Check storage and permissions before reusing the ID.
+Never rename an inactive credential file onto a new enclosure or include it in a backup.
+
+**Allow offline recovery.** If older records cannot establish camera ownership, Settings and
+live requests for the affected ID stay unavailable, even if that enclosure may be unchanged.
+Other independently verified feeds remain available. The operator can stop Gaia and verify
+ownership locally with the Owner. A `terrariums.json.camera-review`
+file lists held IDs only. Keep the original credentials private and unchanged until the Owner
+confirms their origin. Preserve any unrelated files. For a reused ID, move only the reviewed
+ID's old configuration and inactive artifact out of the active store to restricted storage for
+Owner disposition. For an unchanged registration, verify the original association independently.
+With Gaia stopped, remove only the independently verified ID from the review list. Preserve
+every other entry and the private file permissions. If uncertain, leave that feed offline.
+Keep the list even when empty (`[]`). Never edit the adjacent `.camera-review.bindings` file.
+For a pending ordinary repair, Gaia records which registration and active file were held.
+Removing the ID releases that feed across restarts only while those identities still match.
+Replacing the registry outside Gaia, replacing or changing the configuration, or losing the
+matching record requires another review. Ordinary edits to unrelated registrations preserve
+the association when the binding can be refreshed. A pending baseline repair blocks conflicting
+registration and default changes with HTTP 409. A refused edit leaves a verified feed available.
+An accepted change to the reviewed registration stops the active feed immediately and restores
+the hold if a configuration remains. If binding storage fails, Gaia keeps the
+affected camera offline and can finish unrelated edits once its hold is durable. Camera
+verification cannot complete a restore, unlock a job or authorize
+credential deletion. See [pending baseline repairs](../backup-restore-semantics.md#live-camera-ownership-during-registry-recovery).
+
+An active replacement beside a distinct detached original after failed rollback blocks reads,
+edits, removal and rollback preflight even if no hold could be saved. The verified two-link
+intermediate still has its original recovery path. Restart and configure a reused ID afresh. Do not share credential
+contents, edit an in-progress restore plan or remove a publication journal to bypass recovery.
+
+If deletion was selected, Gaia checks the saved data and generated video directories separately
+after publishing removal. `dataCleanupPending` or `videoCleanupPending` indicates that the
+corresponding deletion did not finish. The switcher still reflects the committed removal. Check
+the affected storage before reusing the ID. Gaia does not schedule a later deletion against an
+ID that may have been reused.
+
 ### Owner endpoints
 
 Ordinary configuration GETs share the enclosure's `X-Camera-Revision`. Opening a second editor

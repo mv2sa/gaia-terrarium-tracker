@@ -5,6 +5,24 @@ const {
 } = require('../lib/reolink-client');
 
 describe('defaultRequestImpl error handling and bounds', () => {
+  test('retirement before a synthetic socket becomes ready suppresses the entire request body', async () => {
+    const { EventEmitter } = require('node:events');
+    const req = Object.assign(new EventEmitter(), { write: jest.fn(), end: jest.fn(), destroy: jest.fn() });
+    const request = jest.spyOn(require('node:https'), 'request').mockReturnValue(req);
+    try {
+      const controller = new AbortController();
+      const result = defaultRequestImpl({ url: 'https://fixture.invalid/test', signal: controller.signal, body: 'synthetic' });
+      const socket = Object.assign(new EventEmitter(), { connecting: true });
+      req.emit('socket', socket);
+      controller.abort();
+      socket.emit('secureConnect');
+      await expect(result).rejects.toMatchObject({ code: 'CAMERA_UNAVAILABLE' });
+      expect(req.write).not.toHaveBeenCalled();
+      expect(req.end).not.toHaveBeenCalled();
+      expect(req.destroy).toHaveBeenCalledTimes(1);
+    } finally { request.mockRestore(); }
+  });
+
   test('defaultRequestImpl handles redirect response by rejecting', async () => {
     const originalHttpsRequest = require('https').request;
     require('https').request = jest.fn((options, cb) => {

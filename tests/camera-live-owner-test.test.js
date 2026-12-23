@@ -52,7 +52,86 @@ function createApp(depsOverrides = {}) {
 }
 
 describe('POST /api/cameras/:terrariumId/test (OWNER)', () => {
+  test.each(['live', 'test'].flatMap(route => ['probe', 'login', 'snapshot'].map(step => [route, step])))(
+    'removal during %s %s prevents any later client dispatch', async (route, step) => {
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      const calls = [];
+      const pause = async phase => {
+        calls.push(phase);
+        if (step === phase) { started.resolve(); await release.promise; }
+      };
+      const cameras = require('../lib/camera-retirement').createCameraRetirement({
+        loadRegistry: () => ({ terrariums: [{ id: 'gaia' }] }), stageConfig: jest.fn()
+      });
+      const { app } = createApp({ cameraRetirement: cameras, assertCameraHostAllowed: async () => ['192.168.1.50'],
+        createClient: config => require('../lib/reolink-client').createReolinkClient(config, {
+          dnsLookup: async () => [{ address: '192.168.1.50', family: 4 }],
+          tlsConnect: () => pause('probe'),
+          requestImpl: async ({ method }) => {
+            await pause(method === 'POST' ? 'login' : 'snapshot');
+            const value = method === 'POST' ? { code: 0, value: { Token: { name: 'fixture', leaseTime: 60 } } }
+              : { code: 1, error: { rspCode: -6 } };
+            return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify([value])) };
+          }
+        }) });
+      const pending = (route === 'live' ? request(app).get('/api/cameras/gaia/live') :
+        request(app).post('/api/cameras/gaia/test').send({ host: '192.168.1.50', pinnedFingerprint: VALID_HEX64 })).then(res => res);
+      await started.promise;
+      const before = [...calls];
+      cameras.retire('gaia');
+      release.resolve();
+      const response = await pending;
+      expect(calls).toEqual(before);
+      expect(response.status).toBe(404);
+    });
+
+  test.each(['read', 'host', 'probe', 'snapshot'])('retirement during %s suppresses the result and later camera calls', async phase => {
+    const started = Promise.withResolvers(), release = Promise.withResolvers();
+    const steps = [];
+    const step = async (name, result) => {
+      steps.push(name);
+      if (phase === name) { started.resolve(); await release.promise; }
+      return result;
+    };
+    const cameras = require('../lib/camera-retirement').createCameraRetirement({
+      loadRegistry: () => ({ terrariums: [{ id: 'garden' }] }), stageConfig: () => null
+    });
+    const { app } = createApp({ cameraRetirement: cameras,
+      readConfig: () => step('read', { host: 'fixture.invalid', username: 'sample', password: 'fixture' }),
+      assertCameraHostAllowed: () => step('host', []),
+      tlsConnect: () => step('probe', { fingerprint256: VALID_HEX64 }),
+      createClient: () => ({ getSnapshot: () => step('snapshot', VALID_JPEG) }) });
+    const body = phase === 'snapshot' ? { pinnedFingerprint: VALID_HEX64 } : {};
+    const pending = request(app).post('/api/cameras/garden/test').send(body).then(res => res);
+    await started.promise;
+    cameras.stage('garden', { terrariums: [{ id: 'garden' }] }).commit();
+    release.resolve();
+    const result = await pending;
+    expect(result.status).toBe(404);
+    expect(result.body).toEqual({ code: 'CAMERA_NOT_CONFIGURED' });
+    expect(steps).toEqual({ read: ['read'], host: ['read', 'host'], probe: ['read', 'host', 'probe'],
+      snapshot: ['read', 'host', 'snapshot'] }[phase]);
+  });
+
   describe('Probe mode (no candidate pin)', () => {
+    test('retirement cancels a pending certificate probe and suppresses a late failure', async () => {
+      const started = Promise.withResolvers(), release = Promise.withResolvers();
+      const cameras = require('../lib/camera-retirement').createCameraRetirement({
+        loadRegistry: () => ({ terrariums: [{ id: 'garden' }] }), stageConfig: () => null
+      });
+      const { app, defaultCreateClient } = createApp({ cameraRetirement: cameras,
+        assertCameraHostAllowed: async () => [], tlsConnect: ({ signal }) => { started.resolve(signal); return release.promise; } });
+      const response = request(app).post('/api/cameras/garden/test').send({ host: 'fixture.invalid' }).then(res => res);
+      const signal = await started.promise;
+      cameras.retire('garden');
+      release.reject(new Error('synthetic failure'));
+      const result = await response;
+      expect(result.status).toBe(404);
+      expect(result.body).toEqual({ code: 'CAMERA_NOT_CONFIGURED' });
+      expect(signal?.aborted).toBe(true);
+      expect(defaultCreateClient).not.toHaveBeenCalled();
+    });
+
     test('performs TLS-only probe with NO credentials sent and returns requiresPinApproval', async () => {
       const { app, defaultCreateClient, defaultTlsConnect } = createApp();
       const res = await request(app)

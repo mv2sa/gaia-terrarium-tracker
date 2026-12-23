@@ -624,6 +624,8 @@ function createBackupRouter(deps) {
 
 
   operation('post', '/api/backup/restore/apply', parseRestoreArchiveUpload, async (req, res) => {
+    const requireJob = () => res.status(409).json({ code: 'RESTORE_JOB_REQUIRED', files_written: [], partial_apply: false,
+      error: 'Start a fresh preview with an upload-once restore job so camera cleanup can be resumed safely.' });
     const mode = req.body?.mode || 'additive';
     if (!['additive', 'overwrite'].includes(mode)) {
       return res.status(400).json({ error: 'Restore mode must be additive or overwrite.', code: 'UNSUPPORTED_RESTORE_MODE' });
@@ -681,6 +683,9 @@ function createBackupRouter(deps) {
     }
     const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
     restoreLockState.activeJobId = legacyRestoreId;
+    let wroteFiles = false;
+    let ordinaryWriteRefused = false;
+    let publication = 'not-started';
     try {
       const existingRegistry = loadRegistry({ raw: true, strict: true });
       const preview = await buildRestorePreview({ buffer, notesDir, existingRegistry });
@@ -754,47 +759,52 @@ function createBackupRouter(deps) {
         try { authority = entry && JSON.parse(entry.buffer.toString('utf8')); } catch (_) { /* write path reports malformed input */ }
         return [item.id, authority?.context_epoch];
       }));
+      const needsJob = () => deps.requireStagedCameraRestore?.({ created: merged.created, restoredEpochs, registryPlan });
+      if (needsJob()) return requireJob();
+      const registryChange = merged.created.length > 0 || merged.updated.length > 0;
+      if (registryChange && typeof mutateRegistryDurably !== 'function' && deps.evergreenCutover?.baseline_migration === true) {
+        return res.status(500).json({ code: 'RESTORE_APPLY_FAILED', files_written: [], partial_apply: false,
+          error: 'Restore cannot safely publish the enclosure list. No files were restored.' });
+      }
       const restoreAudit = restoreApplyEngine.createRestoreAudit(incomingTerrariums);
       let filesWritten;
       let legacyPathCorrections;
       await restoreApplyEngine.withOrderedRestoreApplyLocks({ terrariumIds: incomingTerrariums.map(item => item.id), baselineWriteIds: baselineWriteTerrariumIds(writes), incomingTerrariums, expectedRegistry: existingRegistry }, async ({ baselineLocksHeld }) => {
-        router.onRestoreMutation?.();
         restoreApplyEngine.validateCarePreimages({ notesDir, writes, careFileSnapshots, baselineLocksHeld });
         await restoreApplyEngine.validateCarePlan({ notesDir, writes, preparedPlan });
+        if (needsJob()) throw Object.assign(new Error('Restore job required.'), { code: 'RESTORE_JOB_REQUIRED' });
+        router.onRestoreMutation?.();
         await restoreApplyEngine.prepareRestoreLifecycle({ terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, preparedPlan, registryPlan, expectedRegistry: existingRegistry, lockHeld: baselineLocksHeld });
         const result = await restoreApplyEngine.writeRestoreFiles({
           buffer, notesDir, writes, legacyPathRewrites, preparedPlan, audit: restoreAudit,
+          onFileVisible: () => { wroteFiles = true; },
+          onFileWritten: () => { wroteFiles = true; },
+          onOrdinaryWriteRefused: () => { ordinaryWriteRefused = true; },
           baselineLocksHeld,
           careFileSnapshots,
           baselineJsonSnapshots: Object.fromEntries(preview.files.filter(file => file.baseline_json_snapshot !== undefined).map(file => [file.path, file.baseline_json_snapshot]))
         });
         filesWritten = result.filesWritten;
         legacyPathCorrections = result.legacyPathCorrections;
-        try {
-          await restoreApplyEngine.applyRestoreLifecycle({ terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, context: { mode }, lockHeld: baselineLocksHeld });
-          if (merged.created.length || merged.updated.length) {
-            if (typeof mutateRegistryDurably !== 'function') {
-              if (deps.evergreenCutover?.baseline_migration === true) throw new Error('Durable registry mutation is unavailable.');
-              saveRegistry(registryPlan.targetRegistry);
-            } else await mutateRegistryDurably(current => {
+        await restoreApplyEngine.applyRestoreLifecycle({ terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, context: { mode }, lockHeld: baselineLocksHeld });
+        if (registryChange) {
+          publication = 'attempted';
+          if (typeof mutateRegistryDurably !== 'function') saveRegistry(registryPlan.targetRegistry);
+          else await mutateRegistryDurably(current => {
             const currentMerged = { registry: applyRegistryPlan(current, registryPlan, getRegistryTerrariums, { allowPublishedTarget: false }) };
             const validation = cameraConfigurationValidation(getRegistryTerrariums(current), getRegistryTerrariums(currentMerged.registry));
             if (validation) throw Object.assign(new Error(validation.body.error), { code: validation.body.code });
             Object.assign(merged, currentMerged); return currentMerged.registry;
-          });
+          }, { registryPlan, restoredEpochs, onJournalVisible: () => { publication = 'journal-visible'; } });
+          publication = 'completed';
           registryPlan.publication = { completed: true };
-          }
-          await restoreApplyEngine.markRestorePublicationCompleted({ terrariumIds: incomingTerrariums.map(item => item.id), incomingTerrariums, expectedRegistry: existingRegistry, lockHeld: baselineLocksHeld });
-          await restoreApplyEngine.finalizeRestoreLifecycle({
-            terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, lockHeld: baselineLocksHeld,
-            registryPlan, expectedRegistry: existingRegistry,
-            verifyRegistry: (id, target) => {
-              return registryEntryMatches(loadRegistry({ raw: true, strict: true }), id, target, getRegistryTerrariums);
-            }
-          });
-        } catch (error) {
-          error.partial_apply = true; error.filesWritten = filesWritten; throw error;
         }
+        await restoreApplyEngine.markRestorePublicationCompleted({ terrariumIds: incomingTerrariums.map(item => item.id), incomingTerrariums, expectedRegistry: existingRegistry, lockHeld: baselineLocksHeld });
+        await restoreApplyEngine.finalizeRestoreLifecycle({
+          terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, lockHeld: baselineLocksHeld,
+          registryPlan, expectedRegistry: existingRegistry,
+          verifyRegistry: (id, target) => registryEntryMatches(loadRegistry({ raw: true, strict: true }), id, target, getRegistryTerrariums)
+        });
       });
 
       res.json({
@@ -808,16 +818,22 @@ function createBackupRouter(deps) {
         preview
       });
     } catch (err) {
-      if (err?.code === 'SMART_PLUG_SYNC_RESTORE_BLOCKED') {
+      // Locked validation can reject a registry-only request before any write.
+      // Conversely, a later writer can fail before returning its file list.
+      const pending = publication === 'journal-visible' || (publication !== 'not-started' && err?.code === 'REGISTRY_PUBLICATION_PENDING');
+      const partial = wroteFiles || publication === 'completed' || pending || err?.partial_apply === true ||
+        err?.replacementVisible === true || err?.filesWritten?.length > 0;
+      if (err?.code === 'RESTORE_JOB_REQUIRED' && !partial) return requireJob();
+      if (!partial && err?.code === 'SMART_PLUG_SYNC_RESTORE_BLOCKED') {
         return res.status(409).json({ error: 'Stop smart plug synchronization before restoring this terrarium.', code: err.code, files_written: [], partial_apply: false });
       }
-      if (isCareRestoreValidationError(err)) {
+      if (!partial && isCareRestoreValidationError(err)) {
         return res.status(409).json({ error: err.message, code: err.code, files_written: [], partial_apply: false });
       }
-      if (err instanceof RestorePreviewError || err.name === 'ArchiveValidationError') {
+      if (!partial && (err instanceof RestorePreviewError || err?.name === 'ArchiveValidationError')) {
         return res.status(err.status || 400).json({ error: err.message, code: err.code || 'RESTORE_APPLY_FAILED' });
       }
-      if (err && err.code === 'RESTORE_CONFLICT') {
+      if (!pending && err?.code === 'RESTORE_CONFLICT') {
         // A concurrent observation append landed after this restore was previewed; writeRestoreFiles
         // fail-stopped (with array-valued fileConflicts/filesWritten) before overwriting it and before
         // the registry was saved. Report the partial state.
@@ -826,14 +842,25 @@ function createBackupRouter(deps) {
           code: 'RESTORE_CONFLICT',
           file_conflicts: err.fileConflicts,
           files_written: err.filesWritten,
-          partial_apply: err.filesWritten.length > 0
+          partial_apply: partial
         });
       }
-      if (err && err.code === 'REGISTRY_CAS_MISMATCH') {
-        logger.error('[backup/restore/apply] Registry CAS mismatch:', err.message);
-        return res.status(409).json({ error: err.message, code: err.code, retryable: true });
+      if (!pending && err?.code === 'REGISTRY_CAS_MISMATCH') {
+        logger.error('[backup/restore/apply] Registry CAS mismatch:', 'registry changed');
+        if (partial) return res.status(409).json({ code: err.code, retryable: true, partial_apply: true,
+          error: 'The enclosure list changed after file writes. Some files may already be restored. Preview the archive again before retrying.' });
+        return res.status(409).json({ error: 'The enclosure list changed. Preview the archive again before retrying.', code: err.code, retryable: true });
       }
-      logger.error('[backup/restore/apply] Failed to apply restore:', err.message);
+      const reason = err?.cause?.code || err?.code;
+      const safe = ['ENOSPC', 'EACCES', 'EIO', 'CAMERA_RETIREMENT_FAILED', 'CAMERA_RECOVERY_REQUIRED',
+        'LIFECYCLE_REPAIR_PENDING', 'REGISTRY_PUBLICATION_PENDING'].includes(reason) ? reason : null;
+      if (partial) {
+        logger.error('[backup/restore/apply] Restore interrupted:', safe || 'RESTORE_APPLY_INTERRUPTED');
+        return res.status(ordinaryWriteRefused ? 500 : 503).json({ code: pending ? 'REGISTRY_PUBLICATION_PENDING' : 'RESTORE_APPLY_INTERRUPTED', partial_apply: true,
+          error: pending ? 'Restore stopped during enclosure publication. Some files may already be restored. Check storage and recover the registry before retrying.'
+            : 'Restore stopped after file writes. Check storage and the enclosure list, then preview the archive again before retrying.' });
+      }
+      logger.error('[backup/restore/apply] Failed to apply restore:', safe || 'RESTORE_APPLY_FAILED');
       res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });
     } finally {
       restoreLockState.activeJobId = null;
