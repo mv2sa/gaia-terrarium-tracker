@@ -50,7 +50,6 @@ function open(storage, baseline = false, { beforeLockedCheck, beforePublication,
     ...(baseline ? { evergreenCutover: { baseline_migration: true }, lifecycleRestoreHooks: hooks } : {}),
     confirmOrdinaryRegistryPublication: registry.confirmOrdinaryRegistryPublication,
     requireStagedCameraRestore: registry.requireStagedCameraRestore,
-    requireStagedCameraRestore: registry.requireStagedCameraRestore,
     loadRegistry: registry.loadRegistry, mutateRegistryDurably: (...args) => {
       beforePublication?.(registry);
       return legacy ? registry.mutateRegistryDurably(...args) : registry.mutateBackupRegistryDurably(...args);
@@ -71,14 +70,26 @@ async function directApply(client, archive, mode = 'additive') {
   return client.post('/api/backup/restore/apply').send({ ...body, care_preimage_token: preview.body.care_preimage_token });
 }
 
-test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct'])(
+async function independentRestore(client) {
+  const second = await archiveFor({ terrariums: [{ id: 'primary', name: 'Independent', role: 'animal' }],
+    files: [{ path: 'notes/primary/config.json', buffer: Buffer.from('{"independent":true}') }] });
+  const upload = await client.post('/api/backup/restore/jobs').attach('archive', second.buffer, 'second.zip').expect(201);
+  const url = `/api/backup/restore/jobs/${upload.body.id}`;
+  await client.post(url + '/preview').send({ mode: 'overwrite' }).expect(200);
+  return client.post(url + '/apply').send({ sha256: upload.body.sha256, mode: 'overwrite' });
+}
+
+test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct', 'direct without camera', 'mixed additions', 'mixed preimage'])(
   'server reaches unrelated enclosures with an unconfirmed legacy baseline: %s', async phase => {
     const { spawnWorkerServer, stopWorkerServer } = require('./smoke/smoke-server-fixture');
     const { createOccupancyAuthority } = require('../lib/occupancy-authority');
     const storage = Object.create(fs);
-    const direct = phase === 'legacy direct';
+    const vacant = phase === 'direct without camera';
+    const mixed = phase.startsWith('mixed');
+    const direct = phase === 'legacy direct' || vacant;
     const f = open(storage, true, { legacy: direct });
-    const installation = path.join(testDir, 'evergreen-installation-state');
+    const workspaceDir = path.join(testDir, 'worker');
+    const installation = path.join(workspaceDir, 'evergreen-installation-state');
     fs.mkdirSync(installation, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(installation, 'app-data-format.json'), JSON.stringify({
       schema_version: 1, app_data_format_version: 2, initialized_from: 'supervised_occupancy_schema_v2',
@@ -92,14 +103,18 @@ test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct'
     }
     const authDir = path.join(notesDir, 'auth');
     const camera = path.join(authDir, 'camera-credentials', 'fern.json');
-    const seed = () => writeCameraLiveConfig({ authDir, terrariumId: 'fern', host: 'fixture.invalid', username: 'sample', password: 'synthetic' });
-    seed();
+    const seed = (terrariumId = 'fern') => writeCameraLiveConfig({ authDir, terrariumId, host: 'fixture.invalid', username: 'sample', password: 'synthetic' });
+    if (!vacant) seed();
+    seed('camera-off');
     const canonical = createOccupancyAuthority({ baseline: { residents: [], primary_resident_id: null }, installationTimezone: 'Etc/UTC' });
-    const archive = await archiveFor({ terrariums: [{ id: 'fern', name: 'Fern', role: 'animal', has_camera: false, has_sensors: false }],
-      files: [{ path: 'notes/fern/enclosure_baseline.json', buffer: Buffer.from(JSON.stringify(canonical)) },
+    const ids = mixed ? ['aloe', 'fern'] : ['fern'];
+    const archive = await archiveFor({ terrariums: ids.map(id => ({ id, name: id, role: 'animal', has_camera: false, has_sensors: false })),
+      files: [...ids.map(id => ({ path: `notes/${id}/enclosure_baseline.json`, buffer: Buffer.from(JSON.stringify(canonical)) })),
         { path: 'notes/fern/config.json', buffer: Buffer.from('{"fixture":true}') }] });
+    let job;
     const staged = async () => {
       const upload = await f.client.post('/api/backup/restore/jobs').attach('archive', archive.buffer, 'fixture.zip').expect(201);
+      job = upload.body;
       const url = `/api/backup/restore/jobs/${upload.body.id}`;
       await f.client.post(url + '/preview').send({ mode: 'additive' }).expect(200);
       storage.linkSync = () => { throw new Error('camera storage unavailable'); };
@@ -128,27 +143,120 @@ test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct'
     expect(interrupted.mock.results.map(item => item.type)).toEqual(phase === 'lost confirmation' ? ['throw'] : []);
     expect(fs.readFileSync(f.registryFile)).toEqual(Buffer.from(registry, 'base64'));
     if (phase === 'second boot') f.registry.recoverPendingPublicationAtStartup(f.lifecycle);
+    if (mixed) {
+      const target = JSON.parse(fs.readFileSync(f.registryFile));
+      target.terrariums = target.terrariums.filter(item => item.id !== 'aloe');
+      fs.writeFileSync(f.registryFile, JSON.stringify(target));
+      fs.rmSync(f.journal);
+      if (phase === 'mixed preimage') {
+        fs.rmSync(f.paths('aloe').baselineJsonFile);
+        const checkpoint = path.join(f.router.restoreStagingDir, `restore-job-${job.id}.json`);
+        const pending = JSON.parse(fs.readFileSync(checkpoint));
+        pending.filesWritten = pending.filesWritten.filter(file => !file.startsWith('notes/aloe/'));
+        fs.writeFileSync(checkpoint, JSON.stringify(pending));
+      }
+    }
     const paths = f.paths('fern');
     const repair = `${paths.baselineJsonFile}.restore-repair-journals/fern.json`;
     expect(JSON.parse(fs.readFileSync(paths.baselineJsonFile))).toEqual(canonical);
-    const files = [camera, repair, paths.baselineJsonFile, path.join(paths.notesDir, 'config.json')];
-    const identities = () => files.map(file => [fs.statSync(file).ino, fs.readFileSync(file)]);
-    const original = identities();
+    const files = [repair, paths.baselineJsonFile, path.join(paths.notesDir, 'config.json')];
+    if (!vacant) files.push(camera);
+    if (mixed) files.push(`${f.paths('aloe').baselineJsonFile}.restore-repair-journals/aloe.json`);
+    const digest = data => require('node:crypto').createHash('sha256').update(data).digest('hex');
+    const identities = () => files.map(file => [fs.statSync(file).ino, digest(fs.readFileSync(file))]);
+    let original = identities();
     expect(JSON.parse(fs.readFileSync(repair)).publication_completed).toBe(false);
     const timelapseDir = path.join(testDir, 'timelapse');
     fs.mkdirSync(timelapseDir, { recursive: true });
-    const server = await spawnWorkerServer({ notesDir, timelapseDir, workspaceDir: testDir,
-      env: { BACKUP_RESTORE_STAGING_DIR: f.router.restoreStagingDir, BIND_HOST: '127.0.0.1' } });
-    try {
-      const client = require('supertest')(server.baseURL);
-      const list = await client.get('/api/terrariums').expect(200);
-      expect(list.body.terrariums.map(item => item.id)).toContain('primary');
-      await client.get('/api/config?terrarium=primary').expect(200);
-      await client.get('/api/cameras/fern/config').expect(503);
-      expect(identities()).toEqual(original);
-      expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
-      expect(fs.existsSync(path.join(f.router.restoreStagingDir, 'restore.lock'))).toBe(!direct);
-    } finally { await stopWorkerServer(server.child, testDir, server.serverPid); }
+    const stage = path.join(workspaceDir, 'backup-restore-staging');
+    if (job) fs.renameSync(f.router.restoreStagingDir, stage);
+    const jobEvidence = () => {
+      const { registryPlan, registryChange, restoredEpochs, filesWritten } = JSON.parse(fs.readFileSync(path.join(stage, `restore-job-${job.id}.json`)));
+      return [digest(JSON.stringify([registryPlan, registryChange, restoredEpochs, filesWritten])), digest(fs.readFileSync(path.join(stage, 'restore.lock'))),
+        digest(fs.readFileSync(path.join(stage, `restore-job-${job.id}.upload`)))];
+    };
+    const checkpoint = job && jobEvidence();
+    const boot = async check => {
+      const server = await spawnWorkerServer({ notesDir, timelapseDir, workspaceDir, env: { BIND_HOST: '127.0.0.1' } });
+      try {
+        const client = require('supertest')(server.baseURL);
+        const list = await client.get('/api/terrariums').expect(200);
+        expect(list.body.terrariums.map(item => item.id)).toEqual(['primary', 'camera-off', 'fern']);
+        await client.get('/api/config?terrarium=primary').expect(200);
+        expect(fs.existsSync(f.paths('aloe').baselineJsonFile)).toBe(phase === 'mixed additions');
+        await check(client, list.body.terrariums);
+        expect(identities()).toEqual(original);
+        expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
+        expect(fs.existsSync(path.join(stage, 'restore.lock'))).toBe(!direct);
+        expect(job && jobEvidence()).toEqual(checkpoint);
+      } finally {
+        // Keep the isolated installation and lock across supervisor cleanup.
+        const retained = path.join(testDir, 'retained');
+        fs.renameSync(workspaceDir, retained);
+        try { await stopWorkerServer(server.child, workspaceDir, server.serverPid); }
+        finally { fs.renameSync(retained, workspaceDir); }
+      }
+    };
+    const url = '/api/terrariums/fern';
+    await boot(async client => {
+      await client.get('/api/cameras/fern/config').expect(vacant ? 200 : 503);
+      await client.patch('/api/terrariums/primary').send({ name: 'Independent' }).expect(200);
+      const edit = vacant ? client.delete(url).send({ preserveData: true }) : client.patch(url).send({ name: 'Conflict' });
+      await edit.expect(409);
+    });
+    const review = f.registryFile + '.camera-review';
+    const held = JSON.parse(fs.readFileSync(review));
+    expect(held.includes('fern')).toBe(!vacant);
+    expect(held.includes('camera-off')).toBe(!mixed);
+    fs.writeFileSync(review, JSON.stringify(held.filter(id => id !== 'fern')));
+    await boot(async (client, rows) => {
+      expect(rows[0].name).toBe('Independent');
+      await client.get('/api/cameras/fern/config').expect(200);
+      await client.get('/api/cameras/camera-off/config').expect(mixed ? 200 : 503);
+      await client.patch('/api/terrariums/primary').send({ name: 'Independent update' }).expect(200);
+      const resident = await client.post('/api/residents?terrarium=fern').send({
+        operation_id: 'deadbeef-1234-4123-8123-123456789abc', expected_context_epoch: canonical.context_epoch
+      });
+      expect([resident.status, resident.body.code]).toEqual([409, 'LIFECYCLE_REPAIR_PENDING']);
+      if (job) {
+        const base = `/api/backup/restore/jobs/${job.id}`;
+        const retry = await client.post(base + '/apply').send({ mode: 'additive', sha256: job.sha256 });
+        expect([retry.status, retry.body.code]).toEqual([409, 'REGISTRY_CAS_MISMATCH']);
+        const abort = await client.post(base + '/abort').send({}).expect(409);
+        expect(abort.body.code).toBe('LIFECYCLE_REPAIR_PENDING');
+        expect((await client.get(base).expect(200)).body.status).toBe('interrupted');
+        const blocked = await independentRestore(client);
+        expect(blocked.status).toBe(409);
+        expect(blocked.body).toMatchObject({ code: 'RESTORE_LOCKED', held_by: job.id });
+      } else {
+        const replacement = await directApply(client, archive, 'overwrite');
+        expect([replacement.status, replacement.body.code]).toEqual([500, 'RESTORE_APPLY_FAILED']);
+        expect((await independentRestore(client)).body.success).toBe(true);
+        await client.patch('/api/terrariums/primary').send({ name: 'Independent update' }).expect(200);
+      }
+      await client.patch(url).send({ name: 'Still pending' }).expect(409);
+      await client.delete('/api/terrariums/primary').send({ preserveData: true }).expect(409);
+      for (const preserveData of [true, false]) await client.delete(url).send({ preserveData }).expect(409);
+    });
+    const current = open(fs, true);
+    await expect(current.lifecycle.recoverAtStartup(paths)).rejects.toMatchObject({ code: 'LIFECYCLE_REPAIR_PENDING' });
+    await require('../lib/fs-mutation-lock').withFileMutationLock(`${paths.baselineJsonFile}.mutation-lock`,
+      () => current.lifecycle.abandonRestoreRepairLocked(paths), { fsImpl: fs });
+    expect(identities()).toEqual(original);
+    if (phase === 'legacy direct') fs.writeFileSync(camera, fs.readFileSync(camera));
+    else if (phase === 'second boot') {
+      const copy = path.join(notesDir, 'replacement');
+      fs.copyFileSync(f.registryFile, copy);
+      fs.renameSync(copy, f.registryFile);
+    }
+    else if (phase === 'written target') seed();
+    const changed = ['legacy direct', 'second boot', 'written target'].includes(phase);
+    original = identities();
+    await boot(async (client, rows) => {
+      expect(rows[0].name).toBe('Independent update');
+      await client.get('/api/cameras/fern/config').expect(changed ? 503 : 200);
+      await client.get('/api/cameras/camera-off/config').expect(mixed ? 200 : 503);
+    });
   }, 45000);
 
 test('an old direct baseline intent without a job or publication journal holds the orphan and keeps startup available', async () => {
@@ -513,6 +621,30 @@ test('an unbound already-written legacy target preserves the inactive file and k
   expect([fs.statSync(inactive).ino, fs.readFileSync(inactive)]).toEqual(original);
   expect(fs.statSync(written).ino).toBe(identity);
   expect(fs.readFileSync(unrelated)).toEqual(otherBytes);
+});
+
+test('a confirmed current job resumes after an Owner configures its new registration', async () => {
+  const { f, storage, active, apply, id } = await interruptedInactiveCleanup('current');
+  storage.unlinkSync = fs.unlinkSync;
+  f.registry.recoverPendingPublicationAtStartup();
+  const rename = fs.renameSync;
+  const failTerminal = jest.spyOn(fs, 'renameSync').mockImplementation((source, target) => {
+    if (target.endsWith(`restore-job-${id}.json`) && JSON.parse(fs.readFileSync(source)).status === 'applied') {
+      throw new Error('terminal checkpoint unavailable');
+    }
+    return rename(source, target);
+  });
+  try { await apply(f.client).expect(500); } finally { failTerminal.mockRestore(); }
+  expect(f.router.restoreJobs.get(id).registryPlan.publication.completed).toBe(true);
+  writeCameraLiveConfig({ authDir: path.join(notesDir, 'auth'), terrariumId: 'fern', host: 'new.invalid', username: 'example', password: 'synthetic' });
+  const original = [fs.statSync(active).ino, fs.readFileSync(active)];
+  const next = open(fs);
+  next.registry.holdUnsettledCameras(null);
+  expect(next.registry.cameraRetirement.isHeld('fern')).toBe(false);
+  expect((await apply(next.client)).body.success).toBe(true);
+  expect(fs.existsSync(path.join(next.router.restoreStagingDir, 'restore.lock'))).toBe(false);
+  expect((await independentRestore(next.client)).body.success).toBe(true);
+  expect([fs.statSync(active).ino, fs.readFileSync(active)]).toEqual(original);
 });
 
 test.each(['current', 'legacy preimage', 'receipt interruption'])('a written file survives failed inactive cleanup and same-job resume: %s', async mode => {

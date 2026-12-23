@@ -57,8 +57,9 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   repair intent without either a job or a registry publication journal. When the new ID still
   has a camera conflict, Gaia leaves the enclosure unpublished and preserves its intent and
   private files. Other registrations can start. Use the individual offline review procedure
-  before retrying startup. With the old configuration isolated and that hold resolved, normal
-  lifecycle recovery can finish. It never receives permission to delete a camera.
+  before retrying startup. Only while the registration is still absent can normal lifecycle
+  recovery publish it after the old configuration is isolated and its hold resolved. This
+  does not authorize camera deletion.
 - An ordinary journal records the preimage and target digests, membership changes and whether
   the operation is a restore. On restart, a matching private job and plan can establish the
   additions for an older journal. A local `terrariums.json.camera-restore` confirmation records
@@ -84,6 +85,25 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   A historical row identical to the target can belong to a re-created enclosure. Treat additions
   in the locked preimage comparison as unverified. When a legacy target is already written and the
   original membership is unknown, preserve and hold the ambiguous configurations individually.
+- **Already visible without confirmation.** Camera verification can restore feed access. It
+  cannot establish that a legacy publication belonged to this restore. Until the repair is
+  resolved, Gaia rejects changes to the dependent registration and default, including removal
+  with either data choice, and operations requiring a clear resident lifecycle. Other enclosures
+  remain readable and editable. Keep the original repair records, files and any job and lock.
+  An already-published legacy direct request with no job or surviving confirmation has no
+  supported way to finish that repair. Previewing the archive again cannot supply the missing
+  proof. An interrupted ordinary job with a visible addition, no publication acknowledgement
+  and no matching confirmation can also be unable to resume or abort. This includes mixed
+  additions: an absent sibling must stay with the same job. Its lock prevents other restore
+  applies across the installation even when uploads and previews succeed.
+- **[Separate offline recovery](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7985011327).**
+  The Owner authorized a dedicated follow-up PR for both the direct and stranded staged cases,
+  including mixed additions. The tool is unavailable in #114. These restrictions are interim;
+  permanent lockout was not accepted. Rollout remains on hold. Keep all evidence intact.
+- **Confirmed publication.** If the interrupted job checkpoint and the local confirmation both
+  prove publication for the same plan and target, resume that job. A camera configured for the
+  new registration after cleanup stays in place. A verified completed job releases the restore
+  lock. Never remove a lock or repair journal manually to force this outcome.
 - **[Require recovery first](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7981564045).**
   A new ordinary direct or staged restore adding at least one enclosure uses a version 4
   publication envelope, even without orphan credentials. While the journal exists, a compatible

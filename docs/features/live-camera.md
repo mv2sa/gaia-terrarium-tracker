@@ -155,6 +155,14 @@ ID's old configuration and inactive artifact out of the active store to restrict
 Owner disposition. For an unchanged registration, verify the original association independently.
 With Gaia stopped, remove only the independently verified ID from the review list. Preserve
 every other entry and the private file permissions. If uncertain, leave that feed offline.
+Keep the list even when empty (`[]`). Never edit the adjacent `.camera-review.bindings` file.
+For a pending ordinary repair, Gaia records which registration and active file were held.
+Removing the ID releases that feed across restarts only while those identities still match.
+Replacing the registry outside Gaia, replacing or changing the configuration, or losing the
+matching record requires another review. Ordinary edits to unrelated registrations preserve
+the association. Camera verification cannot complete a restore, unlock a job or authorize
+credential deletion. See [pending baseline repairs](../backup-restore-semantics.md#live-camera-ownership-during-registry-recovery).
+
 An active replacement beside a distinct detached original after failed rollback blocks reads,
 edits, removal and rollback preflight even if no hold could be saved. The verified two-link
 intermediate still has its original recovery path. Restart and configure a reused ID afresh. Do not share credential

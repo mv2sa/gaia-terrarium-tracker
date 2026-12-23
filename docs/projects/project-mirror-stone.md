@@ -3,7 +3,7 @@ project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
 current: "Wave 4: Account access and recovery merged in #113. Camera retirement and registry recovery are under verification."
-next: "Verify MS-73 across removal, re-creation, interrupted publication and restore. Keep mobile controls separate."
+next: "Verify #114, then deliver offline recovery for direct and stranded staged repairs separately. Keep #112 open and rollout on hold."
 updated: "2026-12-23"
 availability: "partial"
 availability_note: "67 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
@@ -1311,6 +1311,21 @@ provides historical feedback only.
   journal removal and an older direct restore. The unrelated enclosure returned HTTP 200 and
   the held camera configuration returned 503. The repair remained pending without any new
   restore confirmation. The tests use valid schema-2 baselines and retain migration checks.
+- **[Camera review 6](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7983879281)**
+  confirmed startup and found two post-startup gaps (5 → 4 → 2 → 1 → 1 → 2 blockers). Seven
+  synthetic scenarios each start the server three times. They check conflicting edits, independent
+  edits and reads, individual camera verification, changed file and registry identity, and
+  interrupted jobs with visible and absent additions. Without a publication acknowledgement or
+  surviving confirmation, a visible addition can leave its baseline repair unresolved. A staged
+  job can also block other restore applies. A separate confirmed job resumed, retained its new
+  camera, released its lock and allowed the following restore. The offline camera decision covers
+  feed access only.
+- **[Owner scope decision](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7985011327).**
+  A dedicated follow-up PR will provide offline recovery for both published legacy direct repairs
+  without confirmation and stranded staged jobs, including mixed additions. This exception applies
+  only to that split. #114 preserves the evidence and has no offline repair tool. The interim
+  restrictions do not authorize permanent lockout. Keep #112 open until the follow-up lands.
+  Independent technical approval and exact CI remain required. Rollout stays on hold.
 
 ## Original audit
 
