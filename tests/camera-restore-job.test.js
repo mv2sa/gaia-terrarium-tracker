@@ -90,6 +90,7 @@ test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct'
     const mixed = phase.startsWith('mixed');
     const direct = phase === 'legacy direct' || vacant;
     const f = open(storage, true, { legacy: direct });
+    fs.chmodSync(notesDir, 0o700);
     const workspaceDir = path.join(testDir, 'worker');
     const installation = path.join(workspaceDir, 'evergreen-installation-state');
     fs.mkdirSync(installation, { recursive: true, mode: 0o700 });
@@ -286,6 +287,9 @@ test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct'
       await client.get('/api/cameras/camera-off/config').expect(siblingHeld ? 503 : 200);
       expect(JSON.parse(fs.readFileSync(review)).includes('fern')).toBe(changed || failed);
     });
+    const { verifyOfflineRetirement } = require('./helpers/offline-restore');
+    if (!failed) await verifyOfflineRetirement({ job, stage, installation, workspaceDir, ids, timelapseDir, vacant, archive,
+      testDir, notesDir, held: changed, camera, registry: f.registryFile, independentRestore, review, phase });
   }, 45000);
 
 test('an old direct baseline intent without a job or publication journal holds the orphan and keeps startup available', async () => {
@@ -490,6 +494,9 @@ test.each(['direct', 'job', 'changed intent', 'journal refusal', 'new camera', '
   const restart = open(storage, true);
   const journal = `${paths.baselineJsonFile}.restore-repair-journals/fern.json`;
   const original = fs.readFileSync(journal);
+  if (refused) await require('./helpers/offline-restore').verifyResumable({
+    testDir, notesDir, stage: f.router.restoreStagingDir, id: paths.terrariumId, archive
+  });
   const attempt = jest.fn(() => restart.registry.recoverPendingPublicationAtStartup(restart.lifecycle));
   if (mode === 'changed intent') {
     const different = { ...JSON.parse(original), alias_intent: { name: 'Other', species: 'Other' } };

@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Account access and recovery merged in #113. Camera retirement and registry recovery are under verification."
-next: "Verify #114, then deliver offline recovery for direct and stranded staged repairs separately. Keep #112 open and rollout on hold."
+current: "Wave 4: Camera retirement merged in #114, completing MS-73 with #113. The separate offline recovery candidate has isolated synthetic coverage."
+next: "Verify the offline follow-up and obtain independent review and exact CI. Reconcile #112 after acceptance. Keep rollout on hold."
 updated: "2026-12-23"
 availability: "partial"
-availability_note: "67 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "68 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -1368,6 +1368,111 @@ provides historical feedback only.
   revocation, report earlier changes, and distinguish that case from a failed durability check.
   Retain the failure evidence and require complete Node diagnostics, fresh independent review
   and exact CI for the correction. No offline recovery format or rollout decision changed.
+
+### W4 · Camera retirement accepted · 2026-12-23
+
+[Camera retirement #114](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114) merged at
+`2026-12-23T11:58:12Z` as `fabcf236cb1990f7e268ee7a910c02b40b1ca16a`, with sole parent
+`c3800218fbe1808cf278d365cb4bf9f6280ba948`. The squash and approved head
+`5a25dbbc465ef8d6dcc111aea679ef2bf9437e14` share tree
+`b8d54688b0bf43ef7e65e4e348ee48df7e11fa81`. The camera work completes **MS-73**
+alongside the alert and Demo fixes in #113, bringing the merged total to **68 of 88**.
+
+- [Signed camera review 13](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7990816404)
+  via [run 51320812342](https://github.com/mv2sa/gaia-terrarium-tracker/actions/runs/51320812342),
+  [public CI 51320249001](https://github.com/mv2sa/gaia-terrarium-tracker/actions/runs/51320249001)
+  and fresh native run `db9cf152-0568-4d8c-897e-57c50186e1de` (44/44) cover the accepted head.
+  Earlier failed runs remain recorded above. The direct route preserves HTTP 500 for a refused
+  ordinary write, 409 for conflicts and 503 for a failed durability check after publication
+  or a pending journal. Reported progress cannot substitute for a durable recovery checkpoint.
+
+### W4 · Offline retirement follow-up · isolated candidate
+
+- The [Owner's separate scope](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7985011327)
+  covers retirement of unfinished work without completing the restore. The
+  [operator runbook](../operations/offline-restore-retirement.md) covers direct requests and
+  stranded ordinary staged jobs. A separate Owner decision binds every retained registration,
+  baseline and file inventory. Evidence is private and absent intents move first; the exact
+  staged lock moves last. Nine synthetic server cases add two restarts after retirement,
+  including mixed target and preimage siblings, a held feed, an independently reviewed feed,
+  and a direct case without a camera. Tests check that the old job is unavailable and another
+  restore can proceed. The refusal and interruption matrix protects publication journals and
+  confirmations, including registry-bound, occupied-creation and typed proof. Tests also exercise
+  same-job Resume after refusal and native and internal Compose paths with a supervised marker,
+  service-written files and an independently retained original archive. The tool checks the
+  persisted staged review or separately authenticated direct request and complete additions.
+  Measure identity and repair digests under incident custody. These measurements cannot prove
+  original root continuity or request history. Verified isolated restores remain out of scope.
+  Rescue facts and the translation from UID/GID 10001 to the test user are simulated.
+  On temporary filesystems without a block-device major number, the test adapter models the
+  rescue volume number while preserving actual file identities and device comparisons. Separate
+  refusal cases cover zero-major, overlay and mixed devices. No real installation, rescue boot
+  or deployment was tested. This candidate uses the merged #114 tree. Keep
+  [#112](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112) open through acceptance and
+  reconciliation. Rollout remains on hold.
+- Integration review found five compatibility gaps. Synthetic service-written fixtures exposed
+  rejected matching Room References, reference-only prior defaults, omitted absent retained
+  care ledgers, direct resident alias fallbacks and unchanged Markdown beside identical baseline
+  bytes. The reconstruction now follows the original writer and review evidence. Changed rows,
+  files, defaults or checkpoints still stop retirement. The online restore paths are unchanged.
+- [Offline review 1](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-7994031912)
+  identified historical re-preview and Apply snapshot differences, disjoint completed jobs and
+  Markdown regeneration state. [Copilot](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#pullrequestreview-6480116358)
+  also identified the index container count. Synthetic tests reproduced eight failures. Preserve
+  the original review and independent archive comparison. Count containers separately from
+  literals and verify the landed baseline generation before moving evidence. Rollout stays held.
+- The [Owner accepted rescue-only recovery](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-7997395982)
+  under exclusive offline custody with the original persistent roots on one local ext4 or XFS
+  filesystem. Each incident requires separate authorization. The [synthetic guest demonstration](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-7997492958)
+  covers only Round 2 (`0d6dc0bb`), staged native ext4. [Offline review 2](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-7997707537)
+  exposed two further gaps in seven synthetic cases. Reconstruct an unpublished fallback from
+  a completed reference job and verify written baseline generations independently of repair
+  journals. Retain unchanged files and disjoint job pairs. Rollout remains on hold.
+- The [Round 3 guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8001335345)
+  covers only `b8efbf61064fd5cda9a23ebcac044ed2927c1e66` on synthetic staged native ext4.
+  [Offline review 3](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8001531926)
+  identified unpublished alias changes and unreviewed JSON beside a text-only write.
+  [CodeRabbit](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#discussion_r5035956424)
+  identified contradictory completed write lists. Eight synthetic cases failed on that head.
+  Reconstruct the reviewed registry before computing proposed aliases, require absence or a
+  verified archived JSON sibling and reconcile both write lists with the upload. These checks
+  preserve the original job pair and reviewed data. Rollout remains on hold.
+- [Round 4 checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8002760250)
+  (2 → 2 → 2 → 2 signed blocker classes). Returned #115 to Draft under the existing split-once
+  direction. [Review 4](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8002616248)
+  traced both defects to completed-job checks added in `2d62911c`. The
+  [synthetic guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8002420924)
+  applies only to that tree. Use the writer's effective file list and distinguish the frozen
+  review from the persisted Apply preview. The [completed-job decision table](../operations/offline-restore-retirement.md#disjoint-completed-jobs)
+  covers written, retained, ignored and resumed files. Synthetic route tests exercise direct
+  and staged retirement beside multiple completed pairs. No operating condition changed;
+  independent approval and exact CI remain mandatory. Rollout remains on hold.
+- [Round 5 checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8004141310)
+  (2 → 2 → 2 → 2 → 2 signed classes). [Review 5](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8004031553)
+  confirmed the previous fixes and identified dependence on current care data, rejected
+  historical ledger snapshots and contradictory actions paired with matching write lists.
+  The [guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8003820336)
+  applies only to `441860b9`. The next Draft correction compares completed records without
+  destination access. Synthetic histories cover later weight and length records, retained logs,
+  joint mutations and interruptions before and after checkpointing. The active restore and
+  online care checks are unchanged. Rollout remains on hold.
+- [Round 6 checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8006338668).
+  [Review 6](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8006185068)
+  confirmed the prior corrections and identified missed observation histories and archived
+  care checks. The [guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8005948732)
+  covers only `88d7ade2`. Returned to Draft. Reproduce a visible log before its checkpoint
+  and compare first Apply, final preview and both lists independently. Verify included care
+  against archived inputs, leaving omitted membership unverified. Additive and overwrite
+  non-reference Resume both record the reconciled link; a matching reference can keep it
+  without a checkpoint. Rollout remains on hold.
+- [Round 7 checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8007739266)
+  (2 → 2 → 2 → 2 → 2 → 2 → 1 signed classes). [Review 7](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8007589478)
+  confirmed the preceding fixes. The [guest report](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8007364332)
+  covers only `13ba5d07`. Returned to Draft for the remaining observation comparison. In 14
+  route-derived histories an exact append after the snapshot caused a valid completed job to
+  block unrelated retirement. Compare the saved snapshots, later ledger classification and
+  checkpoint eligibility separately. Preserve the completed pair and log through direct and
+  staged retirement. No writer, operating condition or rollout authorization changed.
 
 ## Original audit
 

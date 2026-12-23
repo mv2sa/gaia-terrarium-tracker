@@ -106,16 +106,19 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   resolved, Gaia rejects changes to the dependent registration and default, including removal
   with either data choice, and operations requiring a clear resident lifecycle. Other enclosures
   remain readable and editable. Keep the original repair records, files and any job and lock.
-  An already-published legacy direct request with no job or surviving confirmation has no
-  supported way to finish that repair. Previewing the archive again cannot supply the missing
+  An already-published legacy direct request with no job or surviving confirmation cannot
+  finish that repair online. Previewing the archive again cannot supply the missing
   proof. An interrupted ordinary job with a visible addition, no publication acknowledgement
   and no matching confirmation can also be unable to resume or abort. This includes mixed
   additions: an absent sibling must stay with the same job. Its lock prevents other restore
   applies across the installation even when uploads and previews succeed.
 - **[Separate offline recovery](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7985011327).**
-  The Owner authorized a dedicated follow-up PR for both the direct and stranded staged cases,
-  including mixed additions. The tool is unavailable in #114. These restrictions are interim;
-  permanent lockout was not accepted. Rollout remains on hold. Keep all evidence intact.
+  The [operator runbook](operations/offline-restore-retirement.md) covers the dedicated
+  follow-up to #114 for stranded direct and staged repairs, including mixed additions.
+  Retirement preserves the retained state, including absent siblings and camera holds. It
+  moves the exact unfinished work into private evidence, without declaring a successful restore.
+  Any publication journal or surviving confirmation protects recovery, including `registry`,
+  `occupied` and `typed` evidence. Never use retirement instead of Resume. Rollout remains on hold.
 - **Confirmed publication.** The local confirmation can prove cleanup for the original locked
   job before its completion checkpoint. Resume that job. The confirmation's `registry` field
   identifies the published registry file. An ordinary edit that preserves every dependent
