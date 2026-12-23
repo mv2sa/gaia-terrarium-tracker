@@ -684,6 +684,7 @@ function createBackupRouter(deps) {
     const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
     restoreLockState.activeJobId = legacyRestoreId;
     let wroteFiles = false;
+    let ordinaryWriteRefused = false;
     let publication = 'not-started';
     try {
       const existingRegistry = loadRegistry({ raw: true, strict: true });
@@ -778,6 +779,7 @@ function createBackupRouter(deps) {
           buffer, notesDir, writes, legacyPathRewrites, preparedPlan, audit: restoreAudit,
           onFileVisible: () => { wroteFiles = true; },
           onFileWritten: () => { wroteFiles = true; },
+          onOrdinaryWriteRefused: () => { ordinaryWriteRefused = true; },
           baselineLocksHeld,
           careFileSnapshots,
           baselineJsonSnapshots: Object.fromEntries(preview.files.filter(file => file.baseline_json_snapshot !== undefined).map(file => [file.path, file.baseline_json_snapshot]))
@@ -854,7 +856,7 @@ function createBackupRouter(deps) {
         'LIFECYCLE_REPAIR_PENDING', 'REGISTRY_PUBLICATION_PENDING'].includes(reason) ? reason : null;
       if (partial) {
         logger.error('[backup/restore/apply] Restore interrupted:', safe || 'RESTORE_APPLY_INTERRUPTED');
-        return res.status(503).json({ code: pending ? 'REGISTRY_PUBLICATION_PENDING' : 'RESTORE_APPLY_INTERRUPTED', partial_apply: true,
+        return res.status(ordinaryWriteRefused ? 500 : 503).json({ code: pending ? 'REGISTRY_PUBLICATION_PENDING' : 'RESTORE_APPLY_INTERRUPTED', partial_apply: true,
           error: pending ? 'Restore stopped during enclosure publication. Some files may already be restored. Check storage and recover the registry before retrying.'
             : 'Restore stopped after file writes. Check storage and the enclosure list, then preview the archive again before retrying.' });
       }

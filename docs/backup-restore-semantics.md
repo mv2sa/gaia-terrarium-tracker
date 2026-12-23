@@ -63,6 +63,10 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   Only a successful rename to this operation's publication destination counts as visibility.
   A temporary rename or another writer's file cannot establish it. Visibility does not prove
   durability or complete a job. Recover a pending registry journal before retrying the request.
+  A refused ordinary write keeps HTTP 500 even if earlier files were restored. In that case
+  `RESTORE_APPLY_INTERRUPTED` and `partial_apply: true` identify the earlier changes. A failed
+  durability check after publication or a pending registry journal returns HTTP 503. Conflicts
+  retain HTTP 409. Inspect the response before deciding whether to retry.
 - **Older direct interruptions.** A previous server could leave a new enclosure's baseline and
   repair intent without either a job or a registry publication journal. When the new ID still
   has a camera conflict, Gaia leaves the enclosure unpublished and preserves its intent and

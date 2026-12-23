@@ -1361,6 +1361,13 @@ provides historical feedback only.
   unrelated writes, independent writers, visible contents, replay and repeat startup. This
   implements the [existing direct-route scope](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7982227948)
   without changing frozen writers or recovery formats. Rollout remains on hold.
+- **[Camera review 12](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7989158710)**
+  verified both directory sync corrections. Native run `2a87582d-9cd8-4938-a8ca-dc00a58bfe4a`
+  passed the three earlier failure cases but failed the legacy overview mutation test. The
+  first file had landed and the second writer refused. Keep the original HTTP 500 and scope
+  revocation, report earlier changes, and distinguish that case from a failed durability check.
+  Retain the failure evidence and require complete Node diagnostics, fresh independent review
+  and exact CI for the correction. No offline recovery format or rollout decision changed.
 
 ## Original audit
 

@@ -199,8 +199,27 @@ for (const written of [false, true]) {
     const response = await apply(client, [...(written ? [config] : []), { path: 'notes/fern/second.json', buffer: Buffer.from('{}') }]);
     expect(writeFileAtomic).toHaveBeenCalledTimes(written ? 2 : 1);
     expect(fs.existsSync(target) && fs.readFileSync(target)).toEqual(written && config.buffer);
-    expect(response.status).toBe(written ? 503 : 500);
+    expect(response.status).toBe(500);
+    expect(response.body.code).toBe(written ? 'RESTORE_APPLY_INTERRUPTED' : 'RESTORE_APPLY_FAILED');
     expect(response.body.partial_apply === true).toBe(written);
     expect(JSON.stringify([response.body, deps.logger.error.mock.calls])).not.toContain(detail);
   });
 }
+
+test.each([false, true])('an ordinary writer reports its own visible replacement, independent of prior writes: %s', async visible => {
+  const { client, deps } = mountedBackup({ crypto: require('node:crypto'), writeFileAtomic(file, bytes) {
+    if (file.endsWith('second.json')) {
+      if (visible) fs.writeFileSync(file, bytes);
+      throw Object.assign(new Error(detail), { code: 'EIO', replacementVisible: visible });
+    }
+    fs.writeFileSync(file, bytes);
+  } });
+  const second = path.join(notesDir, 'fern', 'second.json');
+  const result = await apply(client, [config, { path: 'notes/fern/second.json', buffer: Buffer.from('{}') }]);
+  expect(result.status).toBe(visible ? 503 : 500);
+  expect(result.body).toMatchObject({ code: 'RESTORE_APPLY_INTERRUPTED', partial_apply: true });
+  expect(result.body.error).toMatch(/preview/i);
+  expect(fs.readFileSync(target)).toEqual(config.buffer);
+  expect(fs.existsSync(second) && fs.readFileSync(second, 'utf8')).toBe(visible && '{}');
+  expect(JSON.stringify([result.body, deps.logger.error.mock.calls])).not.toContain(detail);
+});
