@@ -1296,6 +1296,14 @@ provides historical feedback only.
   camera for a new non-reference enclosure with a canonical baseline requires a fresh staged
   preview and resumable job. Direct apply refuses the entire archive with HTTP 409 before
   restore writes. Safe direct requests and the browser workflow remain unchanged.
+- **[Camera convergence checkpoint](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7982587584)**
+  (5 → 4 → 2 → 1 blockers). Accounts already split into #113 and #114. Marcos directed continued
+  corrections and independent review on the same PR after one split. No blocker was waived.
+  Adding and then removing another enclosure recreated the original target and journal exactly.
+  Both active and inactive camera files had disappeared on replay. The correction preserves
+  their bytes and file identity through restart, keeps unverified feeds offline under the
+  [Owner's individual recovery policy](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7978480383)
+  and issues no new restore confirmation. Strict cleanup remains required for verified orphans.
 
 ## Original audit
 

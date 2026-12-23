@@ -373,7 +373,7 @@ test.each(['cleanup', 'journal', 'conflict'])('direct apply reports a partial %s
   expect(fs.existsSync(path.join(authDir, 'camera-credentials', 'fern.json'))).toBe(fault !== 'cleanup');
 });
 
-test.each(['current', 'legacy preimage', 'legacy target', 'receipt interruption'])('a written file survives failed inactive cleanup and same-job resume: %s', async mode => {
+async function interruptedInactiveCleanup(mode) {
   const storage = Object.create(fs);
   const f = open(storage);
   const authDir = path.join(notesDir, 'auth');
@@ -416,6 +416,27 @@ test.each(['current', 'legacy preimage', 'legacy target', 'receipt interruption'
   }
   const journal = fs.readFileSync(f.journal);
   const published = fs.readFileSync(f.registryFile);
+  return { f, storage, active, inactive, unrelated, otherBytes, apply, written, identity, id, journal, published };
+}
+
+test('an unbound already-written legacy target preserves the inactive file and keeps the job interrupted', async () => {
+  const { f, storage, inactive, unrelated, otherBytes, apply, written, identity, id, published } = await interruptedInactiveCleanup('legacy target');
+  const original = [fs.statSync(inactive).ino, fs.readFileSync(inactive)];
+  storage.unlinkSync = fs.unlinkSync;
+  const restarted = open(storage);
+  restarted.registry.recoverPendingPublicationAtStartup();
+  expect(fs.readFileSync(f.registryFile)).toEqual(published);
+  expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
+  expect(() => restarted.registry.cameraRetirement.registration('fern')).toThrow();
+  expect((await apply(restarted.client)).body.success).not.toBe(true);
+  expect(restarted.router.restoreJobs.get(id).status).toBe('interrupted');
+  expect([fs.statSync(inactive).ino, fs.readFileSync(inactive)]).toEqual(original);
+  expect(fs.statSync(written).ino).toBe(identity);
+  expect(fs.readFileSync(unrelated)).toEqual(otherBytes);
+});
+
+test.each(['current', 'legacy preimage', 'receipt interruption'])('a written file survives failed inactive cleanup and same-job resume: %s', async mode => {
+  const { f, storage, active, inactive, unrelated, otherBytes, apply, written, identity, id, journal, published } = await interruptedInactiveCleanup(mode);
   expect(() => f.registry.recoverPendingPublicationAtStartup()).toThrow();
   expect(fs.readFileSync(f.registryFile)).toEqual(published);
   expect(fs.readFileSync(unrelated)).toEqual(otherBytes);

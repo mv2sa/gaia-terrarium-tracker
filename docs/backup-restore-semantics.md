@@ -70,8 +70,11 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   and verifies byte-identical logs under lock without recording or repeating a write. A plan
   without a registry change grants no authority to discard credentials. Fresh ordinary writes
   preserve unrelated edits and continue to accept unrelated numeric metadata. A legacy journal
-  without a bound digest requires the exact original checkpoint and target for disposal. A
-  manifest refresh or independent removal cannot establish that a restore published the registry.
+  without a bound digest requires the exact original checkpoint, locked preimage and target for
+  disposal. If the target is already on disk, identical registry and journal bytes alone cannot
+  distinguish the original restore from removal of a later addition. Preserve the camera files,
+  keep unverified feeds offline and issue no new restore confirmation. A manifest refresh or
+  independent removal cannot establish that a restore published the registry.
   A historical row identical to the target can belong to a re-created enclosure. Treat additions
   in the locked preimage comparison as unverified. When a legacy target is already written and the
   original membership is unknown, preserve and hold the ambiguous configurations individually.

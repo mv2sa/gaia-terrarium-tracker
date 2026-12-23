@@ -290,6 +290,43 @@ test.each([false, true])('independent legacy removal can retain a restored ID wi
   expect(['east', 'west', 'other'].map(id => fs.readFileSync(f.active(id)))).toEqual(original);
 });
 
+test.each(['active', 'inactive'])('an identical later removal journal cannot retire a subsequent %s camera', kind => {
+  const f = fixture();
+  const { service, registryJob } = lockedJob(f);
+  const prior = require('../lib/services/registry').createRegistryService({ fs: f.storage, path,
+    notesDir: path.dirname(f.registryFile), registryFile: f.registryFile });
+  const originalJournal = JSON.parse(f.pending(false, false));
+  prior.recoverPendingPublicationAtStartup();
+  expect(fs.existsSync(f.journal)).toBe(false);
+  f.seed('east');
+  if (kind === 'inactive') fs.renameSync(f.active('east'), f.inactive);
+  const file = kind === 'active' ? f.active('east') : f.inactive;
+  const identity = [fs.statSync(file).ino, fs.readFileSync(file)];
+  prior.mutateRegistryDurablySync(current => ({ ...current, terrariums: [...current.terrariums, { id: 'later' }] }));
+  f.storage.rmSync = (name, ...args) => name === f.journal ? fail() : fs.rmSync(name, ...args);
+  expect(managerFor(f, prior).deleteTerrarium('later', { preserveData: true }).status).toBe(500);
+  expect(JSON.parse(fs.readFileSync(f.journal))).toEqual(originalJournal);
+  expect(fs.readFileSync(f.registryFile, 'utf8')).toBe(encode(f.target));
+  f.storage.rmSync = fs.rmSync;
+  expect(service.recoverPendingPublicationAtStartup()).toBe(true);
+  expect(fs.existsSync(file)).toBe(true);
+  expect([fs.statSync(file).ino, fs.readFileSync(file)]).toEqual(identity);
+  expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
+  expect(service.confirmOrdinaryRegistryPublication(registryJob)).toBe(false);
+  expect(() => f.open().cameraRetirement.registration('east')).toThrow();
+  const again = f.open();
+  again.recoverPendingPublicationAtStartup();
+  again.ensureTerrariumManifests();
+  expect(() => again.cameraRetirement.registration('east')).toThrow();
+  expect([fs.statSync(file).ino, fs.readFileSync(file)]).toEqual(identity);
+  expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
+  // A separately established camera retains its own availability.
+  again.mutateRegistryDurablySync(current => ({ ...current, terrariums: [...current.terrariums, { id: 'independent' }] }));
+  f.seed('independent');
+  expect(again.cameraRetirement.registration('independent')).toBeTruthy();
+  expect(() => again.cameraRetirement.registration('east')).toThrow();
+});
+
 test('an interrupted plan without a repair cannot veto startup after an unrelated edit', () => {
   const f = fixture();
   const { service } = lockedJob(f);
@@ -370,7 +407,7 @@ test('a disjoint interrupted job cannot veto another legacy registry publication
 test('a leftover ordinary journal cannot repeat credential removal after confirmation', () => {
   const f = fixture();
   const { service } = lockedJob(f);
-  f.pending(false);
+  f.pending(false, false);
   f.storage.rmSync = (file, ...args) => file === f.journal ? fail() : fs.rmSync(file, ...args);
   expect(() => service.recoverPendingPublicationAtStartup()).toThrow();
   expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(true);
