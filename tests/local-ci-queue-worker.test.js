@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { createQueueStore } = require('../scripts/local-ci/queue/store');
 const { runWorker } = require('../scripts/local-ci/queue/worker');
+const { inspectHeavyRunAdmission } = require('../scripts/local-ci/resource-readiness');
 
 const sha = 'a'.repeat(40), other = 'b'.repeat(40), id = '1'.repeat(32);
 const runId = '12345678-1234-4234-8234-123456789abc';
@@ -49,6 +50,34 @@ test('successful worker emits no terminal stderr diagnostic', async () => {
   const errorLog = jest.fn();
   expect((await work({ errorLog })).exitCode).toBe(0);
   expect(errorLog).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['unrelated', 'other\0', 'completed', 'confirmed'],
+  ['competing', 'scripts/local-ci/full-gate.js\0', 'unknown', 'unknown'],
+  ['incomplete', 'partial', 'unknown', 'unknown']
+])('worker rechecks a long %s command before confirming cleanup', async (_case, suffix, phase, cleanup) => {
+  const procRoot = path.join(dir, 'synthetic-proc');
+  for (const pid of ['10', '11']) fs.mkdirSync(path.join(procRoot, pid), { recursive: true });
+  fs.writeFileSync(path.join(procRoot, '10/stat'), '10 (worker) S 0 0 0');
+  const cmdline = path.join(procRoot, '11/cmdline');
+  const prefix = `node\0private-synthetic-marker${'x'.repeat(15000)}\0`;
+  fs.writeFileSync(cmdline, prefix);
+  deps.inspectHeavyRunAdmission = () => inspectHeavyRunAdmission({ procRoot, currentPid: 10, leasePath: path.join(dir, 'lease') });
+  const gate = deps.ensureFullGate;
+  deps.ensureFullGate = async options => {
+    const result = await gate(options);
+    fs.writeFileSync(cmdline, prefix + suffix);
+    return result;
+  };
+  reserve();
+  const log = jest.fn(), errorLog = jest.fn();
+  const result = await work({ log, errorLog });
+  expect(gate).toHaveBeenCalledTimes(1);
+  expect(request(result)).toMatchObject({ phase, result: { cleanup } });
+  expect(store.getRequest(id).result.cleanup).toBe(cleanup);
+  expect(store.status().blocked?.requestId).toBe(cleanup === 'confirmed' ? undefined : id);
+  expect(JSON.stringify([log.mock.calls, errorLog.mock.calls, store.status()])).not.toContain('private-synthetic-marker');
 });
 
 test.each([

@@ -343,6 +343,30 @@ node scripts/local-ci/queue/cli.js stop REQUEST_ID
 node scripts/local-ci/queue/cli.js reconcile [REQUEST_ID] [--apply] [--quarantine-lease] [--confirm-no-prep-descendants]
 ```
 
+### Heavy-run process checks
+
+The native lease still serializes heavy execution. The supplementary Linux process scan covers
+legacy entrypoints before acquisition and when the worker verifies cleanup. It skips ancestors
+and other UIDs. Only a positive qualification-scope witness can exclude an active peer.
+
+| Observation for a same-UID process | Admission consequence |
+| --- | --- |
+| Complete unrelated arguments, including long commands | Continue checking the remaining processes and lease. |
+| A recognized heavy command anywhere in the arguments | Report active. The queue waits before launch; it cannot confirm clean completion while another run is active. |
+| Unreadable, incomplete or over-budget record | Report unknown. Refuse acquisition or hold uncertain cleanup for reconciliation. |
+| Empty record | Skip only a confirmed exited process or zombie. |
+
+Reads use an 8 KiB scratch buffer. A short read or NUL ends neither the scan nor the command:
+the scanner needs EOF after a terminated argument list. Only a bounded argument suffix and
+match flags cross read boundaries. Limits are 2 MiB per command, 32,768 processes, 256 MiB
+of command bytes and 98,304 command reads per scan. Report only the admission state. Never
+collect process arguments in evidence or paste them into a support request.
+
+For coordinator changes, follow the [idle queue and parity procedure](../operations/dependency-upgrades.md#6-worktree-permissions-toolset-preparation-and-ci-queue-admission).
+Until the dedicated service checkout matches the merged coordinator, new worktrees with that
+coordinator fail the parity check. A code-only sync needs no Dagu restart. Verify both the
+profile and coordinator parity before resuming queue submissions.
+
 ### Crash recovery, reboot fencing, and host service boundaries
 
 - **Host reboot:** When kernel `boot_id` changes, prior-boot non-terminal requests are automatically

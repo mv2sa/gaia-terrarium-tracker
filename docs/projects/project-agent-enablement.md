@@ -4,9 +4,9 @@ description: "Reliable agent worktrees, validation concurrency, continuation, an
 status: active
 availability: "not-applicable"
 availability_note: "Agent worktree and validation-process engineering history, not an application capability."
-current: "Stock Dagu v2.31.1 pin bump prepared and disposable-qualified; live capacity-one queue remains healthy on v2.28.1 pending PR merge and cutover."
-next: "Merge the v2.31.1 pin bump, advance serviceCheckout, and cut over gaia-ci-queue.service via profile-migrate; keep capacity at one."
-updated: "2026-12-20"
+current: "CI admission: verify complete long command lines before acquisition and after release. Stock Dagu v2.31.1 pin merged in #99."
+next: "Validate and review the coordinator change. After merge, synchronize the idle service checkout under operator authority and confirm parity at capacity one."
+updated: "2026-12-23"
 ---
 
 # Project Agent Enablement — Execution Tracker
@@ -20,6 +20,19 @@ truthful developer commands, and concise authoritative guidance.
 
 AE-01 is delivered. The 2026-11-26 authorization covered **AE-02 source and disposable
 verification only**; it initially deferred live activation and AE-03–07. Later decisions follow.
+
+## CI admission with long command lines (2026-12-23)
+
+One diagnostic was refused before acquisition. Two others finished both Node commands but
+could not confirm idle admission after releasing the lease. All three remained uncredited.
+The scanner applied an 8 KiB limit to each same-UID process. Synthetic unrelated arguments
+of 8,192 bytes passed, while 8,193, 12,288 and 15,360 bytes produced `unknown`.
+
+The [process checks](../features/agent-validation-admission.md#heavy-run-process-checks) now
+carry argument boundaries and existing heavy-command matches through bounded reads. Synthetic
+fixtures cover acquisition, concurrent work, partial reads, interruption and retry, witnessed
+peers and the queue worker's persisted cleanup outcome. The lease, capacity and host resource
+requirements are unchanged. Merge and operator activation remain separate steps.
 
 ## Stock Dagu v2.31.1 pin bump (2026-12-20)
 
@@ -306,6 +319,7 @@ worktree root. OpenCode and OpenChamber remain official and unmodified; no OMOS 
 | AE-02 Admission core | Probe verified; interim History approved | Private Git-common FIFO guard with stock Dagu dispatch, capacity one, two-hour waits, cancellation, bounded history, CLI/JSON status, and fixed probe. Exact-candidate gate and live use remain on hold. |
 | AE-03 Runner and candidate integration | One live standalone gate passed | #1177 proved the standalone one-shot path only. Pre-push, coverage, and toolset enrollment remain deferred. |
 | AE-04 Continuation and recovery | Persistent cap-1 queue implemented off-slot; live activation held | Minimal persistent capacity-1 stock Dagu queue (`scripts/local-ci/queue/`), disposable `bwrap` qualification (`fifo`/`cancel-stop`/`crash-reboot`), crash-block hold + `reconcile`, and reboot fencing. Exact `ci:all`, PR merge, and separate post-merge host service activation remain pending. |
+| AE-04 process admission follow-up | Synthetic checks; full acceptance pending | Verify long command lines without losing competing-run detection. Keep capacity one and verify coordinator parity after authorized synchronization. |
 | AE-05 Capacity-two qualification | Harness merged (#1183); live trial paused | Slot-specific scratch/ports, pressure guard, descendant settlement, and three clean matched comparisons. Capacity-two trials remain paused until host RAM upgrade / runner review. |
 | AE-06 Guidance and command ergonomics | Deferred; not authorized | Agent-invoked guidance check, verified source navigation, truthful aggregate lint, read-only doctor, and clarified path policy. |
 | AE-07 Integrated closeout | Deferred; not authorized | Independent security/architecture review, exact gate, continuation trial, capacity-one rollback, public-project handoff, and cleanup. |
