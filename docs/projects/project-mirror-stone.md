@@ -1347,6 +1347,13 @@ provides historical feedback only.
   The edit now cancels the old read even if the file is absent. Three typed publication paths
   also invoked a declared asynchronous receipt callback before rejecting it. Fresh publication
   and both replay states now reject it before any mutation. Neither change alters recovery files.
+- **[Camera review 10](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7987420998)**
+  approved `edc49f2f`. The subsequent native run `ba67a4e0-692c-4a34-a2ce-821e6759fc9f` failed
+  three direct restore cases. Reproduced all three from their recorded identities and preserved
+  the original tests. The correction restores the registry conflict diagnostic, refuses a missing
+  authority writer before mutation and distinguishes validation before publication from an
+  interruption after writes. The failed run grants no acceptance credit. Require fresh review
+  and full validation for the correction; the separate offline recovery scope remains unchanged.
 
 ## Original audit
 

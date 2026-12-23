@@ -53,6 +53,12 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   again under the baseline locks and enforces cleanup during publication. If another registry
   edit wins after files land, `409 REGISTRY_CAS_MISMATCH` includes `partial_apply: true` and
   guidance to preview again. Never assume that a conflict reverted earlier writes.
+- **Direct apply failures.** If authority mode requires a durable registry writer and none is
+  available, Gaia rejects the request before preparing repairs or writing files. A registry-only
+  conflict or validation refusal before publication does not imply partial application. Once a
+  file has landed, the registry has committed or its publication is pending, failures report
+  `partial_apply: true`. Check storage and the enclosure list before retrying. Storage exception
+  details stay out of these responses and diagnostics.
 - **Older direct interruptions.** A previous server could leave a new enclosure's baseline and
   repair intent without either a job or a registry publication journal. When the new ID still
   has a camera conflict, Gaia leaves the enclosure unpublished and preserves its intent and
