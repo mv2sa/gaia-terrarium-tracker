@@ -75,6 +75,12 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   distinguish the original restore from removal of a later addition. Preserve the camera files,
   keep unverified feeds offline and issue no new restore confirmation. A manifest refresh or
   independent removal cannot establish that a restore published the registry.
+- If an older restore also left an unacknowledged canonical baseline repair, startup checks the
+  exact baseline, repair intent, affected registry entry and default. An exact match leaves the
+  repair pending and the unverified feed held while unrelated enclosures remain available.
+  This applies after an interrupted confirmation write and on later starts without the registry
+  journal. Deferral does not authorize the job, dispose of credentials or mark the repair done.
+  Preserve the job and repair evidence. Changed or conflicting repair data still fails closed.
   A historical row identical to the target can belong to a re-created enclosure. Treat additions
   in the locked preimage comparison as unverified. When a legacy target is already written and the
   original membership is unknown, preserve and hold the ambiguous configurations individually.

@@ -1304,6 +1304,13 @@ provides historical feedback only.
   their bytes and file identity through restart, keeps unverified feeds offline under the
   [Owner's individual recovery policy](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7978480383)
   and issues no new restore confirmation. Strict cleanup remains required for verified orphans.
+- **[Camera review 5](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7983192410)**
+  confirmed the deletion fix and identified one further startup case. The existing split-once
+  direction keeps the correction here. Four isolated server starts cover a published legacy
+  target with a canonical baseline, an interrupted confirmation write, another boot after
+  journal removal and an older direct restore. The unrelated enclosure returned HTTP 200 and
+  the held camera configuration returned 503. The repair remained pending without any new
+  restore confirmation. The tests use valid schema-2 baselines and retain migration checks.
 
 ## Original audit
 
