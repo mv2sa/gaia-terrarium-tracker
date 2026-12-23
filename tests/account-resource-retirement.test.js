@@ -114,7 +114,7 @@ test.each(['retirement', 'startup'])('a failed directory sync during %s stays pe
   buzz.stop();
 });
 
-test.each(['retry', 'restore'])('restarting after rename requires durable confirmation by %s', async recovery => {
+function restartAfterRename(verified = true) {
   const { createBuzzPushStore } = require('../lib/buzz-push-store');
   const crypto = require('node:crypto');
   const storage = Object.create(fs), notesDir = temp();
@@ -131,14 +131,43 @@ test.each(['retry', 'restore'])('restarting after rename requires durable confir
   expect(pushStore.listSubscriptions()).toEqual([]);
   const acquire = jest.fn(), clearIntervalFn = jest.fn();
   let retry;
+  const prune = jest.spyOn(pushStore, 'pruneIneligibleUsers');
+  const schedule = jest.fn(fn => { retry = fn; return 7; });
   const buzz = createBuzzService({ store: { snapshot: () => ({ monitoring: false }) }, acquire, pushStore, pushSender: {},
-    readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['actor']) }),
-    setIntervalFn: fn => { retry = fn; return 7; }, clearIntervalFn, featureEnabled: () => true, logger });
+    readPushEligibleUsers: () => ({ verified, eligibleIds: new Set(['actor']) }),
+    setIntervalFn: schedule, clearIntervalFn, featureEnabled: () => true, logger });
   const reenableKeeper = jest.fn(() => ({ status: 200, body: { disabled: false } }));
   const client = accounts(buzz, { listAccounts: () => [{ id: 'subject', disabled: true }], reenableKeeper });
   const restore = () => client.post('/api/auth/accounts/subject/reenable').send({ grant: 'synthetic', authority_revision: 2 });
   const pending = async () => (await client.get('/api/auth/accounts').expect(200)).body.accounts[0].pushCleanupPending;
   buzz.start();
+  return { buzz, storage, retry, schedule, prune, clearIntervalFn, acquire, pending, restore, reenableKeeper,
+    recoverRoster() { verified = true; } };
+}
+
+test('roster recovery after restart clears the warning without a restore request', async () => {
+  const f = restartAfterRename(false);
+  expect(f.schedule).toHaveBeenCalledTimes(1);
+  f.retry();
+  expect(f.prune).not.toHaveBeenCalled();
+  f.recoverRoster();
+  expect(await f.pending()).toBe(true);
+  f.retry();
+  expect(f.schedule).toHaveBeenCalledTimes(1);
+  expect(f.clearIntervalFn).not.toHaveBeenCalled();
+  expect(await f.pending()).toBe(true);
+  f.storage.fsyncSync = jest.fn(fs.fsyncSync);
+  f.retry();
+  expect(f.clearIntervalFn).toHaveBeenCalledWith(7);
+  expect(f.storage.fsyncSync).toHaveBeenCalledTimes(1);
+  expect(await f.pending()).toBeUndefined();
+  expect(f.reenableKeeper).not.toHaveBeenCalled();
+  expect(f.acquire).not.toHaveBeenCalled();
+  f.buzz.stop();
+});
+
+test.each(['retry', 'restore'])('restarting after rename requires durable confirmation by %s', async recovery => {
+  const { buzz, storage, retry, clearIntervalFn, acquire, pending, restore, reenableKeeper } = restartAfterRename();
   expect(await pending()).toBe(true);
   await restore().expect(503);
   expect(reenableKeeper).not.toHaveBeenCalled();
@@ -155,6 +184,28 @@ test.each(['retry', 'restore'])('restarting after rename requires durable confir
   expect(storage.fsyncSync).toHaveBeenCalledTimes(1);
   expect(acquire).not.toHaveBeenCalled();
   buzz.stop();
+});
+
+test('a paused retry after a roster exception rechecks retention and stops on shutdown', () => {
+  const pruneIneligibleUsers = jest.fn();
+  const clearIntervalFn = jest.fn(), setIntervalFn = jest.fn(() => 8), acquire = jest.fn();
+  const retainedIds = new Set(['owner', 'pending-demotion']);
+  const readPushEligibleUsers = jest.fn(() => { throw new Error('roster offline'); });
+  const buzz = createBuzzService({ store: { snapshot: () => ({ monitoring: false }) }, acquire,
+    pushStore: { pruneIneligibleUsers }, pushSender: {}, readPushEligibleUsers,
+    setIntervalFn, clearIntervalFn, featureEnabled: () => true, logger });
+  buzz.start();
+  expect(setIntervalFn).toHaveBeenCalledTimes(1);
+  expect(pruneIneligibleUsers).not.toHaveBeenCalled();
+  readPushEligibleUsers.mockReturnValueOnce({ verified: true, eligibleIds: new Set(['owner']), retainedIds });
+  setIntervalFn.mock.calls[0][0]();
+  expect(pruneIneligibleUsers).toHaveBeenCalledWith(retainedIds, new Set());
+  expect(clearIntervalFn).toHaveBeenCalledWith(8);
+  buzz.reconcilePushSubscriptions();
+  expect(setIntervalFn).toHaveBeenCalledTimes(2);
+  buzz.stop();
+  expect(clearIntervalFn).toHaveBeenCalledTimes(2);
+  expect(acquire).not.toHaveBeenCalled();
 });
 
 test('a completed removal with failed alert storage reports pending cleanup and retries locally while paused', async () => {

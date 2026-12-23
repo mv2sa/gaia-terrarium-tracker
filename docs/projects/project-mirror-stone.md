@@ -1179,9 +1179,9 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   require 59 active smoke specs. Visual comparison exclusions and baselines are unchanged.
 - [Account access review 2](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7972144837)
   found three timing issues. Tests now hold a cancelled or rejected confirmation across an
-  identity check, replace a Disable button before a denial arrives and return a gateway timeout
-  during each account change. A separate read establishes self sign-out even when Settings
-  refreshes the displayed list concurrently.
+  identity check and replace a Disable button before a denial arrives. Restore, promotion,
+  demotion and removal tests return HTTP 504. The Disable test lets the request deadline
+  expire. A separate read confirms sign-out even when Settings refreshes the list concurrently.
 - [Supplemental review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#pullrequestreview-6470667699)
   added denial-body timeouts, bounded Local Auth identifiers and pending alert cleanup after
   account removal. The synthetic paused monitor retries storage cleanup with fresh eligibility
@@ -1194,6 +1194,12 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   narrowed the remaining finding to restart after a failed directory sync. A fresh store now
   confirms the directory before clearing cleanup or restoring access. Synthetic restart tests
   cover repair by paused retry and by a fresh restore request while the saved list is empty.
+- [Account access review 5](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7973965868)
+  covered a temporarily unavailable roster at restart. A paused server retries the local read,
+  waits for verified retention rules and confirms storage without an access change or device
+  contact. The tests also cover a thrown read, repeated failures and shutdown during retry.
+  The [supplemental review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#pullrequestreview-6471306387)
+  identified the same retry gap and clarified which tests exercise gateway timeouts.
 
 ## Original audit
 
