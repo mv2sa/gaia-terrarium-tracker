@@ -402,7 +402,7 @@ roster read. Do not repeat confirmation with the same grant.
 If storage prevents retirement, the Owner sees **Alert cleanup pending** separately from
 the account result. The server retries local cleanup against current verified eligibility
 even during a monitoring pause. If a directory sync fails after replacement, the next cleanup
-must confirm durable storage even if no rows remain to remove. It does not contact a device.
-Restoring Keeper access waits
-for another cleanup attempt to succeed.
+must confirm durable storage even if no rows remain to remove. After a server restart, Gaia
+syncs the directory before it clears the warning or restores Keeper access. This local check
+does not contact a device or rewrite the saved subscriptions.
 Restoring access does not re-enroll the old browsers. See [monitoring incidents](buzz-monitoring-incidents.md).

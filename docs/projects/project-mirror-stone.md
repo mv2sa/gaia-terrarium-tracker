@@ -1190,6 +1190,10 @@ The other six Arcadia reference files and all comparison tolerances remain uncha
   identified premature clearance of cleanup warnings and loss of explicit refusal guidance.
   Tests distinguish pending removal from demotion, hold a directory sync failure across a
   retry and compare operation-specific refusals with gateway timeouts and unreadable responses.
+- [Account access review 4](https://github.com/mv2sa/gaia-terrarium-tracker/pull/113#issuecomment-7973501405)
+  narrowed the remaining finding to restart after a failed directory sync. A fresh store now
+  confirms the directory before clearing cleanup or restoring access. Synthetic restart tests
+  cover repair by paused retry and by a fresh restore request while the saved list is empty.
 
 ## Original audit
 

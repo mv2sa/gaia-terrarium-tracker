@@ -114,6 +114,49 @@ test.each(['retirement', 'startup'])('a failed directory sync during %s stays pe
   buzz.stop();
 });
 
+test.each(['retry', 'restore'])('restarting after rename requires durable confirmation by %s', async recovery => {
+  const { createBuzzPushStore } = require('../lib/buzz-push-store');
+  const crypto = require('node:crypto');
+  const storage = Object.create(fs), notesDir = temp();
+  const open = () => createBuzzPushStore({ fs: storage, path, notesDir });
+  const original = open();
+  original.subscribe('subject', { endpoint: 'https://web.push.apple.com/fixture', keys: {
+    p256dh: crypto.createECDH('prime256v1').generateKeys().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } });
+  storage.fsyncSync = fd => {
+    if (fs.fstatSync(fd).isDirectory()) throw new Error('directory sync failed');
+    fs.fsyncSync(fd);
+  };
+  expect(() => original.revokeUser('subject', undefined, true)).toThrow();
+  const pushStore = open();
+  expect(pushStore.listSubscriptions()).toEqual([]);
+  const acquire = jest.fn(), clearIntervalFn = jest.fn();
+  let retry;
+  const buzz = createBuzzService({ store: { snapshot: () => ({ monitoring: false }) }, acquire, pushStore, pushSender: {},
+    readPushEligibleUsers: () => ({ verified: true, eligibleIds: new Set(['actor']) }),
+    setIntervalFn: fn => { retry = fn; return 7; }, clearIntervalFn, featureEnabled: () => true, logger });
+  const reenableKeeper = jest.fn(() => ({ status: 200, body: { disabled: false } }));
+  const client = accounts(buzz, { listAccounts: () => [{ id: 'subject', disabled: true }], reenableKeeper });
+  const restore = () => client.post('/api/auth/accounts/subject/reenable').send({ grant: 'synthetic', authority_revision: 2 });
+  const pending = async () => (await client.get('/api/auth/accounts').expect(200)).body.accounts[0].pushCleanupPending;
+  buzz.start();
+  expect(await pending()).toBe(true);
+  await restore().expect(503);
+  expect(reenableKeeper).not.toHaveBeenCalled();
+  retry();
+  expect(clearIntervalFn).not.toHaveBeenCalled();
+  expect(await pending()).toBe(true);
+  storage.fsyncSync = jest.fn(fs.fsyncSync);
+  if (recovery === 'retry') retry();
+  await restore().expect(200);
+  expect(reenableKeeper).toHaveBeenCalledTimes(1);
+  expect(await pending()).toBeUndefined();
+  if (recovery === 'restore') retry();
+  expect(clearIntervalFn).toHaveBeenCalledWith(7);
+  expect(storage.fsyncSync).toHaveBeenCalledTimes(1);
+  expect(acquire).not.toHaveBeenCalled();
+  buzz.stop();
+});
+
 test('a completed removal with failed alert storage reports pending cleanup and retries locally while paused', async () => {
   const saved = new Set(['actor', 'subject']);
   let cleanup, removed = false;
