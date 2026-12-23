@@ -79,7 +79,8 @@ async function independentRestore(client) {
   return client.post(url + '/apply').send({ sha256: upload.body.sha256, mode: 'overwrite' });
 }
 
-test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct', 'direct without camera', 'mixed additions', 'mixed preimage'])(
+test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct', 'direct without camera', 'mixed additions', 'mixed preimage',
+  'bindings missing', 'bindings corrupt', 'bindings unavailable', 'legacy removal', 'legacy edited preimage'])(
   'server reaches unrelated enclosures with an unconfirmed legacy baseline: %s', async phase => {
     const { spawnWorkerServer, stopWorkerServer } = require('./smoke/smoke-server-fixture');
     const { createOccupancyAuthority } = require('../lib/occupancy-authority');
@@ -131,7 +132,14 @@ test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct'
     const { registry, manifests } = JSON.parse(fs.readFileSync(f.journal));
     fs.writeFileSync(f.journal, JSON.stringify({ version: 1, registry, manifests }));
     const interrupted = jest.fn(() => f.registry.recoverPendingPublicationAtStartup(f.lifecycle));
-    if (phase === 'lost confirmation') {
+    if (phase === 'legacy edited preimage') {
+      for (const [file, bytes] of [[f.registryFile, fs.readFileSync(f.registryFile)], [f.journal, Buffer.from(registry, 'base64')]]) {
+        const edit = JSON.parse(bytes);
+        edit.terrariums[0].name = 'New name';
+        const updated = JSON.stringify(edit, null, 2);
+        fs.writeFileSync(file, file === f.journal ? JSON.stringify({ version: 1, registry: Buffer.from(updated).toString('base64'), manifests }) : updated);
+      }
+    } else if (phase === 'lost confirmation') {
       storage.renameSync = (from, to) => {
         if (to.endsWith('.camera-restore')) throw new Error('confirmation unavailable');
         fs.renameSync(from, to);
@@ -141,7 +149,20 @@ test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct'
       seed();
     } else fs.writeFileSync(f.registryFile, Buffer.from(registry, 'base64'));
     expect(interrupted.mock.results.map(item => item.type)).toEqual(phase === 'lost confirmation' ? ['throw'] : []);
-    expect(fs.readFileSync(f.registryFile)).toEqual(Buffer.from(registry, 'base64'));
+    expect(fs.readFileSync(f.registryFile).equals(Buffer.from(registry, 'base64'))).toBe(phase !== 'legacy edited preimage');
+    const removeLater = jest.fn(prior => prior.mutateRegistryDurablySync(r => ({ ...r, terrariums: r.terrariums.filter(item => item.id !== 'later') })));
+    if (phase === 'legacy removal') {
+      const prior = require('../lib/services/registry').createRegistryService({ fs: storage, path, notesDir, registryFile: f.registryFile });
+      prior.recoverPendingPublicationAtStartup();
+      prior.mutateRegistryDurablySync(r => { r.terrariums[0].name = 'New name'; r.terrariums.push({ id: 'later' }); return r; });
+      storage.rmSync = (file, ...args) => {
+        if (file === f.journal) throw new Error('cleanup interrupted');
+        fs.rmSync(file, ...args);
+      };
+      try { removeLater(prior); } catch { /* Verify the interruption below. */ }
+      storage.rmSync = fs.rmSync;
+    }
+    expect(removeLater.mock.results.map(r => r.value?.code)).toEqual(phase === 'legacy removal' ? ['REGISTRY_PUBLICATION_PENDING'] : []);
     if (phase === 'second boot') f.registry.recoverPendingPublicationAtStartup(f.lifecycle);
     if (mixed) {
       const target = JSON.parse(fs.readFileSync(f.registryFile));
@@ -205,14 +226,20 @@ test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct'
       await edit.expect(409);
     });
     const review = f.registryFile + '.camera-review';
+    const bindings = review + '.bindings';
+    const failed = phase.startsWith('bindings');
+    const siblingHeld = !mixed && phase !== 'legacy edited preimage';
     const held = JSON.parse(fs.readFileSync(review));
     expect(held.includes('fern')).toBe(!vacant);
-    expect(held.includes('camera-off')).toBe(!mixed);
+    expect(held.includes('camera-off')).toBe(siblingHeld);
     fs.writeFileSync(review, JSON.stringify(held.filter(id => id !== 'fern')));
+    if (failed) fs.rmSync(bindings);
+    if (phase === 'bindings corrupt') fs.writeFileSync(bindings, '{');
+    if (phase === 'bindings unavailable') fs.mkdirSync(bindings);
     await boot(async (client, rows) => {
       expect(rows[0].name).toBe('Independent');
-      await client.get('/api/cameras/fern/config').expect(200);
-      await client.get('/api/cameras/camera-off/config').expect(mixed ? 200 : 503);
+      await client.get('/api/cameras/fern/config').expect(failed ? 503 : 200);
+      await client.get('/api/cameras/camera-off/config').expect(siblingHeld ? 503 : 200);
       await client.patch('/api/terrariums/primary').send({ name: 'Independent update' }).expect(200);
       const resident = await client.post('/api/residents?terrarium=fern').send({
         operation_id: 'deadbeef-1234-4123-8123-123456789abc', expected_context_epoch: canonical.context_epoch
@@ -254,8 +281,9 @@ test.each(['written target', 'lost confirmation', 'second boot', 'legacy direct'
     original = identities();
     await boot(async (client, rows) => {
       expect(rows[0].name).toBe('Independent update');
-      await client.get('/api/cameras/fern/config').expect(changed ? 503 : 200);
-      await client.get('/api/cameras/camera-off/config').expect(mixed ? 200 : 503);
+      await client.get('/api/cameras/fern/config').expect(changed || failed ? 503 : 200);
+      await client.get('/api/cameras/camera-off/config').expect(siblingHeld ? 503 : 200);
+      expect(JSON.parse(fs.readFileSync(review)).includes('fern')).toBe(changed || failed);
     });
   }, 45000);
 
@@ -419,7 +447,7 @@ test.each(['new', 'existing'])('safe direct canonical baseline remains compatibl
   expect(fs.readFileSync(existing)).toEqual(prior);
 });
 
-test.each(['direct', 'job', 'changed intent', 'journal refusal'])('canonical baseline recovery after camera storage repair: %s', async mode => {
+test.each(['direct', 'job', 'changed intent', 'journal refusal', 'new camera'])('canonical baseline recovery after camera storage repair: %s', async mode => {
   const storage = Object.create(fs);
   const f = open(storage, true);
   const authDir = path.join(notesDir, 'auth');
@@ -477,11 +505,24 @@ test.each(['direct', 'job', 'changed intent', 'journal refusal'])('canonical bas
   if (!deferred) await restart.lifecycle.recoverAtStartup(paths);
   expect(restart.lifecycle.hasPendingRepair(paths)).toBe(refused);
   expect(fs.existsSync(path.join(authDir, 'camera-credentials/fern.json'))).toBe(refused);
-  const settled = resume ? (await resume(restart.client)).body : restart.registry.loadRegistry({ strict: true });
+  const replacement = mode === 'new camera';
+  const active = path.join(authDir, 'camera-credentials/fern.json');
+  if (replacement) {
+    seed();
+    restart.registry.mutateRegistryDurablySync(r => { r.terrariums[0].name = 'Another enclosure'; return r; });
+  }
+  const camera = replacement && [fs.statSync(active).ino, fs.readFileSync(active)];
+  const current = open(storage, true);
+  current.registry.holdUnsettledCameras(null);
+  current.registry.recoverPendingPublicationAtStartup(current.lifecycle);
+  current.registry.ensureTerrariumManifests();
+  const settled = resume ? (await resume(current.client)).body : restart.registry.loadRegistry({ strict: true });
   expect(settled).toMatchObject(resume ? { success: true } : { terrariums: expect.arrayContaining([expect.objectContaining({ id: 'fern' })]) });
   expect(restart.lifecycle.hasPendingRepair(paths)).toBe(false);
   expect(identities()).toEqual(saved);
-  expect(fs.existsSync(path.join(authDir, 'camera-credentials/fern.json'))).toBe(false);
+  expect(fs.existsSync(active) && [fs.statSync(active).ino, fs.readFileSync(active)]).toEqual(camera);
+  expect(current.registry.cameraRetirement.registration('fern')).toBeTruthy();
+  expect(fs.existsSync(path.join(current.router.restoreStagingDir, 'restore.lock'))).toBe(false);
   expect(JSON.parse(fs.readFileSync(f.registryFile + '.camera-restore')).value.repairs).toEqual([]);
 
   // A later restore prepares another valid intent and crashes before writing
@@ -623,7 +664,8 @@ test('an unbound already-written legacy target preserves the inactive file and k
   expect(fs.readFileSync(unrelated)).toEqual(otherBytes);
 });
 
-test('a confirmed current job resumes after an Owner configures its new registration', async () => {
+test.each(['before checkpoint', 'after checkpoint', 'rename before checkpoint', 'rename after checkpoint', 'interrupted rename', 'interrupted receipt rename'])(
+  'a confirmed current job resumes after an Owner configures its new registration: %s', async phase => {
   const { f, storage, active, apply, id } = await interruptedInactiveCleanup('current');
   storage.unlinkSync = fs.unlinkSync;
   f.registry.recoverPendingPublicationAtStartup();
@@ -634,18 +676,81 @@ test('a confirmed current job resumes after an Owner configures its new registra
     }
     return rename(source, target);
   });
-  try { await apply(f.client).expect(500); } finally { failTerminal.mockRestore(); }
-  expect(f.router.restoreJobs.get(id).registryPlan.publication.completed).toBe(true);
+  const completed = !phase.includes('before');
+  let response;
+  try { if (completed) response = await apply(f.client); } finally { failTerminal.mockRestore(); }
+  expect(response?.status).toBe(completed ? 500 : undefined);
+  expect(f.router.restoreJobs.get(id).registryPlan.publication.completed).toBe(completed);
   writeCameraLiveConfig({ authDir: path.join(notesDir, 'auth'), terrariumId: 'fern', host: 'new.invalid', username: 'example', password: 'synthetic' });
   const original = [fs.statSync(active).ino, fs.readFileSync(active)];
-  const next = open(fs);
-  next.registry.holdUnsettledCameras(null);
-  expect(next.registry.cameraRetirement.isHeld('fern')).toBe(false);
+  const edit = jest.fn(() => f.registry.mutateRegistryDurablySync(r => { r.terrariums[0].name = 'Unrelated edit'; return r; }));
+  if (phase.includes('rename')) {
+    storage.renameSync = (from, to) => {
+      if (phase === 'interrupted receipt rename' && to.endsWith('.camera-restore')) throw new Error('interrupted confirmation');
+      fs.renameSync(from, to);
+    };
+    storage.rmSync = (file, ...args) => {
+      if (phase === 'interrupted rename' && file === f.journal) throw new Error('cleanup interrupted');
+      fs.rmSync(file, ...args);
+    };
+    try { edit(); } catch { /* Verify the exact interruption below. */ }
+  }
+  expect(edit.mock.results[0]?.type).toBe(phase.startsWith('interrupted') ? 'throw' : phase.includes('rename') ? 'return' : undefined);
+  let next;
+  for (let i = 0; i < 2; i++) {
+    next = open(fs);
+    next.registry.holdUnsettledCameras(null);
+    next.registry.recoverPendingPublicationAtStartup(next.lifecycle);
+    next.registry.ensureTerrariumManifests();
+    expect(next.registry.cameraRetirement.registration('fern')).toBeTruthy();
+    expect([fs.statSync(active).ino, fs.readFileSync(active)]).toEqual(original);
+  }
   expect((await apply(next.client)).body.success).toBe(true);
+  expect(next.registry.loadRegistry({ strict: true }).terrariums[0].name).toBe(phase.includes('rename') ? 'Unrelated edit' : 'Primary Habitat');
   expect(fs.existsSync(path.join(next.router.restoreStagingDir, 'restore.lock'))).toBe(false);
   expect((await independentRestore(next.client)).body.success).toBe(true);
   expect([fs.statSync(active).ino, fs.readFileSync(active)]).toEqual(original);
 });
+
+test.each(['missing confirmation', 'lost during rename', 'replaced registry', 'removed and re-created'])(
+  'a later camera cannot establish Resume authority after %s', async fault => {
+    const { f, storage, active, apply, id } = await interruptedInactiveCleanup('current');
+    storage.unlinkSync = fs.unlinkSync;
+    f.registry.recoverPendingPublicationAtStartup();
+    const edit = jest.fn(() => f.registry.mutateRegistryDurablySync(r => { r.terrariums[0].name = 'Later'; return r; }));
+    if (fault === 'lost during rename') {
+      storage.renameSync = (from, to) => {
+        if (to === f.registryFile) throw new Error('interrupted registry write');
+        fs.renameSync(from, to);
+      };
+      try { edit(); } catch { /* Verify the pending edit below. */ }
+      fs.rmSync(f.registryFile + '.camera-restore');
+    } else if (fault === 'missing confirmation') fs.rmSync(f.registryFile + '.camera-restore');
+    else if (fault === 'replaced registry') {
+      const copy = path.join(notesDir, 'replacement');
+      fs.copyFileSync(f.registryFile, copy);
+      fs.renameSync(copy, f.registryFile);
+    } else {
+      const target = f.registry.loadRegistry({ strict: true });
+      f.registry.mutateRegistryDurablySync(r => ({ ...r, terrariums: r.terrariums.filter(item => item.id !== 'fern') }));
+      f.registry.mutateRegistryDurablySync(() => target);
+    }
+    expect(edit.mock.results[0]?.value?.code).toBe(fault === 'lost during rename' ? 'REGISTRY_PUBLICATION_PENDING' : undefined);
+    writeCameraLiveConfig({ authDir: path.join(notesDir, 'auth'), terrariumId: 'fern', host: 'new.invalid', username: 'example', password: 'synthetic' });
+    const original = [fs.statSync(active).ino, fs.readFileSync(active)];
+    for (let i = 0; i < 2; i++) {
+      const next = open(fs);
+      next.registry.holdUnsettledCameras(null);
+      next.registry.recoverPendingPublicationAtStartup(next.lifecycle);
+      next.registry.ensureTerrariumManifests();
+      expect(next.registry.loadRegistry({ strict: true }).terrariums[0].name).toBe(fault === 'lost during rename' ? 'Later' : 'Primary Habitat');
+      expect(next.registry.cameraRetirement.isHeld('fern')).toBe(true);
+      expect((await apply(next.client)).body.success).not.toBe(true);
+      expect(next.router.restoreJobs.get(id).status).toBe('interrupted');
+      expect(fs.existsSync(path.join(next.router.restoreStagingDir, 'restore.lock'))).toBe(true);
+      expect([fs.statSync(active).ino, fs.readFileSync(active)]).toEqual(original);
+    }
+  });
 
 test.each(['current', 'legacy preimage', 'receipt interruption'])('a written file survives failed inactive cleanup and same-job resume: %s', async mode => {
   const { f, storage, active, inactive, unrelated, otherBytes, apply, written, identity, id, journal, published } = await interruptedInactiveCleanup(mode);

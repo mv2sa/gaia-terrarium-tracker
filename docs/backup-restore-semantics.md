@@ -65,7 +65,7 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   additions for an older journal. A local `terrariums.json.camera-restore` confirmation records
   the exact target digest and matching baseline repair IDs and digests. For a staged job it also
   binds the completed write to the lock, job, archive, mode and plan. It grants no authority to
-  a different job or changed target and contains no credentials. Startup checks the locked
+  a different job or changed registration and contains no credentials. Startup checks the locked
   baseline and original intent before acknowledging its publication. The completed repair list
   is retired so a later restore can prepare a different baseline. Resume rechecks file checkpoints
   and verifies byte-identical logs under lock without recording or repeating a write. A plan
@@ -75,7 +75,9 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   disposal. If the target is already on disk, identical registry and journal bytes alone cannot
   distinguish the original restore from removal of a later addition. Preserve the camera files,
   keep unverified feeds offline and issue no new restore confirmation. A manifest refresh or
-  independent removal cannot establish that a restore published the registry.
+  independent removal cannot establish that a restore published the registry. If an unrelated
+  edit makes the historical target differ, a valid ordinary journal can still replay without
+  attributing the write to that job. Preserve the credentials, original job and repairs.
 - If an older restore also left an unacknowledged canonical baseline repair, startup checks the
   exact baseline, repair intent, affected registry entry and default. An exact match leaves the
   repair pending and the unverified feed held while unrelated enclosures remain available.
@@ -100,10 +102,14 @@ registration keeps its camera. Ordinary creation has no authority to dispose of 
   The Owner authorized a dedicated follow-up PR for both the direct and stranded staged cases,
   including mixed additions. The tool is unavailable in #114. These restrictions are interim;
   permanent lockout was not accepted. Rollout remains on hold. Keep all evidence intact.
-- **Confirmed publication.** If the interrupted job checkpoint and the local confirmation both
-  prove publication for the same plan and target, resume that job. A camera configured for the
-  new registration after cleanup stays in place. A verified completed job releases the restore
-  lock. Never remove a lock or repair journal manually to force this outcome.
+- **Confirmed publication.** The local confirmation can prove cleanup for the original locked
+  job before its completion checkpoint. Resume that job. The confirmation's `registry` field
+  identifies the published registry file. An ordinary edit that preserves every dependent
+  entry and default can carry the previous receipt digest in `cameraTransition.change.resume`.
+  Replay checks the surviving confirmation, job and target before updating the file identity.
+  This permits Resume only. It cannot replace missing evidence or authorize another deletion.
+  A camera configured for the new registration after cleanup stays in place. A verified completed
+  job releases the restore lock. Never remove a lock or repair journal manually to force this outcome.
 - **[Require recovery first](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7981564045).**
   A new ordinary direct or staged restore adding at least one enclosure uses a version 4
   publication envelope, even without orphan credentials. While the journal exists, a compatible

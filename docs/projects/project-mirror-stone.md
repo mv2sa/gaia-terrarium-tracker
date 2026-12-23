@@ -1326,6 +1326,13 @@ provides historical feedback only.
   only to that split. #114 preserves the evidence and has no offline repair tool. The interim
   restrictions do not authorize permanent lockout. Keep #112 open until the follow-up lands.
   Independent technical approval and exact CI remain required. Rollout stays on hold.
+- **[Camera review 7](https://github.com/mv2sa/gaia-terrarium-tracker/pull/114#issuecomment-7985374685)**
+  confirmed the edit and clearance regressions were addressed and reported three further
+  blockers. Eight failures reproduced across confirmed job interruptions, unavailable clearance
+  metadata and unattributable legacy journals. Recheck those paths together with intact and
+  missing proof across repeated restarts. Keep the publication changes and regression tests
+  together under a size exception: separating them would leave the shared registry writer or
+  its recovery reader without the corresponding safeguards. The offline tool remains separate.
 
 ## Original audit
 

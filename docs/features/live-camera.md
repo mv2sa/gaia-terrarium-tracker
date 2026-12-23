@@ -160,7 +160,9 @@ For a pending ordinary repair, Gaia records which registration and active file w
 Removing the ID releases that feed across restarts only while those identities still match.
 Replacing the registry outside Gaia, replacing or changing the configuration, or losing the
 matching record requires another review. Ordinary edits to unrelated registrations preserve
-the association. Camera verification cannot complete a restore, unlock a job or authorize
+the association when the binding can be refreshed. If binding storage fails, Gaia keeps the
+affected camera offline and can finish unrelated edits once its hold is durable. Camera
+verification cannot complete a restore, unlock a job or authorize
 credential deletion. See [pending baseline repairs](../backup-restore-semantics.md#live-camera-ownership-during-registry-recovery).
 
 An active replacement beside a distinct detached original after failed rollback blocks reads,

@@ -229,9 +229,12 @@ test.each(['contradictory checkpoint', 'different publication'])(
     }
     fs.writeFileSync(f.journal, encode(journal));
     const { service } = lockedJob(f, fault === 'contradictory checkpoint' ? f.target : f.before);
-    expect(() => service.recoverPendingPublicationAtStartup()).toThrow();
+    const recover = jest.fn(() => service.recoverPendingPublicationAtStartup());
+    try { recover(); } catch { /* Verify contradictory evidence stays fenced. */ }
+    expect(recover.mock.results[0].type).toBe(fault === 'contradictory checkpoint' ? 'throw' : 'return');
     expect(fs.readFileSync(f.active('east'))).toEqual(bytes);
-    expect(fs.readFileSync(f.journal, 'utf8')).toBe(encode(journal));
+    expect(fs.existsSync(f.journal) && fs.readFileSync(f.journal, 'utf8')).toBe(fault === 'contradictory checkpoint' ? encode(journal) : false);
+    expect(fs.readFileSync(f.registryFile)).toEqual(Buffer.from(journal.registry, 'base64'));
     expect(() => service.cameraRetirement.registration('east')).toThrow();
     expect(fs.existsSync(f.registryFile + '.camera-restore')).toBe(false);
   });
@@ -383,6 +386,29 @@ test('a completed legacy plan without camera proof must establish vacancy before
   expect(fs.statSync(f.active('east')).ino).toBe(identity);
   expect(service.cameraRetirement.registration('west')).toBeTruthy();
   expect(service.cameraRetirement.isHeld('east')).toBe(true);
+});
+
+test.each(['read', 'write'])('a refused binding %s holds only the affected camera and lets the independent edit finish', fault => {
+  const f = fixture();
+  fs.writeFileSync(f.registryFile, encode(f.target));
+  f.seed('east'); f.seed('west');
+  const review = f.registryFile + '.camera-review';
+  lockedJob(f).service.holdUnsettledCameras(null);
+  fs.writeFileSync(review, '[]');
+  const { service } = lockedJob(f);
+  service.holdUnsettledCameras(null);
+  expect(service.cameraRetirement.registration('east')).toBeTruthy();
+  if (fault === 'write') f.storage.renameSync = (source, target) => target === review + '.bindings' ? fail() : fs.renameSync(source, target);
+  else f.storage.openSync = (file, ...args) => file === review + '.bindings' ? fail() : fs.openSync(file, ...args);
+  service.mutateRegistryDurablySync(current => { current.terrariums[0].name = 'Changed'; return current; });
+  expect(fs.existsSync(f.journal)).toBe(false);
+  expect(JSON.parse(fs.readFileSync(review))).toEqual(['east']);
+  for (const registry of [service, lockedJob(f).service]) {
+    registry.holdUnsettledCameras(null);
+    expect(registry.loadRegistry({ strict: true }).terrariums[0].name).toBe('Changed');
+    expect(registry.cameraRetirement.isHeld('east')).toBe(true);
+    expect(registry.cameraRetirement.registration('west')).toBeTruthy();
+  }
 });
 
 test('a disjoint interrupted job cannot veto another legacy registry publication', () => {
