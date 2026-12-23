@@ -24,9 +24,10 @@ function check(ok) {
 function parse(bytes) {
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   const stack = [];
+  let containers = 0;
   let nodes = 0;
   const enter = () => {
-    check(stack.length < 64 && ++nodes <= 250000);
+    check(stack.length < 64 && ++containers <= 250000 && ++nodes <= 1000000);
     stack.push(new Set());
   };
   visit(text, {

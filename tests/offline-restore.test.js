@@ -16,7 +16,8 @@ const { independentChange } = require('./helpers/camera-restore-faults');
 const { careSnapshots } = require('../lib/resident-care-backup');
 const { bindTargetReview } = require('../lib/restore-job/target-review');
 const { offlineCase, hash, pin, read, write, snapshot, rescueSystem,
-  modifyJob, modifyIntent, replace, interrupt } = require('./helpers/offline-restore');
+  modifyJob, modifyIntent, replace, replaceDirectory, interrupt } = require('./helpers/offline-restore');
+const { REGENERATION_NOTICE } = require('../lib/occupancy-persistence');
 const { testDir, notesDir, archiveFor, resetFixtures, cleanTestDir } = createRoutesBackupFixtures('offline-restore');
 
 afterEach(() => { jest.restoreAllMocks(); cleanTestDir(); });
@@ -72,7 +73,10 @@ async function fixture({ direct = false, mixed = false, preimage = false, retain
     lifecycle.prepareRestoreRepairLocked({ terrariumId: id, baselineJsonFile: baseline(id), baselineFile },
       { targetBytes: bytes, markdownBytes, aliasIntent: alias, expectedRegistry: before, targetRegistry: target });
     if (markdown) fs.writeFileSync(path.join(notesDir, id, 'enclosure_baseline.txt'), markdownBytes, { mode: 0o600 });
-    if (id === 'fern' || !preimage) fs.writeFileSync(baseline(id), bytes, { mode: 0o600 });
+    if (id === 'fern' || !preimage) {
+      fs.writeFileSync(baseline(id), bytes, { mode: 0o600 });
+      if (!markdown) fs.writeFileSync(path.join(notesDir, id, 'enclosure_baseline.txt.regeneration-required'), REGENERATION_NOTICE, { mode: 0o600 });
+    }
   }
   write(registry, { ...target, terrariums: target.terrariums.filter(row => update || row.id !== 'aloe') });
   if (ledger) fs.writeFileSync(path.join(testDir, log), logBytes);
@@ -235,11 +239,6 @@ test.each([
   await refused(f, args);
 });
 
-function replaceDirectory(dir) {
-  fs.renameSync(dir, dir + '-preserved');
-  fs.mkdirSync(dir, { mode: 0o700 });
-}
-
 test('each Owner decision must independently bind all rows including absent siblings', async () => {
   const f = await fixture();
   const plan = await f.preview();
@@ -272,7 +271,7 @@ test.each([
   ['missing review', job => { delete job.reviewId; }],
   ['contradictory original review', job => { job.originalReviewId = '0'.repeat(64); }],
   ['missing mode', job => { delete job.mode; }],
-  ['review after lock', job => { job.previewedAt = 4; }],
+  ['job created after lock', job => { job.createdAt = job.previewedAt = 4; }],
   ['missing checkpoints', job => { delete job.filesWritten; }],
   ['absent sibling checkpoint omitted despite landed bytes', job => { job.filesWritten.shift(); }],
   ['missing file checkpoint', job => { job.filesWritten.pop(); }],

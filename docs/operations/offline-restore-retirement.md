@@ -103,8 +103,14 @@ retirement. Keep authenticated records outside the incident volume.
    checks the upload against the independent ZIP and compares the reconstructed plan and
    prepared files with every checkpoint and repair. For an absent addition an unwritten file
    must match its reviewed preimage, including absence. No saved preview response is needed.
-   A fresh preview cannot replace a missing persisted review. Stop if original job integrity
-   is in doubt; its internal digests alone cannot authenticate its history.
+    A fresh preview cannot replace a missing persisted review. Stop if original job integrity
+    is in doubt; its internal digests alone cannot authenticate its history.
+    Previewing an interrupted job can update the displayed preview time after lock acquisition.
+    Require the original bound review regardless of that timestamp. For an observation file
+    that appeared after Preview and was retained without a write, require its Apply-time
+    snapshot and current bytes to match the prepared archive exactly. A disjoint completed
+    additive job containing only unchanged Room References can legitimately have no registry
+    publication checkpoint. Preserve its job and upload together.
 4. **Direct:** authenticate a record of the direct Apply independently. For example, match an
    operator's restore log and client request record to this deployment, the backup in step 2,
    requested mode and **all** intended additions. Confirm the prior default and the original
@@ -133,6 +139,12 @@ uses the resident ID in a direct registry row; the original lifecycle intent kee
 name. For an absent overwrite sibling, identical preimage and target baseline bytes cannot
 prove a Markdown write. Accept unchanged Markdown only against authenticated preimages and,
 for staged work, matching file checkpoints. A visible addition still requires its target.
+
+For a landed JSON-only baseline, preserve the exact regeneration notice beside the Markdown,
+or verify the Markdown matches Gaia's projection from that authority and registration byte
+for byte. A leftover Markdown file without that marker can otherwise enter a future backup.
+If the repair specifies Markdown, require the matching target without a regeneration marker.
+Never create a marker, regenerate text or replace a retained preimage to qualify a case.
 
 The CLI checks the records against each other. The rescue administrator authenticates their
 sources and preserves the originals. A separate Owner review is required in both cases.
@@ -264,7 +276,8 @@ The CLI bounds the inventory to 50,000 entries, 64 GiB hashed, depth below 32 an
 relative names. It checks camera metadata without reading credentials and skips unrelated auth
 contents. Limits include 100 staged pairs, 4 MiB per control/job/manifest, 8 MiB per repair
 (32 MiB combined), 5,000 ZIP entries, 50 MiB per entry, 512 MiB archive and expanded total,
-16 MiB registry/baseline and a 48 MiB operation index. Additional JSON and path bounds apply.
+16 MiB registry/baseline and a 48 MiB operation index. Each parsed document is limited to
+250,000 containers and 1,000,000 total containers and literals. Additional path bounds apply.
 Oversize or unreadable inputs require escalation. Do not truncate, prune or split the case.
 
 Run in the foreground from PID 1 with a clean environment, private umask and the verified UID

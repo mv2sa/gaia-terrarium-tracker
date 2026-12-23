@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isValidRegistryPlan } = require('../../lib/restore-jobs');
+const { registryMatchesUnchangedPlan } = require('../../lib/restore-job/registry-recovery');
 const { hasTargetReview } = require('../../lib/restore-job/target-review');
 const { reviewRestoreZones, zoneSnapshots } = require('../../lib/restore-job/zone-policy');
 const { makeRegistryPlan, canonicalRegistryFromPreparedPlan } = require('../../lib/restore-job/registry-plan');
@@ -42,10 +43,21 @@ function jobFields(job, fields) {
 // restore can already have finished beside an old direct intent. Leave them alone.
 function unrelated(job, enclosures) {
   if (job.status === 'applied') {
-    jobFields(job, [...ordinaryFields, 'registryPublication']);
     check(job.result?.success === true && job.result.job_id === job.id && isValidRegistryPlan(job.registryPlan) &&
-      job.registryPlan.publication.completed && job.registryPublication?.completed === true &&
       job.registryPlan.repairIds.every(id => !enclosures.includes(id)));
+    if (!Object.hasOwn(job, 'registryChange')) {
+      // The writer only records publication when a registry mutation ran.
+      jobFields(job, ordinaryFields.filter(key => key !== 'registryChange'));
+      check(job.mode === 'additive' && job.result.mode === job.mode && job.error === null &&
+        Number.isSafeInteger(job.appliedAt) && job.appliedAt >= job.createdAt && !job.registryPlan.publication.completed &&
+        job.registryPlan.repairIds.every(id => job.registryPlan.target[id].role === 'reference') &&
+        registryMatchesUnchangedPlan(job.registryPlan, job.registryPlan.targetRegistry));
+      same(job.result.terrariums_created, []);
+      same(job.result.terrariums_updated, []);
+    } else {
+      jobFields(job, [...ordinaryFields, 'registryPublication']);
+      check(job.registryPlan.publication.completed && job.registryPublication?.completed === true);
+    }
     return;
   }
   check(job.mode === null && job.appliedAt === null && job.result === null && job.error === null);
@@ -88,9 +100,11 @@ function readStage({ files, json, config }) {
       unrelated(job, enclosures);
       continue;
     }
+    // A later read-only Preview refreshes previewedAt. jobFields checks the
+    // persisted review, which must still bind the original authorization.
     check(job.id === origin.jobId && job.mode === origin.mode && job.sha256 === origin.archive &&
       files.get(name).sha256 === origin.job && job.size <= 512 * MiB &&
-      job.previewedAt <= lock.startedAt && job.status === 'interrupted' && job.result === null && job.appliedAt === null);
+      job.createdAt <= lock.startedAt && job.status === 'interrupted' && job.result === null && job.appliedAt === null);
     if (job.error !== null) {
       keys(job.error, ['code', 'message']);
       check(['REGISTRY_PUBLICATION_PENDING', 'REGISTRY_CAS_MISMATCH'].includes(job.error.code) &&
@@ -114,9 +128,10 @@ function engine() {
     cameraLocationValues: CAMERA_LOCATION_VALUES, cameraLocationLabels: CAMERA_LOCATION_LABELS
   });
   const { generateBaselineMarkdown } = createBaselineService({ cameraLocationLabel, formatScheduleEntry });
-  return createRestoreApplyEngine({ fs, path, readZipEntryBuffer, getRegistryTerrariums: rows,
+  const apply = createRestoreApplyEngine({ fs, path, readZipEntryBuffer, getRegistryTerrariums: rows,
     RestorePreviewError, fileTargetPath, assertNoSymlinkPathComponents, assertNotAuthProtectedPath,
     authorityRestoreEnabled: true, generateBaselineMarkdown });
+  return { apply, generateBaselineMarkdown };
 }
 
 async function source(upload, enclosures, direct) {
@@ -163,13 +178,17 @@ function verifySnapshots(job, preview, entries, files) {
     if (original !== null && (job.mode === 'additive' || /\.jsonl$/i.test(key))) check(original === target);
     const snapshot = { exists: original !== null, sha256: original };
     if (item.baseline_json_snapshot !== undefined) baseline[key] = snapshot;
-    if (item.observation_baseline !== undefined) observation[key] = snapshot;
+    // Legacy observation snapshots are captured at Apply. A byte-identical
+    // log arriving since Preview is retained without a write checkpoint.
+    const arrived = item.observation_baseline !== undefined && original === null &&
+      !writes.has(key) && current === target;
+    if (item.observation_baseline !== undefined) observation[key] = arrived ? { exists: true, sha256: target } : snapshot;
     if (retained) check(!writes.has(key) && current === original);
     else if (writes.has(key)) check(current === target);
     else {
       const id = key.split('/')[1];
       const absent = job.registryPlan.expected[id] === null && !preview.visible.has(id);
-      check(current === original && (absent || (/\.jsonl$/i.test(key) && original === target)));
+      check(arrived || (current === original && (absent || (/\.jsonl$/i.test(key) && original === target))));
     }
   }
   same(job.baselineJsonSnapshots, baseline);
@@ -247,7 +266,7 @@ async function reconstruct(context, active) {
   }
   const preview = await buildRestorePreview({ buffer: upload, notesDir: roots.notes, existingRegistry: before });
   if (job) same(zoneSnapshots(preview, before), job.zoneSnapshots);
-  const apply = engine();
+  const { apply, generateBaselineMarkdown } = engine();
   const incoming = await apply.restoreRegistryFromArchive(upload, manifest, { logger: { error: () => check(false) } });
   same(rows(incoming).map(row => row.id).sort(), config.enclosures);
   if (job) await reviewStagedFiles(apply, roots.notes, preview, manifest, rows(incoming), before, job);
@@ -287,7 +306,7 @@ async function reconstruct(context, active) {
     same(job.restoredEpochs, epochs);
     verifySnapshots(job, { ...preview, visible: context.visible }, entries, files);
   } else directEffects(context, entries);
-  return { entries, plan };
+  return { entries, plan, generateBaselineMarkdown };
 }
 
 module.exports = { readStage, reconstruct };

@@ -1415,6 +1415,12 @@ alongside the alert and Demo fixes in #113, bringing the merged total to **68 of
   care ledgers, direct resident alias fallbacks and unchanged Markdown beside identical baseline
   bytes. The reconstruction now follows the original writer and review evidence. Changed rows,
   files, defaults or checkpoints still stop retirement. The online restore paths are unchanged.
+- [Offline review 1](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-7994031912)
+  identified historical re-preview and Apply snapshot differences, disjoint completed jobs and
+  Markdown regeneration state. [Copilot](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#pullrequestreview-6480116358)
+  also identified the index container count. Synthetic tests reproduced eight failures. Preserve
+  the original review and independent archive comparison. Count containers separately from
+  literals and verify the landed baseline generation before moving evidence. Rollout stays held.
 
 ## Original audit
 

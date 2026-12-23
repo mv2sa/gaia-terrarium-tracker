@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createResidentLifecycleService } = require('../../lib/services/resident-lifecycle');
 const { createRegistryService } = require('../../lib/services/registry');
 const { validateOccupancyAuthority } = require('../../lib/occupancy-authority');
+const { REGENERATION_NOTICE } = require('../../lib/occupancy-persistence');
 const { validateMarker } = require('../../lib/app-data-format-marker-core');
 const { validateRestoreTerrariumIds } = require('../../lib/restore-preview');
 const { check, same, keys, validHash, validId, read, parse, digest, fingerprint, inventory, MiB, fileAt } = require('./files');
@@ -70,7 +71,7 @@ function discover({ config, roots, files }) {
   same(lifecycle.discoverRestoreRepairIds({ notesDir, terrariumIdPattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/ }), expected);
 }
 
-function validateRepair(context, id, job, { entries, plan }) {
+function validateRepair(context, id, job, { entries, plan, generateBaselineMarkdown }) {
   const { files, json, visible, data } = context;
   const current = visible.get(id);
   const intent = json(journal(id), 8 * MiB);
@@ -102,7 +103,14 @@ function validateRepair(context, id, job, { entries, plan }) {
     const retained = json(name, 16 * MiB);
     check(retained.schema_version === 2 && validateOccupancyAuthority(retained).valid);
   }
-  if (intent.markdown && landed && files.get(md)?.sha256 !== intent.markdown.hash) {
+  const marker = files.get(`${md}.regeneration-required`);
+  if (marker) check(marker.sha256 === digest(REGENERATION_NOTICE));
+  const generationWritten = landed && (Boolean(current) || original.hash !== intent.target_authority.hash || job?.filesWritten.includes(name));
+  if (generationWritten && intent.markdown) {
+    check(!marker && files.get(md)?.sha256 === intent.markdown.hash);
+  } else if (generationWritten && !marker) {
+    check(files.get(md)?.sha256 === digest(generateBaselineMarkdown(authority, row, { authority: true })));
+  } else if (intent.markdown && landed && files.get(md)?.sha256 !== intent.markdown.hash) {
     // Identical JSON alone cannot tell whether an absent addition was written.
     // Retain only an authenticated, untouched Markdown preimage in that case.
     check(!current && original.hash === intent.target_authority.hash);

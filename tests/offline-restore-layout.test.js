@@ -15,6 +15,8 @@ const { createOccupancyAuthority } = require('../lib/occupancy-authority');
 const { createBaselineService } = require('../lib/services/baseline');
 const { writeCameraLiveConfig } = require('../lib/camera-credentials');
 const { sha256Hex } = require('../lib/archive-helper');
+const { REGENERATION_NOTICE } = require('../lib/occupancy-persistence');
+const { parse } = require('../tools/offline-restore/files');
 const { createRoutesBackupFixtures } = require('./routes-backup-demo-fixtures');
 const { offlineCase, hash, read, pin, write, snapshot } = require('./helpers/offline-restore');
 
@@ -125,7 +127,7 @@ function legacyClient(runtimeNotes) {
     mutateRegistryDurably: registry.mutateRegistryDurably, nowFn: Date.now }).client;
 }
 
-async function strand(kind, buffer, history, { reference = false, mode = 'additive', preimages } = {}) {
+async function strand(kind, buffer, history, { reference = false, mode = 'additive', preimages, afterPreview } = {}) {
   const client = legacyClient(history.deployment.bindings.notes.destination);
   const original = path.join(testDir, 'owner-backup.zip');
   fs.writeFileSync(original, buffer, { mode: 0o600 });
@@ -150,6 +152,7 @@ async function strand(kind, buffer, history, { reference = false, mode = 'additi
     const url = `/api/backup/restore/jobs/${job.id}`;
     const preview = await client.post(url + '/preview').send({ mode }).expect(200);
     expect(preview.body.review_id).toMatch(/^[0-9a-f]{64}$/);
+    afterPreview?.();
     response = await client.post(url + '/apply').send({ sha256: job.sha256, mode, review_id: preview.body.review_id });
   }
   expect(response.body.code).toBe('REGISTRY_PUBLICATION_PENDING');
@@ -192,6 +195,139 @@ async function finish(f) {
   expect((await f.run(args)).result.state).toBe('retired');
   expect(snapshot(mount)).toEqual(after);
 }
+
+function refreshCheckpoint(f, update) {
+  const job = read(f.checkpoint);
+  update(job);
+  write(f.checkpoint, job);
+  f.config.origin.job = hash(f.checkpoint);
+  f.install();
+}
+
+test('re-preview after interruption preserves the original review and remains eligible', async () => {
+  const history = layout('native');
+  const { buffer } = await archiveFor({ terrariums: incoming, files: animalFiles(baseline) });
+  const f = await strand('staged', buffer, history);
+  const old = read(f.checkpoint);
+  const client = legacyClient(history.deployment.bindings.notes.destination);
+  const preview = await client.post(`/api/backup/restore/jobs/${old.id}/preview`).send({ mode }).expect(200);
+  expect(preview.body.status).toBe('interrupted');
+  expect(preview.body.review_id).toBe(old.reviewId);
+  const fresh = read(f.checkpoint);
+  expect(fresh.previewedAt).toBeGreaterThan(read(f.lock).startedAt);
+  expect(fresh).toEqual({ ...old, previewedAt: fresh.previewedAt, error: null });
+  f.config.origin.job = hash(f.checkpoint);
+  f.install();
+  await finish(f);
+});
+
+test.each(['additive', 'overwrite'])('identical observation arriving between Preview and Apply: %s', async mode => {
+  const history = layout('native');
+  const name = 'notes/fern/observations/2026-06-20-observations.jsonl';
+  const content = Buffer.from('{"value":1}\n');
+  const file = path.join(data, name);
+  const { buffer } = await archiveFor({ terrariums: incoming, files: [...animalFiles(baseline), { path: name, buffer: content }] });
+  const f = await strand('staged', buffer, history, { mode, afterPreview() {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, content, { mode: 0o600 });
+  } });
+  const job = read(f.checkpoint);
+  expect(job.targetSnapshots[name]).toBeNull();
+  expect(job.observationBaselines[name]).toEqual({ exists: true, sha256: hash(file) });
+  expect(job.filesWritten).not.toContain(name);
+  const args = f.approve(await f.preview());
+  for (const alter of [j => { j.observationBaselines[name].sha256 = '1'.repeat(64); },
+    j => { delete j.observationBaselines[name]; }, j => { j.filesWritten.push(name); }]) {
+    refreshCheckpoint(f, alter);
+    await refuseBoth(f, args);
+    refreshCheckpoint(f, j => Object.assign(j, job));
+  }
+  fs.appendFileSync(file, 'changed');
+  await refuseBoth(f, args);
+  fs.writeFileSync(file, content);
+  const original = snapshot(file);
+  await finish(f);
+  expect(snapshot(file)).toEqual(original);
+});
+
+test.each(['direct', 'staged'])('unrelated completed matching Room Reference survives %s retirement', async kind => {
+  const history = layout('native');
+  write(registryFile, { ...before, terrariums: [...before.terrariums, room] });
+  const client = legacyClient(history.deployment.bindings.notes.destination);
+  const other = await archiveFor({ terrariums: [room], files: [] });
+  const upload = await client.post('/api/backup/restore/jobs').attach('archive', other.buffer, 'reference.zip').expect(201);
+  const url = `/api/backup/restore/jobs/${upload.body.id}`;
+  const preview = await client.post(url + '/preview').send({ mode }).expect(200);
+  await client.post(url + '/apply').send({ sha256: upload.body.sha256, mode, review_id: preview.body.review_id }).expect(200);
+  const pair = ['json', 'upload'].map(ext => path.join(stage, `restore-job-${upload.body.id}.${ext}`));
+  const job = read(pair[0]);
+  expect(job.registryChange).toBeUndefined();
+  expect(job.registryPublication).toBeUndefined();
+  expect(job.registryPlan.publication.completed).toBe(false);
+  const { buffer } = await archiveFor({ terrariums: incoming, files: animalFiles(baseline) });
+  const f = await strand(kind, buffer, history);
+  const args = f.approve(await f.preview());
+  for (const alter of [j => { j.registryPlan.expected.room.name = 'different'; },
+    j => { j.registryPlan.topLevel.default_terrarium.value = 'room'; }, j => { j.registryPublication = { completed: true }; },
+    j => { j.appliedAt = null; }, j => { j.result.terrariums_created.push('room'); }]) {
+    const changed = structuredClone(job);
+    alter(changed);
+    write(pair[0], changed);
+    await refuseBoth(f, args);
+  }
+  write(pair[0], job);
+  const original = pair.map(snapshot);
+  await finish(f);
+  expect(pair.map(snapshot)).toEqual(original);
+});
+
+test.each(['direct', 'staged'])('a landed JSON-only %s generation requires a real marker or exact regeneration', async kind => {
+  const history = layout('native');
+  const files = animalFiles(baseline).filter(item => item.path.endsWith('.json'));
+  const { buffer } = await archiveFor({ terrariums: incoming, files });
+  const f = await strand(kind, buffer, history);
+  if (kind === 'direct') {
+    f.request.preimages = Object.fromEntries(files.map(item => [item.path, null]));
+    f.install();
+  }
+  const text = path.join(notes, 'fern/enclosure_baseline.txt');
+  const notice = text + '.regeneration-required';
+  expect(fs.readFileSync(notice, 'utf8')).toBe(REGENERATION_NOTICE);
+  const args = f.approve(await f.preview());
+  fs.writeFileSync(text, 'stale', { mode: 0o600 });
+  expect((await f.preview()).state).toBe('preview');
+  fs.unlinkSync(notice);
+  await refuseBoth(f, args);
+  fs.unlinkSync(text);
+  await refuseBoth(f, args);
+  fs.writeFileSync(notice, 'damaged', { mode: 0o600 });
+  await refuseBoth(f, args);
+  fs.unlinkSync(notice);
+  const generated = generateBaselineMarkdown(baseline, incoming[0]);
+  fs.writeFileSync(text, generated, { mode: 0o600 });
+  await finish(f);
+  expect(fs.readFileSync(text, 'utf8')).toBe(generated);
+});
+
+test('operation indexes count containers independently of literals up to the inventory bound', () => {
+  const item = { inode: '1', birth: '2', mode: 384, uid: 1000, gid: 1000, size: 1, changed: '3', modified: '4', sha256: 'a'.repeat(64) };
+  const files = Array.from({ length: 50000 }, (_, i) => [`notes/fern/fixture-${i}`, item]);
+  const result = parse(Buffer.from(JSON.stringify({ plan: { files } })));
+  expect(result.plan.files).toHaveLength(files.length);
+  expect(result.plan.files.at(-1)).toEqual(files.at(-1));
+  expect(() => parse(Buffer.from('[' + '[],'.repeat(250000) + '0]'))).toThrow();
+  expect(() => parse(Buffer.from('[' + '0,'.repeat(999999) + '0]'))).toThrow();
+});
+
+test.each(['direct', 'staged'])('a %s Markdown target cannot be paired with a pending marker', async kind => {
+  const history = layout('native');
+  const { buffer } = await archiveFor({ terrariums: incoming, files: animalFiles(baseline) });
+  const f = await strand(kind, buffer, history);
+  const args = f.approve(await f.preview());
+  const marker = path.join(notes, 'fern/enclosure_baseline.txt.regeneration-required');
+  fs.writeFileSync(marker, REGENERATION_NOTICE, { mode: 0o600 });
+  await refuseBoth(f, args);
+});
 
 test.each(['additive', 'overwrite'].flatMap(mode => ['retained', 'generated', 'new'].map(kind => [mode, kind])))(
   'staged %s with an identical reference and %s companion', async (mode, kind) => {

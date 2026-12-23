@@ -233,6 +233,11 @@ function replace(file) {
   fs.renameSync(file + '.swap', file);
 }
 
+function replaceDirectory(dir) {
+  fs.renameSync(dir, dir + '-preserved');
+  fs.mkdirSync(dir, { mode: 0o700 });
+}
+
 async function interrupt(f, args, method, when, after = false) {
   const original = fs[method];
   let n = 0;
@@ -248,4 +253,4 @@ async function interrupt(f, args, method, when, after = false) {
 }
 
 module.exports = { offlineCase, hash, pin, read, write, verifyOfflineRetirement, verifyResumable, snapshot, rescueSystem,
-  modifyJob, modifyIntent, replace, interrupt };
+  modifyJob, modifyIntent, replace, replaceDirectory, interrupt };
