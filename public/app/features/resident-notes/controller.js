@@ -3,7 +3,7 @@ import { formatDisplayDateTime } from '../../core/clock-preference.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { generateLifecycleOperationId } from '../residents/model.js';
 import { assertHistoryRoster } from '../residents/roster-scope.js';
-import { handOffResidentFocus, recoverResidentFocus, revealResidentFocus } from '../residents/history-focus.js';
+import { handOffResidentFocus, recoverResidentFocus, revealResidentFocus, syncResidentScrollStop } from '../residents/history-focus.js';
 import { formatWeightDate } from '../weights/values.js';
 import { installationDate, noteCharacters, noteLimit, noteTextError, noteDateError, validNoteHistory, validNoteItem } from './values.js';
 import { notesDialogMarkup, renderNotesList, renderNotesError, renderNotesFilterResults } from './view.js';
@@ -402,7 +402,8 @@ export function openResidentNotes(ctx, scope) {
         scrollable: true, fitReview: true, reviewLabel: 'Note draft discard warning',
         message: view.operation || view.uncertainBlocked ? 'This submitted note may already be saved. Discarding removes its exact retry information. Check notes before entering it again. Saved notes and baseline edits stay unchanged.' : 'Only this note draft will be discarded. Saved notes and baseline edits stay unchanged.',
         confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
-      if (!confirmed && (current() || view.invalid)) recoverResidentFocus(modal);
+      // Invalidation cancels an editor action even when discard was accepted.
+      if (view.invalid ? !confirmed || !view.closing : !confirmed && current()) recoverResidentFocus(modal);
       return confirmed;
     } finally { view.confirming = false; }
   }
@@ -480,6 +481,7 @@ export function openResidentNotes(ctx, scope) {
     const system = doc.getElementById('system-dialog-modal'); if (system && !system.hidden) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     if (event.key === 'Tab') {
+      if (view.invalid) syncResidentScrollStop(modal.querySelector('.notes-dialog-body'), 'Notes unavailable');
       const targets = [...modal.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]')].filter(node => !node.closest('[hidden]') && !node.matches(':disabled') && node.getClientRects().length);
       const first = targets[0], last = targets.at(-1);
       if (event.shiftKey && (doc.activeElement === first || !targets.includes(doc.activeElement))) { event.preventDefault(); last?.focus(); }

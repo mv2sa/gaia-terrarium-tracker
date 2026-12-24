@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { setup, history, item, id, leaf, response, el, edit, click, submit, ready, deferred } from './notes-fixture.js';
-import { recoverResidentFocus, revealResidentFocus } from '../../public/app/features/residents/history-focus.js';
+import { recoverResidentFocus, revealResidentFocus, syncResidentScrollStop } from '../../public/app/features/residents/history-focus.js';
 
 let feature;
 afterEach(() => { feature?.dispose(); feature = null; vi.restoreAllMocks(); document.body.replaceChildren(); });
@@ -52,6 +52,35 @@ it('recovers a lost return only after the prompt closes and while its own dialog
   expect(document.activeElement).toBe(title);
   await feature.close(); el('trigger').blur(); recoverResidentFocus(modal);
   expect(document.activeElement).toBe(document.body);
+});
+
+it('only includes the notice when its current layout actually scrolls', async () => {
+  const { open } = setup(); feature = open(); await ready(); feature.invalidate();
+  const body = document.querySelector('.notes-dialog-body');
+  Object.defineProperty(body, 'scrollHeight', { value: 240 });
+  const height = vi.spyOn(body, 'clientHeight', 'get').mockReturnValue(150);
+  syncResidentScrollStop(body, 'Notes unavailable');
+  expect(body.tabIndex).toBe(0); expect(body.getAttribute('role')).toBe('region');
+  expect(body.getAttribute('aria-label')).toBe('Notes unavailable');
+  body.focus(); height.mockReturnValue(240); syncResidentScrollStop(body, 'Notes unavailable');
+  expect(body.tabIndex).toBe(0);
+  close().focus(); syncResidentScrollStop(body, 'Notes unavailable');
+  expect(body.hasAttribute('tabindex')).toBe(false); expect(body.hasAttribute('role')).toBe(false);
+  expect(body.hasAttribute('aria-label')).toBe(false);
+});
+
+it.each([true, false])('retired Notes consent cannot refocus a replacement or discard its draft: %s', async answer => {
+  const { ctx, handlers, open } = setup(); feature = open(); await ready();
+  click('[data-notes-add]'); edit('notes-text', 'Old draft');
+  const prompt = deferred(); ctx.deps.showConfirmDialog.mockReturnValueOnce(prompt.promise);
+  click('[data-notes-cancel]'); expect(feature.view.confirming).toBe(true);
+  ctx.state.evidenceEpoch++; feature.invalidate(); await feature.close();
+  handlers.history.mockResolvedValueOnce(response(history([], { resident_id: 'other' })));
+  feature = open({ resident: 'other', name: 'Moss', trigger: el('other') }); await ready();
+  click('[data-notes-add]'); edit('notes-text', 'Keep this draft');
+  prompt.resolve(answer); await prompt.promise; await Promise.resolve();
+  expect(document.activeElement).toBe(el('notes-text')); expect(el('notes-text').value).toBe('Keep this draft');
+  expect(el('notes-title').textContent).toBe('Notes: Moss'); expect(handlers.post).not.toHaveBeenCalled();
 });
 
 it.each(['close', 'scope change'])('a late history body cannot scroll or refocus a replacement after %s', async reason => {

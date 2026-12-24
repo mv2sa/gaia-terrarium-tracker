@@ -4,6 +4,7 @@ const { expect, test } = require('@playwright/test');
 
 const publicRoot = path.join(__dirname, '../../public');
 const settingsHtml = fs.readFileSync(path.join(publicRoot, 'html/12-tab-settings-residents-hardware-camera-soil.html'), 'utf8');
+const keeperHtml = fs.readFileSync(path.join(publicRoot, 'html/10-tab-settings-system-engine-oracle.html'), 'utf8');
 const headerHtml = fs.readFileSync(path.join(publicRoot, 'html/03-ambient-header.html'), 'utf8');
 
 // PB-02a foundation guard: the style-guide Buttons section renders exactly two size tiers.
@@ -111,7 +112,7 @@ test.describe('button size tiers', () => {
   });
 });
 
-async function mountSettingsTouchFixture(page, { theme = 'tropical' } = {}) {
+async function mountSettingsTouchFixture(page, { theme = 'tropical', keeper = false } = {}) {
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ body: '', contentType: 'text/css' }));
   await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ body: '' }));
   await page.route('**/app/**/*.js', route => route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(publicRoot, new URL(route.request().url()).pathname)) }));
@@ -138,18 +139,76 @@ async function mountSettingsTouchFixture(page, { theme = 'tropical' } = {}) {
         <div class="form-field-sm"><label class="form-label-sm" for="ms20-select-sm">Compact select</label><select id="ms20-select-sm" class="custom-select form-control-sm"><option>Option A</option></select></div>
         <label class="settings-check-row" id="ms20-check-row"><input type="checkbox"><span>Confirmed detail</span></label>
       </div>`;
-    container.append(hardware, camera, extras);
+    container.append(hardware, camera);
+    const keeperCard = parsed.getElementById('keeper-ai-settings-section');
+    if (keeperCard) {
+      // Mount the real heading and controls with only the disclosure listener.
+      keeperCard.hidden = false;
+      keeperCard.dataset.defaultExpanded = 'false';
+      keeperCard.querySelector('#keeper-settings-controls').hidden = false;
+      container.append(keeperCard);
+    }
+    container.append(extras);
     document.body.replaceChildren(container);
     document.body.classList.remove('theme-tropical', 'theme-savannah', 'theme-treebark', 'theme-wetlands');
     document.body.classList.add(`theme-${theme}`);
     const { setupSettingsCollapsibles } = await import('/app/features/settings/state.js');
     setupSettingsCollapsibles();
     await document.fonts.ready;
-  }, { settingsHtml, theme });
+  }, { settingsHtml: keeper ? keeperHtml + settingsHtml : settingsHtml, theme });
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; }' });
 }
 
 test.describe('Settings disclosures and form controls maintain >= 44px effective hit areas (MS-20)', () => {
+  for (const [width, scale, touch] of [[390, 100, true], [320, 200, true], [1280, 100, false]]) {
+    test(`Keeper AI compact disclosure includes card edges at ${width}px`, async ({ browser }, info) => {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: touch });
+      const page = await context.newPage();
+      try {
+        await mountSettingsTouchFixture(page, { keeper: true });
+        await page.evaluate(s => { document.documentElement.style.fontSize = `${s}%`; }, scale);
+        const card = page.locator('#keeper-ai-settings-section');
+        const toggle = card.locator('.settings-section-toggle');
+        const pointer = (x, y) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+        for (const theme of ['tropical', 'savannah', 'treebark', 'wetlands']) {
+          await page.evaluate(t => { document.body.className = `theme-${t}`; }, theme);
+          for (const side of ['left', 'right', 'top', 'bottom']) {
+            await card.evaluate(el => el.scrollIntoView({ block: 'center' }));
+            const box = await card.boundingBox();
+            if (scale === 100) expect(Math.round(box.height)).toBe(68);
+            else expect(box.height).toBeGreaterThan(68);
+            const x = box.x + (side === 'left' ? 6 : side === 'right' ? box.width - 6 : box.width / 2);
+            const y = box.y + (side === 'top' ? 6 : side === 'bottom' ? box.height - 6 : box.height / 2);
+            const hit = await toggle.evaluate((el, point) => el.contains(document.elementFromPoint(...point)), [x, y]);
+            await pointer(x, y);
+            if (side === 'left' && theme === 'tropical') await page.screenshot({ path: info.outputPath('edge.png') });
+            expect(hit, `${theme} ${side}`).toBe(true);
+            await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+            // A touch can still own :active after its click. Wait for release
+            // so it cannot cancel Space between keydown and keyup.
+            await expect.poll(() => toggle.evaluate(el => el.matches(':active'))).toBe(false);
+            await expect(toggle).toBeFocused();
+            await page.keyboard.press('Space');
+            await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+            await expect(toggle).toBeFocused();
+          }
+          await page.keyboard.press('Enter');
+          await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+          await page.keyboard.press('Tab');
+          await expect(page.locator('#keeper-provider')).toBeFocused();
+          await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Space');
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          const adjacent = page.locator('#ms20-form-control');
+          await adjacent.scrollIntoViewIfNeeded();
+          const box = await adjacent.boundingBox();
+          await pointer(box.x + 8, box.y + 6);
+          await expect(adjacent).toBeFocused();
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          await expect(page.locator('#settings-camera-setup-section .settings-section-toggle')).toHaveAttribute('aria-expanded', 'false');
+        }
+      } finally { await context.close(); }
+    });
+  }
   test('fine desktop keeps compact fields and focus across disclosure retries', async ({ page }) => {
     await page.setViewportSize(FINE_VIEWPORT);
     await mountSettingsTouchFixture(page);

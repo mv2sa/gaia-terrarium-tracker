@@ -63,6 +63,19 @@ it('serialized tab consent cannot be bypassed and evidence epoch loss immediatel
   expect(el('weight-title').textContent).toBe('Measurements unavailable'); expect(el('resident-weight-modal').outerHTML).not.toMatch(/Fern|Private|resident_id=/);
   confirm.resolve(true); await Promise.resolve(); await Promise.resolve(); expect(el('length-panel')).toBeNull();
 });
+it.each([true, false])('a deliberate move to redacted Close survives either Length discard answer: %s', async answer => {
+  const fixture = setupLengths(); feature = await fixture.open();
+  edit('length-note', 'Synthetic draft');
+  const prompt = deferred(); fixture.ctx.deps.showConfirmDialog.mockReturnValueOnce(prompt.promise);
+  el('length-series').focus(); change('length-series', 'svl');
+  expect(fixture.ctx.deps.showConfirmDialog).toHaveBeenCalledOnce();
+  fixture.ctx.state.evidenceEpoch++; feature.invalidate();
+  const close = document.querySelector('[data-weight-close]'); close.focus();
+  prompt.resolve(answer); await prompt.promise; await Promise.resolve();
+  expect(document.activeElement).toBe(close); expect(el('length-series')).toBeNull();
+  expect(fixture.handlers.history).toHaveBeenCalledOnce(); expect(fixture.handlers.post).not.toHaveBeenCalled();
+});
+
 it('late Weight to Length to Weight results never paint newly mounted fields', async () => {
   const fixture = setupLengths(); const pending = deferred(); fixture.weightHandlers.history.mockReturnValueOnce(pending.promise);
   const { openWeightHistory } = await import('../../public/app/features/weights/controller.js');

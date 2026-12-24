@@ -4,6 +4,7 @@ const { expectMeasurementChart } = require('./measurement-chart-evidence');
 const { expectResidentClose, historyFocus } = require('../helpers/resident-dialog-close');
 const { checkMeasurementScope } = require('../helpers/resident-scope-focus');
 const { warningLayouts, checkDiscardWarning } = require('../helpers/resident-discard-warning');
+const { travelWidths, discardFlows, checkTabOrder, checkLoadingStatus, checkInterruptedDiscard } = require('../helpers/resident-invalidation');
 
 let fixture, context, page, resident, terrarium;
 const password = 'synthetic-composed-password';
@@ -29,6 +30,22 @@ for (const choice of ['export', 'reload', 'confirm', 'revoke', 'switch', 'prefer
 for (const [width, height, scale] of warningLayouts) {
   test(`weight keyboard discard warning ${width}x${height} ${scale}%`, async ({}, info) => {
     await checkDiscardWarning(page, info, { kind: 'weight', terrarium, width, height, scale });
+  });
+}
+
+for (const width of [320, 568]) {
+  test(`Weight chart status traversal during loading at ${width}px`, async ({}, info) => {
+    await checkLoadingStatus(page, info, { kind: 'weight', url: weightUrl(), terrarium, width });
+  });
+}
+for (const width of travelWidths) {
+  test(`Weight chart status traversal and redacted notice at ${width}px`, async ({}, info) => {
+    await checkTabOrder(page, info, { kind: 'weight', terrarium, width });
+  });
+}
+for (const flow of discardFlows.weight) for (const accept of [true, false]) {
+  test(`Weight ${flow} discard during access loss: ${accept ? 'accept' : 'keep'}`, async ({}, info) => {
+    await checkInterruptedDiscard(page, info, { kind: 'weight', url: weightUrl(), terrarium, flow, accept });
   });
 }
 
@@ -158,6 +175,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await openHistory(); await measure('00042.500000', 'g');
     const before = await (await context.request.get(weightUrl())).json();
+    expect(before.records).toMatchObject([{ source_value: '00042.500000' }]);
     const originalChart = await targetChart();
     await setTarget();
     await expect(page.locator('#weight-target-summary')).toHaveText('Current keeper-set target: 40–48.5 g');
@@ -213,6 +231,7 @@ test('converted oz and lb target, tooltips and accessible values are rounded wit
   await page.setViewportSize({ width: 1280, height: 900 }); await page.emulateMedia({ reducedMotion: 'reduce' });
   await openHistory(); await measure('000920.000001', 'g'); await setTarget('000880.00', '980.000000');
   const before = await (await context.request.get(weightUrl())).json();
+  expect(before.records).toMatchObject([{ source_value: '000920.000001' }]);
   for (const [unit, bounds, value] of [['oz', '31.04–34.57', '32.45'], ['lb', '1.94–2.161', '2.028']]) {
     await page.locator('#weight-display-unit').selectOption(unit); await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
     await expect(page.locator('#weight-target-summary')).toHaveText(`Current keeper-set target: ${bounds} ${unit}`);

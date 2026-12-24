@@ -6,6 +6,7 @@ const { startWeightFixture } = require('./ex04-fixture');
 const { expectResidentClose, historyFocus } = require('../helpers/resident-dialog-close');
 const { checkNotesScope } = require('../helpers/resident-scope-focus');
 const { warningLayouts, checkDiscardWarning } = require('../helpers/resident-discard-warning');
+const { travelWidths, discardFlows, checkTabOrder, checkInterruptedDiscard } = require('../helpers/resident-invalidation');
 
 let fixture, context, page, contextEpoch;
 const terrarium = 'weight-habitat', resident = 'fern', date = '2026-01-03';
@@ -27,6 +28,17 @@ test.afterEach(async () => { try { await context?.close(); } finally { await fix
 for (const [width, height, scale] of warningLayouts) {
   test(`notes keyboard discard warning ${width}x${height} ${scale}%`, async ({}, info) => {
     await checkDiscardWarning(page, info, { kind: 'notes', terrarium, width, height, scale });
+  });
+}
+
+for (const width of travelWidths) {
+  test(`Notes redacted notice at ${width}px`, async ({}, info) => {
+    await checkTabOrder(page, info, { kind: 'notes', terrarium, width });
+  });
+}
+for (const flow of discardFlows.notes) for (const accept of [true, false]) {
+  test(`Notes ${flow} discard during account change: ${accept ? 'accept' : 'keep'}`, async ({}, info) => {
+    await checkInterruptedDiscard(page, info, { kind: 'notes', url: noteUrl, terrarium, flow, accept });
   });
 }
 
@@ -193,6 +205,7 @@ for (const [width, height] of [[667, 320], [390, 844]]) {
       expect(result.status()).toBe(201);
     }
     const prior = (await (await context.request.get(noteUrl)).json()).items;
+    expect(prior).toHaveLength(8);
     await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
     await expect(page.locator('#app-loading-splash')).toBeHidden();
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
@@ -298,6 +311,7 @@ for (const stage of ['initial', 'retry', 'draft', 'forward', 'failure', 'closed'
       expect(result.status()).toBe(201);
     }
     const prior = (await (await context.request.get(noteUrl)).json()).items;
+    expect(prior).toHaveLength(8);
     await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
     await expect(page.locator('#app-loading-splash')).toBeHidden();
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
@@ -388,6 +402,8 @@ async function editDeepHistory(width, height) {
   } });
   expect(revised.status()).toBe(201);
   const prior = (await (await context.request.get(noteUrl)).json()).items;
+  expect(prior).toHaveLength(10);
+  expect(prior.find(note => note.note_id === id)).toMatchObject({ note: 'Revised synthetic entry' });
   await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });

@@ -1555,6 +1555,19 @@ The candidate starts from `d97c8999`. These five findings would bring the merged
   measure each readable line during native key scrolling. Check both sides of the 32rem height
   breakpoint, ordinary discard, explicit retry and retained history. The warning copy, button
   order and save rules stay unchanged. The new interaction captures await review.
+- **MS-31 review outcome · 2026-12-24.** Both independent specialists cleared the 15-path
+  correction on tree `74a955d5`. Marcos approved the warning focus, wrapping and action layout
+  for Notes, Weight and Length. [PR #117](https://github.com/mv2sa/gaia-terrarium-tracker/pull/117)
+  published this tree as `512072e4`. The [owner resolution](https://github.com/mv2sa/gaia-terrarium-tracker/pull/117#issuecomment-8032326436)
+  retains one named icon-only × at the top right. It covers that choice only.
+- **Round 1 corrections · 2026-12-24.** On `512072e4`, forward Tab could loop at the empty
+  Length chart at 568 × 240 with doubled text. Both redacted notices could overflow outside the
+  tab order. Accepting discard after access loss could leave focus on the page when a revoked
+  editor action stopped. Check both directions, chart replacement and both consent outcomes,
+  including true dismissal. Keeper AI retained a narrower hit area than adjacent disclosures;
+  test all four edges as well as the first expanded control. A Length assertion compared empty
+  metadata arrays. Require actual record IDs and contents from Total Length and the sibling series.
+  Independent review of this batch and exact native acceptance remain outstanding.
 
 ## Original audit
 

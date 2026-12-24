@@ -6,6 +6,23 @@ export function handOffResidentFocus(heading, ...leaving) {
   heading.focus({ preventScroll: true });
 }
 
+// Browsers can include an overflowing scroll area in native Tab order. Keep
+// the trap in sync at navigation time, including after rotation or text zoom.
+export function syncResidentScrollStop(region, label) {
+  if (!region) return;
+  if (region.scrollHeight > region.clientHeight) {
+    region.tabIndex = 0;
+    region.setAttribute('role', 'region');
+    region.setAttribute('aria-label', label);
+  } else if (region !== region.ownerDocument.activeElement) {
+    // If a resize removed the overflow, let Tab leave the current stop
+    // before retiring it. Removing tabindex under focus can blur to body.
+    region.removeAttribute('tabindex');
+    region.removeAttribute('role');
+    region.removeAttribute('aria-label');
+  }
+}
+
 // A pending read can retire the confirmation's return target, or redact the
 // entire dialog. Only recover a lost return inside the original, still open shell.
 export function recoverResidentFocus(modal) {

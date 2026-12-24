@@ -102,15 +102,43 @@ async function checkNotesScope(page, info, { choice, id, draft }) {
   } finally { gate.resolve(); }
 }
 
+// A Length GET without a series returns metadata and empty records even after a write.
+async function seedMeasurementHistory(page, kind, url) {
+  const length = kind === 'length';
+  const read = async series => {
+    const response = await page.request.get(length ? `${url}&series=${series}` : url);
+    expect(response.status()).toBe(200);
+    const data = await response.json();
+    expect(data.series_key).toBe(length ? series : undefined);
+    return data;
+  };
+  const epoch = (await read('total')).context_epoch;
+  const records = async () => {
+    const result = (await read('total')).records;
+    return length ? result.concat((await read('svl')).records) : result;
+  };
+  const seeds = [['2026-01-03', '130', 'total'], ['2026-01-04', '131', 'total']];
+  if (length) seeds.push(['2026-01-03', '22', 'svl']);
+  const expected = [];
+  for (const [date, value, type] of seeds) {
+    const data = { operation_id: randomUUID(), context_epoch: epoch, measured_date: date, source_value: value,
+      ...(length ? { measurement_type: type, measurement_label: null, source_unit: 'mm' } : { source_unit: 'g' }) };
+    const created = await page.request.post(url, { data });
+    expect(created.status()).toBe(201);
+    const { record } = await created.json();
+    expect(record.record_id).toBeTruthy();
+    expected.push(expect.objectContaining({ record_id: record.record_id, measured_date: date, source_value: value,
+      source_unit: data.source_unit, ...(length ? { measurement_type: type } : {}) }));
+  }
+  const prior = await records();
+  expect(prior).toHaveLength(expected.length);
+  expect(prior).toEqual(expect.arrayContaining(expected));
+  return async () => expect(await records()).toEqual(prior);
+}
+
 async function checkMeasurementScope(page, info, { kind, choice, url, open }) {
   const date = '2026-01-03', length = kind === 'length';
-  const history = async () => (await page.request.get(url)).json();
-  const created = await page.request.post(url, { data: {
-    operation_id: randomUUID(), context_epoch: (await history()).context_epoch, measured_date: date, source_value: '130',
-    ...(length ? { measurement_type: 'total', measurement_label: null, source_unit: 'mm' } : { source_unit: 'g' })
-  } });
-  expect(created.status()).toBe(201);
-  const prior = (await history()).records;
+  const verifyHistory = await seedMeasurementHistory(page, kind, url);
   await page.setViewportSize({ width: 667, height: 320 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open();
@@ -171,9 +199,9 @@ async function checkMeasurementScope(page, info, { kind, choice, url, open }) {
       await expect(page.getByRole('button', { name: 'Measurements for Fern', exact: true })).toBeFocused();
       expect(await page.evaluate(() => scrollY)).toBe(-parseFloat(lock));
     }
-    expect((await history()).records).toEqual(prior);
+    await verifyHistory();
     expect(requests).toEqual(methods);
   } finally { gate.resolve(); }
 }
 
-module.exports = { checkNotesScope, checkMeasurementScope };
+module.exports = { checkNotesScope, checkMeasurementScope, seedMeasurementHistory };

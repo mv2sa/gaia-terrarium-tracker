@@ -269,12 +269,12 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     if (!view.conflict && !view.capacity) view.operation.uncertain = true;
     status('save-status', view.capacity ? `${definition.name} not saved: this history has reached its storage limit. Your entry is kept for copying. Existing history and exports remain available. Ask the installation owner to review capacity; do not delete evidence. Sending this same entry again will not resolve the limit.` : view.conflict ? 'This entry conflicts with current history or resident context. Reload history to review; your exact submitted entry is kept and will not be resubmitted automatically.' : `${error.message} Retry sends the exact same entry, without duplicating it.`, true);
   }
-  async function discard() {
+  async function discard({ closing = false } = {}) {
     return !(view.dirty || view.preferenceDirty || view.targetDirty || view.operation) || await shell.confirm({
       actionReview: true, scrollable: true, fitReview: true, reviewLabel: `${definition.name} draft discard warning`,
       title: view.operation?.uncertain ? `Discard submitted ${definition.id}?` : `Replace unsaved ${definition.id} changes?`,
       message: view.operation?.uncertain ? `This submitted ${definition.id} may already be saved. Discarding removes its exact retry information. Check history before entering it again. Saved measurements and baseline edits stay unchanged.` : `Only these ${definition.id}, unit${weight ? ' and target' : ''} changes will be discarded. Saved measurements and baseline edits stay unchanged.`,
-      confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
+      confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' }, closing);
   }
   async function preference() {
     if (!current() || !view.ready || view.busy || view.dateBusy) return;

@@ -4,6 +4,7 @@ import { seriesName } from '../lengths/values.js';
 import { TARGET_HELP, targetDisplay, weightTargetBands } from '../target-values.js';
 import { targetBandValues } from '../../../domain/chart-options.js';
 import { telemetryOverlayPlugin } from '../../trends/telemetry-overlays.js';
+import { handOffResidentFocus } from '../../residents/history-focus.js';
 
 export function measurementDialogMarkup(unavailable = false) {
   return `<div class="weight-dialog-card glass-card" role="dialog" aria-modal="true" aria-labelledby="weight-title">
@@ -137,5 +138,6 @@ export function renderMeasurementChart(ctx, view, definition = weightDefinition)
     tooltip: { callbacks: { title: contexts => formatWeightDate(items[contexts[0].dataIndex].measured_date), label: context => { const item = items[context.dataIndex]; return `${definition.display(item.source_value, view.unit, item.source_unit)} ${view.unit}`; } } } },
     scales: { x: { type: 'linear', min: first - padding, max: last + padding, ticks: { maxTicksLimit: 4, color: color('--text-secondary'), callback: value => formatWeightDate(new Date(value).toISOString().slice(0, 10)) }, grid: { color: color('--chart-grid') } },
       y: { beginAtZero: false, ...bounds, title: { display: true, text: `${definition.name} (${view.unit})`, color: color('--text-secondary') }, ticks: { color: color('--text-secondary'), callback: value => definition.axis(value, view.unit) }, grid: { color: color('--chart-grid') } } } } });
+  if (doc.activeElement === state) handOffResidentFocus(doc.getElementById(`${definition.id}-entry-title`), state);
   state.hidden = true;
 }

@@ -77,7 +77,9 @@
 .weight-target-connection-sample { position: absolute; top: calc(48% - 35px); left: 20%; color: var(--chart-temperature); }
 .weight-target-point-sample { position: absolute; top: 48%; left: 20%; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-circle); background: var(--chart-temperature); box-shadow: 60px -35px 0 var(--chart-temperature), 120px 25px 0 var(--chart-temperature); }
 .weight-chart-shell { position: relative; height: var(--weight-chart-height); margin-block: var(--space-4); border: var(--space-hairline) solid var(--glass-border); border-radius: var(--radius-md); overflow: hidden; }
-.weight-chart-shell .chart-plot-state { position: absolute; inset: 0; }
+.weight-chart-shell .chart-plot-state { position: absolute; inset: 0; overscroll-behavior: contain; }
+.weight-chart-shell .chart-plot-state:focus-visible,
+.weight-dialog-body:focus-visible { outline-offset: calc(-1 * var(--space-1)); }
 .weight-history-actions, .weight-entry-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-block: var(--space-4); }
 .weight-history-actions a { text-decoration: none; }
 .weight-entry-actions { margin-bottom: 0; }

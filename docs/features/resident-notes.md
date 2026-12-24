@@ -202,7 +202,9 @@ Validation covers the whole enclosure:
   Open each discard warning at its first line, with focus on **Note draft discard warning**.
   Arrow keys scroll the message under the title. Tab reaches **Keep editing** and **Discard draft**.
   Escape or **Keep editing** preserves the draft and any exact retry information.
-  If cancellation cannot restore the original control, focus the remaining dialog's heading.
+  If a discard prompt loses its return control during redaction, either answer returns focus to
+  the surviving dialog's heading. Confirming an actual close still dismisses the dialog. Tab and
+  Shift+Tab include the redacted notice only when it overflows, so the whole notice can be read.
   Reveal the textarea when opening the editor or tabbing to a kept draft in a short viewport.
   A textarea's native CR/LF presentation alone is not an edit; merely opening it cannot append
   a newline-only revision.

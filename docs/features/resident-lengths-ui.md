@@ -78,8 +78,14 @@ If an account check blocks the change, the unit stays selected for retry after v
 Keyboard focus moves to the entry heading before replacing a focused retry button or removing
 a focused export link's destination. If the chart or status reflows, keep that heading visible
 inside the dialog while it still owns focus. Redact immediately on access loss. If a discard
-prompt is open, keep focus there until it closes. A cancelled prompt whose original control is
-gone returns focus to the remaining dialog's heading.
+prompt is open, keep focus there until it closes. If access loss cancels an internal action,
+either answer returns lost focus to the surviving dialog's heading. Confirming an outer close
+still dismisses the dialog. A retired date, series or tab cannot resume after redaction.
+
+For both tabs, include overflowing chart messages and redacted notices in keyboard order in
+both directions. Content that fits adds no stop. A populated chart replacing a focused loading
+message hands focus to the entry heading. Check saved Length records with an explicit series:
+the metadata-only response always has empty record arrays.
 
 Weight and Length discard prompts initially focus the named draft discard warning. Each opening
 starts at the first line. The warning scrolls independently of the title and actions. Keyboard

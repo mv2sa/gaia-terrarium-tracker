@@ -3,10 +3,10 @@ const { expect } = require('@playwright/test');
 
 const warningLayouts = [[320, 568, 200], [667, 520, 200], [667, 320, 200], [667, 512, 100], [667, 513, 200]];
 
-async function tabTo(page, selector, backwards = false) {
+async function tabTo(page, selector) {
   for (let i = 0; i < 100; i++) {
     if (await page.evaluate(s => document.activeElement.matches(s), selector)) return;
-    await page.keyboard.press(backwards ? 'Shift+Tab' : 'Tab');
+    await page.keyboard.press('Tab');
   }
   throw new Error(`Keyboard could not reach ${selector}`);
 }
@@ -112,7 +112,7 @@ async function checkDiscardWarning(page, info, { kind, terrarium, width, height,
     await expect(page.locator('#weight-save')).toBeEnabled();
     if (kind === 'length') {
       await tabTo(page, '#weight-tab'); await key('ArrowRight'); await key('Enter');
-      await expect(save).toBeEnabled(); await tabTo(page, '#length-type', true); await key('ArrowDown');
+      await expect(save).toBeEnabled(); await tabTo(page, '#length-type'); await key('ArrowDown');
       await expect(page.locator('#length-type')).toHaveValue('svl');
     }
     await tabTo(page, `#${kind}-value`);

@@ -1,6 +1,6 @@
 import { registerUnloadGuard } from '../../../core/unload-guard.js';
 import { captureRecordActor } from '../../evidence/record-actor.js';
-import { recoverResidentFocus } from '../../residents/history-focus.js';
+import { recoverResidentFocus, syncResidentScrollStop } from '../../residents/history-focus.js';
 import { weightDefinition, lengthDefinition } from './definitions.js';
 import { createMeasurementEntry } from './entry-controller.js';
 import { measurementDialogMarkup, measurementPanelMarkup } from './view.js';
@@ -37,12 +37,13 @@ export function openMeasurements(ctx, scope) {
     ownsFallback: () => automaticCloseFocus && doc.activeElement === closeButton,
     status(message) { const node = el('weight-draft-status'); if (node) { node.textContent = message; node.hidden = !message; } },
     availability(busy) { tabs().forEach(tab => tab.setAttribute('aria-disabled', String(busy || switching || confirming))); },
-    async confirm(options) {
+    async confirm(options, closing) {
       if (confirming || !current()) return false;
       confirming = true; shell.availability(true);
       try {
         const confirmed = await ctx.deps.showConfirmDialog(options);
-        if (!confirmed && (current() || invalid)) recoverResidentFocus(modal);
+        // After redaction, only accepting an outer close dismisses this shell.
+        if (invalid ? !confirmed || !closing : !confirmed && current()) recoverResidentFocus(modal);
         return confirmed;
       } finally { confirming = false; if (current()) shell.availability(active?.view.busy || active?.view.dateBusy); }
     }
@@ -66,9 +67,7 @@ export function openMeasurements(ctx, scope) {
       el(`${id}-tab`).focus({ preventScroll: true });
     } finally {
       switching = false;
-      // Access loss cancels the tab switch even if discard was accepted.
-      if (invalid) recoverResidentFocus(modal);
-      else if (current()) shell.availability(active.view.busy || active.view.dateBusy);
+      if (current()) shell.availability(active.view.busy || active.view.dateBusy);
     }
   }
   async function close() {
@@ -77,7 +76,7 @@ export function openMeasurements(ctx, scope) {
     if (switching || confirming || active.view.busy || active.view.dateBusy) return false;
     switching = true; shell.availability(true);
     try {
-      if (!await active.discard() || (!invalid && (active.view.busy || active.view.dateBusy))) return false;
+      if (!await active.discard({ closing: true }) || (!invalid && (active.view.busy || active.view.dateBusy))) return false;
       dispose(); return true;
     } finally { switching = false; if (current()) shell.availability(active.view.busy || active.view.dateBusy); }
   }
@@ -118,6 +117,8 @@ export function openMeasurements(ctx, scope) {
     if (event.key === 'Tab') {
       clearFallback();
       event.stopPropagation();
+      if (invalid) syncResidentScrollStop(modal.querySelector('.weight-dialog-body'), 'Measurements unavailable');
+      else syncResidentScrollStop(el(`${selected}-chart-state`), `${selected === 'weight' ? 'Weight' : 'Length'} chart status`);
       const targets = [...modal.querySelectorAll('button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href], [tabindex="0"]')].filter(node => !node.closest('[hidden]') && node.getClientRects().length);
       const first = targets[0], last = targets.at(-1);
       if (event.shiftKey && (doc.activeElement === first || !targets.includes(doc.activeElement))) { event.preventDefault(); last?.focus(); }

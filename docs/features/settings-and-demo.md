@@ -221,6 +221,8 @@ Keep a collapsed disclosure compact by making its padding clickable. The expande
 shared form fields, compact selects and check-row labels have a minimum height of 44px with a
 coarse pointer, a viewport up to 768px wide or a viewport up to 540px tall. Preserve fine-pointer
 desktop density. Check the actual row edges, adjacent fields and keyboard focus after wrapping.
+Keeper AI Settings uses the same full collapsed hit area, including the padding around its
+experimental badge. Its compact heading height does not limit the pointer target.
 
 The Settings tab is the single home for both per-terrarium configuration and whole-install (global) concerns; there is no separate account/system tab. Project Hydra breaks the single long Settings page into internal sub-pages under the same top-level Settings tab so keepers can work in focused categories without losing global context.
 

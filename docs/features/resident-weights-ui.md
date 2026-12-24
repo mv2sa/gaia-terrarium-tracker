@@ -130,6 +130,9 @@ All controls have 44px targets. There is no visible measurement table/card or ca
 chart. A visually hidden semantic list provides date/value equivalents for assistive technology;
 the native date selector and selected-date fields/details provide the same access for sighted
 keyboard users. Load more exposes the remaining dates; arbitrary-date lookup searches all history.
+An overflowing chart status is a keyboard stop on the way to the entry form. Arrow keys, Home
+and End scroll its contents without moving the surrounding editor. Overflowing redacted notices
+remain keyboard-readable alongside Close. See the [shared Measurements rules](resident-lengths-ui.md).
 Source notes use textContent, never HTML interpolation.
 Chart colors and forms use existing tokens and Redline validation. No animation is needed for
 the graph. `ctx.deps.formatWeightTime(at, installationTimezone, dateOnly)` is the integration hook
