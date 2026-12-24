@@ -878,7 +878,8 @@
   </main>
   <section class="style-guide-shell" aria-labelledby="sg-weight-title"><div class="glass-card style-guide-section">
     <h2 id="sg-weight-title">Resident measurements · Weight</h2><p class="section-desc">Manual measurements. Source decimals remain unchanged; corrections retain earlier versions.</p>
-    <div class="weight-dialog-header"><h3>Measurements: Fern</h3><button type="button" class="btn secondary">Measurements</button></div>
+    <div class="weight-dialog-header"><span class="evidence-meta" role="status">Unsaved weight changes</span><button type="button" class="btn-close" aria-label="Close measurements">×</button></div>
+    <h3>Measurements: Fern</h3>
     <div class="measurement-tabs" role="tablist" aria-label="Example measurements"><button type="button" id="sg-weight-tab" role="tab" aria-selected="true" aria-controls="sg-weight-example" tabindex="0">Weight</button><button type="button" id="sg-length-tab" role="tab" aria-selected="false" aria-controls="sg-length-example" tabindex="-1">Length</button></div>
     <div id="sg-weight-example" role="tabpanel" aria-labelledby="sg-weight-tab">
     <p>100 of 125 dates shown · Partial history. Load more dates or use Correct to look up any date.</p>
@@ -893,7 +894,6 @@
     <p role="alert">Weight saved, but history could not be loaded. Retry loading to see it; do not enter this weight again.</p>
     <button type="button" class="btn secondary">Retry loading</button>
     <p class="section-desc">Conflict recovery: your submitted entry is kept. Reload history before choosing the current date to correct; nothing is resubmitted automatically.</p>
-    <div class="weight-dialog-footer"><span class="evidence-meta">Unsaved weight changes</span><button type="button" class="btn secondary" data-weight-close>Close</button></div>
     </div><div id="sg-length-example" role="tabpanel" aria-labelledby="sg-length-tab" hidden></div>
   </div></section>
   <section class="style-guide-shell" aria-labelledby="sg-weight-targets-title"><div class="glass-card style-guide-section">
@@ -947,7 +947,8 @@
   <section class="style-guide-shell" aria-labelledby="sg-notes-title"><div class="style-guide-section glass-card">
     <h2 id="sg-notes-title">Resident notes</h2><p class="section-desc">Synthetic keeper-entered notes. Each note belongs to one resident; the general day note stays unchanged.</p>
     <div class="style-guide-notes">
-      <section class="notes-record" aria-labelledby="sg-notes-list-title"><h3 id="sg-notes-list-title">Notes: Fern</h3>
+      <section class="notes-record" aria-labelledby="sg-notes-list-title"><div class="weight-dialog-header"><span class="evidence-eyebrow">Resident record</span><button type="button" class="btn-close" aria-label="Close notes">×</button></div>
+        <h3 id="sg-notes-list-title">Notes: Fern</h3>
         <button type="button" class="btn primary notes-add-action">Add note</button><h3 id="sg-notes-history-title">Recorded notes</h3>
         <div class="notes-filters" role="group" aria-labelledby="sg-notes-history-title">
           <div class="form-field"><label class="form-label" for="sg-notes-search">Find in current notes</label><input id="sg-notes-search" class="form-control" type="search" value="cork" autocomplete="off" data-dirty-ignore="true"></div>

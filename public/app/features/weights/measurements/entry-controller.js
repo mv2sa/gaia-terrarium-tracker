@@ -82,13 +82,14 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   }
   const fieldset = el('entry-fields');
   const dates = createMeasurementDateSelection({ doc, definition, view, current, request, url, status, availability, discard, resetForm, formatTime });
-  const target = definition.target?.({ doc, view, archived: scope.archived, current, request, url,
+  const target = definition.target?.({ doc, view, archived: scope.archived, current, request, url, ownsFallback: shell.ownsFallback,
     status: (id, ...args) => status(id.replace(/^weight-/, ''), ...args), availability, redraw }) || { available() {}, sync() {}, reset() {}, clear() {} };
   const lengths = weight ? null : createLengthSelection({ panel, view, current, load, discard, resetForm, availability });
   const history = createMeasurementHistory({ ctx, doc, panel, definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths, clearStaleHistoryDisplay, dates, syncPreferenceReload });
 
   function availability() {
     if (view.invalid) return;
+    const focused = doc.activeElement;
     const locked = !view.ready || view.busy || view.dateBusy;
     if (!view.ready) for (const format of ['json', 'csv']) el(`export-${format}`).removeAttribute('href');
     const uncertain = view.operation?.uncertain;
@@ -116,6 +117,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     shell.availability(view.busy || view.dateBusy);
     shell.status(view.busy ? 'Saving…' : uncertain ? 'Save unconfirmed'
       : view.dirty || view.preferenceDirty || view.targetDirty ? `Unsaved ${definition.id} changes` : '');
+    shell.holdFocus(focused);
   }
   function redraw() {
     renderMeasurementValues(doc, view, definition);
@@ -189,6 +191,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   }
   async function submit(event) {
     event.preventDefault();
+    const fromEntry = panel.contains(doc.activeElement);
     if (!current() || !view.ready || view.busy || view.dateBusy || view.dateFailed || view.correctionChanged || view.conflict || view.capacity || (view.dateMode && !view.correction)) return;
     if (!recordWriteReady(ctx)) return;
     try {
@@ -216,10 +219,20 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
         const savedMessage = view.scopeChanged ? `${definition.name} saved. Do not enter it again.`
           : `${definition.name} saved, but history could not be loaded. Retry loading to see it; do not enter this ${definition.id} again.`;
         status('save-status', refreshed ? `${definition.name} saved.` : savedMessage, !refreshed);
-        el('entry-title').tabIndex = -1; el('entry-title').focus({ preventScroll: true });
+        if (shell.ownsFallback() || doc.activeElement === doc.body) {
+          el('entry-title').tabIndex = -1; el('entry-title').focus();
+        }
       }
     } catch (error) { if (current() && !view.scopeChanged) submissionError(error); }
-    finally { if (current()) { view.busy = false; availability(); } }
+    finally {
+      if (current()) {
+        view.busy = false; availability();
+        if (fromEntry && shell.ownsFallback() && !el('save').disabled) {
+          el('save').focus({ preventScroll: true });
+          el('save').scrollIntoView?.({ block: 'end' });
+        }
+      }
+    }
   }
   function submissionError(error) {
     // A refusal on retry cannot settle the outcome of the earlier POST.

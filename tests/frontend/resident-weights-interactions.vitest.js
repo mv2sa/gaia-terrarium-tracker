@@ -84,7 +84,8 @@ it('Tab wraps visible enabled controls, Escape yields to a system dialog, and ca
   open(); await ready();
   // jsdom has no layout: supply visibility geometry only, not focus behavior.
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(() => [{ width: 100, height: 44 }]);
-  const first = document.querySelector('.weight-dialog-header button'), last = document.querySelector('.weight-dialog-footer button');
+  const first = document.querySelector('.weight-dialog-header button'), last = el('weight-save');
+  expect(document.querySelectorAll('[data-weight-close]')).toHaveLength(1);
   el('weight-title').focus(); expect(key(el('weight-title'), 'Tab').defaultPrevented).toBe(true); expect(document.activeElement).toBe(first);
   expect(key(first, 'Tab', true).defaultPrevented).toBe(true); expect(document.activeElement).toBe(last);
   key(last, 'Tab'); expect(document.activeElement).toBe(first);

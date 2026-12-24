@@ -20,6 +20,14 @@
   /* Neutral UI emphasis is separate from resident/camera and chart-series accents. */
   --section-heading-color: color-mix(in srgb, var(--forest-light) 80%, var(--text-primary));
   --control-focus-color: var(--forest-light);
+  --theme-surface-canvas: #050d05;
+  --nav-surface-bg: #081208;
+  --picker-panel-bg: rgba(16, 25, 20, 0.94);
+  --btn-primary-bg: var(--forest-primary);
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover-bg: color-mix(in srgb, var(--forest-light) 20%, var(--forest-primary));
+  --btn-primary-hover-text: #ffffff;
+  --btn-primary-hover-glow: color-mix(in srgb, var(--forest-light) 40%, transparent);
   --touch-target-min: 44px;
   /* Button system (Project Picasso PB-02): one explicit line-height for every tier, and the
      fine-pointer height of the small tier. The default tier reuses --touch-target-min. */
@@ -224,7 +232,7 @@ html {
 
 body {
   font-family: var(--font-family);
-  background: #050d05;
+  background: var(--theme-surface-canvas);
   color: var(--text-primary);
   /* Clip horizontally without capturing the viewport-sticky header's scrollport. */
   overflow-x: clip;
@@ -236,6 +244,24 @@ input,
 select,
 textarea {
   color-scheme: light;
+}
+
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+input[type="month"],
+input[type="week"] {
+  color-scheme: dark;
+}
+
+:where(
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  input[type="month"],
+  input[type="week"]
+) {
+  font-size: inherit;
 }
 
 /* ─── Native checkboxes: polished, high-contrast checkmark ───────────────

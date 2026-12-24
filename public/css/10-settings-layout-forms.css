@@ -161,6 +161,7 @@
 }
 
 .settings-section-toggle {
+  position: relative;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -178,6 +179,17 @@
   padding: 0 0 var(--space-2-5);
   text-align: left;
   transition: var(--transition);
+}
+
+/* Rebalance the card's existing padding into the disclosure hit surface rather
+   than stacking dead space around collapsed or expanded Settings headers. */
+.settings-section-toggle::after {
+  content: '';
+  position: absolute;
+  inset-inline: calc(-1 * var(--space-6));
+  top: 50%;
+  height: max(100%, var(--touch-target-min));
+  transform: translateY(-50%);
 }
 
 .settings-section-toggle:hover {
@@ -204,6 +216,11 @@
   border-bottom: 0;
   margin-bottom: 0;
   padding-bottom: 0;
+}
+
+.settings-section.collapsed .settings-section-toggle::after {
+  inset-inline: calc(-1 * var(--space-6));
+  height: max(calc(100% + 2 * var(--space-6)), var(--touch-target-min));
 }
 
 .settings-section.collapsed .settings-section-content {

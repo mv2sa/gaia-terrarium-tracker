@@ -9,7 +9,7 @@ function open(data, scope) { const fixture = setup(data); feature = fixture.open
 afterEach(() => { feature?.dispose(); feature = null; stopIdle?.(); stopUnload?.(); stopIdle = stopUnload = null; vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); document.body.replaceChildren(); });
 const draft = (note = '  Keeper text\nwith line breaks  ', date = '2026-01-03') => { if (el('notes-editor').hidden) click('[data-notes-add]'); edit('notes-date', date); edit('notes-text', note); };
 
-it('opens independent of baseline edits with loading then an explicit empty state, timezone today and no empty footer status', async () => {
+it('opens independent of baseline edits with loading then an explicit empty state, timezone today and no empty draft status', async () => {
   const fixture = setup(); const pending = deferred(); fixture.handlers.history.mockReturnValueOnce(pending.promise); feature = fixture.open();
   expect(el('notes-load-status').textContent).toBe('Loading notes…'); expect(el('notes-save').disabled).toBe(true);
   pending.resolve(response(history())); await ready();
@@ -65,10 +65,13 @@ it.each(['success', 'reload failure', 'unchanged', 'unavailable history', 'uncer
   const { handlers } = open(); await ready(); draft();
   const pending = deferred(); handlers.post.mockReturnValueOnce(pending.promise);
   el('notes-save').focus(); submit();
-  const close = document.querySelector('.weight-dialog-footer [data-notes-close]');
+  const close = document.querySelector('.weight-dialog-header [data-notes-close]');
   expect(document.activeElement).toBe(close);
-  const chosen = document.querySelector('.weight-dialog-header [data-notes-close]');
+  const chosen = el('notes-search');
   chosen.focus();
+  expect(document.activeElement).toBe(chosen);
+  chosen.blur();
+  close.focus();
   if (outcome === 'reload failure') handlers.history.mockRejectedValueOnce(new Error('Reload unavailable'));
   if (['success', 'reload failure'].includes(outcome)) {
     const payload = feature.view.operation.payload;
@@ -76,14 +79,14 @@ it.each(['success', 'reload failure', 'unchanged', 'unavailable history', 'uncer
   } else pending.resolve(response({ code: outcome === 'unchanged' ? 'NOTE_UNCHANGED' : outcome === 'unavailable history' ? 'NOTE_REVISION_CONFLICT' : 'NOTE_HISTORY_UNAVAILABLE', error: 'Not saved' }, outcome === 'unchanged' ? 400 : outcome === 'unavailable history' ? 409 : 503));
   await vi.waitFor(() => expect(feature.view.busy).toBe(false));
   await vi.waitFor(() => expect(el('notes-save-status').textContent).not.toBe('Saving note…'));
-  expect(document.activeElement).toBe(chosen);
+  expect(document.activeElement).toBe(close);
   expect(el('resident-notes-modal').contains(document.activeElement)).toBe(true);
 });
 
 it('keeps textarea focus during input and restores a focused field before disabling it on keyboard submit', async () => {
   open(); await ready(); draft('Keyboard draft'); el('notes-text').focus();
   expect(document.activeElement).toBe(el('notes-text'));
-  submit(); expect(document.activeElement).toBe(document.querySelector('.weight-dialog-footer [data-notes-close]'));
+  submit(); expect(document.activeElement).toBe(document.querySelector('.weight-dialog-header [data-notes-close]'));
   await vi.waitFor(() => expect(el('notes-save-status').textContent).toBe('Note saved.'));
   expect(el('resident-notes-modal').contains(document.activeElement)).toBe(true);
 });
@@ -319,7 +322,7 @@ it.each(['create', 'revise'])('pins the independent Timeline %s to the loaded au
   click('[data-notes-cancel]');
   await vi.waitFor(() => expect(feature.view.draft).toBeNull());
   expect(el('notes-load-status').textContent).toMatch(/refresh Settings.*reopen/i);
-  expect(document.activeElement).toBe(document.querySelector('.weight-dialog-footer [data-notes-close]'));
+  expect(document.activeElement).toBe(document.querySelector('.weight-dialog-header [data-notes-close]'));
 });
 
 it('never adopts a newer epoch when reloading an unavailable Timeline note with matching IDs', async () => {

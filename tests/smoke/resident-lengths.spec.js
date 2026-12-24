@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { startWeightFixture } = require('./ex04-fixture');
 const { expectMeasurementChart } = require('./measurement-chart-evidence');
+const { expectResidentClose } = require('../helpers/resident-dialog-close');
 const { randomUUID } = require('crypto');
 const path = require('path');
 
@@ -69,7 +70,7 @@ async function record(type, label, value, unit = 'mm', date = '2026-04-03') {
 async function layout() {
   const modal = page.locator('#resident-weight-modal');
   expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
-  await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
+  await expectResidentClose(modal);
   const height = await page.locator('[role="tab"], #length-panel input, #length-panel select, #length-panel button:visible').evaluateAll(nodes => nodes.filter(node => !node.closest('[hidden]')).map(node => node.getBoundingClientRect().height));
   expect(height.every(value => value >= 44)).toBe(true);
 }
@@ -143,7 +144,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await expect(page.locator('#system-dialog-modal')).toBeVisible(); await page.locator('#system-dialog-cancel').click(); await expect(page.locator('#weight-value')).toHaveValue('99.50');
     await page.getByRole('tab', { name: 'Length', exact: true }).click(); await page.locator('#system-dialog-confirm').click(); await expect(page.locator('#length-save')).toBeEnabled();
     await expect(page.locator('#length-type')).toHaveValue(''); await expect(page.locator('#length-series')).toHaveValue('total'); await expect(page.locator('#length-display-unit')).toHaveValue('in');
-    await page.locator('.weight-dialog-footer button').click(); await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
+    await page.getByRole('button', { name: 'Close measurements' }).click(); await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
     await expect(page.locator('#weight-tab')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#resident-weight-modal')).not.toContainText(/visual trend|estimated|interpolat|straight segments|connecting line|disclaimer/i);
     expect(errors).toEqual([]);
@@ -180,7 +181,7 @@ for (const activation of ['click', 'Enter', 'Space']) {
     await page.getByRole('tab', { name: 'Weight', exact: true }).click(); await page.locator('#system-dialog-confirm').click(); await expect(page.locator('#weight-save')).toBeEnabled();
     await page.getByRole('tab', { name: 'Length', exact: true }).click(); await expect(page.locator('#length-save')).toBeEnabled();
     await expect(page.locator('#length-series')).toHaveValue('total'); await expect(page.locator('#length-type')).toHaveValue(''); await expect(page.locator('#length-value')).toHaveValue('');
-    await page.locator('.weight-dialog-footer button').click(); await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
+    await page.getByRole('button', { name: 'Close measurements' }).click(); await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
     await expect(page.locator('#weight-tab')).toHaveAttribute('aria-selected', 'true'); await expect(page.locator('#length-panel')).toBeEmpty();
     expect(await (await context.request.get(url() + '&series=total')).json()).toEqual(totalHistory);
   });

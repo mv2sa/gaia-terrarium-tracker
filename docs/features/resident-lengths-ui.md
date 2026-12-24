@@ -7,7 +7,7 @@ selected on every open; Length is a manual tab. The weight field IDs, `resident-
 
 ## Shared shell
 
-The shell owns one focus trap, header, fixed Close footer, privacy invalidation, reload blocker and
+The shell owns one focus trap, compact status row, top-right **Close measurements** button, privacy invalidation, reload blocker and
 unload guard. Only the active panel and chart exist; the other tabpanel is empty and hidden. The
 weight entry controller, date selection and views are moved into `features/weights/measurements/`, not
 copied. Length-specific helpers live beside them in `features/weights/lengths/`, within the same feature boundary.
@@ -79,7 +79,7 @@ Keyboard focus moves to the entry heading before replacing the retry button.
 
 Deterministic errors, including out-of-occupancy dates, keep the entry editable. A history conflict
 keeps the submitted entry and requires reload; no automatic resubmission occurs. An uncertain save
-retains the UUID and exact payload. The footer says **Save unconfirmed**. A refused retry after a
+retains the UUID and exact payload. The header says **Save unconfirmed**. A refused retry after a
 roster change keeps the values copyable with Save disabled. Check refreshed history before entering
 the length again. A successful save followed by failed history reload explicitly says the length
 **was saved** and offers Retry loading. A definitive 413 capacity refusal is not-saved,
@@ -91,8 +91,9 @@ entered precision with zeros trimmed for display only. Plot positions are unroun
 details and fields retain verbatim source strings. Entry provenance uses the existing `formatWeightTime`
 shared 12/24-hour clock hook; measurement dates never invent a clock.
 
-The chart, date entry, edit, amendment and export order mirrors Weight. Header and Close stay outside
-the scroll body, with symmetric token-based insets and 44px controls at desktop, 390px and 320px.
+The chart, date entry, edit, amendment and export order mirrors Weight. Use the [shared scrolling
+layout](resident-weights-ui.md#recovery-scope-and-accessibility) with symmetric token-based insets
+and 44px controls at desktop, 390px and 320px. Keep the selected tab and invalid fields reachable.
 Data Report has a default-on **Resident lengths** checkbox in Settings and Overview. Old saved section
 preferences without a lengths key keep it enabled. `/style-guide` and synthetic browser fixtures show
 empty Total Length, selected series, Other entry, correction, recovery and privacy states without live care records.

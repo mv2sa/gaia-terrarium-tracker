@@ -17,11 +17,23 @@ export function openMeasurements(ctx, scope) {
   const sameActor = captureRecordActor(ctx);
   const current = () => !invalid && !disposed && sameActor() && modal.isConnected && epoch === (ctx.state.evidenceEpoch || 0) && scope.terrarium === ctx.state.activeTerrarium;
   const tabs = () => [...modal.querySelectorAll('[role="tab"]')];
+  const closeButton = modal.querySelector('[data-weight-close]');
+  let automaticCloseFocus = false;
+  const clearFallback = () => { automaticCloseFocus = false; };
+  modal.addEventListener('focusin', clearFallback);
+  modal.addEventListener('pointerdown', clearFallback);
   const blocker = () => !disposed && !modal.hidden;
   (ctx.state.reloadBlockers ||= new Set()).add(blocker);
   registerUnloadGuard('resident-weights', () => Boolean(!disposed && !invalid && (switching || confirming || active?.view.dirty || active?.view.preferenceDirty || active?.view.targetDirty || active?.view.operation || active?.view.busy || active?.view.dateBusy)));
   const shell = {
     current, invalidate,
+    holdFocus(focused) {
+      if (current() && modal.contains(focused) && (focused.matches(':disabled') || focused.closest('[hidden]'))) {
+        closeButton.focus({ preventScroll: true });
+        automaticCloseFocus = true;
+      }
+    },
+    ownsFallback: () => automaticCloseFocus && doc.activeElement === closeButton,
     status(message) { const node = el('weight-draft-status'); if (node) { node.textContent = message; node.hidden = !message; } },
     availability(busy) { tabs().forEach(tab => tab.setAttribute('aria-disabled', String(busy || switching || confirming))); },
     async confirm(options) {
@@ -95,6 +107,7 @@ export function openMeasurements(ctx, scope) {
     }
     if (tab && ['Enter', ' '].includes(event.key)) { event.preventDefault(); activate(tab.dataset.measurementTab); }
     if (event.key === 'Tab') {
+      clearFallback();
       event.stopPropagation();
       const targets = [...modal.querySelectorAll('button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href], [tabindex="0"]')].filter(node => !node.closest('[hidden]') && node.getClientRects().length);
       const first = targets[0], last = targets.at(-1);

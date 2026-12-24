@@ -29,9 +29,15 @@ function notesContentMarkup() {
 
 export function notesDialogMarkup(redacted = false) {
   return `<div class="weight-dialog-card notes-dialog-card glass-card" role="dialog" aria-modal="true" aria-labelledby="notes-title">
-    <header class="weight-dialog-header"><div><p class="evidence-eyebrow">Resident record</p><h2 id="notes-title" tabindex="-1">${redacted ? 'Notes unavailable' : 'Notes'}</h2></div><button type="button" class="btn-close" data-notes-close aria-label="Close notes">×</button></header>
-    <div class="weight-dialog-body notes-dialog-body">${redacted ? '<p role="alert">Access or context changed. Previous resident details have been cleared. Close this dialog and open an authorized resident’s notes.</p>' : notesContentMarkup()}
-    </div><footer class="weight-dialog-footer"><span id="notes-draft-status" class="evidence-meta" hidden></span><button type="button" class="btn secondary" data-notes-close>Close</button></footer>
+    <header class="weight-dialog-header">
+      <span id="notes-draft-status" class="evidence-meta" role="status" hidden></span>
+      <span class="evidence-eyebrow">Resident record</span>
+      <button type="button" class="btn-close" data-notes-close aria-label="Close notes">×</button>
+    </header>
+    <div class="weight-dialog-body notes-dialog-body">
+      <h2 id="notes-title" tabindex="-1">${redacted ? 'Notes unavailable' : 'Notes'}</h2>
+      ${redacted ? '<p role="alert">Access or context changed. Previous resident details have been cleared. Close this dialog and open an authorized resident’s notes.</p>' : notesContentMarkup()}
+    </div>
   </div>`;
 }
 

@@ -20,6 +20,12 @@ horizontal overflow containment while the body clips horizontally without captur
 sticky positioning. Modal/lightbox body locks temporarily override this and restore the document
 scroll position and sticky header behavior when the final lock closes.
 
+## Header date control
+
+Use the native dark picker and inherited `--text-base` size. Below `34rem` of available header
+width, give the date its own row even on a desktop with enlarged text. Keep the centered enclosure
+context, accessible date name, focus ring and native keyboard editing.
+
 ## Resolved Review Feedback
 
 - **Emoji Gradient & XSS Protection**: The H1 `.terrarium-logo-title` layout is separated from the gradient-clipping mask by applying the gradient mask exclusively to `#terrarium-logo-name`. This protects emoji visual rendering.

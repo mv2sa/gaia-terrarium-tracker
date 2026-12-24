@@ -8,8 +8,43 @@ const editedNote = () => item({ revision_id: leaf, note: 'Edited note', revision
   ...item().revisions, { revision_id: leaf, note: 'Edited note', entered_at: '2026-01-03T13:00:00Z', actor: { label: 'Keeper' } }
 ] });
 const disclosure = () => document.querySelector(`[data-notes-edit="${id}"]`)?.closest('.notes-record').querySelector('summary');
-const close = () => document.querySelector('.weight-dialog-footer [data-notes-close]');
+const close = () => document.querySelector('.weight-dialog-header [data-notes-close]');
 const expectDialogFocus = () => expect(document.querySelector('[role="dialog"]').contains(document.activeElement)).toBe(true);
+
+it.each(['close', 'scope change'])('a late history body cannot scroll or refocus a replacement after %s', async reason => {
+  const { handlers, ctx, open } = setup();
+  const pending = deferred();
+  const json = vi.fn(() => pending.promise);
+  handlers.history.mockResolvedValueOnce({ ok: true, status: 200, json });
+  feature = open();
+  await vi.waitFor(() => expect(json).toHaveBeenCalledOnce());
+  const old = close();
+  old.focus();
+  old.scrollIntoView = vi.fn();
+  if (reason === 'scope change') {
+    ctx.state.evidenceEpoch++;
+    feature.invalidate();
+  }
+  await feature.close();
+  handlers.history.mockResolvedValueOnce(response(history([], { resident_id: 'other' })));
+  feature = open({ resident: 'other', name: 'Moss', trigger: el('other') });
+  await ready();
+  click('[data-notes-add]');
+  edit('notes-text', 'New resident draft');
+  const replacement = close();
+  replacement.scrollIntoView = vi.fn();
+  replacement.focus();
+  pending.resolve(history([editedNote()]));
+  await pending.promise;
+  await Promise.resolve();
+  expect(document.activeElement).toBe(replacement);
+  expect(old.scrollIntoView).not.toHaveBeenCalled();
+  expect(replacement.scrollIntoView).not.toHaveBeenCalled();
+  expect(el('notes-title').textContent).toBe('Notes: Moss');
+  expect(el('notes-text').value).toBe('New resident draft');
+  expect(feature.view.items).toEqual([]);
+  expect(handlers.post).not.toHaveBeenCalled();
+});
 
 it.each(['disclosure', 'close', 'move during reload', 'missing note', 'unavailable note', 'reload error'])('delayed save preserves list focus or surviving Close: %s', async target => {
   const { handlers, open } = setup(history([editedNote()])); feature = open(); await ready();
@@ -69,25 +104,25 @@ it('draft Reload restores editing without reclaiming a deliberate focus move', a
   await vi.waitFor(() => expect(feature.view.draft.unavailable).toBe(true));
   const pending = deferred(); handlers.history.mockReturnValueOnce(pending.promise);
   document.querySelector('[data-notes-reload-draft]').focus(); click('[data-notes-reload-draft]');
-  const chosen = document.querySelector('.weight-dialog-header [data-notes-close]'); chosen.focus();
+  const chosen = close(); chosen.dispatchEvent(new Event('pointerdown', { bubbles: true })); chosen.focus();
   pending.resolve(response(history([editedNote()]))); await ready();
   expect(el('notes-text').readOnly).toBe(false); expect(el('notes-text').value).toBe('Kept draft');
   expect(document.activeElement).toBe(chosen); expectDialogFocus(); expect(handlers.post).toHaveBeenCalledOnce();
 });
 
-it('draft Reload keeps a deliberate keyboard return to the footer Close button', async () => {
+it('draft Reload keeps a deliberate keyboard return to the top-right Close button', async () => {
   const { handlers, open } = setup(history([editedNote()])); feature = open(); await ready(); click('[data-notes-edit]');
   edit('notes-text', 'Kept draft'); handlers.post.mockResolvedValueOnce(response({ code: 'NOTE_REVISION_CONFLICT', error: 'History unavailable' }, 409)); submit();
   await vi.waitFor(() => expect(feature.view.draft.unavailable).toBe(true));
   const pending = deferred(); handlers.history.mockReturnValueOnce(pending.promise);
   document.querySelector('[data-notes-reload-draft]').focus(); click('[data-notes-reload-draft]');
-  // The keeper tabs away and Shift+Tabs back to the footer Close, the same control used as the automatic fallback.
+  // A deliberate keyboard choice takes precedence even on the automatic fallback.
   close().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })); close().focus();
   pending.resolve(response(history([editedNote()]))); await ready();
   expect(el('notes-text').readOnly).toBe(false); expect(document.activeElement).toBe(close()); expectDialogFocus();
 });
 
-it('draft Reload still focuses the textarea when focus only fell back to the footer Close automatically', async () => {
+it('draft Reload still focuses the textarea when focus only fell back to Close automatically', async () => {
   const { handlers, open } = setup(history([editedNote()])); feature = open(); await ready(); click('[data-notes-edit]');
   edit('notes-text', 'Kept draft'); handlers.post.mockResolvedValueOnce(response({ code: 'NOTE_REVISION_CONFLICT', error: 'History unavailable' }, 409)); submit();
   await vi.waitFor(() => expect(feature.view.draft.unavailable).toBe(true));

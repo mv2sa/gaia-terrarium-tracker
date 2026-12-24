@@ -160,7 +160,7 @@ for (const kind of ['weight', 'length']) {
     const result = Promise.withResolvers();
     handlers.preference.mockReturnValueOnce(result.promise);
     action('preference-retry').focus(); action('preference-retry').click();
-    const close = document.querySelector('.weight-dialog-footer [data-weight-close]');
+    const close = document.querySelector('.weight-dialog-header [data-weight-close]');
     if (outcome === 'focus moved') close.focus();
     result.resolve(outcome === 'failure' ? response({ error: 'Busy' }, 409) : response({ preferred_unit: weight ? 'oz' : 'in', context_epoch: feature.view.context }));
     await vi.waitFor(() => expect(feature.view.busy).toBe(false));

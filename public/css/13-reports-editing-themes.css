@@ -162,8 +162,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--space-1);
-  border-color: rgba(158, 210, 123, 0.26);
-  background: rgba(16, 25, 20, 0.94);
+  border-color: color-mix(in srgb, var(--section-heading-color) 28%, transparent);
+  background: var(--picker-panel-bg);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
   /* Geometry must settle immediately when text reflows or a short header scrolls. */
   transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
@@ -196,7 +196,7 @@
 .terrarium-picker-option:hover,
 .terrarium-picker-option:focus-visible,
 .terrarium-picker-option.active {
-  border-color: rgba(158, 210, 123, 0.36);
+  border-color: color-mix(in srgb, var(--section-heading-color) 38%, transparent);
   background: rgba(255, 255, 255, 0.07);
 }
 
@@ -211,7 +211,7 @@
   height: var(--space-8);
   flex: 0 0 auto;
   border-radius: var(--radius-circle);
-  background: rgba(158, 210, 123, 0.12);
+  background: color-mix(in srgb, var(--section-heading-color) 14%, transparent);
   font-size: min(var(--text-lg), var(--space-6));
 }
 
@@ -265,6 +265,35 @@ a.capability-disabled {
   margin-bottom: 8px;
 }
 
+body.theme-tropical, .overview-card.theme-tropical {
+  --bg-gradient: linear-gradient(135deg, #0a110a 0%, #050d05 50%, #0d1a10 100%);
+  --forest-primary: #1b5e20;
+  --forest-light: #4caf50;
+  --forest-dark: #003300;
+  --accent-neon: #39ff14;
+  --accent-cyan: #00f3ff;
+  --chart-fog: var(--accent-cyan);
+  --chart-resident-activity: var(--accent-cyan);
+  --chart-comparison: var(--text-secondary);
+  --card-bg: rgba(13, 26, 16, 0.45);
+  --card-border: rgba(76, 175, 80, 0.15);
+  --glass-bg: var(--card-bg);
+  --glass-border: var(--card-border);
+  --text-primary: #f1f8f1;
+  --text-secondary: #a3b8a3;
+  --section-heading-color: color-mix(in srgb, var(--forest-light) 80%, var(--text-primary));
+  --control-focus-color: var(--forest-light);
+  --theme-surface-canvas: #050d05;
+  --nav-surface-bg: #081208;
+  --picker-panel-bg: rgba(16, 25, 20, 0.94);
+  --btn-primary-bg: var(--forest-primary);
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover-bg: color-mix(in srgb, var(--forest-light) 20%, var(--forest-primary));
+  --btn-primary-hover-text: #ffffff;
+  --btn-primary-hover-glow: color-mix(in srgb, var(--forest-light) 40%, transparent);
+  background: var(--theme-surface-canvas);
+}
+
 body.theme-savannah, .overview-card.theme-savannah {
   --bg-gradient: linear-gradient(135deg, #1f160e 0%, #120902 50%, #291a0c 100%);
   --forest-primary: #8d4f13;
@@ -277,11 +306,21 @@ body.theme-savannah, .overview-card.theme-savannah {
   --chart-comparison: var(--text-secondary);
   --card-bg: rgba(41, 26, 12, 0.45);
   --card-border: rgba(216, 125, 39, 0.15);
+  --glass-bg: var(--card-bg);
+  --glass-border: var(--card-border);
   --text-primary: #f8f1eb;
   --text-secondary: #c9b7a7;
   --section-heading-color: color-mix(in srgb, var(--forest-light) 80%, var(--text-primary));
   --control-focus-color: var(--forest-light);
-  background: #120902;
+  --theme-surface-canvas: #120902;
+  --nav-surface-bg: #1a0e05;
+  --picker-panel-bg: rgba(34, 21, 10, 0.94);
+  --btn-primary-bg: var(--forest-primary);
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover-bg: color-mix(in srgb, var(--forest-light) 20%, var(--forest-primary));
+  --btn-primary-hover-text: #ffffff;
+  --btn-primary-hover-glow: color-mix(in srgb, var(--forest-light) 40%, transparent);
+  background: var(--theme-surface-canvas);
 }
 
 body.theme-treebark, .overview-card.theme-treebark {
@@ -296,11 +335,21 @@ body.theme-treebark, .overview-card.theme-treebark {
   --chart-comparison: var(--text-secondary);
   --card-bg: rgba(42, 29, 18, 0.45);
   --card-border: rgba(169, 116, 63, 0.15);
+  --glass-bg: var(--card-bg);
+  --glass-border: var(--card-border);
   --text-primary: #f3ece3;
   --text-secondary: #c4b3a0;
   --section-heading-color: color-mix(in srgb, var(--forest-light) 80%, var(--text-primary));
   --control-focus-color: var(--forest-light);
-  background: #160e08;
+  --theme-surface-canvas: #160e08;
+  --nav-surface-bg: #1f140c;
+  --picker-panel-bg: rgba(36, 25, 16, 0.94);
+  --btn-primary-bg: var(--forest-primary);
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover-bg: color-mix(in srgb, var(--forest-light) 20%, var(--forest-primary));
+  --btn-primary-hover-text: #ffffff;
+  --btn-primary-hover-glow: color-mix(in srgb, var(--forest-light) 40%, transparent);
+  background: var(--theme-surface-canvas);
 }
 
 body.theme-wetlands, .overview-card.theme-wetlands {
@@ -315,9 +364,19 @@ body.theme-wetlands, .overview-card.theme-wetlands {
   --chart-comparison: var(--text-secondary);
   --card-bg: rgba(6, 32, 28, 0.45);
   --card-border: rgba(63, 191, 154, 0.15);
+  --glass-bg: var(--card-bg);
+  --glass-border: var(--card-border);
   --text-primary: #eaf6f1;
   --text-secondary: #a7c4ba;
   --section-heading-color: color-mix(in srgb, var(--forest-light) 80%, var(--text-primary));
   --control-focus-color: var(--forest-light);
-  background: #03120f;
+  --theme-surface-canvas: #03120f;
+  --nav-surface-bg: #051915;
+  --picker-panel-bg: rgba(8, 28, 24, 0.94);
+  --btn-primary-bg: var(--forest-primary);
+  --btn-primary-text: #ffffff;
+  --btn-primary-hover-bg: color-mix(in srgb, var(--forest-light) 20%, var(--forest-primary));
+  --btn-primary-hover-text: #ffffff;
+  --btn-primary-hover-glow: color-mix(in srgb, var(--forest-light) 40%, transparent);
+  background: var(--theme-surface-canvas);
 }

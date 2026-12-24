@@ -249,3 +249,273 @@ test('production enclosure theme application updates existing controls on repeat
   }
   expect(await page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(navigationCount);
 });
+
+async function measureSolidContrast(locator) {
+  return locator.evaluate(node => {
+    const style = getComputedStyle(node);
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.canvas.width = ctx.canvas.height = 1;
+    const rgba = color => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data].map((value, index) => index === 3 ? value / 255 : value);
+    };
+    const lum = color => color.slice(0, 3).map(value => {
+      const c = value / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+    const fg = rgba(style.color);
+    const bg = rgba(style.backgroundColor);
+    const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
+    return { color: style.color, backgroundColor: style.backgroundColor, boxShadow: style.boxShadow, ratio };
+  });
+}
+
+async function waitForButtonTransitions(locator) {
+  await locator.evaluate(node => Promise.all(
+    node.getAnimations()
+      .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map(animation => animation.finished.catch(() => {}))
+  ));
+}
+
+async function openThemeWithTransitions(page, theme) {
+  await page.setViewportSize({ width: 900, height: 1100 });
+  await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ body: '', contentType: 'text/css' }));
+  await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ body: '' }));
+  for (const file of ['assets/brand/gaia-full.svg', 'assets/brand/gaia-compact.svg', 'assets/brand/gaia-micro.svg', 'favicon.svg', 'favicon.ico', 'favicon-16x16.png', 'favicon-32x32.png']) {
+    await page.route(`**/${file}`, route => route.fulfill({ body: fs.readFileSync(path.join(__dirname, '../../public', file)), contentType: file.endsWith('.svg') ? 'image/svg+xml' : 'image/png' }));
+  }
+  await page.route('**/app/**/*.js', route => route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(__dirname, '../../public', new URL(route.request().url()).pathname)) }));
+  await page.goto('/style-guide', { waitUntil: 'networkidle' });
+  await page.evaluate(async ({ theme, previewUrl }) => {
+    const { applyThemePreview } = await import(previewUrl);
+    applyThemePreview(theme);
+  }, { theme, previewUrl: '/app/features/onboarding/index.js' });
+}
+
+for (const theme of ['tropical', 'savannah', 'treebark', 'wetlands']) {
+  test(`${theme} primary action keeps >= 4.5:1 contrast across enabled, hover, active and keyboard focus (MS-21)`, async ({ page }) => {
+    await openThemeWithTransitions(page, theme);
+    await page.evaluate(() => {
+      const host = document.createElement('div');
+      host.id = 'ms21-save-fixture';
+      host.className = 'settings-actions';
+      host.innerHTML = '<button type="button" id="btn-save-baseline" class="btn primary">Save Settings</button>';
+      document.body.prepend(host);
+    });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    try {
+      for (const selector of ['#btn-save-baseline', '[data-style-guide-buttons] [data-button-tier="default"] .btn.primary']) {
+        const button = page.locator(selector).first();
+        await button.scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+        await waitForButtonTransitions(button);
+        const idle = await measureSolidContrast(button);
+        expect(idle.ratio, `${theme} ${selector} enabled contrast`).toBeGreaterThanOrEqual(4.5);
+
+        await button.hover();
+        await waitForButtonTransitions(button);
+        const hovered = await measureSolidContrast(button);
+        expect(hovered.backgroundColor, `${theme} ${selector} hover changes background`).not.toBe(idle.backgroundColor);
+        expect(hovered.ratio, `${theme} ${selector} hover contrast after transition`).toBeGreaterThanOrEqual(4.5);
+        await expectPrimitiveMix(button, 'backgroundColor', 'color-mix(in srgb, var(--forest-light) 20%, var(--forest-primary))');
+        const expectedGlow = await page.evaluate(() => {
+          const probe = document.createElement('span');
+          probe.style.boxShadow = '0 0 15px color-mix(in srgb, var(--forest-light) 40%, transparent)';
+          document.body.append(probe);
+          const shadow = getComputedStyle(probe).boxShadow;
+          probe.remove();
+          return shadow;
+        });
+        expect(hovered.boxShadow, `${theme} ${selector} hover glow follows active theme`).toBe(expectedGlow);
+
+        await page.mouse.move(0, 0);
+        await waitForButtonTransitions(button);
+        const { root } = await cdp.send('DOM.getDocument');
+        const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+        await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['active'] });
+        await waitForButtonTransitions(button);
+        const active = await measureSolidContrast(button);
+        expect(active.backgroundColor, `${theme} ${selector} pressed fill without hover`).toBe(hovered.backgroundColor);
+        expect(active.ratio, `${theme} ${selector} active contrast`).toBeGreaterThanOrEqual(4.5);
+        await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+
+        await page.mouse.move(0, 0);
+        await page.keyboard.press('Tab');
+        await button.focus();
+        await waitForButtonTransitions(button);
+        const focused = await measureSolidContrast(button);
+        expect(focused.ratio, `${theme} ${selector} keyboard-focus contrast`).toBeGreaterThanOrEqual(4.5);
+        await expect(button).toHaveCSS('outline-style', 'solid');
+        expect((await measureContrast(button, 'outlineColor', false)).minimum, `${theme} ${selector} focus ring contrast`).toBeGreaterThanOrEqual(3);
+      }
+      // Alert and chart-series tokens remain distinct and untouched.
+      const semantics = await page.evaluate(() => {
+        const css = getComputedStyle(document.body);
+        return {
+          warning: css.getPropertyValue('--accent-warning').trim(),
+          danger: css.getPropertyValue('--accent-danger').trim(),
+          info: css.getPropertyValue('--accent-info').trim(),
+          temp: css.getPropertyValue('--chart-temperature').trim(),
+          humidity: css.getPropertyValue('--chart-humidity').trim()
+        };
+      });
+      expect(semantics).toEqual({
+        warning: '#ffb300',
+        danger: '#ff1744',
+        info: '#8ab4f8',
+        temp: '#ffb74d',
+        humidity: '#4fc3f7'
+      });
+    } finally {
+      await cdp.detach();
+      await page.locator('#ms21-save-fixture').evaluate(node => node.remove());
+    }
+  });
+}
+
+test('theme switching eliminates stray tropical chrome across navigation, picker, forms and mixed-theme fleet cards (MS-23)', async ({ page }) => {
+  await openTheme(page, 'tropical');
+  const navigationCount = await page.evaluate(() => performance.getEntriesByType('navigation').length);
+  await page.evaluate(async stateUrl => {
+    const { appState } = await import(stateUrl);
+    appState.terrariumsRegistry = ['tropical', 'savannah', 'treebark', 'wetlands'].map(theme => ({
+      id: `ms23-${theme}`, name: `Synthetic ${theme}`, theme, has_camera: true, has_sensors: true
+    }));
+    const host = document.createElement('div');
+    host.id = 'ms23-chrome-fixture';
+    host.innerHTML = `
+      <header class="app-header" id="ms23-header">
+        <span class="logo-emoji" id="ms23-emoji">🌿</span>
+        <input type="date" id="ms23-date" class="custom-date-input" aria-label="Fixture date" value="2026-07-10">
+      </header>
+      <aside class="control-panel" id="ms23-control-panel">
+        <nav class="sidebar-nav">
+          <button type="button" class="tab-btn active" id="ms23-active-tab">Settings</button>
+          <button type="button" class="tab-btn" id="ms23-idle-tab">Overview</button>
+        </nav>
+      </aside>
+      <div class="add-terrarium-panel" id="ms23-add-panel"><h4>Add Terrarium</h4></div>
+      <div class="glass-card" id="ms23-glass-card">Synthetic glass card</div>
+      <div class="terrarium-picker-panel glass-card" id="ms23-picker">
+        <div class="terrarium-picker-list">
+          <button type="button" class="terrarium-picker-option active" id="ms23-picker-option">
+            <span class="terrarium-picker-option-icon" id="ms23-picker-icon">🌿</span>
+            <span class="terrarium-picker-option-copy"><span class="terrarium-picker-option-name">Synthetic</span></span>
+          </button>
+        </div>
+      </div>
+      <div class="overview-grid" id="ms23-fleet">
+        <article class="glass-card overview-card theme-tropical" data-fleet-theme="tropical"><button type="button" class="btn primary">Tropical action</button></article>
+        <article class="glass-card overview-card theme-savannah" data-fleet-theme="savannah"><button type="button" class="btn primary">Savannah action</button></article>
+        <article class="glass-card overview-card theme-treebark" data-fleet-theme="treebark"><button type="button" class="btn primary">Treebark action</button></article>
+        <article class="glass-card overview-card theme-wetlands" data-fleet-theme="wetlands"><button type="button" class="btn primary">Wetlands action</button></article>
+      </div>`;
+    document.body.prepend(host);
+  }, '/app/app-state.js');
+
+  const expectedForest = { tropical: '#4caf50', savannah: '#d87d27', treebark: '#a9743f', wetlands: '#3fbf9a' };
+  const expectedPickerBg = {
+    tropical: 'rgba(16, 25, 20, 0.94)',
+    savannah: 'rgba(34, 21, 10, 0.94)',
+    treebark: 'rgba(36, 25, 16, 0.94)',
+    wetlands: 'rgba(8, 28, 24, 0.94)'
+  };
+  const expectedCyan = { tropical: '#00f3ff', savannah: '#ff7300', treebark: '#8a9a5b', wetlands: '#19c3d6' };
+
+  try {
+    for (const theme of ['tropical', 'savannah', 'treebark', 'wetlands', 'tropical', 'savannah', 'tropical']) {
+      await page.evaluate(async ({ theme, stateUrl, managerUrl }) => {
+        const { appState } = await import(stateUrl);
+        const { applyTerrariumSettings } = await import(managerUrl);
+        appState.activeTerrarium = `ms23-${theme}`;
+        applyTerrariumSettings();
+      }, { theme, stateUrl: '/app/app-state.js', managerUrl: '/app/features/terrarium-manager/index.js' });
+
+      const activeTab = page.locator('#ms23-active-tab');
+      await expectPrimitiveMix(activeTab, 'backgroundColor', 'color-mix(in srgb, var(--forest-light) 15%, transparent)');
+      await expectPrimitiveMix(activeTab, 'borderTopColor', 'color-mix(in srgb, var(--accent-neon) 34%, transparent)');
+
+      const addPanel = page.locator('#ms23-add-panel');
+      await expectPrimitiveMix(addPanel, 'borderTopColor', 'color-mix(in srgb, var(--forest-light) 22%, transparent)');
+      await expectPrimitiveMix(addPanel, 'backgroundColor', 'color-mix(in srgb, var(--forest-light) 5%, transparent)');
+
+      const controlPanel = page.locator('#ms23-control-panel');
+      await expectPrimitiveMix(controlPanel, 'borderBottomColor', 'color-mix(in srgb, var(--forest-light) 28%, transparent)');
+      const panelShadow = await controlPanel.evaluate(node => {
+        const probe = document.createElement('div');
+        probe.style.boxShadow = '0 12px 28px -28px color-mix(in srgb, var(--accent-neon) 60%, transparent)';
+        document.body.append(probe);
+        const expected = getComputedStyle(probe).boxShadow;
+        probe.remove();
+        return { actual: getComputedStyle(node).boxShadow, expected };
+      });
+      expect(panelShadow.actual, `${theme} control-panel shadow derives from theme neon`).toBe(panelShadow.expected);
+
+      const dateInput = page.locator('#ms23-date');
+      await dateInput.focus();
+      await expectToken(dateInput, 'borderTopColor', '--control-focus-color');
+      const dateGlow = await dateInput.evaluate(node => {
+        const probe = document.createElement('div');
+        probe.style.boxShadow = '0 0 8px color-mix(in srgb, var(--control-focus-color) 30%, transparent)';
+        document.body.append(probe);
+        const expected = getComputedStyle(probe).boxShadow;
+        probe.remove();
+        return { actual: getComputedStyle(node).boxShadow, expected };
+      });
+      expect(dateGlow.actual, `${theme} date focus glow derives from active theme`).toBe(dateGlow.expected);
+
+      const picker = page.locator('#ms23-picker');
+      await expect(picker).toHaveCSS('background-color', expectedPickerBg[theme]);
+      await expectPrimitiveMix(picker, 'borderTopColor', 'color-mix(in srgb, var(--section-heading-color) 28%, transparent)');
+      await expectPrimitiveMix(page.locator('#ms23-picker-option'), 'borderTopColor', 'color-mix(in srgb, var(--section-heading-color) 38%, transparent)');
+      await expectPrimitiveMix(page.locator('#ms23-picker-icon'), 'backgroundColor', 'color-mix(in srgb, var(--section-heading-color) 14%, transparent)');
+
+      // --glass-border and --glass-bg follow the active theme (no stale tropical root alias).
+      await expectToken(page.locator('#ms23-glass-card'), 'borderTopColor', '--glass-border');
+      const glassTokens = await page.evaluate(() => {
+        const css = getComputedStyle(document.body);
+        return {
+          cardBg: css.getPropertyValue('--card-bg').trim(),
+          glassBg: css.getPropertyValue('--glass-bg').trim(),
+          cardBorder: css.getPropertyValue('--card-border').trim(),
+          glassBorder: css.getPropertyValue('--glass-border').trim(),
+          accentCyan: css.getPropertyValue('--accent-cyan').trim(),
+          accentDanger: css.getPropertyValue('--accent-danger').trim(),
+          accentWarning: css.getPropertyValue('--accent-warning').trim()
+        };
+      });
+      expect(glassTokens.glassBg).toBe(glassTokens.cardBg);
+      expect(glassTokens.glassBorder).toBe(glassTokens.cardBorder);
+      expect(glassTokens.accentCyan).toBe(expectedCyan[theme]);
+      expect(glassTokens.accentDanger).toBe('#ff1744');
+      expect(glassTokens.accentWarning).toBe('#ffb300');
+
+      // Every fleet card owns its own theme tokens independently of the active body theme.
+      const fleet = await page.locator('#ms23-fleet .overview-card').evaluateAll(cards => cards.map(card => {
+        const css = getComputedStyle(card);
+        return {
+          theme: card.dataset.fleetTheme,
+          forest: css.getPropertyValue('--forest-light').trim(),
+          focus: css.getPropertyValue('--control-focus-color').trim(),
+          glassBorder: css.getPropertyValue('--glass-border').trim(),
+          cardBorder: css.getPropertyValue('--card-border').trim(),
+          hoverBg: css.getPropertyValue('--btn-primary-hover-bg').trim()
+        };
+      }));
+      for (const card of fleet) {
+        expect(card.forest, `body=${theme} card=${card.theme} forest`).toBe(expectedForest[card.theme]);
+        expect(card.focus, `body=${theme} card=${card.theme} focus`).toBe(expectedForest[card.theme]);
+        expect(card.glassBorder, `body=${theme} card=${card.theme} glass-border`).toBe(card.cardBorder);
+      }
+      expect(new Set(fleet.map(card => card.hoverBg)).size, 'all four fleet cards compute distinct hover fills').toBe(4);
+    }
+    expect(await page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(navigationCount);
+  } finally {
+    await page.locator('#ms23-chrome-fixture').evaluate(node => node.remove());
+  }
+});

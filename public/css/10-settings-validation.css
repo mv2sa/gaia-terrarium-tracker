@@ -31,9 +31,9 @@ select.form-control-sm {
 }
 
 .add-terrarium-panel {
-  border: 1px solid rgba(76, 175, 80, 0.22);
-  border-radius: 12px;
-  background: rgba(76, 175, 80, 0.05);
+  border: 1px solid color-mix(in srgb, var(--forest-light) 22%, transparent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--forest-light) 5%, transparent);
   padding: var(--space-3-5);
 }
 
@@ -75,4 +75,26 @@ select.form-control-sm {
   color: var(--accent-danger);
   font-size: var(--text-xs);
   line-height: 1.35;
+}
+
+/* MS-20: On touch-class viewports, expanded Settings disclosures and form controls
+   meet the 44px touch target minimum (matching Bioactive controls and buttons)
+   without inflating fine-pointer desktop density. */
+@media (pointer: coarse), (max-width: 768px), (max-height: 540px) {
+  .settings-section:not(.collapsed) .settings-section-toggle,
+  .settings-check-row,
+  .form-control,
+  .form-control-sm,
+  .custom-select,
+  .custom-select-sm,
+  .custom-date-input,
+  .form-group input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="file"]):not(.visually-hidden),
+  .form-group textarea,
+  .form-group select {
+    min-height: var(--touch-target-min);
+  }
+
+  .custom-select.form-control-sm {
+    height: auto;
+  }
 }

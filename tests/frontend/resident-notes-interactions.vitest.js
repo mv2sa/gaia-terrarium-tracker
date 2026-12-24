@@ -70,7 +70,8 @@ it('focus traps Tab, Escape yields to system dialogs, and canceled Escape keeps 
   const { ctx, open } = setup(); feature = open(); await ready();
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(() => [{ width: 100, height: 44 }]);
   const key = (node, key, shiftKey = false) => { const event = new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }); node.dispatchEvent(event); return event; };
-  const first = document.querySelector('.weight-dialog-header button'), last = document.querySelector('.weight-dialog-footer button');
+  const first = document.querySelector('.weight-dialog-header button'), last = document.querySelector('[data-notes-clear-filters]');
+  expect(document.querySelectorAll('[data-notes-close]')).toHaveLength(1);
   expect(key(el('notes-title'), 'Tab').defaultPrevented).toBe(true); expect(document.activeElement).toBe(first);
   key(first, 'Tab', true); expect(document.activeElement).toBe(last); key(last, 'Tab'); expect(document.activeElement).toBe(first);
   click('[data-notes-add]'); el('notes-text').focus(); expect(key(el('notes-text'), 'Tab').defaultPrevented).toBe(false); edit('notes-text', 'Keep');

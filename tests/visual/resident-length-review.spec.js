@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { expectMeasurementChart } = require('../smoke/measurement-chart-evidence');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const { expectResidentClose } = require('../helpers/resident-dialog-close');
 
 async function mount(page, state) {
   await page.evaluate(async state => {
@@ -90,9 +91,346 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844
       await page.evaluate(state => { const body = document.querySelector('.weight-dialog-body'); body.scrollTop = ['entry', 'correction', 'other', 'saving', 'retry', 'capacity'].includes(state) ? body.scrollHeight : 0; }, state);
       await page.mouse.move(0, 0);
       expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
-      await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
+      await expectResidentClose(modal);
       if (state !== 'privacy') await expect(modal.locator('#weight-panel')).toBeEmpty();
       await expectVisualComparison(modal, 'visual:resident-length-review:dialog-modal', `length-${state}-${name}.png`, { animations: 'disabled' });
     }
   });
 }
+
+const LONG_RESIDENT_NAME = 'Bartholomew Maximillian Featherstonehaugh Cloud-Forest Gecko III';
+
+async function prepareResidentDialogPage(page, viewport) {
+  await page.setViewportSize(viewport);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.setFixedTime(new Date('2026-10-02T12:00:00Z'));
+  await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
+  await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: '' }));
+  await page.route('**/app/**/*.js', route => route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(__dirname, '../../public', new URL(route.request().url()).pathname)) }));
+  await page.route('**/components.js', route => route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(__dirname, '../../public/components.js')) }));
+  await page.route('**/vendor/chart.umd.min.js', route => route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(__dirname, '../../public/vendor/chart.umd.min.js')) }));
+  await page.goto('/style-guide', { waitUntil: 'networkidle' });
+  await page.addScriptTag({ url: '/vendor/chart.umd.min.js' });
+  await page.evaluate(async () => {
+    const { lockBodyScroll, unlockBodyScroll } = await import('/app/core/ui-primitives.js');
+    // Keep a scrollable background independent of the guide's animated examples.
+    const background = document.createElement('main');
+    background.style.height = '3000px';
+    document.body.replaceChildren(background);
+    window.residentLocks = { lockBodyScroll, unlockBodyScroll };
+    window.residentWrites = [];
+  });
+}
+
+async function setDialogViewport(page, viewport, scale) {
+  await page.setViewportSize(viewport);
+  await page.evaluate(async size => {
+    document.documentElement.style.fontSize = `${size * 100}%`;
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    // Establish the background position after reflow, before the production body lock.
+    window.scrollTo({ top: 200, behavior: 'instant' });
+  }, scale);
+  expect(await page.evaluate(() => window.scrollY)).toBe(200);
+}
+
+async function rejectByKeyboard(page, submit, invalid) {
+  await page.locator(submit).focus();
+  await page.keyboard.press('Enter');
+  // No driver scrolling: inspect the browser's own focus and the locked page first.
+  const field = page.locator(invalid);
+  await expect(field).toBeFocused();
+  await expect(field).toBeInViewport({ ratio: 0.9 });
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(await page.evaluate(() => [window.scrollY, document.body.style.top, window.residentWrites])).toEqual([0, '-200px', []]);
+}
+
+async function openMeasurementsDialog(page, residentName) {
+  await page.evaluate(async name => {
+    window.ms31Measurements?.dispose();
+    const { openWeightHistory } = await import(new URL('/app/features/weights/controller.js', location.origin).href);
+    const shared = { terrarium_id: 'example', resident_id: 'res-ms31', context_epoch: 'a'.repeat(64), installation_timezone: 'UTC', revision: 'b'.repeat(64), next_offset: null, skipped_lines: 0 };
+    window.ms31Measurements = openWeightHistory({
+      state: { activeTerrarium: 'example' },
+      deps: {
+        document,
+        window,
+        fetch: async (path, options = {}) => {
+          if (options.method && options.method !== 'GET') window.residentWrites.push(options.method);
+          const url = new URL(path, location.origin);
+          if (options.method === 'POST') {
+            window.submissions.push({ path, body: options.body });
+            await new Promise(resolve => { window.releaseMeasurement = resolve; });
+            return { ok: false, status: 503, json: async () => ({ error: 'Acknowledgement unavailable' }) };
+          }
+          const measured = url.searchParams.get('measured_date');
+          if (url.pathname.startsWith('/api/resident-weights')) {
+            return { ok: true, status: 200, json: async () => ({ ...shared, measured_date: measured, preferred_unit: 'g', target: null, items: [], records: [], total: 0, bounds: null }) };
+          }
+          const selected = url.searchParams.get('series');
+          return { ok: true, status: 200, json: async () => ({ ...shared, measured_date: measured, preferred_unit: 'mm', series: [], series_key: selected, items: [], records: [], total: 0, bounds: null }) };
+        },
+        openModal: modal => { modal.hidden = false; },
+        closeModal: modal => { modal.hidden = true; },
+        ...window.residentLocks,
+        showConfirmDialog: async () => true
+      }
+    }, { terrarium: 'example', resident: 'res-ms31', name });
+  }, residentName);
+}
+
+async function openNotesDialog(page, residentName) {
+  await page.evaluate(async name => {
+    window.ms31Notes?.dispose();
+    const { openResidentNotes } = await import(new URL('/app/features/resident-notes/controller.js', location.origin).href);
+    const data = { terrarium_id: 'example', resident_id: 'res-ms31', context_epoch: 'a'.repeat(64), installation_timezone: 'UTC', items: [], unavailable: [], skipped_lines: 0 };
+    window.ms31Notes = openResidentNotes({
+      state: { activeTerrarium: 'example' },
+      deps: {
+        document,
+        window,
+        fetch: async (path, options = {}) => {
+          if (options.method && options.method !== 'GET') window.residentWrites.push(options.method);
+          return { ok: true, status: 200, json: async () => data };
+        },
+        openModal: modal => { modal.hidden = false; },
+        closeModal: modal => { modal.hidden = true; },
+        ...window.residentLocks,
+        showConfirmDialog: async () => true,
+        formatWeightTime: () => 'Oct 2, 2026, 12:00 PM UTC'
+      }
+    }, { terrarium: 'example', resident: 'res-ms31', name });
+  }, residentName);
+}
+
+async function expectElementReachableInViewport(locator, label) {
+  await locator.scrollIntoViewIfNeeded();
+  const state = await locator.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const hit = document.elementFromPoint(cx, cy);
+    return {
+      rect: rect.toJSON(),
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      hitsSelf: Boolean(hit && (hit === node || node.contains(hit)))
+    };
+  });
+  expect(state.rect.top, `${label}: top inside viewport`).toBeGreaterThanOrEqual(0);
+  expect(state.rect.bottom, `${label}: bottom inside viewport`).toBeLessThanOrEqual(state.viewport.height + 1);
+  expect(state.rect.left, `${label}: left inside viewport`).toBeGreaterThanOrEqual(0);
+  expect(state.rect.right, `${label}: right inside viewport`).toBeLessThanOrEqual(state.viewport.width + 1);
+  expect(state.hitsSelf, `${label}: element receives pointer hit`).toBe(true);
+}
+
+test.describe('resident dialogs stay scrollable, editable and closable in landscape and enlarged text (MS-31)', () => {
+  const matrix = [[1280, 900], [844, 390], [667, 320], [390, 844]].flatMap(([width, height]) =>
+    [1, 2].flatMap(scale => [LONG_RESIDENT_NAME, 'Fern'].map(name => ({
+      label: `${width}×${height} · ${scale * 100}% · ${name}`, viewport: { width, height }, scale, name
+    }))));
+
+  test('invalid weight target receives visible focus without manual scrolling', async ({ page }) => {
+    await prepareResidentDialogPage(page, { width: 667, height: 320 });
+    await setDialogViewport(page, { width: 667, height: 320 }, 2);
+    await openMeasurementsDialog(page, LONG_RESIDENT_NAME);
+    const upper = page.locator('#weight-target-upper');
+    await upper.fill('35');
+    await rejectByKeyboard(page, '#weight-target-save', '#weight-target-lower');
+    await expect(upper).toHaveValue('35');
+    await page.locator('#weight-target-lower').fill('20');
+    await expect(page.locator('#weight-target-lower')).not.toHaveAttribute('aria-invalid', 'true');
+    await page.locator('#resident-weight-modal').getByRole('button', { name: 'Close measurements' }).press('Enter');
+    await expect(page.locator('#resident-weight-modal')).toBeHidden();
+    expect(await page.evaluate(() => window.scrollY)).toBe(200);
+  });
+
+  for (const kind of ['weight', 'length']) {
+    test(`${kind} keyboard submit keeps Close visible and respects a deliberate move during retry`, async ({ page }) => {
+      const viewport = { width: 667, height: 320 };
+      await prepareResidentDialogPage(page, viewport);
+      await setDialogViewport(page, viewport, 2);
+      await page.evaluate(() => { window.submissions = []; });
+      await openMeasurementsDialog(page, LONG_RESIDENT_NAME);
+      await expect(page.locator('#weight-save')).toBeEnabled();
+      if (kind === 'length') {
+        await page.locator('#length-tab').click();
+        await page.locator('#length-type').selectOption('svl');
+      }
+      const modal = page.locator('#resident-weight-modal');
+      const save = page.locator(`#${kind}-save`);
+      await page.locator(`#${kind}-value`).fill('27.50');
+      await save.press('Enter');
+      await expect(page.locator('#weight-draft-status')).toHaveText('Saving…');
+      const close = await expectResidentClose(modal);
+      await expect(close).toBeFocused();
+      await expect(close).toHaveCSS('outline-style', 'solid');
+      await page.keyboard.press('Enter');
+      await expect(modal).toBeVisible();
+      await page.evaluate(() => window.releaseMeasurement());
+      await expect(page.locator('#weight-draft-status')).toHaveText('Save unconfirmed');
+      await expect(save).toHaveText(`Retry same ${kind}`);
+      await expect(save).toBeFocused();
+      await expect(save).toBeInViewport({ ratio: 0.95 });
+      await expectResidentClose(modal);
+      const writes = await page.evaluate(() => window.submissions);
+      expect(writes).toHaveLength(1);
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#weight-draft-status')).toHaveText('Saving…');
+      await expect(close).toBeFocused();
+      await page.keyboard.press('Tab');
+      const tab = page.locator(`#${kind}-tab`);
+      await expect(tab).toBeFocused();
+      await page.evaluate(() => window.releaseMeasurement());
+      await expect(page.locator('#weight-draft-status')).toHaveText('Save unconfirmed');
+      await expect(tab).toBeFocused();
+      await expect(tab).toBeInViewport();
+      await expectResidentClose(modal);
+      expect(await page.evaluate(() => window.submissions)).toEqual([writes[0], writes[0]]);
+      await page.keyboard.press('Escape');
+      await expect(modal).toBeHidden();
+      expect(await page.evaluate(() => window.scrollY)).toBe(200);
+    });
+  }
+
+  test('Close keeps its ring and hit area at every scroll depth and through live rotation', async ({ page }) => {
+    await prepareResidentDialogPage(page, { width: 390, height: 844 });
+    for (const notes of [false, true]) {
+      await setDialogViewport(page, { width: 390, height: 844 }, 2);
+      if (notes) await openNotesDialog(page, LONG_RESIDENT_NAME);
+      else await openMeasurementsDialog(page, LONG_RESIDENT_NAME);
+      const modal = page.locator(notes ? '#resident-notes-modal' : '#resident-weight-modal');
+      const body = modal.locator('.weight-dialog-body');
+      await expect(modal.locator('h2')).toBeFocused();
+      await page.keyboard.press('Tab');
+      const close = await expectResidentClose(modal);
+      for (const viewport of [{ width: 390, height: 844 }, { width: 667, height: 320 }, { width: 844, height: 390 }]) {
+        await page.setViewportSize(viewport);
+        for (const ratio of [0, 0.5, 1]) {
+          await body.evaluate((node, ratio) => { node.scrollTop = (node.scrollHeight - node.clientHeight) * ratio; }, ratio);
+          await expectResidentClose(modal);
+          await expect(close).toBeFocused();
+          await expect(close).toHaveCSS('outline-style', 'solid');
+          expect(await body.evaluate(node => node.scrollTop / (node.scrollHeight - node.clientHeight))).toBeCloseTo(ratio, 2);
+        }
+      }
+      await close.click({ position: { x: 40, y: 40 } });
+      await expect(modal).toBeHidden();
+      expect(await page.evaluate(() => window.scrollY)).toBe(200);
+    }
+  });
+
+  test('Measurements reaches identity, tabs, validation, editing and top-right Close', async ({ page }) => {
+    await prepareResidentDialogPage(page, { width: 667, height: 320 });
+    for (const item of matrix) {
+      await setDialogViewport(page, item.viewport, item.scale);
+      await openMeasurementsDialog(page, item.name);
+
+      const modal = page.locator('#resident-weight-modal');
+      await expect(modal).toBeVisible();
+      await expect(page.locator('#weight-save')).toBeEnabled();
+      await expect(page.locator('#weight-title')).toContainText(item.name);
+
+      const layout = await modal.evaluate(root => {
+        const dialog = root.querySelector('.weight-dialog-card');
+        const body = root.querySelector('.weight-dialog-body');
+        return {
+          cardOverflowY: getComputedStyle(dialog).overflowY,
+          bodyOverflowY: getComputedStyle(body).overflowY,
+          cardRect: dialog.getBoundingClientRect().toJSON(),
+          horizontalFit: [root, dialog, body].every(el => el.scrollWidth <= el.clientWidth + 1),
+          viewportHeight: window.innerHeight
+        };
+      });
+      expect(layout.horizontalFit, `${item.label}: no horizontal overflow`).toBe(true);
+      expect(layout.cardRect.bottom, `${item.label}: card stays within viewport height`).toBeLessThanOrEqual(layout.viewportHeight + 1);
+      expect(layout.cardOverflowY, `${item.label}: stable card`).toBe('hidden');
+      expect(layout.bodyOverflowY, `${item.label}: one scrolling body`).toBe('auto');
+
+      await expectResidentClose(modal);
+      await expectElementReachableInViewport(page.locator('#length-tab'), `${item.label}: Length tab`);
+      await page.locator('#length-tab').click();
+      await expect(page.locator('#length-tab')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('#length-save')).toBeEnabled();
+
+      // Trigger validation focus and verify the focused invalid control stays reachable.
+      await rejectByKeyboard(page, '#length-save', '#length-value');
+      await expect(page.locator('#length-type')).toHaveAttribute('aria-invalid', 'true');
+      await expectElementReachableInViewport(page.locator('#length-value'), `${item.label}: focused invalid value field`);
+      await expectElementReachableInViewport(page.locator('#length-type'), `${item.label}: invalid type field`);
+
+      // Edit fields inside the dialog.
+      await page.locator('#length-type').selectOption('svl');
+      await page.locator('#length-value').scrollIntoViewIfNeeded();
+      await page.locator('#length-value').fill('128.5');
+      await page.locator('#length-measured').scrollIntoViewIfNeeded();
+      await page.locator('#length-measured').fill('2026-04-03');
+      await expect(page.locator('#length-value')).toHaveValue('128.5');
+      await expect(page.locator('#length-measured')).toHaveValue('2026-04-03');
+
+      await modal.locator('.weight-dialog-body').evaluate(body => { body.scrollTop = body.scrollHeight; });
+      const close = await expectResidentClose(modal);
+      await close.click({ position: { x: 4, y: 4 } });
+      await expect(modal).toBeHidden();
+      expect(await page.evaluate(() => window.scrollY)).toBe(200);
+    }
+  });
+
+  test('Notes reaches identity, Add note, validation, editing and top-right Close', async ({ page }) => {
+    await prepareResidentDialogPage(page, { width: 667, height: 320 });
+    for (const item of matrix) {
+      await setDialogViewport(page, item.viewport, item.scale);
+      await openNotesDialog(page, item.name);
+
+      const modal = page.locator('#resident-notes-modal');
+      await expect(modal).toBeVisible();
+      await expect(page.locator('#notes-add')).toBeEnabled();
+      await expect(page.locator('#notes-title')).toContainText(item.name);
+
+      const layout = await modal.evaluate(root => {
+        const dialog = root.querySelector('.weight-dialog-card');
+        const body = root.querySelector('.weight-dialog-body');
+        return {
+          cardOverflowY: getComputedStyle(dialog).overflowY,
+          bodyOverflowY: getComputedStyle(body).overflowY,
+          cardRect: dialog.getBoundingClientRect().toJSON(),
+          horizontalFit: [root, dialog, body].every(el => el.scrollWidth <= el.clientWidth + 1),
+          viewportHeight: window.innerHeight
+        };
+      });
+      expect(layout.horizontalFit, `${item.label}: Notes horizontal fit`).toBe(true);
+      expect(layout.cardRect.bottom, `${item.label}: Notes card fits viewport`).toBeLessThanOrEqual(layout.viewportHeight + 1);
+      expect(layout.cardOverflowY, `${item.label}: stable Notes card`).toBe('hidden');
+      expect(layout.bodyOverflowY, `${item.label}: one scrolling Notes body`).toBe('auto');
+
+      await expectResidentClose(modal);
+      await expectElementReachableInViewport(page.locator('#notes-add'), `${item.label}: Add note button`);
+      await page.locator('#notes-add').click();
+      await expect(page.locator('#notes-editor')).toBeVisible();
+
+      const date = page.locator('#notes-date');
+      await date.fill('');
+      await page.locator('#notes-text').fill('Retain this draft');
+      await rejectByKeyboard(page, '#notes-save', '#notes-date');
+      await expect(page.locator('#notes-text')).toHaveValue('Retain this draft');
+      await date.fill('2026-04-03');
+      await expect(date).not.toHaveAttribute('aria-invalid', 'true');
+
+      // Trigger validation on empty note text and confirm focused field stays reachable.
+      await page.locator('#notes-text').fill('');
+      await rejectByKeyboard(page, '#notes-save', '#notes-text');
+      await expectElementReachableInViewport(page.locator('#notes-text'), `${item.label}: focused invalid note field`);
+
+      await page.locator('#notes-text').fill('Observed basking under canopy lamp.');
+      await expect(page.locator('#notes-text')).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(page.locator('#notes-text')).toHaveValue('Observed basking under canopy lamp.');
+      await expect(date).toHaveValue('2026-04-03');
+
+      await modal.locator('.weight-dialog-body').evaluate(body => { body.scrollTop = body.scrollHeight; });
+      const close = await expectResidentClose(modal);
+      await close.press('Enter');
+      await expect(modal).toBeHidden();
+      expect(await page.evaluate(() => window.scrollY)).toBe(200);
+    }
+  });
+});

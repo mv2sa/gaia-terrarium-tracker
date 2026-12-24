@@ -104,7 +104,7 @@ Section headings use forest-toned neutral emphasis, not neon or resident/camera 
 `.btn` carries one of four roles — `.primary`, `.secondary`, `.tertiary` (ghost), or `.danger` — at
 two size tiers: default (44px min-height on every viewport) and `.small` (36px on fine pointers,
 44px on touch-class viewports). Keep one `.primary` CTA per view, never inline `background`,
-`font-size`, or `padding`, and keep chrome actions neutral. See [`docs/features/buttons.md`](docs/features/buttons.md).
+`font-size`, or `padding`, and keep chrome actions neutral. Pair primary text and fill in each theme for at least 4.5:1 contrast through hover, press and keyboard focus. See [`docs/features/buttons.md`](docs/features/buttons.md).
 
 ### Diagnostic validation states
 
@@ -315,8 +315,8 @@ See [Settings and demo](docs/features/settings-and-demo.md) for Hydra navigation
 ## Responsive intent
 
 - Desktop: prioritize side-by-side monitoring and quick scanning.
-- Tablet/mobile: keep controls reachable, avoid tiny tab labels, and prefer wrapped navigation over awkward empty grid slots.
-- Header date controls keep the visible label removed at every breakpoint; preserve accessible naming with `aria-label`/`title` when layout changes.
+- Tablet/mobile: preserve 44px touch targets, including [Settings disclosures](docs/features/settings-and-demo.md#settings-information-architecture), and prefer wrapped navigation over awkward empty grid slots. [Resident dialogs](docs/features/resident-weights-ui.md#recovery-scope-and-accessibility) keep one named × at top right beside status. Scroll the name, tabs and editor together beneath it and reveal validation focus.
+- Native dates use dark controls and scalable text. Keep header dates free of visible labels at every breakpoint; preserve accessible naming with `aria-label`/`title` when layout changes.
 
 ## Visual regression workflow
 

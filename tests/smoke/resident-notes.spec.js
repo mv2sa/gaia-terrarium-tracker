@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { randomUUID } = require('crypto');
 const { startWeightFixture } = require('./ex04-fixture');
+const { expectResidentClose } = require('../helpers/resident-dialog-close');
 
 let fixture, context, page, contextEpoch;
 const terrarium = 'weight-habitat', resident = 'fern', date = '2026-01-03';
@@ -49,12 +50,14 @@ test('submission focus survives unchanged, unavailable-history and uncertain res
       await pending; await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ code, error: 'Synthetic request failure' }) });
     });
     await page.locator('#notes-save').click();
-    await expect(page.locator('.weight-dialog-footer [data-notes-close]')).toBeFocused();
-    await page.locator('.weight-dialog-header [data-notes-close]').focus(); release();
+    const close = await expectResidentClose(page.locator('#resident-notes-modal'));
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Tab'); await expect(page.locator('#notes-search')).toBeFocused();
+    await page.keyboard.press('Shift+Tab'); await expect(close).toBeFocused(); release();
     await expect(page.locator('#notes-save-status')).toContainText(status === 400 ? 'No changes to save.' : status === 409 ? "This note's history can't be read right now, so it can't be updated. Your text is kept." : 'Retry sends the exact same note');
     await expect(page.locator('[data-notes-review]')).toHaveCount(0);
     await expect(page.locator('.weight-dialog-header [data-notes-close]')).toBeFocused();
-    await page.locator('.weight-dialog-footer [data-notes-close]').click();
+    await close.click();
     if (status !== 400) await page.locator('#system-dialog-modal').getByRole('button', { name: 'Discard draft', exact: true }).click();
     await expect(page.locator('#resident-notes-modal')).toHaveCount(0);
     await page.unroute('**/api/resident-notes**');
@@ -171,11 +174,200 @@ for (const mode of ['create', 'revise']) {
   });
 }
 
+for (const [width, height] of [[667, 320], [390, 844]]) {
+  test(`keyboard recovery in a long Notes history keeps focus visible at ${width}px`, async () => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (let i = 0; i < 8; i++) {
+      const result = await context.request.post(noteUrl, { data: {
+        operation_id: randomUUID(), context_epoch: contextEpoch, date, note: `Earlier synthetic record ${i}`
+      } });
+      expect(result.status()).toBe(201);
+    }
+    const prior = (await (await context.request.get(noteUrl)).json()).items;
+    await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const trigger = page.getByRole('button', { name: 'Notes for Fern', exact: true });
+    await trigger.focus();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.allSettled(document.getAnimations().filter(a => Number.isFinite(a.effect.getComputedTiming().endTime)).map(a => a.finished));
+    });
+    await trigger.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const origin = await page.evaluate(() => window.scrollY);
+    expect(origin).toBeGreaterThan(0);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#notes-add')).toBeEnabled();
+    await page.locator('#notes-add').press('Enter');
+    await page.locator('#notes-date').fill(date);
+    const draft = 'Keep this exact synthetic note.';
+    await page.locator('#notes-text').fill(draft);
+    const save = page.locator('#notes-save');
+    const modal = page.locator('#resident-notes-modal');
+    const close = await expectResidentClose(modal);
+    const writes = [];
+    const gates = [Promise.withResolvers(), Promise.withResolvers()];
+    await page.route('**/api/resident-notes**', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const attempt = writes.length;
+      writes.push({ url: route.request().url(), body: route.request().postData() });
+      if (!gates[attempt]) return route.abort();
+      await gates[attempt].promise;
+      if (attempt === 1) return route.continue();
+      const committed = await route.fetch();
+      expect(committed.status()).toBe(201);
+      await route.abort('failed');
+    });
+    async function visibleFocus(control) {
+      await expect(control).toBeFocused();
+      await expect(control).toBeInViewport({ ratio: 0.95 });
+      expect(await control.evaluate(node => {
+        const r = node.getBoundingClientRect();
+        return [node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), window.scrollY, document.body.style.top];
+      })).toEqual([true, 0, `-${origin}px`]);
+    }
+    try {
+      await save.focus();
+      await page.keyboard.press('Enter');
+      await expect(save).toBeDisabled();
+      await visibleFocus(close);
+      await expect(page.locator('#notes-draft-status')).toHaveText('Saving…');
+      await expectResidentClose(modal);
+      await expect.poll(() => writes.length).toBe(1);
+      expect(new URL(writes[0].url).pathname + new URL(writes[0].url).search).toBe(noteUrl);
+      expect(JSON.parse(writes[0].body)).toMatchObject({ note: draft, date, context_epoch: contextEpoch });
+      gates[0].resolve();
+      await expect(page.locator('#notes-save-status')).toContainText('Retry sends the exact same note');
+      await visibleFocus(save);
+      await expect(save).toHaveAccessibleName('Retry same note');
+      await expect(page.locator('#notes-save-status')).toBeInViewport();
+      await expect(page.locator('#notes-text')).toHaveValue(draft);
+      await expect(page.locator('#notes-text')).toHaveAttribute('readonly', '');
+      expect(writes).toHaveLength(1);
+      const replay = page.waitForResponse(r => r.url() === writes[0].url && r.request().method() === 'POST');
+      await page.keyboard.press('Enter');
+      await expect(save).toBeDisabled();
+      await visibleFocus(close);
+      await page.keyboard.press('Tab');
+      await visibleFocus(page.locator('#notes-search'));
+      if (width === 390) await page.keyboard.press('Shift+Tab');
+      const chosen = width === 390 ? close : page.locator('#notes-search');
+      await visibleFocus(chosen);
+      const top = (await close.boundingBox()).y;
+      gates[1].resolve();
+      expect((await replay).status()).toBe(200);
+      await expect(page.locator('#notes-save-status')).toHaveText('Note saved.');
+      await visibleFocus(chosen);
+      await expectResidentClose(modal);
+      expect(Math.abs((await close.boundingBox()).y - top)).toBeLessThan(3);
+      await close.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#resident-notes-modal')).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      expect(await page.evaluate(() => window.scrollY)).toBe(origin);
+      expect(writes).toEqual([writes[0], writes[0]]);
+      const items = (await (await context.request.get(noteUrl)).json()).items;
+      const id = JSON.parse(writes[0].body).operation_id;
+      expect(items.filter(item => item.note_id !== id)).toEqual(prior);
+      expect(items.filter(item => item.note_id === id)).toEqual([expect.objectContaining({
+        note: draft, date, revisions: [expect.objectContaining({ note: draft })]
+      })]);
+    } finally {
+      for (const gate of gates) gate.resolve();
+    }
+  });
+}
+
+for (const stage of ['initial', 'retry', 'draft', 'forward', 'failure', 'closed']) {
+  test(`delayed Notes history keeps the chosen Close visible during ${stage} loading`, async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (let i = 0; i < 8; i++) {
+      const result = await context.request.post(noteUrl, { data: {
+        operation_id: randomUUID(), context_epoch: contextEpoch, date, note: `Synthetic history ${i}`
+      } });
+      expect(result.status()).toBe(201);
+    }
+    const prior = (await (await context.request.get(noteUrl)).json()).items;
+    await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const gate = Promise.withResolvers();
+    let reads = 0, writes = 0;
+    await page.route('**/api/resident-notes**', async route => {
+      if (route.request().method() !== 'GET') {
+        writes++;
+        return route.fulfill({ status: 409, json: { code: 'NOTE_REVISION_CONFLICT', error: 'History unavailable' } });
+      }
+      reads++;
+      if (stage === 'retry' && reads === 1) return route.fulfill({ status: 503, json: { error: 'Read interrupted' } });
+      if (stage === 'draft' && reads === 1) return route.continue();
+      await gate.promise;
+      if (stage === 'failure') return route.fulfill({ status: 503, json: { error: 'Delayed read failed' } });
+      return route.continue();
+    });
+    const modal = page.locator('#resident-notes-modal');
+    const draft = 'Keep while reloading.';
+    try {
+      const trigger = page.getByRole('button', { name: 'Notes for Fern', exact: true });
+      await trigger.click();
+      if (stage === 'retry') await page.locator('[data-notes-reload]').press('Enter');
+      if (stage === 'draft') {
+        await page.locator('[data-notes-edit]').first().press('Enter');
+        await page.locator('#notes-text').fill(draft);
+        await page.locator('#notes-save').press('Enter');
+        await page.locator('[data-notes-reload-draft]').press('Enter');
+      }
+      await expect(page.locator('#notes-load-status')).toHaveText('Loading notes…');
+      await expect.poll(() => reads).toBe(['retry', 'draft'].includes(stage) ? 2 : 1);
+      const chosen = await expectResidentClose(modal);
+      await chosen.focus();
+      await page.keyboard.press(stage === 'forward' ? 'Tab' : 'Shift+Tab');
+      if (stage === 'draft') await page.keyboard.press('Tab');
+      await expect(chosen).toBeFocused();
+      await expect(chosen).toBeInViewport({ ratio: 0.95 });
+      const locked = await page.evaluate(() => document.body.style.top);
+      if (stage === 'closed') {
+        const aborted = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === '/api/resident-notes');
+        await page.keyboard.press('Enter');
+        await expect(page.locator('#resident-notes-modal')).toHaveCount(0);
+        gate.resolve();
+        await aborted;
+      } else {
+        gate.resolve();
+        if (stage === 'failure') await expect(page.locator('#notes-load-status')).toHaveText('Delayed read failed');
+        else await expect(page.locator('.notes-record')).toHaveCount(8);
+        await expect(chosen).toBeFocused();
+        await expect(chosen).toBeInViewport({ ratio: 0.95 });
+        await expectResidentClose(modal);
+        expect(await page.evaluate(() => [window.scrollY, document.body.style.top])).toEqual([0, locked]);
+        if (stage === 'draft') {
+          await expect(page.locator('#notes-text')).toHaveValue(draft);
+          await expect(page.locator('#notes-save')).toBeEnabled();
+        } else {
+          await expect(page.locator('#notes-editor')).toBeHidden();
+        }
+        await page.keyboard.press('Enter');
+        if (stage === 'draft') await page.getByRole('button', { name: 'Discard draft', exact: true }).press('Enter');
+      }
+      await expect(page.locator('#resident-notes-modal')).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      expect(await page.evaluate(() => window.scrollY)).toBe(-parseFloat(locked));
+      expect(reads).toBe(['retry', 'draft'].includes(stage) ? 2 : 1);
+      expect(writes).toBe(stage === 'draft' ? 1 : 0);
+      expect((await (await context.request.get(noteUrl)).json()).items).toEqual(prior);
+    } finally {
+      gate.resolve();
+    }
+  });
+}
+
 async function layout() {
   const modal = page.locator('#resident-notes-modal');
   expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body'), ...node.querySelectorAll('.notes-record, .notes-editor')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
+  await expectResidentClose(modal);
   const sizes = await modal.locator('button:visible, input:visible, textarea:visible, summary:visible').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
   expect(sizes.every(height => height >= 44)).toBe(true);
 }
@@ -185,24 +377,25 @@ async function capture(state, width, info) {
   await page.screenshot({ path: process.env.LB05_REVIEW_DIR ? path.join(process.env.LB05_REVIEW_DIR, filename) : info.outputPath(filename), animations: 'disabled' });
 }
 
-async function aboveFooter(modal, selectors) {
+async function insideBody(modal, selectors) {
+  await expectResidentClose(page.locator(modal));
   const geometry = await page.locator(modal).evaluate((node, selectors) => {
     const box = element => { const rect = element.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom }; };
     const body = node.querySelector('.weight-dialog-body');
-    return { body: box(body), footer: box(node.querySelector('.weight-dialog-footer')), padding: parseFloat(getComputedStyle(body).paddingBottom),
+    return { body: box(body), header: box(node.querySelector('.weight-dialog-header')), padding: parseFloat(getComputedStyle(body).paddingBottom),
       controls: selectors.map(selector => ({ selector, ...box(node.querySelector(selector)) })) };
   }, selectors);
-  expect(geometry.body.bottom).toBeLessThanOrEqual(geometry.footer.top + 1);
+  expect(geometry.body.top).toBeGreaterThanOrEqual(geometry.header.bottom - 1);
   expect(geometry.padding).toBeGreaterThanOrEqual(12);
   for (const control of geometry.controls) {
     expect(control.top, `${control.selector} is above the scroll viewport`).toBeGreaterThanOrEqual(geometry.body.top);
-    expect(control.bottom, `${control.selector} overlaps the footer`).toBeLessThanOrEqual(geometry.footer.top);
+    expect(control.bottom, `${control.selector} leaves the viewport`).toBeLessThanOrEqual(geometry.body.bottom);
   }
   return geometry;
 }
 
 for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
-  test(`notes and weight last controls stay above their footer after scrolling and keyboard focus at ${width}`, async ({}, info) => {
+  test(`notes and weight last controls stay clear of Close after scrolling and keyboard focus at ${width}`, async ({}, info) => {
     await page.setViewportSize({ width, height }); await page.emulateMedia({ reducedMotion: 'reduce' });
     for (let index = 0; index < 3; index++) {
       const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), context_epoch: contextEpoch, date: index === 2 ? '2026-01-04' : date,
@@ -233,16 +426,16 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
     await page.locator('#notes-add').focus(); await page.keyboard.press('Enter');
     await expect(page.locator('#notes-text')).toBeFocused(); await expect(page.locator('#notes-add')).toBeHidden();
     await page.locator('#notes-save').scrollIntoViewIfNeeded();
-    const scrolled = await aboveFooter(modal, ['#notes-characters', '#notes-save', '[data-notes-cancel]']);
-    expect(scrolled.footer.top - scrolled.controls.at(-1).bottom).toBeGreaterThanOrEqual(12);
+    const scrolled = await insideBody(modal, ['#notes-characters', '#notes-save', '[data-notes-cancel]']);
+    expect(scrolled.body.bottom - scrolled.controls.at(-1).bottom).toBeGreaterThanOrEqual(12);
     await body.evaluate(node => { node.scrollTop = 0; });
     await page.locator('#notes-save').focus();
     await expect(page.locator('#notes-save')).toBeFocused();
-    const focused = await aboveFooter(modal, ['#notes-characters', '#notes-save', '[data-notes-cancel]']);
-    expect(focused.footer.top - focused.controls.at(-1).bottom).toBeGreaterThanOrEqual(12);
+    const focused = await insideBody(modal, ['#notes-characters', '#notes-save', '[data-notes-cancel]']);
+    expect(focused.body.bottom - focused.controls.at(-1).bottom).toBeGreaterThanOrEqual(12);
     await page.screenshot({ path: process.env.LB05_REVIEW_DIR ? path.join(process.env.LB05_REVIEW_DIR, `polish-notes-dialog-reachable-${width}.png`) : info.outputPath(`polish-notes-dialog-reachable-${width}.png`), animations: 'disabled' });
     await info.attach('notes-scroll-reachability', { body: JSON.stringify({ width, scrolled, focused }), contentType: 'application/json' });
-    await page.locator(`${modal} .weight-dialog-footer button`).click();
+    await page.locator(`${modal} [data-notes-close]`).click();
 
     const weightsUrl = `/api/resident-weights?terrarium=${terrarium}&resident_id=${resident}`;
     const history = await (await context.request.get(weightsUrl)).json();
@@ -252,15 +445,15 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
     await page.locator('[data-weight-correct]').click(); await page.locator('#weight-recorded-date').selectOption(date); await expect(page.locator('#weight-value')).toHaveValue('920.000001');
     const weightModal = '#resident-weight-modal', weightBody = page.locator(`${weightModal} .weight-dialog-body`);
     await weightBody.evaluate(node => { node.scrollTop = node.scrollHeight; });
-    const weightScrolled = await aboveFooter(weightModal, ['#weight-save', '[data-weight-new]']);
-    expect(weightScrolled.footer.top - weightScrolled.controls.at(-1).bottom).toBeGreaterThanOrEqual(12);
+    const weightScrolled = await insideBody(weightModal, ['#weight-save', '[data-weight-new]']);
+    expect(weightScrolled.body.bottom - weightScrolled.controls.at(-1).bottom).toBeGreaterThanOrEqual(12);
     const weightFocused = [];
     for (const [selector, steps] of [['#weight-save', 2], ['[data-weight-new]', 1]]) {
-      await weightBody.evaluate(node => { node.scrollTop = 0; }); await page.locator(`${weightModal} .weight-dialog-footer button`).focus();
+      await weightBody.evaluate(node => { node.scrollTop = 0; }); await page.locator(`${weightModal} [data-weight-close]`).focus();
       for (let step = 0; step < steps; step++) await page.keyboard.press('Shift+Tab');
       await expect(page.locator(selector)).toBeFocused();
-      const geometry = await aboveFooter(weightModal, [selector]);
-      expect(geometry.footer.top - geometry.controls[0].bottom).toBeGreaterThanOrEqual(12);
+      const geometry = await insideBody(weightModal, [selector]);
+      expect(geometry.body.bottom - geometry.controls[0].bottom).toBeGreaterThanOrEqual(12);
       weightFocused.push(geometry);
     }
     await page.screenshot({ path: process.env.LB05_REVIEW_DIR ? path.join(process.env.LB05_REVIEW_DIR, `polish-weights-dialog-reachable-${width}.png`) : info.outputPath(`polish-weights-dialog-reachable-${width}.png`), animations: 'disabled' });
@@ -287,7 +480,7 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
     expect(created.operation_id).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
     await expect(page.locator('.notes-record > .notes-text')).toHaveText(original); await expect(page.locator('#notes-list img')).toHaveCount(0);
     expect(await page.evaluate(() => window.notesImageExecuted)).toBeUndefined();
-    await page.locator('.weight-dialog-footer [data-notes-close]').click(); await expect(page.locator('#resident-notes-modal')).toHaveCount(0);
+    await page.locator('.weight-dialog-header [data-notes-close]').click(); await expect(page.locator('#resident-notes-modal')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Notes for Fern', exact: true })).toBeFocused(); await openNotes();
     await page.locator('[data-notes-edit]').click(); await expect(page.locator('#notes-text')).toHaveValue(original); await expect(page.locator('#notes-date-group')).toBeHidden();
     await expect(page.locator('#notes-add')).toBeHidden(); await expect(page.locator('#notes-text')).toBeFocused();
@@ -303,7 +496,7 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
     await capture('versions', width, info); await expect(page.locator('#notes-list img')).toHaveCount(0);
     const notes = await (await context.request.get(noteUrl)).json(); expect(notes.items).toHaveLength(1); expect(notes.items[0].revisions).toHaveLength(2);
     expect(await (await context.request.get(`/api/caretaker-note?terrarium=${terrarium}&date=${date}`)).json()).toEqual(general);
-    await page.locator('.weight-dialog-footer [data-notes-close]').click();
+    await page.locator('.weight-dialog-header [data-notes-close]').click();
     const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
     const archive = await context.request.post(`/api/residents/${resident}/archive?terrarium=${terrarium}`, { data: { operation_id: randomUUID(), expected_context_epoch: baseline.data.context_epoch, reason: 'rehomed', departure_date: '2026-01-04' } });
     expect(archive.status(), await archive.text()).toBe(200); await page.reload(); await openNotes(); await expect(page.locator('#notes-context')).toHaveCount(0);

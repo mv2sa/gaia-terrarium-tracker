@@ -91,7 +91,7 @@ A failed reload after a successful POST explicitly says the weight was saved and
 keeper to **Retry loading**, not another submission. No routine Refresh action appears: history loads
 on open and after saves. Uncertain requests retain their full payload and
 UUID for exact retry, locked against accidental edits. **Discard submitted entry** warns that a
-weight may already be saved before removing its retry information. The footer says **Save unconfirmed**
+weight may already be saved before removing its retry information. The header says **Save unconfirmed**
 after a lost reply. A subsequent refusal cannot establish whether the first request committed. If
 the roster has changed, disable further retries, keep the values copyable and direct the keeper to
 refresh Settings and check history before entering the measurement again. Deterministic validation errors,
@@ -118,10 +118,13 @@ Invoking another resident's history uses that same close/discard decision; rapid
 cannot bypass it. Confirmed entry replacement discards both the weight and unit-preference draft,
 restoring the saved display unit. Cancel keeps both drafts unchanged.
 
-The dialog traps focus, restores its trigger, supports Escape, uses `hidden`, and keeps header and
-Close action outside the scroll body, including privacy-redacted states. Actions and footer use
-symmetric token-based insets. Empty draft status is hidden; on mobile a real message stacks above
-full-width Close. Actual Close/export button edges align, not just their containers' padding.
+The dialog traps focus, restores its trigger, supports Escape and uses `hidden`. One 44 × 44px
+`.btn-close` named **Close measurements** stays at the top right, including during loading,
+retry and privacy redaction. Draft, pending and uncertain status replace the **Resident record**
+label beside it. The wrapped full name, tabs, history and editor share one scrolling body below
+this compact row. Keep the focus ring clear and the background stationary. Below `34rem` of
+available height, reduce the insets. Below `30rem` of width, stack the target fields. On mobile,
+both exports align with the title on the left and the actual Close target on the right.
 All controls have 44px targets. There is no visible measurement table/card or caption below the
 chart. A visually hidden semantic list provides date/value equivalents for assistive technology;
 the native date selector and selected-date fields/details provide the same access for sighted

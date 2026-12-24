@@ -5,7 +5,7 @@ let feature;
 function open(data) { const fixture = setup(data); feature = fixture.open(); return fixture; }
 afterEach(() => { feature?.dispose(); feature = null; vi.restoreAllMocks(); });
 
-it('opens independently with no visible table, caption, routine reload or empty footer status', async () => {
+it('opens independently with no visible table, caption, routine reload or empty draft status', async () => {
   const { ctx } = open(); await ready();
   expect(document.querySelector('#baseline-form #weight-entry-form')).toBeNull();
   expect(document.querySelector('table, caption, #weight-table')).toBeNull();

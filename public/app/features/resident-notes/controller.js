@@ -20,7 +20,7 @@ export function openResidentNotes(ctx, scope) {
   const el = id => doc.getElementById(id);
   const form = el('notes-editor'), date = el('notes-date'), input = el('notes-text');
   const filters = el('notes-filters'), search = el('notes-search'), filterDate = el('notes-filter-date');
-  const focusAnchor = () => modal.querySelector('.weight-dialog-footer [data-notes-close]');
+  const focusAnchor = () => modal.querySelector('[data-notes-close]');
   const view = { epoch: ctx.state.evidenceEpoch || 0, generation: 0, saveToken: 0, activeSave: null, invalid: false, disposed: false, ready: false, loading: false,
     busy: false, dirty: false, items: [], unavailable: [], skipped: false, timezone: null, contextEpoch: null,
     draft: null, operation: null, uncertainBlocked: false, controllers: new Set(), choosing: false, closing: false, confirming: false, scopeChanged: false };
@@ -115,7 +115,7 @@ export function openResidentNotes(ctx, scope) {
     const remaining = (view.draft?.limit || 4000) - noteCharacters(input.value);
     el('notes-characters').textContent = remaining >= 0 ? `${remaining} characters remaining` : `${-remaining} characters over the limit`;
     // Disabling a focused submit/field can send focus to body in real browsers.
-    // Recover immediately, rather than stealing focus when the response arrives.
+    // Close stays outside the scrollable history. Keep the editor in place.
     if (modal.contains(focused) && (focused.matches(':disabled') || focused.closest('[hidden]'))) {
       focusAnchor().focus({ preventScroll: true });
     }
@@ -250,7 +250,7 @@ export function openResidentNotes(ctx, scope) {
     const recovering = !!view.draft?.unavailable;
     const generation = ++view.generation;
     view.loading = true; view.ready = false; availability();
-    // availability() may have moved focus to the footer Close as an automatic fallback. Only Tab
+    // availability() may have moved focus to Close as an automatic fallback. Only Tab
     // presses or pointer use after that count as the keeper deliberately choosing a control.
     let deliberate = false;
     const markDeliberate = event => { if (event.type === 'pointerdown' || event.key === 'Tab') deliberate = true; };
@@ -306,7 +306,10 @@ export function openResidentNotes(ctx, scope) {
       if (!view.operation) {
         assertHistoryRoster(scope);
         if (view.draft?.mode === 'edit' && input.value === view.draft.original) { status('notes-save-status', 'No changes to save.'); return; }
-        if (!view.draft || !validateFieldGroup([date, input], fieldError, { normalize: false }).ok) return;
+        if (!view.draft || !validateFieldGroup([date, input], fieldError, { normalize: false, focusField: field => {
+          field.focus({ preventScroll: true });
+          field.scrollIntoView?.({ block: 'center' });
+        } }).ok) return;
         view.draft.date = date.value; view.draft.note = input.value;
         const suffix = view.draft.mode === 'edit' ? `/${view.draft.noteId}/revisions` : '';
         view.operation = { path: url(suffix), payload: {
@@ -373,6 +376,13 @@ export function openResidentNotes(ctx, scope) {
       if (view.activeSave === saveToken) {
         view.activeSave = null;
         if (current()) { view.busy = false; availability(); }
+      }
+      // Restore an actionable draft only after an automatic handoff.
+      if (current() && view.saveToken === saveToken && !focusMoved && returnTo !== undefined &&
+          doc.activeElement === focusAnchor() && view.draft && !el('notes-save').disabled) {
+        // Leave room above Retry for the failure message in short landscapes.
+        el('notes-save').focus({ preventScroll: true });
+        el('notes-save').scrollIntoView?.({ block: 'end' });
       }
     }
   }

@@ -2,9 +2,9 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Camera retirement merged in #114, completing MS-73 with #113. The separate offline recovery candidate has isolated synthetic coverage."
-next: "Verify the offline follow-up and obtain independent review and exact CI. Reconcile #112 after acceptance. Keep rollout on hold."
-updated: "2026-12-23"
+current: "Wave 4: Offline recovery merged in #115 and #112 closed unmerged. Shared controls, four themes and resident dialogs are under review."
+next: "Obtain independent technical review and exact CI for MS-20 through MS-23 and MS-31. Keep rollout on hold."
+updated: "2026-12-24"
 availability: "partial"
 availability_note: "68 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
@@ -1473,6 +1473,64 @@ alongside the alert and Demo fixes in #113, bringing the merged total to **68 of
   block unrelated retirement. Compare the saved snapshots, later ledger classification and
   checkpoint eligibility separately. Preserve the completed pair and log through direct and
   staged retirement. No writer, operating condition or rollout authorization changed.
+
+### W4 · Offline recovery accepted · 2026-12-23
+
+[Review 8](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8008831287)
+approved `b9ba9169`, including the [final synthetic guest evidence](https://github.com/mv2sa/gaia-terrarium-tracker/pull/115#issuecomment-8008623218).
+[Public CI](https://github.com/mv2sa/gaia-terrarium-tracker/actions/runs/51436688614) and all 44
+native commands passed. The squash `4162b739` on `fabcf236` retained tree `49b244f9`.
+The [combined draft closed unmerged](https://github.com/mv2sa/gaia-terrarium-tracker/pull/112#issuecomment-8009902712)
+after reconciliation. The rescue-only decision, separate incident authorization and rollout hold
+remain in effect. [#116](https://github.com/mv2sa/gaia-terrarium-tracker/pull/116) changed CI
+admission. The merged audit count remains **68 of 88**.
+
+### W4 · V · Shared controls, themes and resident dialogs · 2026-12-23
+
+The candidate starts from `d97c8999`. These five findings would bring the merged count to
+**73 of 88** only after acceptance.
+
+- **MS-20.** Camera Setup uses the existing card padding for a 66px hit area inside a 68px
+  collapsed row. Expanded Enclosure and Door Style rise from about 29px and 33px to at least
+  44px on touch layouts. Check real edge taps, adjacent inputs, wrapped labels, repeated
+  keyboard activation and compact fine-pointer desktop fields.
+- **MS-21 and MS-23.** Primary actions pair text and fill for each state. Check contrast after
+  transitions in tropical, savannah, treebark and wetlands, including press without hover.
+  Verify navigation, date focus, Add Terrarium, the picker and glass aliases across repeated
+  enclosure switches. Mixed Overview cards keep their own colors. Alert and chart roles stay distinct.
+- **MS-22.** Dark native date fields use scalable text. Check the header, report, measurement
+  and note dates at 320px and 390px with doubled text, plus header reflow at 1025px.
+- **MS-31.** In the 667 × 320 enlarged-text fixture, a rejected target had focus entirely
+  outside the viewport. Only 17% of the focused Notes field was visible. The approved exception
+  to the original CSS-only allocation covers two local `focusField` callbacks for Notes and
+  Weight target validation, the Notes handoff and the resident dialog changes below. Check visibility before any
+  test-assisted scrolling, then editing and Close with short and long names in both orientations.
+- **MS-31 review correction.** Both reviewers found that disabling Save could focus Close
+  below a long history. A delayed acknowledgement also pushed a deliberately focused footer
+  out of view. At 667 × 320 and 390 × 844 with doubled text, the keyboard tests now check
+  visible Close during the request, automatic focus on **Retry same note** after a lost reply,
+  deliberate focus choices through retry and restored page position. The isolated server stored
+  one revision after two explicit submissions of the identical request and preserved eight earlier
+  records. The shared focus helper, validation, draft and save policies are unchanged.
+- **MS-31 placement decision · 2026-12-24.** Marcos asked for Close at the top right. This
+  supersedes the footer design. The archived Measurements rotation at 844 × 390 and delayed
+  Notes reads at 390 × 844 had exposed offscreen dismissal controls. Keep a single named ×
+  beside the status in both dialogs. The name, tabs, fields and history scroll below it. A delayed
+  read no longer needs to scroll to the end of the history to keep Close visible. Check initial
+  loading, Retry loading, unavailable-draft Reload, interrupted reads, replacement residents,
+  tab order, keyboard focus and pointer hits after scrolling.
+- **Earlier visual scope.** The Owner approved only the Arcadia Residents mobile reference at 390 × 844,
+  SHA-256 `76fdcd519742634ce72ec8efae1d1dc275e8725b4f3132cebf822d43e51ed2cf`.
+  The other five active Arcadia references, both historical Reports references and comparison
+  tolerances are unchanged. Seventeen separately reviewed touch references cover Evergreen,
+  backup destinations, retention, Keeper Settings and the style guide.
+- **MS-31 visual approval · 2026-12-24.** Marcos approved the 95 indexed PNGs for source tree
+  `b11442c8ab78349f4fdc087f3a99ecf5d67f94f3`: 92 resident dialog references and three Notes
+  style-guide references. The index SHA-256 is
+  `c7df608afa26db2e039e955e4a9f18e94b734c2f574ac2421968d8cf73a680e5`. The desktop Notes
+  error reference is included because it still showed the old dismissal layout within tolerance.
+  The approval excludes supplemental interaction captures. Independent technical review remains
+  incomplete.
 
 ## Original audit
 

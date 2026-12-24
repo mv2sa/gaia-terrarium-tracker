@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { preserveCaptureOrigin, captureOriginEvidence } = require('./style-guide-capture');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const { expectResidentClose } = require('../helpers/resident-dialog-close');
 
 async function showRecordedNotes(page) {
   await page.evaluate(() => { document.querySelector('.weight-dialog-body').scrollTop = 0; });
@@ -98,6 +99,7 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 17 / 64], ['3
     await page.route('**/app/**/*.js', route => route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(__dirname, '../../public', new URL(route.request().url()).pathname)) }));
     await page.goto('/style-guide', { waitUntil: 'networkidle' });
     const section = page.locator('[aria-labelledby="sg-notes-title"]');
+    await expect(section.getByRole('button', { name: 'Close notes', exact: true })).toHaveText('×');
     const capture = await preserveCaptureOrigin(section, phase);
     await expectVisualComparison(section, 'visual:resident-notes:section', `notes-style-guide-${name}.png`, { animations: 'disabled' });
     await captureOriginEvidence(section, `notes-style-guide-${name}`, info, capture.geometry);
@@ -132,7 +134,7 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 17 / 64], ['3
       await page.mouse.move(0, 0);
       const modal = page.locator('#resident-notes-modal');
       expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
-      await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
+      await expectResidentClose(modal);
       await expectVisualComparison(modal, 'visual:resident-notes:dialog-modal', `notes-${state}-${name}.png`, { animations: 'disabled' });
       const filename = `lb05-${state}-${name}.png`;
       await page.screenshot({ path: process.env.LB05_REVIEW_DIR ? path.join(process.env.LB05_REVIEW_DIR, filename) : info.outputPath(filename), animations: 'disabled' });
