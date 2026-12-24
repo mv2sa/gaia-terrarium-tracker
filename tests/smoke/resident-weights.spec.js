@@ -1,6 +1,10 @@
 const { test, expect } = require('@playwright/test');
 const { startWeightFixture } = require('./ex04-fixture');
 const { expectMeasurementChart } = require('./measurement-chart-evidence');
+const { expectResidentClose, historyFocus } = require('../helpers/resident-dialog-close');
+const { checkMeasurementScope } = require('../helpers/resident-scope-focus');
+const { warningLayouts, checkDiscardWarning } = require('../helpers/resident-discard-warning');
+const { travelWidths, discardFlows, checkTabOrder, checkLoadingStatus, checkInterruptedDiscard } = require('../helpers/resident-invalidation');
 
 let fixture, context, page, resident, terrarium;
 const password = 'synthetic-composed-password';
@@ -18,6 +22,33 @@ test.beforeEach(async ({ browser }) => {
 });
 test.afterEach(async () => { try { await context?.close(); } finally { await fixture?.stop(); } });
 const weightUrl = (suffix = '') => `/api/resident-weights${suffix}?terrarium=${terrarium}&resident_id=${resident}`;
+for (const choice of ['export', 'reload', 'confirm', 'revoke', 'switch', 'preference']) {
+  test(`weight measurement handoff ${choice}`, async ({}, info) => {
+    await checkMeasurementScope(page, info, { kind: 'weight', choice, url: weightUrl(), open: openHistory });
+  });
+}
+for (const [width, height, scale] of warningLayouts) {
+  test(`weight keyboard discard warning ${width}x${height} ${scale}%`, async ({}, info) => {
+    await checkDiscardWarning(page, info, { kind: 'weight', terrarium, width, height, scale });
+  });
+}
+
+for (const width of [320, 568]) {
+  test(`Weight chart status traversal during loading at ${width}px`, async ({}, info) => {
+    await checkLoadingStatus(page, info, { kind: 'weight', url: weightUrl(), terrarium, width });
+  });
+}
+for (const width of travelWidths) {
+  test(`Weight chart status traversal and redacted notice at ${width}px`, async ({}, info) => {
+    await checkTabOrder(page, info, { kind: 'weight', terrarium, width });
+  });
+}
+for (const flow of discardFlows.weight) for (const accept of [true, false]) {
+  test(`Weight ${flow} discard during access loss: ${accept ? 'accept' : 'keep'}`, async ({}, info) => {
+    await checkInterruptedDiscard(page, info, { kind: 'weight', url: weightUrl(), terrarium, flow, accept });
+  });
+}
+
 async function openHistory() {
   await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
@@ -47,13 +78,13 @@ async function correct(date = '2026-01-03') {
 async function edges() {
   return page.locator('.weight-dialog-card').evaluate(card => {
     const rect = selector => { const box = card.querySelector(selector).getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }; };
-    return { close: rect('.weight-dialog-footer [data-weight-close]'), json: rect('#weight-export-json'), csv: rect('#weight-export-csv') };
+    return { close: rect('[data-weight-close]'), title: rect('#weight-title'), json: rect('#weight-export-json'), csv: rect('#weight-export-csv') };
   });
 }
 async function aligned() {
   const value = await edges();
   for (const key of ['json', 'csv']) {
-    expect(Math.abs(value.close.left - value[key].left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(value.title.left - value[key].left)).toBeLessThanOrEqual(1);
     expect(Math.abs(value.close.right - value[key].right)).toBeLessThanOrEqual(1);
   }
 }
@@ -79,7 +110,7 @@ async function targetChart() {
 async function targetLayout() {
   expect(await page.locator('.weight-dialog-card').evaluate(card => [card, card.querySelector('.weight-dialog-body'), card.querySelector('.weight-target-group')].every(node => node.scrollWidth <= node.clientWidth))).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await expect(page.locator('.weight-dialog-footer button')).toBeInViewport();
+  await expectResidentClose(page.locator('#resident-weight-modal'));
   const sizes = await page.locator('#weight-target-group input, #weight-target-group select, #weight-target-group button:visible').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
   expect(sizes.every(height => height >= 44)).toBe(true);
 }
@@ -130,7 +161,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await page.locator('#weight-chart').scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
     await page.screenshot({ path: info.outputPath(`measurement-weight-line-${name}.png`), animations: 'disabled' });
     await expect(page.locator('#resident-weight-modal')).not.toContainText(/visual trend|estimated|interpolat|straight segments|connecting line|disclaimer/i);
-    await page.locator('.weight-dialog-footer [data-weight-close]').click();
+    await page.getByRole('button', { name: 'Close measurements' }).click();
     await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click(); await expect(page.locator('#weight-save')).toBeEnabled();
     await expect(page.locator('#weight-tab')).toHaveAttribute('aria-selected', 'true'); await expectMeasurementChart(page, 'weight', converted);
     const after = await (await context.request.get(weightUrl())).json(); expect(after.items).toEqual(corrected.items); expect(after.records).toEqual(corrected.records);
@@ -144,6 +175,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await openHistory(); await measure('00042.500000', 'g');
     const before = await (await context.request.get(weightUrl())).json();
+    expect(before.records).toMatchObject([{ source_value: '00042.500000' }]);
     const originalChart = await targetChart();
     await setTarget();
     await expect(page.locator('#weight-target-summary')).toHaveText('Current keeper-set target: 40–48.5 g');
@@ -181,7 +213,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await expect(page.locator('#weight-target-upper')).toBeFocused();
     await expect(page.locator('#weight-target-upper-error')).toHaveText('Upper value must be at least the lower value.');
     expect(writes).toBe(0); await targetCapture('validation-error', name, info);
-    await setTarget(); await page.locator('.weight-dialog-footer [data-weight-close]').click();
+    await setTarget(); await page.getByRole('button', { name: 'Close measurements' }).click();
     const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
     const archived = await context.request.post(`/api/residents/${resident}/archive?terrarium=${terrarium}`, { data: { operation_id: require('crypto').randomUUID(), expected_context_epoch: baseline.data.context_epoch, reason: 'rehomed', departure_date: null } });
     expect(archived.status(), await archived.text()).toBe(200); await page.reload();
@@ -199,6 +231,7 @@ test('converted oz and lb target, tooltips and accessible values are rounded wit
   await page.setViewportSize({ width: 1280, height: 900 }); await page.emulateMedia({ reducedMotion: 'reduce' });
   await openHistory(); await measure('000920.000001', 'g'); await setTarget('000880.00', '980.000000');
   const before = await (await context.request.get(weightUrl())).json();
+  expect(before.records).toMatchObject([{ source_value: '000920.000001' }]);
   for (const [unit, bounds, value] of [['oz', '31.04–34.57', '32.45'], ['lb', '1.94–2.161', '2.028']]) {
     await page.locator('#weight-display-unit').selectOption(unit); await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
     await expect(page.locator('#weight-target-summary')).toHaveText(`Current keeper-set target: ${bounds} ${unit}`);
@@ -321,7 +354,7 @@ test('Keeper authorization and demo isolation use the date-only real APIs', asyn
 });
 
 test('archived card keeps Weight history before Notes and the dialog fits themes, zoom and landscape', async ({}, info) => {
-  await openHistory(); await measure('12.50', 'g'); await page.locator('.weight-dialog-footer [data-weight-close]').click();
+  await openHistory(); await measure('12.50', 'g'); await page.getByRole('button', { name: 'Close measurements' }).click();
   const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
   const archived = await context.request.post(`/api/residents/${resident}/archive?terrarium=${terrarium}`, { data: { operation_id: require('crypto').randomUUID(), expected_context_epoch: baseline.data.context_epoch, reason: 'rehomed', departure_date: null } });
   expect(archived.status(), await archived.text()).toBe(200); await page.reload();
@@ -335,17 +368,19 @@ test('archived card keeps Weight history before Notes and the dialog fits themes
   for (const [theme, width, height] of [['tropical', 390, 844], ['savannah', 820, 1180], ['treebark', 844, 390], ['wetlands', 320, 760]]) {
     await page.setViewportSize({ width, height }); await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.evaluate(theme => { for (const name of ['tropical', 'savannah', 'treebark', 'wetlands']) document.body.classList.remove(`theme-${name}`); document.body.classList.add(`theme-${theme}`); }, theme);
-    await expect(page.locator('.weight-dialog-footer button')).toBeInViewport();
+    const close = await expectResidentClose(page.locator('#resident-weight-modal'));
     expect(await page.locator('.weight-dialog-card').evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true);
     if (width <= 600) await aligned();
-    await page.locator('.weight-dialog-footer button').focus();
+    await close.focus();
     await page.locator('#weight-value').focus(); await expect(page.locator('#weight-value')).toBeInViewport();
     await page.screenshot({ path: info.outputPath(`resident-weight-${theme}-${width}.png`), animations: 'disabled' });
   }
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   expect(await page.locator('.weight-dialog-card').evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true);
-  const done = page.locator('.weight-dialog-footer button'); await done.focus(); await page.keyboard.press('Tab'); await expect(page.locator('.weight-dialog-header button')).toBeFocused();
-  await page.keyboard.press('Shift+Tab'); await expect(done).toBeFocused();
+  const done = await expectResidentClose(page.locator('#resident-weight-modal'));
+  await done.focus(); await page.keyboard.press('Shift+Tab'); await expect(page.locator('[data-weight-new]')).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(done).toBeFocused();
+  await expect(done).toHaveCSS('outline-style', 'solid');
 });
 
 test('replacement requires discard and rapid triggers cannot bypass it', async () => {
@@ -406,7 +441,7 @@ test('correction date replacement protects an unsaved measurement draft and chan
   expect(lookups).toEqual(['2026-01-04']);
 });
 
-test('authority loss removes private correction and preserves the mobile footer edge', async () => {
+test('authority loss removes private correction and preserves the mobile Close edge', async () => {
   await page.setViewportSize({ width: 390, height: 844 }); await openHistory(); await measure('42.50', 'g'); await correct();
   await page.locator('#weight-note').fill('Private correction must disappear'); await aligned();
   const before = (await edges()).close;
@@ -414,7 +449,7 @@ test('authority loss removes private correction and preserves the mobile footer 
   const modal = page.locator('#resident-weight-modal'); await expect(modal).toContainText('Previous resident details have been cleared');
   await expect(modal).not.toContainText(/Fern|42\.50|Private correction|Synthetic scale reading/);
   await expect(modal.locator('input,textarea,select,canvas,a')).toHaveCount(0); await expect(modal.locator('#weight-title')).toBeFocused();
-  const after = await modal.locator('.weight-dialog-footer button').boundingBox();
+  const after = await (await expectResidentClose(modal)).boundingBox();
   expect(after.x).toBeCloseTo(before.left, 0); expect(after.x + after.width).toBeCloseTo(before.right, 0);
 });
 
@@ -527,7 +562,7 @@ test('v1 care restore uses one hash-bound upload and invalidates preview when an
   const experimental = await context.request.put('/api/experimental-features', { data: { feature: 'blue_whale', enabled: true } });
   expect(experimental.status()).toBe(200);
   expect(await experimental.json()).toEqual({ features: { keeper_ai: false, blue_whale: true } });
-  await openHistory(); await measure('12.50', 'g'); await page.locator('.weight-dialog-footer [data-weight-close]').click();
+  await openHistory(); await measure('12.50', 'g'); await page.getByRole('button', { name: 'Close measurements' }).click();
   const backup = await context.request.get('/api/backup/export'); expect(backup.status()).toBe(200); const archive = await backup.body();
   await page.locator('#settings-subpage-chip-data-support').click();
   await expect(page.locator('#restore-mode')).toBeVisible();
@@ -559,7 +594,7 @@ test('v1 care restore uses one hash-bound upload and invalidates preview when an
   expect(uploads).toHaveLength(1);
 });
 
-test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible cleanup, and preference 409 reload preserving drafts', async () => {
+test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible cleanup, and preference 409 reload preserving drafts', async ({}, info) => {
   await openHistory();
   await expect(page.locator('#weight-context')).toHaveText('Use dates when this resident lived here.');
   await expect(page.locator('#weight-target-help')).toHaveText('Reference only. Recorded weights stay unchanged.');
@@ -579,6 +614,9 @@ test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible
   await expect(page.locator('[data-weight-reload]')).toBeVisible();
 
   // A failed fresh reload clears obsolete accessible values (never exposing stale 42.5 g).
+  await page.setViewportSize({ width: 667, height: 320 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   await page.route('**/api/resident-weights?**', route => route.fulfill({
     status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'History offline' })
   }), { times: 1 });
@@ -587,8 +625,10 @@ test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible
   await expect(page.locator('#weight-accessible-values li')).toHaveCount(0);
 
   // Next reload succeeds, preserving weight draft, target draft and chosen unit without auto-resubmitting.
-  await page.locator('[data-weight-reload]').click();
+  await page.locator('[data-weight-reload]').press('Enter');
   await expect(page.locator('#weight-save')).toBeEnabled();
+  await expect(page.locator('#weight-entry-title')).toBeFocused();
+  await expect(page.locator('#weight-entry-title')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#weight-value')).toHaveValue('46.75');
   await expect(page.locator('#weight-note')).toHaveValue('Keep weight draft');
   await expect(page.locator('#weight-target-lower')).toHaveValue('40');
@@ -598,8 +638,11 @@ test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible
   const retryUnit = page.locator('[data-weight-preference-retry]');
   await expect(retryUnit).toBeVisible();
   expect((await retryUnit.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await retryUnit.click();
+  await retryUnit.press('Enter');
   await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+  expect(await historyFocus(page, info, 'weight-retry')).toMatchObject({ visible: true, ring: 'solid', pageY: 0 });
+  await expect(page.locator('#weight-entry-title')).toBeFocused();
+  await expect(page.locator('#weight-entry-title')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#weight-accessible-values')).toContainText('1.5 oz');
   await expect(page.locator('#weight-value')).toHaveValue('46.75');
 

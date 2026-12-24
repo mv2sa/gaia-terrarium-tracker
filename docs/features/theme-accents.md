@@ -14,11 +14,14 @@ palette, not production acceptance or animal-welfare conclusions.
 | Expanded Sensor Assignment row, Manage button and action tray | Disclosure chrome: forest-toned borders and subtle fills. Expansion is not a live/detection/status signal; remove both the cyan token and the literal cyan row tint. Text, chevron and `aria-expanded` carry the disclosure state. |
 | Ordinary Timeline camera/upload card edge | Neutral source framing: `--forest-light`. Notes retain their informational edge; source labels remain explicit. A camera record is not itself a resident detection. |
 | Empty sensor metadata slot | No content: no painted pill, rendered box or flex gap. Populated aggregation, coverage/source and unavailable metadata remain visible. |
+| Navigation, header, enclosure picker and Add Terrarium | The active enclosure supplies the tab fill, edges, shadows, canvas, picker background and date focus glow. Active tabs retain their neon indicator. |
 
 Heading and focus aliases are redeclared beside each theme's primitive colors. Root aliases alone
 would keep their already-computed tropical values after switching enclosure themes. Browser tests
 independently calculate the heading blend from current theme primitives, compare focus to the current
 forest primitive, and exercise production theme application repeatedly on the same document.
+Each Overview card also resolves its own glass aliases and primary action colors, including a
+tropical card on a savannah, treebark or wetlands page. Switching back restores the original palette.
 
 ## Intentionally retained cyan and status distinctions
 

@@ -327,6 +327,7 @@ function showSystemDialog({
   sections = [],
   scrollable = false,
   actionReview = false,
+  fitReview = false,
   reviewLabel = 'Dialog details',
   icon = '⚠️',
   confirmLabel = 'Continue',
@@ -340,13 +341,18 @@ function showSystemDialog({
   const modal = ensureSystemDialog();
   const previousFocus = document.activeElement;
   const titleEl = modal.querySelector('#system-dialog-title');
-  const messageEl = modal.querySelector('#system-dialog-message');
+  // A reused scrollport can restore its previous offset on the first key in
+  // Firefox, even if it reported zero when opened. Keep the labelled ID.
+  const previousMessage = modal.querySelector('#system-dialog-message');
+  const messageEl = fitReview ? previousMessage.cloneNode(false) : previousMessage;
+  if (fitReview) previousMessage.replaceWith(messageEl);
   const iconEl = modal.querySelector('#system-dialog-icon');
   const confirmBtn = modal.querySelector('#system-dialog-confirm');
   const cancelBtn = modal.querySelector('#system-dialog-cancel');
   const card = modal.querySelector('.system-dialog-card');
 
   card.classList.toggle('action-review', actionReview);
+  card.classList.toggle('fit-review', fitReview);
   titleEl.textContent = title;
   renderSystemDialogMessage(messageEl, message, sections);
   configureSystemDialogReview(messageEl, scrollable, reviewLabel);
@@ -421,8 +427,12 @@ function showSystemDialog({
     cancelBtn.addEventListener('click', onCancel);
     modal.addEventListener('click', onBackdrop);
     document.addEventListener('keydown', onKeydown, true);
-    const focusTimer = setTimeout(() => (scrollable ? messageEl : confirmBtn).focus(), 0);
+    const focusTimer = setTimeout(() => {
+      (scrollable ? messageEl : confirmBtn).focus();
+      if (fitReview) messageEl.scrollIntoView?.({ block: 'nearest' });
+    }, 0);
     openModal(modal);
+    if (fitReview) card.scrollTop = 0;
   });
 }
 

@@ -176,7 +176,9 @@ Validation covers the whole enclosure:
   **Legacy profile**, **Reactivate**, **Measurements**, **Notes**. Archived actions are equal in
   width and height and stack when space is tight. New notes are associated with that resident.
   The dialog has the weight dialog's privacy invalidation, draft protection, focus handling and
-  reload blockers.
+  reload blockers. Keep one 44 × 44px **Close notes** × at top right beside the draft or saving
+  status, above the [scrolling body](resident-weights-ui.md#recovery-scope-and-accessibility).
+  Long names scroll with the editor. Bring the first invalid date or note into view on submit.
 - **Dialog reading and editing:** the dialog title and accessible name are **Notes: <name>**. There
   is no introductory paragraph. An **Add note** button sits above the note history; the form is
   hidden until it is pressed, then appears in its place above the history. Notes are newest date first,
@@ -187,11 +189,25 @@ Validation covers the whole enclosure:
   the form and restores the **Add note** button; focus returns to the button that opened it. Dates are installation-calendar days and cannot change during
   editing. The counter shows characters remaining, counted as Unicode code points (4000, or 16000
   for linked chains). Archived residents can add and edit within their recorded occupancy.
-  Disabling a focused save button or field immediately moves focus to the surviving Close control;
-  request completion never overrides a keeper's deliberate focus move. List reloads preserve open
+  Disabling a focused save button or field immediately focuses Close without scrolling the
+  history. If the draft remains actionable, an automatic handoff returns to Save or
+  **Retry same note**. A deliberate focus move takes precedence, including a return to Close
+  while the history is being replaced. Keep the background page locked. List reloads preserve open
   revision disclosures and restore removed controls by note ID and role. Focus stays on the dialog
-  heading during replacement, or if the equivalent control is unavailable. A textarea's native CR/LF
-  presentation alone is not an edit; merely opening it cannot append a newline-only revision.
+  heading during replacement, or if the equivalent control is unavailable. If the rebuilt control,
+  heading or selected filter is clipped after history or status changes, scroll only the dialog body
+  to reveal the current focus. Leave an already visible choice in place. When the resident or
+  workspace changes, move focus from a disappearing record to the heading before clearing history.
+  Keep a discard prompt in control through a delayed read, including immediate privacy redaction.
+  Open each discard warning at its first line, with focus on **Note draft discard warning**.
+  Arrow keys scroll the message under the title. Tab reaches **Keep editing** and **Discard draft**.
+  Escape or **Keep editing** preserves the draft and any exact retry information.
+  If a discard prompt loses its return control during redaction, either answer returns focus to
+  the surviving dialog's heading. Confirming an actual close still dismisses the dialog. Tab and
+  Shift+Tab include the redacted notice only when it overflows, so the whole notice can be read.
+  Reveal the textarea when opening the editor or tabbing to a kept draft in a short viewport.
+  A textarea's native CR/LF presentation alone is not an edit; merely opening it cannot append
+  a newline-only revision.
   Stored text and earlier revision bytes are never rewritten.
 - **Find recorded notes:** **Find in current notes** matches a trimmed, case-insensitive literal
   substring of the latest saved text only. **On date** matches the recorded installation-calendar

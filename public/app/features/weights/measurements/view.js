@@ -4,13 +4,20 @@ import { seriesName } from '../lengths/values.js';
 import { TARGET_HELP, targetDisplay, weightTargetBands } from '../target-values.js';
 import { targetBandValues } from '../../../domain/chart-options.js';
 import { telemetryOverlayPlugin } from '../../trends/telemetry-overlays.js';
+import { handOffResidentFocus } from '../../residents/history-focus.js';
 
 export function measurementDialogMarkup(unavailable = false) {
   return `<div class="weight-dialog-card glass-card" role="dialog" aria-modal="true" aria-labelledby="weight-title">
-    <header class="weight-dialog-header"><div>${unavailable ? '' : '<p class="evidence-eyebrow">Resident record</p>'}<h2 id="weight-title" tabindex="-1">${unavailable ? 'Measurements unavailable' : 'Measurements'}</h2></div><button type="button" class="btn-close" data-weight-close aria-label="Close measurements">×</button></header>
+    <header class="weight-dialog-header">
+      <span id="weight-draft-status" class="evidence-meta" role="status" hidden></span>
+      <span class="evidence-eyebrow">Resident record</span>
+      <button type="button" class="btn-close" data-weight-close aria-label="Close measurements">×</button>
+    </header>
+    <div class="weight-dialog-body">
+      <h2 id="weight-title" tabindex="-1">${unavailable ? 'Measurements unavailable' : 'Measurements'}</h2>
     ${unavailable ? '' : '<div class="measurement-tabs" role="tablist" aria-label="Measurement"><button type="button" id="weight-tab" role="tab" data-measurement-tab="weight" aria-controls="weight-panel" aria-selected="true" tabindex="0">Weight</button><button type="button" id="length-tab" role="tab" data-measurement-tab="length" aria-controls="length-panel" aria-selected="false" tabindex="-1">Length</button></div>'}
-    <div class="weight-dialog-body">${unavailable ? '<p role="alert">Access or context changed. Previous resident details have been cleared. Close this dialog and open an authorized resident’s measurements.</p>' : '<section id="weight-panel" role="tabpanel" aria-labelledby="weight-tab"></section><section id="length-panel" role="tabpanel" aria-labelledby="length-tab" hidden></section>'}</div>
-    <footer class="weight-dialog-footer"><span id="weight-draft-status" class="evidence-meta" hidden></span><button type="button" class="btn secondary" data-weight-close>Close</button></footer>
+      ${unavailable ? '<p role="alert">Access or context changed. Previous resident details have been cleared. Close this dialog and open an authorized resident’s measurements.</p>' : '<section id="weight-panel" role="tabpanel" aria-labelledby="weight-tab"></section><section id="length-panel" role="tabpanel" aria-labelledby="length-tab" hidden></section>'}
+    </div>
   </div>`;
 }
 function lengthSeriesMarkup() {
@@ -131,5 +138,6 @@ export function renderMeasurementChart(ctx, view, definition = weightDefinition)
     tooltip: { callbacks: { title: contexts => formatWeightDate(items[contexts[0].dataIndex].measured_date), label: context => { const item = items[context.dataIndex]; return `${definition.display(item.source_value, view.unit, item.source_unit)} ${view.unit}`; } } } },
     scales: { x: { type: 'linear', min: first - padding, max: last + padding, ticks: { maxTicksLimit: 4, color: color('--text-secondary'), callback: value => formatWeightDate(new Date(value).toISOString().slice(0, 10)) }, grid: { color: color('--chart-grid') } },
       y: { beginAtZero: false, ...bounds, title: { display: true, text: `${definition.name} (${view.unit})`, color: color('--text-secondary') }, ticks: { color: color('--text-secondary'), callback: value => definition.axis(value, view.unit) }, grid: { color: color('--chart-grid') } } } } });
+  if (doc.activeElement === state) handOffResidentFocus(doc.getElementById(`${definition.id}-entry-title`), state);
   state.hidden = true;
 }

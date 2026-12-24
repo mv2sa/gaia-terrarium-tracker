@@ -50,7 +50,7 @@ test('a stale Timeline action cannot open or edit a replacement recipient’s no
     await expect(page.locator('#notes-records')).toBeEmpty();
     await expect(page.locator('#notes-add')).toBeDisabled();
     await expect(page.locator('#resident-notes-modal')).not.toContainText('Private replacement history');
-    await page.locator('.weight-dialog-footer [data-notes-close]').click();
+    await page.locator('.weight-dialog-header [data-notes-close]').click();
     await expect(page.getByRole('button', { name: 'Refresh Timeline', exact: true })).toBeFocused();
   }
   expect(writes).toHaveLength(0);
@@ -134,7 +134,7 @@ for (const kind of ['weight', 'length']) {
     await expect(field('save-status')).toContainText(/may already be saved.*check.*history before/i);
     await expect(page.locator('#resident-weight-modal')).not.toContainText(/not saved|unsaved (weight|length) changes/i);
     await expect(field('value')).toHaveValue('007.200'); await expect(field('note')).toHaveValue('One entry');
-    await page.locator('.weight-dialog-footer [data-weight-close]').click();
+    await page.locator('.weight-dialog-header [data-weight-close]').click();
     await expect(page.locator('#system-dialog-modal')).toContainText('may already be saved');
     await page.locator('#system-dialog-cancel').click(); await expect(field('save')).toBeDisabled();
     expect(writes).toHaveLength(2);
@@ -241,7 +241,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     expect(dialogResponse.request().postDataJSON()).toEqual({ operation_id: expect.any(String), context_epoch: contextEpoch, note: 'Changed the branch position from Notes.' });
     await expect(page.locator('#notes-save-status')).toHaveText('Note saved.'); await expect(page.locator('#notes-editor-title')).toHaveText('Add note');
     await page.mouse.move(0, 0); await page.screenshot({ path: info.outputPath(`polish-notes-dialog-${name}.png`), animations: 'disabled' });
-    await page.locator('.weight-dialog-footer [data-notes-close]').click();
+    await page.locator('.weight-dialog-header [data-notes-close]').click();
     await page.locator('#btn-caretaker-toggle').click(); await expect(page.locator('#caretaker-note-target')).toBeEnabled();
     await expect(page.locator('#txt-caretaker-note')).toHaveValue('Moved the cork perch.\nRecorded the new position.');
     const revised = await saveResident(true); expect(revised).toEqual({ operation_id: expect.any(String), context_epoch: contextEpoch, note: 'Moved the cork perch.\nRecorded the new position.' });
@@ -252,7 +252,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await page.locator('.notes-versions summary').click(); await expect(page.locator('.notes-revision')).toHaveCount(3);
     await expect(page.locator('.notes-versions')).toContainText(created.note); await expect(page.locator('.notes-versions')).toContainText('Changed the branch position from Notes.');
     await expect(page.locator('.notes-versions')).toContainText(revised.note); await expect(page.locator('.notes-versions')).toContainText('Current version');
-    await page.locator('.weight-dialog-footer [data-notes-close]').click();
+    await page.locator('.weight-dialog-header [data-notes-close]').click();
     await page.locator('#btn-caretaker-toggle').click(); await expect(page.locator('#caretaker-note-target')).toBeEnabled(); await page.locator('#caretaker-note-target').selectOption('');
     await expect(page.locator('#txt-caretaker-note')).toHaveValue('Unsaved general draft stays separate.'); await page.locator('#btn-caretaker-cancel-secondary').click();
     await expect(page.locator('#system-dialog-modal')).toBeHidden(); await expect(page.locator('#caretaker-modal')).toBeHidden();
@@ -430,7 +430,7 @@ test('MS-63, TB-08, TB-09: overlapping saves, View-all-notes Timeline refresh wi
   await page.locator('#notes-text').fill('Second edit via View all notes');
   await page.locator('#notes-save').click();
   await expect(page.locator('#notes-save-status')).toHaveText('Note saved.');
-  await page.locator('.weight-dialog-footer [data-notes-close]').click();
+  await page.locator('.weight-dialog-header [data-notes-close]').click();
 
   const editedFernCard = page.locator('.timeline-entry').filter({ has: page.getByRole('heading', { name: 'Resident note · Fern Edited', exact: true }) });
   await expect(editedFernCard).toContainText('Second edit via View all notes');

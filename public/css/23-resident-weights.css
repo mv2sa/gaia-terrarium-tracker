@@ -4,21 +4,59 @@
 }
 
 .resident-weight-action { margin-block: var(--space-3); min-height: var(--touch-target-min); }
-.weight-modal { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--space-4); background: rgba(3, 8, 4, 0.8); backdrop-filter: var(--glass-blur); }
-.weight-dialog-card { width: min(100%, var(--weight-dialog-width)); max-height: calc(100dvh - var(--space-8)); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-.weight-dialog-header, .weight-dialog-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-5); flex-shrink: 0; }
-.weight-dialog-header { border-bottom: var(--space-hairline) solid var(--glass-border); }
+.weight-modal { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--space-4); background: rgba(3, 8, 4, 0.8); backdrop-filter: var(--glass-blur); container: weight-modal / size; }
+.weight-dialog-card { width: min(100%, var(--weight-dialog-width)); max-height: 100%; min-width: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; transition-property: border-color, box-shadow; }
+/* Only the status and dismiss action stay outside the scrollport. Neither
+   long names nor a history replacement can push Close off the card. */
+.weight-dialog-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--touch-target-min);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-5);
+  flex: none;
+  border-bottom: var(--space-hairline) solid var(--glass-border);
+}
+.weight-dialog-header .evidence-eyebrow { margin: 0; overflow-wrap: anywhere; }
+.weight-dialog-header .evidence-meta { line-height: 1.25; }
+.weight-dialog-header .evidence-meta:not([hidden]) + .evidence-eyebrow { display: none; }
+.weight-dialog-header .btn-close {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  width: var(--touch-target-min);
+  height: var(--touch-target-min);
+  padding: 0;
+  color: var(--text-primary);
+  font-size: var(--text-xl);
+  transition-property: background-color, color;
+}
+.weight-dialog-body > h2 { font: 500 var(--text-xl) var(--font-logo); color: var(--forest-light); overflow-wrap: anywhere; margin-bottom: var(--space-4); }
+.weight-dialog-body .measurement-tabs { padding: 0 0 var(--space-3); margin-bottom: var(--space-4); flex-wrap: wrap; }
 .measurement-tabs { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-5); border-bottom: var(--space-hairline) solid var(--glass-border); flex-shrink: 0; }
 .measurement-tabs [role="tab"] { flex: 1; min-height: var(--touch-target-min); padding: var(--space-2) var(--space-4); color: var(--text-secondary); background: transparent; border: var(--space-hairline) solid transparent; border-radius: var(--radius-input); font: inherit; cursor: pointer; }
 .measurement-tabs [aria-selected="true"] { color: var(--forest-light); background: var(--card-bg); border-color: var(--glass-border); }
 .measurement-tabs [aria-disabled="true"] { opacity: 0.65; cursor: wait; }
 .length-series select, #length-type, #length-label { width: 100%; min-height: var(--touch-target-min); }
-.weight-dialog-header h2 { font: 500 var(--text-xl) var(--font-logo); color: var(--forest-light); overflow-wrap: anywhere; }
-.weight-dialog-footer { border-top: var(--space-hairline) solid var(--glass-border); }
-.weight-dialog-footer [data-weight-close] { margin-inline-start: auto; }
-.weight-dialog-body { overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5); min-height: 0; }
+.weight-dialog-body { overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5); min-height: 0; scroll-padding-block: var(--space-3); }
+
+/* Let the resident discard card size the focusable message directly. A second
+   scrollbar on the copy would clip text that Home and End cannot reveal. */
+.system-dialog-card.action-review.fit-review {
+  --review-height: min(5.5em, 70dvh);
+  grid-template-rows: max-content max-content minmax(var(--review-height), 1fr) max-content;
+}
+.action-review.fit-review .system-dialog-copy { display: contents; }
+.action-review.fit-review .system-dialog-copy h3 { margin-bottom: 0; }
+.action-review.fit-review .system-dialog-message { min-block-size: var(--review-height); }
+@media (max-height: 32rem) {
+  .system-dialog-card.action-review.fit-review {
+    grid-template-rows: max-content minmax(var(--review-height), 1fr) max-content;
+  }
+  .action-review.fit-review .system-dialog-message { grid-column: 1 / -1; }
+}
+
 .weight-dialog-body .btn { min-height: var(--touch-target-min); }
-.weight-dialog-header .btn-close, .weight-dialog-footer .btn { min-width: var(--touch-target-min); min-height: var(--touch-target-min); }
 .weight-preference { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
 .weight-preference select { min-width: 80px; min-height: var(--touch-target-min); }
 .weight-target-group { margin-block: var(--space-4); padding: var(--space-4); border: var(--space-hairline) solid var(--glass-border); border-radius: var(--radius-md); background: var(--card-bg); }
@@ -39,7 +77,9 @@
 .weight-target-connection-sample { position: absolute; top: calc(48% - 35px); left: 20%; color: var(--chart-temperature); }
 .weight-target-point-sample { position: absolute; top: 48%; left: 20%; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-circle); background: var(--chart-temperature); box-shadow: 60px -35px 0 var(--chart-temperature), 120px 25px 0 var(--chart-temperature); }
 .weight-chart-shell { position: relative; height: var(--weight-chart-height); margin-block: var(--space-4); border: var(--space-hairline) solid var(--glass-border); border-radius: var(--radius-md); overflow: hidden; }
-.weight-chart-shell .chart-plot-state { position: absolute; inset: 0; }
+.weight-chart-shell .chart-plot-state { position: absolute; inset: 0; overscroll-behavior: contain; }
+.weight-chart-shell .chart-plot-state:focus-visible,
+.weight-dialog-body:focus-visible { outline-offset: calc(-1 * var(--space-1)); }
 .weight-history-actions, .weight-entry-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-block: var(--space-4); }
 .weight-history-actions a { text-decoration: none; }
 .weight-entry-actions { margin-bottom: 0; }
@@ -61,18 +101,32 @@
 
 @media (max-width: 600px) {
   .weight-modal { padding: var(--space-2); }
-  .weight-dialog-card { max-height: calc(100dvh - var(--space-4)); }
-  .weight-dialog-body, .weight-dialog-header, .weight-dialog-footer { padding: var(--space-3); }
+  .weight-dialog-body { padding: var(--space-3); }
+  .weight-dialog-header { padding-inline: var(--space-3); }
   .measurement-tabs { padding: var(--space-2) var(--space-3); }
   .weight-entry-form { padding: var(--space-3); }
-  .weight-dialog-footer { flex-direction: column; align-items: stretch; gap: var(--space-3); }
-  .weight-dialog-footer [data-weight-close] { margin-inline-start: 0; width: 100%; flex-shrink: 0; }
   .weight-preference { align-items: stretch; }
   .weight-target-group { padding: var(--space-3); }
   .weight-target-grid { grid-template-columns: minmax(0, 1fr); }
   .weight-target-actions .btn { flex: 1 1 auto; }
   .style-guide-weight-targets { grid-template-columns: minmax(0, 1fr); }
   .weight-history-actions .btn { flex: 1 1 auto; }
+}
+
+@media (max-height: 540px) {
+  .weight-modal { padding: var(--space-2); }
+}
+
+@container weight-modal (height < 34rem) {
+  .weight-dialog-header { padding-inline: var(--space-3); }
+  .weight-dialog-body > h2 { font-size: var(--text-lg); }
+  .weight-dialog-body { padding: var(--space-3); }
+  .weight-entry-form, .weight-target-group { padding: var(--space-3); }
+  .weight-chart-shell { height: min(var(--weight-chart-height), 45dvh); }
+}
+
+@container weight-modal (width < 30rem) {
+  .weight-target-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (forced-colors: active) {

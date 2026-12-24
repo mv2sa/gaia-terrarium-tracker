@@ -1,6 +1,10 @@
 const { test, expect } = require('@playwright/test');
 const { startWeightFixture } = require('./ex04-fixture');
 const { expectMeasurementChart } = require('./measurement-chart-evidence');
+const { expectResidentClose, historyFocus } = require('../helpers/resident-dialog-close');
+const { checkMeasurementScope } = require('../helpers/resident-scope-focus');
+const { warningLayouts, checkDiscardWarning } = require('../helpers/resident-discard-warning');
+const { travelWidths, discardFlows, checkTabOrder, checkLoadingStatus, checkInterruptedDiscard } = require('../helpers/resident-invalidation');
 const { randomUUID } = require('crypto');
 const path = require('path');
 
@@ -19,11 +23,38 @@ test.beforeEach(async ({ browser }) => {
 });
 test.afterEach(async () => { try { await context?.close(); } finally { await fixture?.stop(); } });
 const url = suffix => `/api/resident-lengths${suffix || ''}?terrarium=${terrarium}&resident_id=${resident}`;
+for (const choice of ['export', 'reload', 'confirm', 'revoke', 'switch', 'preference']) {
+  test(`length measurement handoff ${choice}`, async ({}, info) => {
+    await checkMeasurementScope(page, info, { kind: 'length', choice, url: url(), open: openLength });
+  });
+}
 async function seed(type, label, value, date) {
   const metadata = await (await context.request.get(url())).json();
   const result = await context.request.post(url(), { data: { operation_id: randomUUID(), context_epoch: metadata.context_epoch, measurement_type: type, measurement_label: label, source_value: value, source_unit: 'mm', measured_date: date, note: 'Synthetic ruler reading' } });
   expect(result.status(), await result.text()).toBe(201); return (await result.json()).record;
 }
+for (const [width, height, scale] of warningLayouts) {
+  test(`length keyboard discard warning ${width}x${height} ${scale}%`, async ({}, info) => {
+    await checkDiscardWarning(page, info, { kind: 'length', terrarium, width, height, scale });
+  });
+}
+
+for (const width of [320, 568]) {
+  test(`Length chart status traversal during loading at ${width}px`, async ({}, info) => {
+    await checkLoadingStatus(page, info, { kind: 'length', url: url(), terrarium, width });
+  });
+}
+for (const width of travelWidths) {
+  test(`Length chart status traversal and redacted notice at ${width}px`, async ({}, info) => {
+    await checkTabOrder(page, info, { kind: 'length', terrarium, width });
+  });
+}
+for (const flow of discardFlows.length) for (const accept of [true, false]) {
+  test(`Length ${flow} discard during access loss: ${accept ? 'accept' : 'keep'}`, async ({}, info) => {
+    await checkInterruptedDiscard(page, info, { kind: 'length', url: url(), terrarium, flow, accept });
+  });
+}
+
 async function openLength(activation = 'click') {
   await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
@@ -69,7 +100,7 @@ async function record(type, label, value, unit = 'mm', date = '2026-04-03') {
 async function layout() {
   const modal = page.locator('#resident-weight-modal');
   expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
-  await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
+  await expectResidentClose(modal);
   const height = await page.locator('[role="tab"], #length-panel input, #length-panel select, #length-panel button:visible').evaluateAll(nodes => nodes.filter(node => !node.closest('[hidden]')).map(node => node.getBoundingClientRect().height));
   expect(height.every(value => value >= 44)).toBe(true);
 }
@@ -109,6 +140,8 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await expectMeasurementChart(page, 'length', [{ date: '2026-01-03', title: 'Jan 3, 2026', value: '24.5 mm', y: 24.5 }]);
     await expect(page.locator('#length-accessible-values')).toContainText('24.5 mm'); await expect(page.locator('#length-accessible-values')).not.toContainText('14.5 mm');
     const before = await (await context.request.get(url() + '&series=svl')).json();
+    expect(before.records).toHaveLength(3);
+    expect(before.records).toContainEqual(expect.objectContaining({ record_id: first.record_id, source_value: '000120.500000' }));
     await page.locator('#length-display-unit').selectOption('in'); await expect(page.locator('#length-preference-status')).toHaveText('Saved.');
     await expect(page.locator('#length-accessible-values')).toContainText('0.965 in');
     await expectMeasurementChart(page, 'length', [{ date: '2026-01-03', title: 'Jan 3, 2026', value: '0.965 in', y: 24.5 / 25.4 }]);
@@ -143,7 +176,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await expect(page.locator('#system-dialog-modal')).toBeVisible(); await page.locator('#system-dialog-cancel').click(); await expect(page.locator('#weight-value')).toHaveValue('99.50');
     await page.getByRole('tab', { name: 'Length', exact: true }).click(); await page.locator('#system-dialog-confirm').click(); await expect(page.locator('#length-save')).toBeEnabled();
     await expect(page.locator('#length-type')).toHaveValue(''); await expect(page.locator('#length-series')).toHaveValue('total'); await expect(page.locator('#length-display-unit')).toHaveValue('in');
-    await page.locator('.weight-dialog-footer button').click(); await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
+    await page.getByRole('button', { name: 'Close measurements' }).click(); await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
     await expect(page.locator('#weight-tab')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#resident-weight-modal')).not.toContainText(/visual trend|estimated|interpolat|straight segments|connecting line|disclaimer/i);
     expect(errors).toEqual([]);
@@ -180,7 +213,7 @@ for (const activation of ['click', 'Enter', 'Space']) {
     await page.getByRole('tab', { name: 'Weight', exact: true }).click(); await page.locator('#system-dialog-confirm').click(); await expect(page.locator('#weight-save')).toBeEnabled();
     await page.getByRole('tab', { name: 'Length', exact: true }).click(); await expect(page.locator('#length-save')).toBeEnabled();
     await expect(page.locator('#length-series')).toHaveValue('total'); await expect(page.locator('#length-type')).toHaveValue(''); await expect(page.locator('#length-value')).toHaveValue('');
-    await page.locator('.weight-dialog-footer button').click(); await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
+    await page.getByRole('button', { name: 'Close measurements' }).click(); await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click();
     await expect(page.locator('#weight-tab')).toHaveAttribute('aria-selected', 'true'); await expect(page.locator('#length-panel')).toBeEmpty();
     expect(await (await context.request.get(url() + '&series=total')).json()).toEqual(totalHistory);
   });
@@ -314,7 +347,7 @@ test('Reports direct entry and Overview shortcut preserve per-scope length and w
   expect(reportRequests).toHaveLength(1);
 });
 
-test('MS-65 & TB-51: Length retry pins SVL over Total, failed switch clears accessible values, skipped-only is unreadable, and preference 409 reload preserves draft', async () => {
+test('MS-65 & TB-51: Length retry pins SVL over Total, failed switch clears accessible values, skipped-only is unreadable, and preference 409 reload preserves draft', async ({}, info) => {
   await seed('svl', null, '120.50', '2026-01-03');
   await seed('total', null, '240.50', '2026-01-03');
   await seed('other', 'Shell width', '24.50', '2026-01-03');
@@ -390,8 +423,13 @@ test('MS-65 & TB-51: Length retry pins SVL over Total, failed switch clears acce
   }), { times: 1 });
   await page.locator('#length-display-unit').selectOption('in');
   await expect(page.locator('[data-length-reload]')).toBeVisible();
-  await page.locator('[data-length-reload]').click();
+  await page.setViewportSize({ width: 667, height: 320 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await page.locator('[data-length-reload]').press('Enter');
   await expect(page.locator('#length-save')).toBeEnabled();
+  await expect(page.locator('#length-entry-title')).toBeFocused();
+  await expect(page.locator('#length-entry-title')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#length-type')).toHaveValue('svl');
   await expect(page.locator('#length-value')).toHaveValue('131.50');
   await expect(page.locator('#length-note')).toHaveValue('Keep length draft');
@@ -399,8 +437,11 @@ test('MS-65 & TB-51: Length retry pins SVL over Total, failed switch clears acce
   const retryUnit = page.locator('[data-length-preference-retry]');
   await expect(retryUnit).toBeVisible();
   expect((await retryUnit.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await retryUnit.click();
+  await retryUnit.press('Enter');
   await expect(page.locator('#length-preference-status')).toHaveText('Saved.');
+  expect(await historyFocus(page, info, 'length-retry')).toMatchObject({ visible: true, ring: 'solid', pageY: 0 });
+  await expect(page.locator('#length-entry-title')).toBeFocused();
+  await expect(page.locator('#length-entry-title')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#length-value')).toHaveValue('131.50');
 
   // Verify 320px + 200% text reflow.

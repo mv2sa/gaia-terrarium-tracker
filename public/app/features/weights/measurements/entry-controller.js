@@ -6,6 +6,7 @@ import { recordWriteReady } from '../../evidence/record-actor.js';
 import { formatDisplayDateTime } from '../../../core/clock-preference.js';
 import { generateLifecycleOperationId } from '../../residents/model.js';
 import { assertHistoryRoster } from '../../residents/roster-scope.js';
+import { handOffResidentFocus, revealResidentFocus } from '../../residents/history-focus.js';
 import { panelDocument } from './definitions.js';
 import { classification, seriesKey, labelError } from '../lengths/values.js';
 import { createLengthSelection } from '../lengths/selection.js';
@@ -59,11 +60,16 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
       showPreferenceRetry('History reloaded. Your unit choice is kept.');
     }
   }
+  function hideReload() {
+    const retry = domAction('reload');
+    handOffResidentFocus(el('entry-title'), retry);
+    retry.hidden = true;
+  }
   function blockChangedScope(error) {
     if (!current() || !['RESIDENT_ROSTER_CHANGED', `${definition.code}_EPOCH_CONFLICT`, `${definition.code}_RESIDENT_NOT_FOUND`].includes(error.code)) return false;
     view.scopeChanged = true; view.ready = false; dates.clearRetry();
     clearStaleHistoryDisplay();
-    domAction('reload').hidden = true; domAction('date-retry').hidden = true;
+    hideReload(); domAction('date-retry').hidden = true;
     const overlay = el('chart-state'); overlay.hidden = false; overlay.dataset.chartState = 'error';
     overlay.textContent = `${definition.name} history unavailable.`;
     const subject = view.dirty || view.operation ? 'save-status' : 'history-status';
@@ -82,15 +88,20 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   }
   const fieldset = el('entry-fields');
   const dates = createMeasurementDateSelection({ doc, definition, view, current, request, url, status, availability, discard, resetForm, formatTime });
-  const target = definition.target?.({ doc, view, archived: scope.archived, current, request, url,
+  const target = definition.target?.({ doc, view, archived: scope.archived, current, request, url, ownsFallback: shell.ownsFallback,
     status: (id, ...args) => status(id.replace(/^weight-/, ''), ...args), availability, redraw }) || { available() {}, sync() {}, reset() {}, clear() {} };
   const lengths = weight ? null : createLengthSelection({ panel, view, current, load, discard, resetForm, availability });
-  const history = createMeasurementHistory({ ctx, doc, panel, definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths, clearStaleHistoryDisplay, dates, syncPreferenceReload });
+  const history = createMeasurementHistory({ ctx, doc, panel, definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths, clearStaleHistoryDisplay, dates, syncPreferenceReload, hideReload });
 
   function availability() {
     if (view.invalid) return;
+    const focused = doc.activeElement;
     const locked = !view.ready || view.busy || view.dateBusy;
-    if (!view.ready) for (const format of ['json', 'csv']) el(`export-${format}`).removeAttribute('href');
+    if (!view.ready) {
+      const exports = [el('export-json'), el('export-csv')];
+      handOffResidentFocus(el('entry-title'), ...exports);
+      for (const link of exports) link.removeAttribute('href');
+    }
     const uncertain = view.operation?.uncertain;
     const kept = (view.scopeChanged && (view.dirty || !!view.operation)) || (uncertain && view.conflict);
     fieldset.disabled = !kept && (locked || view.dateFailed || (view.dateMode && !view.correction) || (!!view.operation && !view.capacity));
@@ -116,6 +127,10 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     shell.availability(view.busy || view.dateBusy);
     shell.status(view.busy ? 'Saving…' : uncertain ? 'Save unconfirmed'
       : view.dirty || view.preferenceDirty || view.targetDirty ? `Unsaved ${definition.id} changes` : '');
+    shell.holdFocus(focused);
+    // Reload and Retry unit hand off to the entry heading before the chart
+    // and preference message above it have finished changing size.
+    if (doc.activeElement === el('entry-title') && current()) revealResidentFocus(panel);
   }
   function redraw() {
     renderMeasurementValues(doc, view, definition);
@@ -156,7 +171,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     if (discardPreference) {
       target.reset(); view.preferenceDirty = false;
       el('display-unit').value = view.unit; status('preference-status', '');
-      if (!view.conflict && !view.targetConflict && !view.dateFailed && view.ready) domAction('reload').hidden = true;
+      if (!view.conflict && !view.targetConflict && !view.dateFailed && view.ready) hideReload();
     }
     view.operation = null; view.correction = null; view.conflict = false; view.capacity = false; view.dirty = false;
     el('entry-form').reset(); lengths?.resetEntry();
@@ -189,6 +204,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
   }
   async function submit(event) {
     event.preventDefault();
+    const fromEntry = panel.contains(doc.activeElement);
     if (!current() || !view.ready || view.busy || view.dateBusy || view.dateFailed || view.correctionChanged || view.conflict || view.capacity || (view.dateMode && !view.correction)) return;
     if (!recordWriteReady(ctx)) return;
     try {
@@ -216,10 +232,20 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
         const savedMessage = view.scopeChanged ? `${definition.name} saved. Do not enter it again.`
           : `${definition.name} saved, but history could not be loaded. Retry loading to see it; do not enter this ${definition.id} again.`;
         status('save-status', refreshed ? `${definition.name} saved.` : savedMessage, !refreshed);
-        el('entry-title').tabIndex = -1; el('entry-title').focus({ preventScroll: true });
+        if (shell.ownsFallback() || doc.activeElement === doc.body) {
+          el('entry-title').tabIndex = -1; el('entry-title').focus();
+        }
       }
     } catch (error) { if (current() && !view.scopeChanged) submissionError(error); }
-    finally { if (current()) { view.busy = false; availability(); } }
+    finally {
+      if (current()) {
+        view.busy = false; availability();
+        if (fromEntry && shell.ownsFallback() && !el('save').disabled) {
+          el('save').focus({ preventScroll: true });
+          el('save').scrollIntoView?.({ block: 'end' });
+        }
+      }
+    }
   }
   function submissionError(error) {
     // A refusal on retry cannot settle the outcome of the earlier POST.
@@ -243,20 +269,19 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
     if (!view.conflict && !view.capacity) view.operation.uncertain = true;
     status('save-status', view.capacity ? `${definition.name} not saved: this history has reached its storage limit. Your entry is kept for copying. Existing history and exports remain available. Ask the installation owner to review capacity; do not delete evidence. Sending this same entry again will not resolve the limit.` : view.conflict ? 'This entry conflicts with current history or resident context. Reload history to review; your exact submitted entry is kept and will not be resubmitted automatically.' : `${error.message} Retry sends the exact same entry, without duplicating it.`, true);
   }
-  async function discard() {
+  async function discard({ closing = false } = {}) {
     return !(view.dirty || view.preferenceDirty || view.targetDirty || view.operation) || await shell.confirm({
+      actionReview: true, scrollable: true, fitReview: true, reviewLabel: `${definition.name} draft discard warning`,
       title: view.operation?.uncertain ? `Discard submitted ${definition.id}?` : `Replace unsaved ${definition.id} changes?`,
       message: view.operation?.uncertain ? `This submitted ${definition.id} may already be saved. Discarding removes its exact retry information. Check history before entering it again. Saved measurements and baseline edits stay unchanged.` : `Only these ${definition.id}, unit${weight ? ' and target' : ''} changes will be discarded. Saved measurements and baseline edits stay unchanged.`,
-      confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
+      confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' }, closing);
   }
   async function preference() {
     if (!current() || !view.ready || view.busy || view.dateBusy) return;
     const unit = el('display-unit').value;
     if (unit === view.unit && !view.preferenceDirty) return;
-    if (doc.activeElement === domAction('preference-retry')) {
-      el('entry-title').tabIndex = -1;
-      el('entry-title').focus({ preventScroll: true });
-    }
+    const retry = domAction('preference-retry');
+    if (retry) handOffResidentFocus(el('entry-title'), retry);
     if (!recordWriteReady(ctx)) {
       view.preferenceDirty = true;
       showPreferenceRetry('Unit choice kept. Retry after verifying your account.', true);
@@ -269,7 +294,7 @@ export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
       if (!current()) return;
       if (!definition.units.includes(data.preferred_unit) || data.context_epoch !== view.context) throw new Error('The unit response did not match this context. Reload history.');
       view.unit = data.preferred_unit; view.preferenceDirty = false;
-      if (!view.conflict && !view.targetConflict && !view.dateFailed) domAction('reload').hidden = true;
+      if (!view.conflict && !view.targetConflict && !view.dateFailed) hideReload();
       redraw();
       if (!view.dirty && !view.correction) el('unit').value = view.unit;
       status('preference-status', 'Saved.');

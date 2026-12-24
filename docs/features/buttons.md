@@ -68,6 +68,11 @@ Text is consistent within a tier.
 | Capability-gated | `.btn.capability-disabled` is a still-clickable gated state at `opacity: 0.55`, deliberately distinct from `:disabled` (activating it opens the in-tab empty state). |
 | Active/pressed | Uses the role's hover treatment; no separate color. |
 
+Each enclosure theme pairs `--btn-primary-text` with `--btn-primary-bg` and supplies
+`--btn-primary-hover-text`, `--btn-primary-hover-bg` and `--btn-primary-hover-glow` for hover
+and press. Check settled enabled, hover, active and keyboard-focus text at 4.5:1 or higher.
+Keep warning, danger and chart-series colors independent.
+
 ## One danger palette
 
 Every destructive control uses the same palette, derived from `--accent-danger`:

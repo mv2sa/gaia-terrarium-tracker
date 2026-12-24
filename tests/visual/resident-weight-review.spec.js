@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { expectMeasurementChart } = require('../smoke/measurement-chart-evidence');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const { expectResidentClose } = require('../helpers/resident-dialog-close');
 
 async function stabilizeWeightTargetCapture(targets, width, info) {
   // HEAD eb28f6550dd6, with this suite's blocked-font procedure, places the
@@ -87,7 +88,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844
       if (width <= 600 && ['target-set', 'equal-bounds', 'single-point'].includes(state)) await page.locator('#weight-chart').scrollIntoViewIfNeeded();
       await page.mouse.move(0, 0);
       expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
-      await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
+      await expectResidentClose(modal);
       await expectVisualComparison(modal, 'visual:resident-weight-review:target-modal', `weight-${state}-${name}.png`, { animations: 'disabled' });
     }
   });
@@ -104,7 +105,7 @@ for (const [name, width] of [['desktop', 1280], ['tablet', 700], ['mobile', 390]
     await expect(section.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(0);
     await expect(section.getByRole('button', { name: 'Retry loading', exact: true })).toBeVisible();
     await expect(section.getByRole('button', { name: 'Cancel correction', exact: true })).toBeVisible();
-    await expect(section.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Close measurements', exact: true })).toHaveText('×');
     expect(await section.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await section.screenshot({ path: info.outputPath(`resident-weight-review-${name}.png`), animations: 'disabled' });
     const targets = page.locator('[aria-labelledby="sg-weight-targets-title"]');
@@ -148,16 +149,18 @@ for (const [name, width] of [['desktop', 1280], ['tablet', 700], ['mobile', 390]
       await page.evaluate(() => { document.querySelector('.weight-dialog-body').scrollTop = 0; });
       await page.mouse.move(0, 0);
       expect(await modal.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-      await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
+      await expectResidentClose(modal);
       if (width <= 600 && state !== 'privacy') {
         const geometry = await modal.evaluate(node => {
           const box = selector => node.querySelector(selector).getBoundingClientRect();
-          const close = box('.weight-dialog-footer button'), json = box('#weight-export-json'), csv = box('#weight-export-csv');
-          return { left: [close.left, json.left, csv.left], right: [close.right, json.right, csv.right] };
+          const close = box('[data-weight-close]'), json = box('#weight-export-json'), csv = box('#weight-export-csv');
+          return { left: [box('#weight-title').left, json.left, csv.left], right: [close.right, json.right, csv.right] };
         });
         expect(Math.max(...geometry.left) - Math.min(...geometry.left)).toBeLessThanOrEqual(1);
         expect(Math.max(...geometry.right) - Math.min(...geometry.right)).toBeLessThanOrEqual(1);
         await info.attach(`${state}-edges`, { body: JSON.stringify(geometry), contentType: 'application/json' });
+      } else {
+        await expect(modal.locator('.weight-history-actions a')).toHaveCount(state === 'privacy' ? 0 : 2);
       }
       await expectVisualComparison(modal, 'visual:resident-weight-review:actual-modal', `weight-${state}-${name}.png`, { animations: 'disabled' });
     };
@@ -167,6 +170,7 @@ for (const [name, width] of [['desktop', 1280], ['tablet', 700], ['mobile', 390]
     await expect(page.locator('#weight-value')).toBeInViewport();
     await page.evaluate(() => { document.querySelector('.weight-dialog-body').scrollTop = document.querySelector('.weight-dialog-body').scrollHeight; });
     await page.mouse.move(0, 0);
+    await expectResidentClose(modal);
     await expectVisualComparison(modal, 'visual:resident-weight-review:date-details-modal', `weight-date-details-${name}.png`, { animations: 'disabled' });
     await page.locator('#weight-value').fill('43.50'); await expect(page.locator('#weight-draft-status')).toHaveText('Unsaved weight changes'); await capture('dirty');
     await page.locator('#weight-save').click(); await expect(page.locator('#weight-draft-status')).toHaveText('Saving…'); await capture('saving');

@@ -30,16 +30,16 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2-5);
-  border-right: 1px solid rgba(76, 175, 80, 0.32);
-  box-shadow: var(--space-3) 0 var(--space-7) calc(-1 * var(--space-7)) rgba(57, 255, 20, 0.6);
+  border-right: 1px solid color-mix(in srgb, var(--forest-light) 32%, transparent);
+  box-shadow: var(--space-3) 0 var(--space-7) calc(-1 * var(--space-7)) color-mix(in srgb, var(--accent-neon) 60%, transparent);
   padding-right: var(--space-4-5);
 }
 
 @media (max-width: 1024px) {
   .control-panel {
     border-right: 0;
-    border-bottom: 1px solid rgba(76, 175, 80, 0.28);
-    box-shadow: 0 var(--space-3) var(--space-7) calc(-1 * var(--space-7)) rgba(57, 255, 20, 0.6);
+    border-bottom: 1px solid color-mix(in srgb, var(--forest-light) 28%, transparent);
+    box-shadow: 0 var(--space-3) var(--space-7) calc(-1 * var(--space-7)) color-mix(in srgb, var(--accent-neon) 60%, transparent);
     padding-right: 0;
     padding-bottom: var(--space-4-5);
   }
@@ -48,7 +48,7 @@
 .sidebar-logo {
   min-width: 0;
   padding: var(--space-2) var(--space-3) var(--space-2-5);
-  border-bottom: 1px solid rgba(76, 175, 80, 0.15);
+  border-bottom: 1px solid var(--card-border);
 }
 
 @media (min-width: 1025px) {
@@ -62,7 +62,7 @@
     border-right: 0;
     border-bottom: 1px solid var(--card-border);
     padding: var(--space-2);
-    background: #081208;
+    background: var(--nav-surface-bg);
     border-radius: var(--radius-card);
   }
   .control-panel .sidebar-logo { border-bottom: 0; }
@@ -135,13 +135,15 @@
 }
 
 .btn.primary {
-  background: var(--forest-primary);
-  color: #fff;
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
 }
 
-.btn.primary:hover:not(:disabled) {
-  background: var(--forest-light);
-  box-shadow: 0 0 var(--space-3-75) rgba(76, 175, 80, 0.4);
+.btn.primary:hover:not(:disabled),
+.btn.primary:active:not(:disabled) {
+  background: var(--btn-primary-hover-bg);
+  color: var(--btn-primary-hover-text);
+  box-shadow: 0 0 var(--space-3-75) var(--btn-primary-hover-glow);
 }
 
 .btn.secondary {

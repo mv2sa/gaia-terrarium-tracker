@@ -126,7 +126,7 @@ async function geometry(locator) {
 }
 
 for (const width of [320, 390, 1280]) {
-  test(`Keeper collapsed Settings card matches peers and retains its 44px hit area at ${width}px`, async ({ page }, info) => {
+  test(`Keeper collapsed Settings card matches peers and includes its padding at ${width}px`, async ({ page }, info) => {
     await openAccordions(page, width);
     const keeper = page.locator('#keeper-ai-settings-section');
     const toggle = keeper.getByRole('button', { name: 'Keeper AI Settings Experimental', exact: true });
@@ -150,8 +150,9 @@ for (const width of [320, 390, 1280]) {
     // Test the actual clickable region, not merely a CSS minimum or a larger noninteractive card.
     const center = await toggle.boundingBox();
     expect(center.width).toBeGreaterThanOrEqual(44);
-    expect(await toggle.evaluate(element => getComputedStyle(element, '::after').height)).toBe('44px');
-    for (const offset of [-21.5, 21.5]) {
+    // The 68px card excludes only its two 1px borders from the hit area.
+    expect(await toggle.evaluate(element => getComputedStyle(element, '::after').height)).toBe('66px');
+    for (const offset of [-31, -21.5, 21.5, 31]) {
       await page.mouse.click(center.x + center.width / 2, center.y + center.height / 2 + offset);
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       await toggle.click();

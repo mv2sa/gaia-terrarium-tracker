@@ -2,7 +2,7 @@ import { applyFieldValidity, clearFieldValidity, bindLiveValidityClearing, valid
 import { targetErrors, validTarget } from './target-values.js';
 import { WEIGHT_UNITS } from './values.js';
 
-export function createWeightTarget({ doc, view, archived, current, request, url, status, availability, redraw }) {
+export function createWeightTarget({ doc, view, archived, current, request, url, status, availability, redraw, ownsFallback }) {
   const el = id => doc.getElementById(id);
   const form = el('weight-target-form');
   const fields = form ? [...form.querySelectorAll('input, select')] : [];
@@ -56,7 +56,8 @@ export function createWeightTarget({ doc, view, archived, current, request, url,
   async function save(event, clear = false) {
     event.preventDefault();
     if (archived || !current() || !view.ready || view.busy || view.dateBusy || view.targetConflict || view.targetArchived) return;
-    if (!clear && !validateFieldGroup(fields, errors, { normalize: false }).ok) return;
+    if (!clear && !validateFieldGroup(fields, errors, { normalize: false, focusField: field => field.focus() }).ok) return;
+    const origin = doc.activeElement;
     view.busy = true; availability(); status('weight-target-status', clear ? 'Clearing target…' : 'Saving target…');
     try {
       const data = await request(url('/target'), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -68,7 +69,6 @@ export function createWeightTarget({ doc, view, archived, current, request, url,
       if (!view.dirty && !view.correction) el('weight-unit').value = view.unit;
       view.busy = false; reset(); redraw();
       status('weight-target-status', clear ? 'Target cleared.' : 'Target saved.');
-      if (clear) el('weight-target-save').focus({ preventScroll: true });
     } catch (error) {
       if (!current()) return;
       view.targetDirty = true;
@@ -91,11 +91,11 @@ export function createWeightTarget({ doc, view, archived, current, request, url,
         // Disabling the initiating control drops focus to <body>, outside the dialog's key handling.
         // Return it to a surviving target control only when nothing else took focus meanwhile.
         const active = doc.activeElement;
-        if (!active || active === doc.body || !active.isConnected) {
+        if (!active || active === doc.body || !active.isConnected || ownsFallback() || (clear && active === origin && !view.target)) {
           const reload = doc.querySelector('[data-weight-reload]');
           const preferred = view.scopeChanged ? el('weight-target-lower') : view.targetConflict || view.targetArchived ? reload : el('weight-target-save');
           const next = preferred && !preferred.hidden && !preferred.disabled ? preferred : el('weight-title');
-          next?.focus({ preventScroll: true });
+          next?.focus();
         }
       }
     }

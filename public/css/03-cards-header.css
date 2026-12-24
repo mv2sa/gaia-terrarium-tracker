@@ -23,7 +23,7 @@ h3, h4 {
 }
 
 .glass-card:hover {
-  border-color: rgba(76, 175, 80, 0.25);
+  border-color: color-mix(in srgb, var(--forest-light) 25%, transparent);
   box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.4);
 }
 
@@ -44,9 +44,9 @@ h3, h4 {
   gap: var(--space-3) var(--header-column-gap);
   align-items: center;
   padding: var(--space-3-5) var(--header-padding-inline);
-  background: rgba(5, 13, 5, 0.6);
+  background: color-mix(in srgb, var(--theme-surface-canvas) 60%, transparent);
   backdrop-filter: blur(10px);
-  border-bottom: 1px solid rgba(76, 175, 80, 0.1);
+  border-bottom: 1px solid color-mix(in srgb, var(--forest-light) 10%, transparent);
   --header-position: sticky;
   position: var(--header-position);
   top: 0;
@@ -136,7 +136,7 @@ h3, h4 {
   flex-shrink: 0;
   font-size: min(var(--text-xl), var(--space-8));
   line-height: 1;
-  filter: drop-shadow(0 0 var(--space-2-5) rgba(57, 255, 20, 0.3));
+  filter: drop-shadow(0 0 var(--space-2-5) color-mix(in srgb, var(--accent-neon) 30%, transparent));
   -webkit-text-fill-color: initial;
 }
 
@@ -207,6 +207,12 @@ h3, h4 {
   font-size: var(--text-base);
   flex-wrap: nowrap;
   white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#date-select {
+  min-width: 0;
   max-width: 100%;
 }
 
@@ -256,6 +262,14 @@ h3, h4 {
     right: 0;
     font-size: var(--header-compact-chevron-size);
   }
+}
+
+/* When enlarged root text narrows a desktop wing below a readable date field,
+   move the date picker to its own full-width row without crowding the center copy. */
+@container app-header (width < 34rem) {
+  .header-status { grid-column: 1 / -1; grid-row: 2; }
+  .date-picker-container { width: 100%; }
+  #date-select { flex: 1 1 auto; min-height: var(--touch-target-min); }
 }
 
 /* Root-relative pressure keeps ordinary phone layouts beside the mark. When
@@ -352,13 +366,15 @@ h3, h4 {
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--card-border);
   color: var(--text-primary);
+  color-scheme: dark;
   padding: var(--space-2) var(--space-3-5);
   border-radius: var(--radius-md);
   font-family: var(--font-family);
-  transition: var(--transition);
+  font-size: inherit;
+  transition: border-color var(--duration-fast) var(--ease-basic), box-shadow var(--duration-fast) var(--ease-basic);
 }
 
 .custom-date-input:focus {
-  border-color: var(--forest-light);
-  box-shadow: 0 0 8px rgba(76, 175, 80, 0.3);
+  border-color: var(--control-focus-color);
+  box-shadow: 0 0 var(--space-2) color-mix(in srgb, var(--control-focus-color) 30%, transparent);
 }

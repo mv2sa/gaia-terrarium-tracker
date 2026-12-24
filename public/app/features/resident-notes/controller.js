@@ -3,6 +3,7 @@ import { formatDisplayDateTime } from '../../core/clock-preference.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { generateLifecycleOperationId } from '../residents/model.js';
 import { assertHistoryRoster } from '../residents/roster-scope.js';
+import { handOffResidentFocus, recoverResidentFocus, revealResidentFocus, syncResidentScrollStop } from '../residents/history-focus.js';
 import { formatWeightDate } from '../weights/values.js';
 import { installationDate, noteCharacters, noteLimit, noteTextError, noteDateError, validNoteHistory, validNoteItem } from './values.js';
 import { notesDialogMarkup, renderNotesList, renderNotesError, renderNotesFilterResults } from './view.js';
@@ -20,7 +21,7 @@ export function openResidentNotes(ctx, scope) {
   const el = id => doc.getElementById(id);
   const form = el('notes-editor'), date = el('notes-date'), input = el('notes-text');
   const filters = el('notes-filters'), search = el('notes-search'), filterDate = el('notes-filter-date');
-  const focusAnchor = () => modal.querySelector('.weight-dialog-footer [data-notes-close]');
+  const focusAnchor = () => modal.querySelector('[data-notes-close]');
   const view = { epoch: ctx.state.evidenceEpoch || 0, generation: 0, saveToken: 0, activeSave: null, invalid: false, disposed: false, ready: false, loading: false,
     busy: false, dirty: false, items: [], unavailable: [], skipped: false, timezone: null, contextEpoch: null,
     draft: null, operation: null, uncertainBlocked: false, controllers: new Set(), choosing: false, closing: false, confirming: false, scopeChanged: false };
@@ -115,7 +116,7 @@ export function openResidentNotes(ctx, scope) {
     const remaining = (view.draft?.limit || 4000) - noteCharacters(input.value);
     el('notes-characters').textContent = remaining >= 0 ? `${remaining} characters remaining` : `${-remaining} characters over the limit`;
     // Disabling a focused submit/field can send focus to body in real browsers.
-    // Recover immediately, rather than stealing focus when the response arrives.
+    // Close stays outside the scrollable history. Keep the editor in place.
     if (modal.contains(focused) && (focused.matches(':disabled') || focused.closest('[hidden]'))) {
       focusAnchor().focus({ preventScroll: true });
     }
@@ -199,7 +200,9 @@ export function openResidentNotes(ctx, scope) {
   }
   function clearListForLoad() {
     renderedList = null;
-    el('notes-records').replaceChildren();
+    const records = el('notes-records');
+    handOffResidentFocus(el('notes-title'), records);
+    records.replaceChildren();
     el('notes-filter-status').textContent = '';
     el('notes-skipped').hidden = true;
   }
@@ -250,7 +253,7 @@ export function openResidentNotes(ctx, scope) {
     const recovering = !!view.draft?.unavailable;
     const generation = ++view.generation;
     view.loading = true; view.ready = false; availability();
-    // availability() may have moved focus to the footer Close as an automatic fallback. Only Tab
+    // availability() may have moved focus to Close as an automatic fallback. Only Tab
     // presses or pointer use after that count as the keeper deliberately choosing a control.
     let deliberate = false;
     const markDeliberate = event => { if (event.type === 'pointerdown' || event.key === 'Tab') deliberate = true; };
@@ -258,6 +261,7 @@ export function openResidentNotes(ctx, scope) {
     const listState = captureListState();
     clearListForLoad();
     status('notes-load-status', 'Loading notes…');
+    if (listState.focus) revealResidentFocus(modal);
     try {
       assertHistoryRoster(scope);
       const data = await request(url());
@@ -289,6 +293,7 @@ export function openResidentNotes(ctx, scope) {
         if (recoverFocus && recovering && !deliberate && [focusAnchor(), el('notes-title')].includes(doc.activeElement)) {
           (view.draft.unavailable ? modal.querySelector('[data-notes-reload-draft]') || el('notes-title') : input).focus();
         }
+        revealResidentFocus(modal);
       }
       modal.removeEventListener('keydown', markDeliberate); modal.removeEventListener('pointerdown', markDeliberate);
     }
@@ -306,7 +311,10 @@ export function openResidentNotes(ctx, scope) {
       if (!view.operation) {
         assertHistoryRoster(scope);
         if (view.draft?.mode === 'edit' && input.value === view.draft.original) { status('notes-save-status', 'No changes to save.'); return; }
-        if (!view.draft || !validateFieldGroup([date, input], fieldError, { normalize: false }).ok) return;
+        if (!view.draft || !validateFieldGroup([date, input], fieldError, { normalize: false, focusField: field => {
+          field.focus({ preventScroll: true });
+          field.scrollIntoView?.({ block: 'center' });
+        } }).ok) return;
         view.draft.date = date.value; view.draft.note = input.value;
         const suffix = view.draft.mode === 'edit' ? `/${view.draft.noteId}/revisions` : '';
         view.operation = { path: url(suffix), payload: {
@@ -374,6 +382,15 @@ export function openResidentNotes(ctx, scope) {
         view.activeSave = null;
         if (current()) { view.busy = false; availability(); }
       }
+      // Restore an actionable draft only after an automatic handoff.
+      if (current() && view.saveToken === saveToken && !focusMoved && returnTo !== undefined &&
+          doc.activeElement === focusAnchor() && view.draft && !el('notes-save').disabled) {
+        // Leave room above Retry for the failure message in short landscapes.
+        el('notes-save').focus({ preventScroll: true });
+        el('notes-save').scrollIntoView?.({ block: 'end' });
+      }
+      // The save message is inserted above history after the read settles.
+      if (current() && view.saveToken === saveToken) revealResidentFocus(modal);
     }
   }
   async function discard() {
@@ -381,9 +398,13 @@ export function openResidentNotes(ctx, scope) {
     if (view.confirming) return false;
     view.confirming = true;
     try {
-      return await ctx.deps.showConfirmDialog({ title: 'Discard unsaved note changes?',
+      const confirmed = await ctx.deps.showConfirmDialog({ title: 'Discard unsaved note changes?', actionReview: true,
+        scrollable: true, fitReview: true, reviewLabel: 'Note draft discard warning',
         message: view.operation || view.uncertainBlocked ? 'This submitted note may already be saved. Discarding removes its exact retry information. Check notes before entering it again. Saved notes and baseline edits stay unchanged.' : 'Only this note draft will be discarded. Saved notes and baseline edits stay unchanged.',
         confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
+      // Invalidation cancels an editor action even when discard was accepted.
+      if (view.invalid ? !confirmed || !view.closing : !confirmed && current()) recoverResidentFocus(modal);
+      return confirmed;
     } finally { view.confirming = false; }
   }
   async function choose(noteId) {
@@ -394,6 +415,7 @@ export function openResidentNotes(ctx, scope) {
       const item = noteId ? view.items.find(item => item.note_id === noteId) : null;
       if (noteId && !item) return;
       start(item); input.focus(); form.scrollIntoView?.({ block: 'nearest' });
+      revealResidentFocus(modal);
     } finally { view.choosing = false; }
   }
   async function close() {
@@ -427,9 +449,12 @@ export function openResidentNotes(ctx, scope) {
   function invalidate() {
     if (view.disposed || view.invalid) return;
     view.invalid = true; view.generation++; view.controllers.forEach(controller => controller.abort()); scrub();
-    modal.innerHTML = notesDialogMarkup(true); el('notes-title').focus({ preventScroll: true });
+    modal.innerHTML = notesDialogMarkup(true);
+    if (!view.confirming) el('notes-title').focus({ preventScroll: true });
   }
   bindLiveValidityClearing(form, fieldError);
+  // Native Tab scrolling can leave the bottom of the copyable draft clipped.
+  input.addEventListener('focus', () => { if (current() && view.draft?.unavailable) revealResidentFocus(modal); });
   const edit = () => {
     if (!current() || !view.draft || view.draft.unavailable || view.operation || view.loading || view.busy) return;
     view.draft.note = input.value; view.draft.date = date.value;
@@ -456,6 +481,7 @@ export function openResidentNotes(ctx, scope) {
     const system = doc.getElementById('system-dialog-modal'); if (system && !system.hidden) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
     if (event.key === 'Tab') {
+      if (view.invalid) syncResidentScrollStop(modal.querySelector('.notes-dialog-body'), 'Notes unavailable');
       const targets = [...modal.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]')].filter(node => !node.closest('[hidden]') && !node.matches(':disabled') && node.getClientRects().length);
       const first = targets[0], last = targets.at(-1);
       if (event.shiftKey && (doc.activeElement === first || !targets.includes(doc.activeElement))) { event.preventDefault(); last?.focus(); }
