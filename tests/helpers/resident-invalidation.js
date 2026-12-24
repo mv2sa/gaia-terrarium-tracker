@@ -1,5 +1,4 @@
 const { randomUUID } = require('node:crypto');
-const { writeFile } = require('node:fs/promises');
 const { expect } = require('@playwright/test');
 const { historyFocus } = require('./resident-dialog-close');
 const { seedMeasurementHistory } = require('./resident-scope-focus');
@@ -66,7 +65,7 @@ async function readRegion(page, info, region, phase) {
     expect(next.offset).toBeGreaterThan(trace.at(-1).offset); trace.push(next);
   }
   await page.keyboard.press('End'); trace.push(await sample());
-  await writeFile(info.outputPath(`${phase}-lines.json`), JSON.stringify(trace));
+  await info.attach(`${phase}-lines.json`, { body: JSON.stringify(trace), contentType: 'application/json' });
   expect(new Set(trace.flatMap(row => row.seen)).size).toBe(start.count);
   expect(trace.at(-1).seen).toContain(start.count - 1);
   expect(await historyFocus(page, info, `${phase}-end`)).toMatchObject({ visible: true, pageY: 0 });

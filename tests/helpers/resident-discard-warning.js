@@ -1,4 +1,3 @@
-const { writeFile } = require('node:fs/promises');
 const { expect } = require('@playwright/test');
 
 const warningLayouts = [[320, 568, 200], [667, 520, 200], [667, 320, 200], [667, 512, 100], [667, 513, 200]];
@@ -53,7 +52,10 @@ async function readWarning(page, info, phase, label) {
   async function observe(name, shot = false) {
     const state = await sample(page);
     trace.push({ name, ...state });
-    if (shot) await page.screenshot({ path: info.outputPath(`${phase}-${name}.png`), animations: 'disabled', caret: 'hide' });
+    if (shot) {
+      const body = await page.screenshot({ animations: 'disabled', caret: 'hide' });
+      await info.attach(`${phase}-${name}.png`, { body, contentType: 'image/png' });
+    }
     return state;
   }
   try {
@@ -87,7 +89,7 @@ async function readWarning(page, info, phase, label) {
       });
     }
   } finally {
-    await writeFile(info.outputPath(`${phase}.json`), JSON.stringify(trace));
+    await info.attach(`${phase}.json`, { body: JSON.stringify(trace), contentType: 'application/json' });
   }
 }
 
@@ -146,7 +148,7 @@ async function checkDiscardWarning(page, info, { kind, terrarium, width, height,
     await key('Tab'); await expect(discard).toBeFocused(); await key('Enter');
     await expect(page.getByRole('region', { name: label })).toBeFocused();
     const reopened = await sample(page);
-    await writeFile(info.outputPath('reopen.json'), JSON.stringify(reopened));
+    await info.attach('reopen.json', { body: JSON.stringify(reopened), contentType: 'application/json' });
     expect(reopened.offsets[2]).toBe(0); expect(reopened.readable).toContain(0);
     await key('Tab'); await expect(page.locator('#system-dialog-cancel')).toBeFocused(); await key('Enter');
     await expect(discard).toBeFocused(); await expect(draft).toHaveValue(text); expect(writes).toHaveLength(1);

@@ -1,4 +1,3 @@
-const { writeFile } = require('node:fs/promises');
 const { expect } = require('@playwright/test');
 
 // Inspect the current scroll position. A Playwright click or focus first could hide clipping.
@@ -57,8 +56,11 @@ async function historyFocus(page, info, phase) {
         rect.left >= Math.max(clip.left, 0) && rect.right <= Math.min(clip.right, innerWidth) && active.contains(hit)
     };
   });
-  await writeFile(info.outputPath(`${phase}.json`), JSON.stringify(state));
-  await page.screenshot({ path: info.outputPath(`${phase}.png`), animations: 'disabled', caret: 'hide' });
+  // Body attachments stay with this attempt in failure traces and JSON review reports
+  // without a separate output file for every successful keyboard stop.
+  await info.attach(`${phase}.json`, { body: JSON.stringify(state), contentType: 'application/json' });
+  const shot = await page.screenshot({ animations: 'disabled', caret: 'hide' });
+  await info.attach(`${phase}.png`, { body: shot, contentType: 'image/png' });
   return state;
 }
 
