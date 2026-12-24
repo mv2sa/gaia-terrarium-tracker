@@ -1,7 +1,9 @@
 const { test, expect } = require('@playwright/test');
 const { startWeightFixture } = require('./ex04-fixture');
 const { expectMeasurementChart } = require('./measurement-chart-evidence');
-const { expectResidentClose } = require('../helpers/resident-dialog-close');
+const { expectResidentClose, historyFocus } = require('../helpers/resident-dialog-close');
+const { checkMeasurementScope } = require('../helpers/resident-scope-focus');
+const { warningLayouts, checkDiscardWarning } = require('../helpers/resident-discard-warning');
 
 let fixture, context, page, resident, terrarium;
 const password = 'synthetic-composed-password';
@@ -19,6 +21,17 @@ test.beforeEach(async ({ browser }) => {
 });
 test.afterEach(async () => { try { await context?.close(); } finally { await fixture?.stop(); } });
 const weightUrl = (suffix = '') => `/api/resident-weights${suffix}?terrarium=${terrarium}&resident_id=${resident}`;
+for (const choice of ['export', 'reload', 'confirm', 'revoke', 'switch', 'preference']) {
+  test(`weight measurement handoff ${choice}`, async ({}, info) => {
+    await checkMeasurementScope(page, info, { kind: 'weight', choice, url: weightUrl(), open: openHistory });
+  });
+}
+for (const [width, height, scale] of warningLayouts) {
+  test(`weight keyboard discard warning ${width}x${height} ${scale}%`, async ({}, info) => {
+    await checkDiscardWarning(page, info, { kind: 'weight', terrarium, width, height, scale });
+  });
+}
+
 async function openHistory() {
   await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
@@ -562,7 +575,7 @@ test('v1 care restore uses one hash-bound upload and invalidates preview when an
   expect(uploads).toHaveLength(1);
 });
 
-test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible cleanup, and preference 409 reload preserving drafts', async () => {
+test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible cleanup, and preference 409 reload preserving drafts', async ({}, info) => {
   await openHistory();
   await expect(page.locator('#weight-context')).toHaveText('Use dates when this resident lived here.');
   await expect(page.locator('#weight-target-help')).toHaveText('Reference only. Recorded weights stay unchanged.');
@@ -582,6 +595,9 @@ test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible
   await expect(page.locator('[data-weight-reload]')).toBeVisible();
 
   // A failed fresh reload clears obsolete accessible values (never exposing stale 42.5 g).
+  await page.setViewportSize({ width: 667, height: 320 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   await page.route('**/api/resident-weights?**', route => route.fulfill({
     status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'History offline' })
   }), { times: 1 });
@@ -590,8 +606,10 @@ test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible
   await expect(page.locator('#weight-accessible-values li')).toHaveCount(0);
 
   // Next reload succeeds, preserving weight draft, target draft and chosen unit without auto-resubmitting.
-  await page.locator('[data-weight-reload]').click();
+  await page.locator('[data-weight-reload]').press('Enter');
   await expect(page.locator('#weight-save')).toBeEnabled();
+  await expect(page.locator('#weight-entry-title')).toBeFocused();
+  await expect(page.locator('#weight-entry-title')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#weight-value')).toHaveValue('46.75');
   await expect(page.locator('#weight-note')).toHaveValue('Keep weight draft');
   await expect(page.locator('#weight-target-lower')).toHaveValue('40');
@@ -601,8 +619,11 @@ test('MS-65, TB-51, TB-52: Weight skipped-only history, failed reload accessible
   const retryUnit = page.locator('[data-weight-preference-retry]');
   await expect(retryUnit).toBeVisible();
   expect((await retryUnit.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await retryUnit.click();
+  await retryUnit.press('Enter');
   await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+  expect(await historyFocus(page, info, 'weight-retry')).toMatchObject({ visible: true, ring: 'solid', pageY: 0 });
+  await expect(page.locator('#weight-entry-title')).toBeFocused();
+  await expect(page.locator('#weight-entry-title')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#weight-accessible-values')).toContainText('1.5 oz');
   await expect(page.locator('#weight-value')).toHaveValue('46.75');
 

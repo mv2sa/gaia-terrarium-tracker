@@ -1531,6 +1531,30 @@ The candidate starts from `d97c8999`. These five findings would bring the merged
   error reference is included because it still showed the old dismissal layout within tolerance.
   The approval excludes supplemental interaction captures. Independent technical review remains
   incomplete.
+- **MS-31 history focus · 2026-12-24.** A delayed revision conflict on `ba51d45c` removed the
+  focused **Earlier versions** disclosure deep in Notes. At 390 × 844 and 667 × 320 with doubled
+  text, the heading received focus above the visible dialog. A successful save could also push
+  a selected search field below the visible area. **Retry unit** left the entry heading out of
+  view for both Weight and Length. Reveal a clipped target only within its current dialog body.
+  Synthetic checks measure focus before driver scrolling, preserve the unavailable draft and
+  verify the original records after refusal and the single new revision after success. The
+  existing reference images and comparison tolerances remain unchanged.
+- **MS-31 invalidation · 2026-12-24.** On `587ebe14`, a delayed epoch conflict, missing resident
+  or changed workspace cleared the focused Notes disclosure. Focus fell to the page in both
+  doubled-text layouts. Weight and Length lost focus when a retry button or export destination
+  disappeared. A delayed read could also remove a discard prompt's return target. Transfer focus
+  before removing a control and recover a lost return only in the surviving dialog. Use the existing
+  bounded action review layout for discard prompts so focused buttons fit in landscape. Check keyboard
+  containment, immediate redaction, retained copyable text, request counts and unchanged sibling
+  records with synthetic data. Independent review of this correction is pending.
+- **MS-31 discard warning · 2026-12-24.** Both specialists closed the prior focus findings on
+  `f1db05a8` and reported one shared keyboard issue. After a lost acknowledgement, the warning
+  scrolled separately from both focused buttons at 320 × 568 and 667 × 520 with doubled text.
+  At 667 × 320 the outer card could scroll. Giving the warning focus alone still left nested
+  clipping at 320px. Fit the named review region below the title, reset it when reopening and
+  measure each readable line during native key scrolling. Check both sides of the 32rem height
+  breakpoint, ordinary discard, explicit retry and retained history. The warning copy, button
+  order and save rules stay unchanged. The new interaction captures await review.
 
 ## Original audit
 

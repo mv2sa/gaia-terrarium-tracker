@@ -3,7 +3,9 @@ const path = require('path');
 const fs = require('fs');
 const { randomUUID } = require('crypto');
 const { startWeightFixture } = require('./ex04-fixture');
-const { expectResidentClose } = require('../helpers/resident-dialog-close');
+const { expectResidentClose, historyFocus } = require('../helpers/resident-dialog-close');
+const { checkNotesScope } = require('../helpers/resident-scope-focus');
+const { warningLayouts, checkDiscardWarning } = require('../helpers/resident-discard-warning');
 
 let fixture, context, page, contextEpoch;
 const terrarium = 'weight-habitat', resident = 'fern', date = '2026-01-03';
@@ -21,6 +23,12 @@ test.beforeEach(async ({ browser }) => {
   page = await context.newPage();
 });
 test.afterEach(async () => { try { await context?.close(); } finally { await fixture?.stop(); } });
+
+for (const [width, height, scale] of warningLayouts) {
+  test(`notes keyboard discard warning ${width}x${height} ${scale}%`, async ({}, info) => {
+    await checkDiscardWarning(page, info, { kind: 'notes', terrarium, width, height, scale });
+  });
+}
 
 async function openNotes() {
   const trigger = page.getByRole('button', { name: 'Notes for Fern', exact: true });
@@ -359,6 +367,130 @@ for (const stage of ['initial', 'retry', 'draft', 'forward', 'failure', 'closed'
       expect((await (await context.request.get(noteUrl)).json()).items).toEqual(prior);
     } finally {
       gate.resolve();
+    }
+  });
+}
+
+async function editDeepHistory(width, height) {
+  await page.setViewportSize({ width, height });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const id = randomUUID();
+  for (let i = 0; i < 10; i++) {
+    const created = await context.request.post(noteUrl, { data: {
+      operation_id: i ? randomUUID() : id, context_epoch: contextEpoch,
+      date: `2026-01-${String(i + 3).padStart(2, '0')}`, note: `Synthetic entry ${i + 1}`
+    } });
+    expect(created.status()).toBe(201);
+  }
+  const revision = `/api/resident-notes/${id}/revisions?terrarium=${terrarium}&resident_id=${resident}`;
+  const revised = await context.request.post(revision, { data: {
+    operation_id: randomUUID(), context_epoch: contextEpoch, note: 'Revised synthetic entry'
+  } });
+  expect(revised.status()).toBe(201);
+  const prior = (await (await context.request.get(noteUrl)).json()).items;
+  await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await openNotes();
+  const draft = 'Keep this revision.';
+  await page.locator(`[data-notes-edit="${id}"]`).press('Enter');
+  await page.locator('#notes-text').fill(draft);
+  return { id, revision, prior, draft };
+}
+
+const handoffs = ['conflict', 'rebuilt', 'failed', 'close', 'search', 'edit', 'filtered'];
+for (const [width, height] of [[390, 844], [667, 320]]) {
+  for (const choice of ['epoch', 'missing', 'workspace', 'replay', 'close', 'reload', 'confirm', 'revoke']) {
+    test(`Notes scope handoff ${choice} at ${width}px`, async ({}, info) => {
+      const { id, prior, draft } = await editDeepHistory(width, height);
+      await checkNotesScope(page, info, { choice, id, draft });
+      expect((await (await context.request.get(noteUrl)).json()).items).toEqual(prior);
+    });
+  }
+  for (const outcome of handoffs) test(`deep history focus after ${outcome} at ${width}px`, async ({}, info) => {
+    const { id, revision, prior, draft } = await editDeepHistory(width, height);
+    const gate = Promise.withResolvers();
+    const reload = Promise.withResolvers();
+    const writes = [];
+    await page.route('**/api/resident-notes**', async route => {
+      if (route.request().method() === 'GET') {
+        await reload.promise;
+        if (outcome === 'failed') return route.fulfill({ status: 503, json: { error: 'History offline' } });
+        return route.continue();
+      }
+      writes.push({ url: route.request().url(), payload: route.request().postDataJSON() });
+      await gate.promise;
+      if (outcome === 'conflict') return route.fulfill({ status: 409, json: { code: 'NOTE_REVISION_CONFLICT', error: 'Unavailable history' } });
+      return route.continue();
+    });
+    try {
+      await page.locator('#notes-save').press('Enter');
+      await expect.poll(() => writes.length).toBe(1);
+      await expect(page.locator('[data-notes-close]')).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      const summary = page.locator(`[data-notes-id="${id}"] summary`);
+      await expect(summary).toBeFocused();
+      await page.keyboard.press('Enter');
+      const before = await historyFocus(page, info, 'pending');
+      expect(before).toMatchObject({ focus: 'SUMMARY', visible: true, ring: 'solid', pageY: 0 });
+      expect(before.scrollTop).toBeGreaterThan(height);
+      if (outcome === 'filtered') {
+        // Match the old revision but not its replacement without moving focus off the disclosure.
+        await page.locator('#notes-search').evaluate(node => {
+          node.value = 'Revised synthetic';
+          node.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+      gate.resolve();
+      if (outcome === 'conflict') {
+        await expect(page.locator('#notes-editor-title')).toHaveText('Kept draft');
+        const after = await historyFocus(page, info, 'conflict');
+        expect(after).toMatchObject({ focus: 'notes-title', visible: true, ring: 'solid', pageY: 0, lock: before.lock });
+        await expect(summary).toHaveCount(0);
+        await expect(page.locator('#notes-text')).toHaveValue(draft);
+        await expect(page.locator('#notes-text')).toHaveAttribute('readonly', '');
+        await expect(page.locator('#notes-save')).toBeDisabled();
+        expect((await (await context.request.get(noteUrl)).json()).items).toEqual(prior);
+      } else {
+        await expect(page.locator('#notes-load-status')).toHaveText('Loading notes…');
+        expect(await historyFocus(page, info, 'loading')).toMatchObject({ focus: 'notes-title', visible: true, pageY: 0, lock: before.lock });
+        if (outcome === 'close' || outcome === 'search') await page.keyboard.press('Tab');
+        if (outcome === 'search') await page.keyboard.press('Tab');
+        reload.resolve();
+        await expect(page.locator('#notes-save-status')).toContainText('Note saved');
+        const after = await historyFocus(page, info, outcome);
+        expect(after).toMatchObject({ visible: true, pageY: 0, lock: before.lock, ring: 'solid' });
+        if (outcome === 'close') {
+          const close = await expectResidentClose(page.locator('#resident-notes-modal'));
+          await expect(close).toBeFocused();
+          expect(after.scrollTop).toBe(0);
+        } else {
+          const focus = { rebuilt: 'SUMMARY', failed: 'notes-title', search: 'notes-search', filtered: 'notes-search', edit: 'SUMMARY' };
+          expect(after.focus).toBe(focus[outcome]);
+        }
+        if (outcome === 'edit') {
+          await expect(summary).toBeFocused();
+          await page.keyboard.press('Tab');
+          await expect(page.locator(`[data-notes-edit="${id}"]`)).toBeFocused();
+          await page.keyboard.press('Enter');
+          await page.locator('[data-notes-cancel]').press('Enter');
+          expect(await historyFocus(page, info, 'edit-return')).toMatchObject({ focus: 'BUTTON', visible: true, pageY: 0 });
+          await expect(page.locator(`[data-notes-edit="${id}"]`)).toBeFocused();
+        } else if (outcome === 'failed') {
+          await expect(page.locator('[data-notes-reload]')).toBeVisible();
+        } else {
+          await expect(page.locator(`[data-notes-id="${id}"] details`)).toHaveAttribute('open', '');
+        }
+        const stored = (await (await context.request.get(noteUrl)).json()).items;
+        expect(stored.filter(x => x.note_id !== id)).toEqual(prior.filter(x => x.note_id !== id));
+        expect(stored.find(x => x.note_id === id)).toMatchObject({ note: draft, revision_id: writes[0].payload.operation_id });
+        expect(stored.find(x => x.note_id === id).revisions).toHaveLength(3);
+      }
+      expect(writes).toEqual([{ url: new URL(revision, fixture.baseURL).href,
+        payload: { note: draft, context_epoch: contextEpoch, operation_id: expect.any(String) } }]);
+    } finally {
+      gate.resolve();
+      reload.resolve();
     }
   });
 }

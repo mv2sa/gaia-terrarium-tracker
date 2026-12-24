@@ -91,7 +91,8 @@ A failed reload after a successful POST explicitly says the weight was saved and
 keeper to **Retry loading**, not another submission. No routine Refresh action appears: history loads
 on open and after saves. Uncertain requests retain their full payload and
 UUID for exact retry, locked against accidental edits. **Discard submitted entry** warns that a
-weight may already be saved before removing its retry information. The header says **Save unconfirmed**
+weight may already be saved before removing its retry information. Both measurement tabs use the
+[keyboard-readable discard warning](resident-lengths-ui.md). The header says **Save unconfirmed**
 after a lost reply. A subsequent refusal cannot establish whether the first request committed. If
 the roster has changed, disable further retries, keep the values copyable and direct the keeper to
 refresh Settings and check history before entering the measurement again. Deterministic validation errors,

@@ -3,6 +3,7 @@ import { formatDisplayDateTime } from '../../core/clock-preference.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { generateLifecycleOperationId } from '../residents/model.js';
 import { assertHistoryRoster } from '../residents/roster-scope.js';
+import { handOffResidentFocus, recoverResidentFocus, revealResidentFocus } from '../residents/history-focus.js';
 import { formatWeightDate } from '../weights/values.js';
 import { installationDate, noteCharacters, noteLimit, noteTextError, noteDateError, validNoteHistory, validNoteItem } from './values.js';
 import { notesDialogMarkup, renderNotesList, renderNotesError, renderNotesFilterResults } from './view.js';
@@ -199,7 +200,9 @@ export function openResidentNotes(ctx, scope) {
   }
   function clearListForLoad() {
     renderedList = null;
-    el('notes-records').replaceChildren();
+    const records = el('notes-records');
+    handOffResidentFocus(el('notes-title'), records);
+    records.replaceChildren();
     el('notes-filter-status').textContent = '';
     el('notes-skipped').hidden = true;
   }
@@ -258,6 +261,7 @@ export function openResidentNotes(ctx, scope) {
     const listState = captureListState();
     clearListForLoad();
     status('notes-load-status', 'Loading notes…');
+    if (listState.focus) revealResidentFocus(modal);
     try {
       assertHistoryRoster(scope);
       const data = await request(url());
@@ -289,6 +293,7 @@ export function openResidentNotes(ctx, scope) {
         if (recoverFocus && recovering && !deliberate && [focusAnchor(), el('notes-title')].includes(doc.activeElement)) {
           (view.draft.unavailable ? modal.querySelector('[data-notes-reload-draft]') || el('notes-title') : input).focus();
         }
+        revealResidentFocus(modal);
       }
       modal.removeEventListener('keydown', markDeliberate); modal.removeEventListener('pointerdown', markDeliberate);
     }
@@ -384,6 +389,8 @@ export function openResidentNotes(ctx, scope) {
         el('notes-save').focus({ preventScroll: true });
         el('notes-save').scrollIntoView?.({ block: 'end' });
       }
+      // The save message is inserted above history after the read settles.
+      if (current() && view.saveToken === saveToken) revealResidentFocus(modal);
     }
   }
   async function discard() {
@@ -391,9 +398,12 @@ export function openResidentNotes(ctx, scope) {
     if (view.confirming) return false;
     view.confirming = true;
     try {
-      return await ctx.deps.showConfirmDialog({ title: 'Discard unsaved note changes?',
+      const confirmed = await ctx.deps.showConfirmDialog({ title: 'Discard unsaved note changes?', actionReview: true,
+        scrollable: true, fitReview: true, reviewLabel: 'Note draft discard warning',
         message: view.operation || view.uncertainBlocked ? 'This submitted note may already be saved. Discarding removes its exact retry information. Check notes before entering it again. Saved notes and baseline edits stay unchanged.' : 'Only this note draft will be discarded. Saved notes and baseline edits stay unchanged.',
         confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
+      if (!confirmed && (current() || view.invalid)) recoverResidentFocus(modal);
+      return confirmed;
     } finally { view.confirming = false; }
   }
   async function choose(noteId) {
@@ -404,6 +414,7 @@ export function openResidentNotes(ctx, scope) {
       const item = noteId ? view.items.find(item => item.note_id === noteId) : null;
       if (noteId && !item) return;
       start(item); input.focus(); form.scrollIntoView?.({ block: 'nearest' });
+      revealResidentFocus(modal);
     } finally { view.choosing = false; }
   }
   async function close() {
@@ -437,9 +448,12 @@ export function openResidentNotes(ctx, scope) {
   function invalidate() {
     if (view.disposed || view.invalid) return;
     view.invalid = true; view.generation++; view.controllers.forEach(controller => controller.abort()); scrub();
-    modal.innerHTML = notesDialogMarkup(true); el('notes-title').focus({ preventScroll: true });
+    modal.innerHTML = notesDialogMarkup(true);
+    if (!view.confirming) el('notes-title').focus({ preventScroll: true });
   }
   bindLiveValidityClearing(form, fieldError);
+  // Native Tab scrolling can leave the bottom of the copyable draft clipped.
+  input.addEventListener('focus', () => { if (current() && view.draft?.unavailable) revealResidentFocus(modal); });
   const edit = () => {
     if (!current() || !view.draft || view.draft.unavailable || view.operation || view.loading || view.busy) return;
     view.draft.note = input.value; view.draft.date = date.value;

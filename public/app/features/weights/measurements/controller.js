@@ -1,5 +1,6 @@
 import { registerUnloadGuard } from '../../../core/unload-guard.js';
 import { captureRecordActor } from '../../evidence/record-actor.js';
+import { recoverResidentFocus } from '../../residents/history-focus.js';
 import { weightDefinition, lengthDefinition } from './definitions.js';
 import { createMeasurementEntry } from './entry-controller.js';
 import { measurementDialogMarkup, measurementPanelMarkup } from './view.js';
@@ -39,8 +40,11 @@ export function openMeasurements(ctx, scope) {
     async confirm(options) {
       if (confirming || !current()) return false;
       confirming = true; shell.availability(true);
-      try { return await ctx.deps.showConfirmDialog(options); }
-      finally { confirming = false; if (current()) shell.availability(active?.view.busy || active?.view.dateBusy); }
+      try {
+        const confirmed = await ctx.deps.showConfirmDialog(options);
+        if (!confirmed && (current() || invalid)) recoverResidentFocus(modal);
+        return confirmed;
+      } finally { confirming = false; if (current()) shell.availability(active?.view.busy || active?.view.dateBusy); }
     }
   };
   function mount(definition) {
@@ -60,7 +64,12 @@ export function openMeasurements(ctx, scope) {
       active.dispose(); el(`${selected}-panel`).hidden = true;
       mount(id === 'weight' ? weightDefinition : lengthDefinition);
       el(`${id}-tab`).focus({ preventScroll: true });
-    } finally { switching = false; if (current()) shell.availability(active.view.busy || active.view.dateBusy); }
+    } finally {
+      switching = false;
+      // Access loss cancels the tab switch even if discard was accepted.
+      if (invalid) recoverResidentFocus(modal);
+      else if (current()) shell.availability(active.view.busy || active.view.dateBusy);
+    }
   }
   async function close() {
     if (disposed) return true;
@@ -83,7 +92,7 @@ export function openMeasurements(ctx, scope) {
     if (invalid || disposed) return;
     invalid = true; generation++; scrub();
     modal.innerHTML = measurementDialogMarkup(true);
-    el('weight-title').focus({ preventScroll: true });
+    if (!confirming) el('weight-title').focus({ preventScroll: true });
   }
   function dispose() {
     if (disposed) return;

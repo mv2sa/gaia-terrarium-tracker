@@ -75,7 +75,16 @@ earlier pages visible. Unreadable records are disclosed even if no measurements 
 For both Weight and Length, a unit preference conflict exposes **Reload**. It preserves the entry,
 the chosen unit and any weight target draft. **Retry unit** sends the preference only on request.
 If an account check blocks the change, the unit stays selected for retry after verification.
-Keyboard focus moves to the entry heading before replacing the retry button.
+Keyboard focus moves to the entry heading before replacing a focused retry button or removing
+a focused export link's destination. If the chart or status reflows, keep that heading visible
+inside the dialog while it still owns focus. Redact immediately on access loss. If a discard
+prompt is open, keep focus there until it closes. A cancelled prompt whose original control is
+gone returns focus to the remaining dialog's heading.
+
+Weight and Length discard prompts initially focus the named draft discard warning. Each opening
+starts at the first line. The warning scrolls independently of the title and actions. Keyboard
+users can read the whole warning, then Tab to **Keep editing** or **Discard draft**. Escape and
+**Keep editing** preserve the draft and any pending retry, including during a tab change.
 
 Deterministic errors, including out-of-occupancy dates, keep the entry editable. A history conflict
 keeps the submitted entry and requires reload; no automatic resubmission occurs. An uncertain save

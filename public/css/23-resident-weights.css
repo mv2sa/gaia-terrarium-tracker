@@ -39,6 +39,23 @@
 .measurement-tabs [aria-disabled="true"] { opacity: 0.65; cursor: wait; }
 .length-series select, #length-type, #length-label { width: 100%; min-height: var(--touch-target-min); }
 .weight-dialog-body { overflow-y: auto; overscroll-behavior: contain; padding: var(--space-5); min-height: 0; scroll-padding-block: var(--space-3); }
+
+/* Let the resident discard card size the focusable message directly. A second
+   scrollbar on the copy would clip text that Home and End cannot reveal. */
+.system-dialog-card.action-review.fit-review {
+  --review-height: min(5.5em, 70dvh);
+  grid-template-rows: max-content max-content minmax(var(--review-height), 1fr) max-content;
+}
+.action-review.fit-review .system-dialog-copy { display: contents; }
+.action-review.fit-review .system-dialog-copy h3 { margin-bottom: 0; }
+.action-review.fit-review .system-dialog-message { min-block-size: var(--review-height); }
+@media (max-height: 32rem) {
+  .system-dialog-card.action-review.fit-review {
+    grid-template-rows: max-content minmax(var(--review-height), 1fr) max-content;
+  }
+  .action-review.fit-review .system-dialog-message { grid-column: 1 / -1; }
+}
+
 .weight-dialog-body .btn { min-height: var(--touch-target-min); }
 .weight-preference { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-2); }
 .weight-preference select { min-width: 80px; min-height: var(--touch-target-min); }

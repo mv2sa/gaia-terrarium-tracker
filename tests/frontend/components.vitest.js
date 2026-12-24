@@ -173,6 +173,35 @@ describe('public components helpers', () => {
     await expect(confirmPromise).resolves.toBe(true);
   });
 
+  it('starts each fitted review at the beginning and restores ordinary dialogs on reuse', async () => {
+    const ui = loadComponents();
+    const options = { actionReview: true, scrollable: true, fitReview: true, reviewLabel: 'Draft warning', cancelLabel: 'Keep editing' };
+    const first = ui.showConfirmDialog({ ...options, message: 'First warning' });
+    const card = document.querySelector('.system-dialog-card');
+    const message = document.getElementById('system-dialog-message');
+    const cancel = document.getElementById('system-dialog-cancel');
+    expect(card.classList.contains('fit-review')).toBe(true);
+    expect(message.getAttribute('aria-label')).toBe('Draft warning');
+    // Simulate retained offsets. Browser tests exercise real key scrolling.
+    card.scrollTop = 45; message.scrollTop = 150;
+    cancel.click(); await expect(first).resolves.toBe(false);
+    const next = ui.showConfirmDialog({ ...options, message: 'Second warning' });
+    const nextMessage = document.getElementById('system-dialog-message');
+    expect(message.isConnected).toBe(false);
+    expect([card.scrollTop, nextMessage.scrollTop]).toEqual([0, 0]);
+    expect(nextMessage.textContent).toBe('Second warning');
+    cancel.click(); await next;
+    const alert = ui.showAlertDialog({ title: 'Empty notice', message: '' });
+    expect(card.classList.contains('fit-review')).toBe(false);
+    expect(nextMessage.textContent).toBe('');
+    expect(nextMessage.hasAttribute('aria-label')).toBe(false);
+    expect(nextMessage.hasAttribute('role')).toBe(false);
+    expect(nextMessage.hasAttribute('tabindex')).toBe(false);
+    const confirm = document.getElementById('system-dialog-confirm');
+    await vi.waitFor(() => expect(document.activeElement).toBe(confirm));
+    confirm.click(); await alert;
+  });
+
   it('resolves false when the Cancel button is clicked', async () => {
     const ui = loadComponents();
     const confirmPromise = ui.showConfirmDialog({ message: 'Delete?' });

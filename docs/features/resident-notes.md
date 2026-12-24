@@ -194,8 +194,18 @@ Validation covers the whole enclosure:
   **Retry same note**. A deliberate focus move takes precedence, including a return to Close
   while the history is being replaced. Keep the background page locked. List reloads preserve open
   revision disclosures and restore removed controls by note ID and role. Focus stays on the dialog
-  heading during replacement, or if the equivalent control is unavailable. A textarea's native CR/LF
-  presentation alone is not an edit; merely opening it cannot append a newline-only revision.
+  heading during replacement, or if the equivalent control is unavailable. If the rebuilt control,
+  heading or selected filter is clipped after history or status changes, scroll only the dialog body
+  to reveal the current focus. Leave an already visible choice in place. When the resident or
+  workspace changes, move focus from a disappearing record to the heading before clearing history.
+  Keep a discard prompt in control through a delayed read, including immediate privacy redaction.
+  Open each discard warning at its first line, with focus on **Note draft discard warning**.
+  Arrow keys scroll the message under the title. Tab reaches **Keep editing** and **Discard draft**.
+  Escape or **Keep editing** preserves the draft and any exact retry information.
+  If cancellation cannot restore the original control, focus the remaining dialog's heading.
+  Reveal the textarea when opening the editor or tabbing to a kept draft in a short viewport.
+  A textarea's native CR/LF presentation alone is not an edit; merely opening it cannot append
+  a newline-only revision.
   Stored text and earlier revision bytes are never rewritten.
 - **Find recorded notes:** **Find in current notes** matches a trimmed, case-insensitive literal
   substring of the latest saved text only. **On date** matches the recorded installation-calendar

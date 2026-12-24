@@ -1,7 +1,9 @@
 const { test, expect } = require('@playwright/test');
 const { startWeightFixture } = require('./ex04-fixture');
 const { expectMeasurementChart } = require('./measurement-chart-evidence');
-const { expectResidentClose } = require('../helpers/resident-dialog-close');
+const { expectResidentClose, historyFocus } = require('../helpers/resident-dialog-close');
+const { checkMeasurementScope } = require('../helpers/resident-scope-focus');
+const { warningLayouts, checkDiscardWarning } = require('../helpers/resident-discard-warning');
 const { randomUUID } = require('crypto');
 const path = require('path');
 
@@ -20,11 +22,22 @@ test.beforeEach(async ({ browser }) => {
 });
 test.afterEach(async () => { try { await context?.close(); } finally { await fixture?.stop(); } });
 const url = suffix => `/api/resident-lengths${suffix || ''}?terrarium=${terrarium}&resident_id=${resident}`;
+for (const choice of ['export', 'reload', 'confirm', 'revoke', 'switch', 'preference']) {
+  test(`length measurement handoff ${choice}`, async ({}, info) => {
+    await checkMeasurementScope(page, info, { kind: 'length', choice, url: url(), open: openLength });
+  });
+}
 async function seed(type, label, value, date) {
   const metadata = await (await context.request.get(url())).json();
   const result = await context.request.post(url(), { data: { operation_id: randomUUID(), context_epoch: metadata.context_epoch, measurement_type: type, measurement_label: label, source_value: value, source_unit: 'mm', measured_date: date, note: 'Synthetic ruler reading' } });
   expect(result.status(), await result.text()).toBe(201); return (await result.json()).record;
 }
+for (const [width, height, scale] of warningLayouts) {
+  test(`length keyboard discard warning ${width}x${height} ${scale}%`, async ({}, info) => {
+    await checkDiscardWarning(page, info, { kind: 'length', terrarium, width, height, scale });
+  });
+}
+
 async function openLength(activation = 'click') {
   await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
@@ -315,7 +328,7 @@ test('Reports direct entry and Overview shortcut preserve per-scope length and w
   expect(reportRequests).toHaveLength(1);
 });
 
-test('MS-65 & TB-51: Length retry pins SVL over Total, failed switch clears accessible values, skipped-only is unreadable, and preference 409 reload preserves draft', async () => {
+test('MS-65 & TB-51: Length retry pins SVL over Total, failed switch clears accessible values, skipped-only is unreadable, and preference 409 reload preserves draft', async ({}, info) => {
   await seed('svl', null, '120.50', '2026-01-03');
   await seed('total', null, '240.50', '2026-01-03');
   await seed('other', 'Shell width', '24.50', '2026-01-03');
@@ -391,8 +404,13 @@ test('MS-65 & TB-51: Length retry pins SVL over Total, failed switch clears acce
   }), { times: 1 });
   await page.locator('#length-display-unit').selectOption('in');
   await expect(page.locator('[data-length-reload]')).toBeVisible();
-  await page.locator('[data-length-reload]').click();
+  await page.setViewportSize({ width: 667, height: 320 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await page.locator('[data-length-reload]').press('Enter');
   await expect(page.locator('#length-save')).toBeEnabled();
+  await expect(page.locator('#length-entry-title')).toBeFocused();
+  await expect(page.locator('#length-entry-title')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#length-type')).toHaveValue('svl');
   await expect(page.locator('#length-value')).toHaveValue('131.50');
   await expect(page.locator('#length-note')).toHaveValue('Keep length draft');
@@ -400,8 +418,11 @@ test('MS-65 & TB-51: Length retry pins SVL over Total, failed switch clears acce
   const retryUnit = page.locator('[data-length-preference-retry]');
   await expect(retryUnit).toBeVisible();
   expect((await retryUnit.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  await retryUnit.click();
+  await retryUnit.press('Enter');
   await expect(page.locator('#length-preference-status')).toHaveText('Saved.');
+  expect(await historyFocus(page, info, 'length-retry')).toMatchObject({ visible: true, ring: 'solid', pageY: 0 });
+  await expect(page.locator('#length-entry-title')).toBeFocused();
+  await expect(page.locator('#length-entry-title')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('#length-value')).toHaveValue('131.50');
 
   // Verify 320px + 200% text reflow.

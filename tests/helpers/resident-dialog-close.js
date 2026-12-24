@@ -1,3 +1,4 @@
+const { writeFile } = require('node:fs/promises');
 const { expect } = require('@playwright/test');
 
 // Inspect the current scroll position. A Playwright click or focus first could hide clipping.
@@ -38,4 +39,27 @@ async function expectResidentClose(modal) {
   return button;
 }
 
-module.exports = { expectResidentClose };
+// Sample before any locator action can reveal a clipped control on the test's behalf.
+async function historyFocus(page, info, phase) {
+  const state = await page.evaluate(() => {
+    const active = document.activeElement;
+    // A removed target can leave the open dialog with focus on document.body.
+    const card = active.closest('.system-dialog-card, .weight-dialog-card') || document.querySelector('.weight-modal:not([hidden]) .weight-dialog-card');
+    const body = card.querySelector('.weight-dialog-body') || card;
+    const rect = active.getBoundingClientRect(), bounds = body.getBoundingClientRect();
+    const clip = body.contains(active) ? bounds : card.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return {
+      focus: active.id || active.tagName, ring: getComputedStyle(active).outlineStyle,
+      viewport: [innerWidth, innerHeight], pageY: scrollY, lock: document.body.style.top,
+      body: [bounds.top, bounds.bottom], scrollTop: body.scrollTop, field: [rect.top, rect.bottom],
+      visible: card.contains(active) && rect.top >= Math.max(clip.top, 0) && rect.bottom <= Math.min(clip.bottom, innerHeight) &&
+        rect.left >= Math.max(clip.left, 0) && rect.right <= Math.min(clip.right, innerWidth) && active.contains(hit)
+    };
+  });
+  await writeFile(info.outputPath(`${phase}.json`), JSON.stringify(state));
+  await page.screenshot({ path: info.outputPath(`${phase}.png`), animations: 'disabled', caret: 'hide' });
+  return state;
+}
+
+module.exports = { expectResidentClose, historyFocus };

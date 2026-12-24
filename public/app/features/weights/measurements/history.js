@@ -29,7 +29,7 @@ export async function measurementRequest({ ctx, view, current, scope, invalidate
   } finally { clearTimeout(timer); controller.signal.removeEventListener('abort', abort); view.controllers.delete(controller); }
 }
 
-export function createMeasurementHistory({ definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths, clearStaleHistoryDisplay, dates, syncPreferenceReload }) {
+export function createMeasurementHistory({ definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths, clearStaleHistoryDisplay, dates, syncPreferenceReload, hideReload }) {
   function validate(data, append) {
     if (data.resident_id !== scope.resident || data.terrarium_id !== scope.terrarium || !Array.isArray(data.items) || !Array.isArray(data.records) || data.items.some(item => !validDate(item.measured_date)) || !definition.units.includes(data.preferred_unit) || (definition.validTarget && !definition.validTarget(data.target)) || !data.installation_timezone || !data.context_epoch) throw new Error('The response did not match this resident. Retry loading.');
     if (lengths && !validLengthProjection(data, view.seriesKey || null)) throw new Error('The response did not match the selected measurement type. Retry loading.');
@@ -72,9 +72,7 @@ export function createMeasurementHistory({ definition, scope, view, current, req
       el('measured').max = installationDate(new Date(), view.timezone);
       if (!view.dirty && !view.operation && !view.dateMode && !view.dateFailed) resetForm();
       if (view.dateFailed && !domAction('date-retry').hidden) status('date-status', 'History reloaded. Retry date to check the original selection.');
-      const retry = domAction('reload');
-      if (retry === retry.ownerDocument.activeElement) { el('entry-title').tabIndex = -1; el('entry-title').focus({ preventScroll: true }); }
-      retry.hidden = true;
+      hideReload();
       syncPreferenceReload?.();
       if (view.conflict) status('save-status', view.operation?.uncertain
         ? `This ${definition.id} may already be saved. Check the refreshed history before entering it again.`
