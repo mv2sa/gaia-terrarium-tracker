@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { showToast } from '../../public/app/core/ui-primitives.js';
 import {
   init,
   loadLiveMonitorModeSetting,
@@ -263,6 +264,25 @@ describe('settings live monitor mode — Owner control', () => {
     expect(loaded).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
     expect($('live-monitor-mode-form').hidden).toBe(true);
+  });
+
+  it('announces errors and On locally but keeps Off audible when the local status clears', async () => {
+    const ctx = boot({ fetchImpl: vi.fn().mockResolvedValueOnce(json({ enabled: false }))
+      .mockResolvedValueOnce(json({}, { ok: false })).mockResolvedValueOnce(json({ enabled: true }))
+      .mockResolvedValueOnce(json({ enabled: false })) });
+    ctx.deps.showToast = showToast;
+    await loadLiveMonitorModeSetting();
+    for (const [enabled, text] of [[true, 'could not be saved'], [true, 'On.'], [false, '']]) {
+      edit(enabled);
+      await submit();
+      const local = $('live-monitor-mode-status');
+      expect(local.textContent).toContain(text);
+      expect(Boolean(local.textContent)).toBe(enabled);
+      const toast = document.querySelector('.toast');
+      expect.soft(toast.getAttribute('role')).toBe(enabled ? null : 'status');
+      expect.soft(toast.getAttribute('aria-hidden')).toBe(enabled ? 'true' : null);
+      toast.remove();
+    }
   });
 
   it('saves the toggle with a PUT and propagates the change to the Overview', async () => {

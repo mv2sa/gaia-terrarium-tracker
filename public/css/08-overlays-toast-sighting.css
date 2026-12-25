@@ -110,6 +110,11 @@
 
 .system-dialog-card {
   width: min(460px, 100%);
+  max-block-size: 100%;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   display: grid;
   grid-template-columns: auto 1fr;
   gap: var(--space-3-5) var(--space-4);
@@ -148,6 +153,57 @@
   white-space: pre-line;
 }
 
+/* Keep short reviews content-sized. When enlarged text leaves too little room for the
+   disclosure, the card can scroll its title and actions around a readable review area. */
+.system-dialog-message[role="region"] {
+  max-block-size: calc(100dvh - var(--space-15) * 4);
+}
+
+/* Give title, review and actions their own rows. The card scrolls only when
+   their minimum heights no longer fit together. */
+.system-dialog-card.scroll-review { row-gap: 0; }
+.scroll-review .system-dialog-copy { display: contents; }
+.scroll-review .system-dialog-icon { grid-row: 1 / 3; }
+.scroll-review .system-dialog-actions { margin-top: calc(var(--space-3-5) + var(--space-2)); }
+
+@media (max-width: 480px) {
+  .scroll-review .system-dialog-icon { grid-row: auto; margin-bottom: var(--space-3-5); }
+  /* Leave room for the wrapped acknowledgement next to its checkbox. */
+  .scroll-review:has(.system-dialog-acknowledge) { --review-height: 8em; }
+}
+
+.system-dialog-card.scroll-review .system-dialog-message {
+  min-block-size: min(var(--review-height, 7em), 75dvh);
+  min-width: 0;
+}
+
+/* Reserve space for the keyboard ring without shifting pointer-opened reviews. */
+.scroll-review .system-dialog-message:focus-visible {
+  scroll-margin-block: var(--space-2);
+}
+
+.scroll-review .system-dialog-message a:focus-visible {
+  outline-offset: calc(-1 * var(--space-1));
+}
+
+.system-dialog-card .btn {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  scroll-margin-block: var(--space-2);
+}
+
+@media (max-height: 32rem) {
+  .system-dialog-modal .system-dialog-card.scroll-review {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: max-content max-content max-content;
+    padding-block: var(--space-3);
+  }
+  .scroll-review .system-dialog-icon { grid-row: auto; margin-bottom: 0; }
+  .scroll-review .system-dialog-copy h3 { margin-bottom: calc(var(--space-1-5) + var(--space-3-5)); }
+  .system-dialog-card.scroll-review .system-dialog-message { grid-column: 1 / -1; }
+}
+
 /* Evergreen EV-02: optional native-checkbox acknowledgement gate rendered inside the message
    column (see renderSystemDialogAcknowledge() in components.js). Sits below any structured
    review sections/message paragraph, never replaces them. */
@@ -173,6 +229,7 @@
 .system-dialog-actions {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-2);
@@ -188,11 +245,18 @@
   }
 }
 
+.caretaker-modal-card .caretaker-note-input { scroll-margin-block: var(--space-2); }
+
 /* ─── Notifications / Toast ──────────────────────────────────────────── */
 .toast-container {
   position: fixed;
   bottom: var(--space-5);
   right: var(--space-5);
+  max-inline-size: min(28rem, calc(100% - 2 * var(--space-5)));
+  max-block-size: calc(100dvh - 2 * var(--space-5));
+  overflow: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: var(--space-2-5);
@@ -200,7 +264,9 @@
 }
 
 .toast {
-  background: var(--card-bg);
+  flex: none;
+  overflow-wrap: anywhere;
+  background: var(--picker-panel-bg);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--card-border);
   padding: var(--space-3-5) var(--space-5);
@@ -220,6 +286,7 @@
 }
 
 .toast.success { border-left: 4px solid var(--accent-neon); }
+.toast.warning { border-left: 4px solid var(--accent-warning); }
 .toast.error { border-left: 4px solid var(--accent-danger); }
 .toast.info { border-left: 4px solid var(--accent-cyan); }
 
@@ -246,6 +313,12 @@
 
 @keyframes spin {
   to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast, .lightbox-content, .spinner { animation: none; }
+  .toast { transform: none; }
+  .close-lightbox { transition: none; }
 }
 
 .empty-state {

@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Offline recovery merged in #115 and #112 closed unmerged. Shared controls, four themes and resident dialogs are under review."
-next: "Obtain independent technical review and exact CI for MS-20 through MS-23 and MS-31. Keep rollout on hold."
+current: "Wave 4 closed with #117. Wave 5 starts with shared controls, feedback and accessibility (MS-19, MS-25 and MS-74 through MS-76)."
+next: "Verify the combined controls and review visual changes. Setup checks and disclosures (MS-11 and MS-62) follow separately. Keep rollout on hold."
 updated: "2026-12-24"
 availability: "partial"
-availability_note: "68 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "73 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -1568,6 +1568,44 @@ The candidate starts from `d97c8999`. These five findings would bring the merged
   test all four edges as well as the first expanded control. A Length assertion compared empty
   metadata arrays. Require actual record IDs and contents from Total Length and the sibling series.
   Independent review of this batch and exact native acceptance remain outstanding.
+
+### W4 · Shared controls and resident dialogs accepted · 2026-12-24
+
+[PR #117](https://github.com/mv2sa/gaia-terrarium-tracker/pull/117) closed MS-20, MS-21, MS-22,
+MS-23 and MS-31, bringing the merged total from 68 to **73 of 88**. The
+[signed review](https://github.com/mv2sa/gaia-terrarium-tracker/pull/117#issuecomment-8039909365)
+approved `9eafe377`. [Public CI](https://github.com/mv2sa/gaia-terrarium-tracker/actions/runs/51626931692)
+and `gaia/full-ci` status `62496362577` passed. Native run `15d72d68-8097-4e33-ae37-7b3609fd322c`
+passed all 44 commands. After the retention fix, the evidence covered 3,895 entries and 52 artifacts.
+The [squash](https://github.com/mv2sa/gaia-terrarium-tracker/commit/cede357fb9c8ab3dd18302322f8df502cadccae8)
+on `d97c8999` preserved the reviewed tree `64e86a82`.
+
+### W5 · K · Shared controls and accessibility in progress · 2026-12-24
+
+Start from `cede357f`. The merged count stays at **73 of 88**. Acceptance of all five findings
+below would bring it to **78 of 88**. Review and CI for #117 cover Wave 4 only.
+
+- **MS-19.** Distinguish an immediate installation-wide save request from a per-enclosure browser
+  preference, options applied on Generate and Bioactive drafts awaiting Save. Check denied storage,
+  failed requests, retry, a second browser, reload and unrelated changes. An unconfirmed save
+  must not appear successful.
+- **MS-25.** Preserve the Experimental badge on both backup actions during preparation, download,
+  failure and retry. Preparing a source starts no destination copy. Check the guide against both
+  actions, the measured Settings spacing and the existing Add Terrarium radius.
+- **MS-74.** In a non-scrolling confirmation with a disabled primary action, focus the required
+  checkbox. Keep the beginning of a scrollable review reachable. Retire replaced prompts and
+  skip invalid return targets. Check both overlay close orders, keyboard focus, scroll position,
+  resident labels and retained drafts after interruption.
+- **MS-75.** Long warnings and errors wrap. Each message has one announcement role. Keep recovery
+  beside the failed operation and verify reduced motion, retry and stale-response handling.
+- **MS-76.** In isolated Treebark checks at 390px, the weakest enabled switch description measured
+  3.98:1. Using the existing section heading color raised it to 5.27:1. Check the other three
+  themes, focus and touch targets, then compare the current Reports, fleet review and saved probe
+  examples. Preserve historical images separately from current visual comparisons.
+
+Independent review, visual approval and exact CI remain outstanding. F follows with MS-11 and
+MS-62: compare setup results with the checks performed and verify each disclosure against actual
+outputs. Hardware activation, provider calls, recovery and rollout remain on hold.
 
 ## Original audit
 

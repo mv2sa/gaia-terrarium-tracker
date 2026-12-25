@@ -4,6 +4,7 @@
 // confirm/submit surface, while this one hosts a persistent editor, a media picker, and a
 // multi-step protected export flow that all need to coexist without a submit-and-close pattern.
 import { appState } from '../../app-state.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 import * as modalFocus from '../core/modal-focus.js';
 import { bindLiveValidityClearing, validateFieldGroup } from '../../core/form-validation.js';
 import { normalizedResidentRosterForClient } from './model.js';
@@ -103,12 +104,17 @@ function legacyProfileContext() {
 function modal() { return document.getElementById('legacy-profile-modal'); }
 function modalCard() { return modal()?.querySelector('.legacy-profile-modal-card') || null; }
 
+function eligibleFocus(el) {
+  return el?.isConnected && el.tabIndex >= 0 && !el.closest('[hidden], [inert], :disabled, [aria-hidden="true"]') &&
+    getComputedStyle(el).visibility !== 'hidden' && el.checkVisibility?.() !== false;
+}
+
 function focusableInModal() {
   const card = modalCard();
   if (!card) return [];
   return Array.from(card.querySelectorAll(
     'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
-  ));
+  )).filter(eligibleFocus);
 }
 
 // True while a higher overlay (the shared photo lightbox or the shared confirm/alert dialog) is
@@ -189,7 +195,7 @@ export function closeLegacyProfileModal() {
   document.getElementById('legacy-profile-saved-copy')?.remove();
   const restore = previousFocus;
   previousFocus = null;
-  if (restore && typeof restore.focus === 'function' && restore.isConnected) restore.focus();
+  if (!overlayAboveLegacyProfileOpen() && eligibleFocus(restore)) restore.focus({ preventScroll: true });
 }
 
 function lifecycleSummaryHtml() {
@@ -493,8 +499,9 @@ async function saveLegacyProfile() {
     setDirty(!legacyProfileDraftsEqual(state.draft, state.savedDraft));
     document.getElementById('legacy-profile-saved-copy')?.remove();
     if (!newer) renderEditor();
-    if (!state.dirty) setSaveState('Saved.');
-    showToast(state.dirty ? 'Earlier story saved. New edits are still unsaved.' : 'Legacy profile saved.', 'success');
+    if (state.dirty) showToast('Earlier story saved. New edits are still unsaved.', 'success');
+    else showStatusToast(dep('showToast') || action('showToast'), document.getElementById('legacy-profile-save-state'),
+      'Legacy profile saved.', 'success', () => setSaveState('Saved.'));
   } catch (err) {
     if (!stillCurrent()) return;
     if (unconfirmed) state.uncertain = true;
@@ -552,7 +559,7 @@ export async function openLegacyProfileModal(residentId) {
   m.hidden = false;
   lockBodyScroll('legacy-profile');
   document.addEventListener('keydown', onLegacyProfileModalKeydown, true);
-  setTimeout(() => { if (!m.hidden) focusableInModal()[0]?.focus(); }, 0);
+  setTimeout(() => { if (!m.hidden && !overlayAboveLegacyProfileOpen()) focusableInModal()[0]?.focus(); }, 0);
 
   await Promise.all([loadLegacyProfile(), loadLegacyProfileMedia()]);
 }

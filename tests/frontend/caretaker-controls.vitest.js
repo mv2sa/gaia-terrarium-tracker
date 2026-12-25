@@ -298,6 +298,25 @@ describe('bindCaretakerControls', () => {
   });
 
   describe('Focus Trap behavior', () => {
+    it('yields pending focus, Tab and Escape to a photo opened by Forward', () => {
+      vi.useFakeTimers();
+      bindCaretakerControls(ctx, ports, { signal: controller.signal });
+      document.getElementById('btn-caretaker-toggle').click();
+      const photo = document.createElement('div');
+      photo.id = 'lightbox';
+      const close = document.createElement('button');
+      photo.append(close);
+      document.body.append(photo);
+      close.focus();
+      try { vi.runOnlyPendingTimers(); } finally { vi.useRealTimers(); }
+      expect(document.activeElement).toBe(close);
+      for (const key of ['Tab', 'Escape']) {
+        close.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        expect(document.activeElement).toBe(close);
+        expect(document.getElementById('caretaker-modal').hidden).toBe(false);
+      }
+    });
+
     it('wraps Tab from last focusable element to first focusable element', () => {
       bindCaretakerControls(ctx, ports, { signal: controller.signal });
       const modal = document.getElementById('caretaker-modal');
@@ -646,6 +665,25 @@ describe('bindCaretakerControls', () => {
   });
 
   describe('Save Note - Delayed responses and Scope Isolation', () => {
+    it('does not pull focus out of a photo when an approved overwrite finishes underneath it', async () => {
+      const pending = deferred();
+      const post = vi.fn(() => pending.promise);
+      vi.stubGlobal('fetch', post);
+      ctx.state.hasExistingNote = true;
+      bindCaretakerControls(ctx, ports, { signal: controller.signal });
+      document.getElementById('btn-caretaker-toggle').click();
+      document.getElementById('btn-save-note').click();
+      await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+      expect(ports.showConfirmDialog).toHaveBeenCalledOnce();
+      document.body.insertAdjacentHTML('beforeend', '<div id="lightbox"><button id="close-lightbox">Close</button></div>');
+      const close = document.getElementById('close-lightbox');
+      close.focus();
+      pending.resolve(successResponse());
+      await vi.waitFor(() => expect(document.getElementById('caretaker-modal').hidden).toBe(true));
+      expect(document.activeElement).toBe(close);
+      expect(post).toHaveBeenCalledOnce();
+    });
+
     it('does not show toast, close modal, or refresh timeline if date changed during fetch', async () => {
       const d = deferred();
       const fetchSpy = vi.fn(() => d.promise);

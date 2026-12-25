@@ -1,6 +1,6 @@
 /* v8 ignore start -- Timelapse render-status DOM orchestration extracted from public/app.js; covered by smoke and app integration tests. */
 import { appState as defaultAppState } from '../../app-state.js';
-import { canCancelRender, syncFilterControls, setTimelapseControlsLocked, syncTimelapseFfmpegLink } from './timelapse-controls.js';
+import { canCancelRender, hasPlaybackFailure, syncFilterControls, setTimelapseControlsLocked, syncTimelapseFfmpegLink } from './timelapse-controls.js';
 import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 import { onSettingsSectionExit, registerSettingsInvalidationHook } from '../settings/state.js';
 import { clearFieldValidity } from '../../core/form-validation.js';
@@ -103,8 +103,13 @@ async function deleteSelectedVideo() {
   }
 }
 
-function resetVideoSelection() {
+function retirePlayback() {
+  if (hasPlaybackFailure(timelapseRenderStatus)) timelapseRenderStatus.textContent = '';
   setTimelapsePlayerVisible(false);
+}
+
+function resetVideoSelection() {
+  retirePlayback();
   if (timelapseVideoSelect) timelapseVideoSelect.innerHTML = '<option value="">Latest timelapse</option>';
 }
 
@@ -164,21 +169,22 @@ export function init(ctx, ports, { signal } = {}) {
       const selectedFilename = timelapseVideoSelect.value;
       const appState = state();
       if (!selectedFilename) {
-        setTimelapsePlayerVisible(false);
+        retirePlayback();
         checkRenderStatus();
         return;
       }
       const rawUrl = selectedOption?.dataset?.videoUrl;
       const videoUrl = rawUrl || featurePorts.apiPathForTerrarium(`/timelapse_${selectedFilename.replace(/^timelapse_?/, '')}`, appState.activeTerrarium);
+      // Establish the empty live region before the player can report its first error.
+      if (timelapseRenderStatus && document.getElementById('timelapse-storage-recovery')?.hidden !== false) {
+        timelapseRenderStatus.textContent = '';
+        timelapseRenderStatus.hidden = false;
+      }
       updateTimelapsePlayer(videoUrl, null);
       const title = document.getElementById('timelapse-player-title');
       if (title) title.textContent = 'Saved Timelapse';
       const meta = document.getElementById('timelapse-player-meta');
       if (meta) meta.textContent = 'Saved video · generation details unavailable.';
-      if (timelapseRenderStatus && document.getElementById('timelapse-storage-recovery')?.hidden !== false) {
-        timelapseRenderStatus.textContent = '';
-        timelapseRenderStatus.hidden = true;
-      }
       const linkDownload = document.getElementById('link-download-timelapse');
       if (linkDownload) {
         linkDownload.download = selectedFilename;
@@ -234,7 +240,7 @@ async function fetchSavedVideos(renderStatusTerrarium, binding, request, revisio
       select.value = currentVal;
     } else if (currentVal) {
       binding.deleting?.abort();
-      setTimelapsePlayerVisible(false);
+      retirePlayback();
       void checkRenderStatus();
     }
   } catch (_) {}
@@ -301,7 +307,7 @@ function clearTimelapseRenderBlock(appState) {
   if (cancel) cancel.disabled = true;
   const live = document.getElementById('timelapse-progress-phase');
   if (live) live.textContent = '';
-  timelapseRenderStatus?.setAttribute('role', 'status');
+  if (timelapseRenderStatus?.getAttribute('role') !== 'status') timelapseRenderStatus?.setAttribute('role', 'status');
   if (appState.checkRenderInterval) {
     clearInterval(appState.checkRenderInterval);
     appState.checkRenderInterval = null;
@@ -342,6 +348,9 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
     } else if (['cancelled', 'canceled'].includes(statusData.status) || statusData.action === 'Generation cancelled.') {
       timelapseRenderStatus.hidden = false;
       timelapseRenderStatus.textContent = 'Generation cancelled. Any previous video is unchanged.';
+    } else if (statusData.videoExists && timelapseVideoSelect?.value) {
+      timelapseRenderStatus.hidden = false;
+      if (!hasPlaybackFailure(timelapseRenderStatus)) timelapseRenderStatus.textContent = '';
     } else {
       timelapseRenderStatus.hidden = true;
       timelapseRenderStatus.textContent = '';

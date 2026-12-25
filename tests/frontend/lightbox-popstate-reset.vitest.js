@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { init as initUiPrimitives, lockBodyScroll, unlockBodyScroll, openImageLightbox, setLightboxMedia } from '../../public/app/core/ui-primitives.js';
 import { bindShellListeners } from '../../public/app/features/core/event-listeners.js';
+import { showConfirmDialog } from '../../public/components.js';
 
 // Browser back/forward closes the viewer without going through closeImageLightbox. That path must
 // still run the same media reset, or the last original stays decoded in the hidden modal, the
 // loading placeholder can stay visible, and #lightbox.dataset.imageUrl stays stale.
 //
-// The popstate listener is registered on window and cannot be unregistered, so both halves are
-// asserted inside one test with a single registration to avoid cross-test listener leakage.
+let binding;
 
 function setupContext() {
   document.body.innerHTML = `
@@ -70,16 +70,132 @@ function setupContext() {
     setLightboxMedia: vi.fn(url => setLightboxMedia(url)),
     closeImageLightbox: vi.fn()
   };
-  bindShellListeners(ctx, shellPorts);
+  binding = new AbortController();
+  bindShellListeners(ctx, shellPorts, { signal: binding.signal });
   return ctx;
 }
 
 describe('lightbox popstate media reset', () => {
   afterEach(() => {
+    binding.abort();
+    document.getElementById('system-dialog-cancel')?.click();
+    vi.useRealTimers();
     vi.restoreAllMocks();
     document.body.innerHTML = '';
     document.body.className = '';
     document.body.removeAttribute('style');
+  });
+
+  function forward(url = '/photo.jpg') {
+    const entry = { lightboxOpen: true, lightboxUrl: url, lightboxCaption: 'Synthetic', evidenceEpoch: 0 };
+    history.replaceState(entry, '');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: entry }));
+  }
+
+  it('opens only the latest history photo after the final replacement prompt aborts', async () => {
+    vi.useFakeTimers();
+    const ctx = setupContext();
+    const opener = document.getElementById('image-opener');
+    opener.focus();
+    const old = showConfirmDialog({ title: 'First' });
+    vi.runAllTimers();
+    forward('/earlier.jpg');
+    const dismissal = new AbortController();
+    const current = showConfirmDialog({ title: 'Replacement', signal: dismissal.signal });
+    await expect(old).resolves.toBe(false);
+    vi.runAllTimers();
+    forward('/latest.jpg');
+    expect(ctx.deps.openModal).not.toHaveBeenCalled();
+    expect(document.activeElement.id).toBe('system-dialog-confirm');
+    dismissal.abort();
+    await expect(current).resolves.toBe(false);
+    vi.runAllTimers();
+    expect(ctx.deps.openModal).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('lightbox-img').getAttribute('src')).toBe('/latest.jpg');
+    expect(document.activeElement.id).toBe('close-lightbox');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    expect(document.activeElement).toBe(opener);
+    expect(ctx.state.modalLocks.size).toBe(0);
+    document.getElementById('system-dialog-modal').dispatchEvent(new Event('system-dialog-closed'));
+    vi.runAllTimers();
+    expect(ctx.deps.openModal).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a queued photo behind the next prompt and retires it on shell teardown', async () => {
+    vi.useFakeTimers();
+    const ctx = setupContext();
+    const first = showConfirmDialog({ title: 'First' });
+    vi.runAllTimers();
+    forward();
+    document.getElementById('system-dialog-cancel').click();
+    await first;
+    const next = showConfirmDialog({ title: 'Second' });
+    vi.runAllTimers();
+    expect(document.activeElement.id).toBe('system-dialog-confirm');
+    expect(ctx.deps.openModal).not.toHaveBeenCalled();
+    binding.abort();
+    document.getElementById('system-dialog-cancel').click();
+    await next;
+    vi.runAllTimers();
+    expect(ctx.deps.openModal).not.toHaveBeenCalled();
+    expect(ctx.state.modalLocks.size).toBe(0);
+  });
+
+  it.each(['Back', 'replaced entry', 'binding abort', 'date', 'enclosure', 'epoch', 'identity', 'Demo', 'access loss'])(
+    'retires the deferred photo before an obsolete callback can run: %s', async cause => {
+      vi.useFakeTimers();
+      const ctx = setupContext();
+      const cancel = new AbortController();
+      const confirmation = showConfirmDialog({ signal: cancel.signal });
+      vi.runAllTimers();
+      forward();
+      cancel.abort();
+      await expect(confirmation).resolves.toBe(false);
+      if (cause === 'Back') window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+      if (cause === 'replaced entry') history.replaceState(null, '');
+      if (cause === 'binding abort') binding.abort();
+      if (cause === 'date') ctx.state.selectedDate = '2026-07-09';
+      if (cause === 'enclosure') ctx.state.activeTerrarium = 'other';
+      if (cause === 'epoch') ctx.state.evidenceEpoch++;
+      if (cause === 'identity') ctx.state.auth = { role: 'keeper', userId: 'other' };
+      if (cause === 'Demo') ctx.state.demoModeActive = true;
+      if (cause === 'access loss') ctx.state.experimentalFeatures = { scopeChanged: true };
+      vi.runAllTimers();
+      expect(ctx.deps.openModal).not.toHaveBeenCalled();
+      expect(ctx.state.modalLocks.size).toBe(0);
+      expect(document.getElementById('lightbox-img').hasAttribute('src')).toBe(false);
+      expect(document.getElementById('lightbox-caption').textContent).toBe('');
+    });
+
+  it.each(['benchmark-modal', 'onboarding-overlay'])('does not focus or lock a photo below a higher %s', className => {
+    const ctx = setupContext();
+    document.body.insertAdjacentHTML('beforeend', `<div class="${className}"><button id="higher">Continue</button></div>`);
+    const control = document.getElementById('higher');
+    control.focus();
+    forward();
+    expect(document.activeElement).toBe(control);
+    expect(ctx.deps.openModal).not.toHaveBeenCalled();
+    expect(ctx.state.modalLocks.size).toBe(0);
+    expect(document.getElementById('lightbox-img').hasAttribute('src')).toBe(false);
+  });
+
+  it('does not re-enable a pre-existing inert editor, even on repeated Forward and identity loss', () => {
+    const ctx = setupContext();
+    document.body.insertAdjacentHTML('beforeend', '<div id="resident-weight-modal" inert></div><div id="resident-lifecycle-modal"><input></div>');
+    const field = document.querySelector('#resident-lifecycle-modal input');
+    field.focus();
+    forward();
+    forward('/next.jpg');
+    expect(field.parentElement.inert).toBe(true);
+    ctx.state.experimentalFeatures = { scopeChanged: true };
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    expect(document.activeElement).not.toBe(field);
+    expect(field.parentElement.inert).toBe(false);
+    expect(document.getElementById('resident-weight-modal').hasAttribute('inert')).toBe(true);
+    expect(ctx.state.modalLocks.size).toBe(0);
+    forward();
+    expect(document.getElementById('lightbox-img').hasAttribute('src')).toBe(false);
+    expect(document.getElementById('lightbox-caption').textContent).toBe('');
   });
 
   it('resets Back media and focus, and reopens Forward without adding history', () => {

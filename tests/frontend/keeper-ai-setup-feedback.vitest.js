@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { showToast } from '../../public/app/core/ui-primitives.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { revealSetupOutcome, setupStatus, setupError, clearSetupFeedback } from '../../public/app/features/keeper-ai/setup-feedback.js';
 import { installScopedFetch } from '../../public/app/core/browser-compatibility.js';
@@ -10,15 +11,16 @@ const el = id => document.getElementById(id);
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
 
 describe('Keeper saved choices and retest feedback', () => {
-  let ctx, controller, data, requests, ports, catalog, cacheFailure, key, cacheGate, careTestFailure;
+  let ctx, controller, data, requests, ports, catalog, cacheFailure, key, cacheGate, careTestFailure, settingsGate;
   beforeEach(() => {
     document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
-    controller = new AbortController(); cacheFailure = false; key = 1; requests = []; cacheGate = null; careTestFailure = null;
+    controller = new AbortController(); cacheFailure = false; key = 1; requests = []; cacheGate = null; careTestFailure = null; settingsGate = null;
     data = { configured: true, enabled: false, validated: false, model: 'models/gemini-a', model_name: 'Gemini A', daily_limit: 20, usage: { calls: 0 } };
     catalog = ['a', 'b'].map(id => ({ id: `models/gemini-${id}`, name: `Gemini ${id.toUpperCase()}`, input_token_limit: 32000, output_token_limit: 8000 }));
     const api = createKeeperApi({ apiPathForTerrarium: path => path, fetch: vi.fn(async (url, init) => {
       url = url.replace(/\?provider=google$/, '');
       requests.push({ url, ...init });
+      if (url.endsWith('/settings') && settingsGate) await settingsGate.promise;
       if (url.endsWith('/models') && cacheFailure) throw new Error('Synthetic cache read unavailable');
       if (url.endsWith('/models') && init.method === 'GET' && cacheGate) {
         const saved = structuredClone(catalog);
@@ -45,6 +47,55 @@ describe('Keeper saved choices and retest feedback', () => {
     bindKeeperSettings(ctx, ports, { signal: controller.signal });
   });
   afterEach(() => { controller.abort(); document.body.replaceChildren(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it.each(['success', 'changed', 'unconfirmed', 'abort', 'failure'])('publishes model test feedback only after a current settings read: %s', async mode => {
+    await loadKeeperSettings(ctx);
+    const local = el('keeper-model-status');
+    el('keeper-ai-settings-section').hidden = false;
+    settingsGate = deferred();
+    const atDispatch = [];
+    ports.showToast.mockImplementation(() => atDispatch.push(local.textContent));
+    el('keeper-test-model').click();
+    await settle();
+    expect(requests.at(-1).url).toMatch(/\/settings$/);
+    expect(ports.showToast).not.toHaveBeenCalled();
+    if (mode === 'changed') key++;
+    if (mode === 'abort') controller.abort();
+    data.validated = mode !== 'unconfirmed';
+    if (mode === 'failure') settingsGate.reject(new Error('Synthetic read failed'));
+    else settingsGate.resolve();
+    await settle();
+    if (mode !== 'success') {
+      expect(ports.showToast).not.toHaveBeenCalled();
+      expect(document.querySelector('.toast')).toBeNull();
+      expect(el('keeper-model-error').textContent.includes('Test not confirmed')).toBe(mode === 'unconfirmed');
+    } else {
+      expect(atDispatch).toEqual(['Test passed. Enable AI when ready.']);
+      expect(ports.showToast).toHaveBeenCalledExactlyOnceWith('Key and model test passed.', 'success');
+    }
+  });
+
+  it.each([true, false])('uses the local model result only when the section is visible: %s', async visible => {
+    vi.useFakeTimers();
+    ports.showToast = showToast;
+    bindKeeperSettings(ctx, ports, { signal: controller.signal });
+    await loadKeeperSettings(ctx);
+    el('keeper-ai-settings-section').hidden = !visible;
+    el('keeper-test-model').click();
+    await settle();
+    const local = el('keeper-model-status');
+    expect(local.textContent).toContain('Test passed.');
+    expect(Boolean(local.closest('[hidden]'))).toBe(!visible);
+    const toast = document.querySelector('.toast.success');
+    const initial = visible ? 'Key and model test passed.' : '';
+    expect(toast.textContent).toBe(initial);
+    vi.advanceTimersToNextFrame();
+    expect(toast.textContent).toBe(initial);
+    vi.advanceTimersToNextFrame();
+    expect(toast.textContent).toBe('Key and model test passed.');
+    expect(toast.getAttribute('role')).toBe(visible ? null : 'status');
+    expect(toast.getAttribute('aria-hidden')).toBe(visible ? 'true' : null);
+  });
 
   it('restores saved choices and selected-model testing after reload without paid catalog discovery', async () => {
     await loadKeeperSettings(ctx);

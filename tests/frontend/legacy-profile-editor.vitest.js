@@ -227,6 +227,23 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
     expect(document.querySelectorAll('.legacy-profile-highlight-row')).toHaveLength(1);
   });
 
+  it('retains the distinct earlier-save notice when a newer draft is still unsaved', async () => {
+    await openLegacyProfileModal('fern');
+    const input = document.getElementById('legacy-profile-story');
+    const status = document.getElementById('legacy-profile-save-state');
+    status.setAttribute('role', 'status');
+    const edit = value => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+    const reply = Promise.withResolvers();
+    fetchMock.mockReturnValueOnce(reply.promise);
+    edit('Submitted');
+    document.getElementById('btn-save-legacy-profile').click();
+    edit('Keep this edit');
+    reply.resolve(await jsonResponse(200, { profile: profileFor({ story: 'Submitted' }) }));
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith('Earlier story saved. New edits are still unsaved.', 'success'));
+    expect(input.value).toBe('Keep this edit');
+    expect(status.textContent).toBe('Unsaved changes');
+  });
+
   it('saves the exact PUT body with context_epoch, expected_revision null, story, and highlights', async () => {
     document.querySelector('.resident-legacy-profile').click();
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
@@ -408,30 +425,28 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
   });
 
   it('traps Tab focus between the first and last focusable elements, and Shift+Tab wraps the other way', async () => {
-    document.querySelector('.resident-legacy-profile').click();
-    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    await openLegacyProfileModal('fern');
+    const first = document.getElementById('legacy-profile-modal-close');
+    const middle = document.getElementById('legacy-profile-story');
+    const last = document.getElementById('btn-save-legacy-profile');
+    expect(document.getElementById('legacy-profile-export-download').hidden).toBe(true);
+    expect(document.getElementById('btn-create-protected-export').disabled).toBe(true);
 
-    const card = document.querySelector('#legacy-profile-modal .legacy-profile-modal-card');
-    const focusable = Array.from(card.querySelectorAll(
-      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
-    ));
-    expect(focusable.length).toBeGreaterThan(1);
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    function tabFrom(control, shiftKey = false) {
+      expect(control.closest('[hidden], [inert], :disabled')).toBeNull();
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, shiftKey });
+      control.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
 
-    last.focus();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(tabFrom(last)).toBe(true);
     expect(document.activeElement).toBe(first);
-
-    first.focus();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    expect(tabFrom(first, true)).toBe(true);
     expect(document.activeElement).toBe(last);
-
-    // Tab from the middle of the trap is left to the browser's default behavior (no element is
-    // programmatically refocused).
-    focusable[1].focus();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
-    expect(document.activeElement).toBe(focusable[1]);
+    expect(tabFrom(middle)).toBe(false);
+    expect(document.activeElement).toBe(middle);
   });
 
   it('warns before an unsaved close via the browser tab/window beforeunload, but not when clean', async () => {

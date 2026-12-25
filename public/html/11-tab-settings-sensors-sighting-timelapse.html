@@ -33,12 +33,13 @@
                       <option value="dated">Keep a new dated video (UTC)</option>
                     </select>
                   </div>
+                  <p class="section-desc" id="timelapse-render-timing">On Generate: downscaling, cross-fade, filters.</p>
                   <label class="timelapse-toggle-row">
                     <span class="timelapse-toggle-copy">
                       <strong>Downscale to 1080p</strong>
                     </span>
                     <span class="switch-control">
-                      <input type="checkbox" id="timelapse-downscale-hd" class="switch-input" role="switch">
+                      <input type="checkbox" id="timelapse-downscale-hd" class="switch-input" role="switch" aria-describedby="timelapse-render-timing">
                       <span class="switch-state" aria-hidden="true"></span>
                     </span>
                   </label>
@@ -47,53 +48,53 @@
                       <strong>Cinematic cross-fade</strong>
                     </span>
                     <span class="switch-control">
-                      <input type="checkbox" id="timelapse-crossfade" class="switch-input" role="switch" checked>
+                      <input type="checkbox" id="timelapse-crossfade" class="switch-input" role="switch" aria-describedby="timelapse-render-timing" checked>
                       <span class="switch-state" aria-hidden="true"></span>
                     </span>
                   </label>
                   <label class="timelapse-toggle-row">
                     <span class="timelapse-toggle-copy">
                       <strong id="timelapse-stabilize-label">Stabilize timelapse</strong>
-                      <small id="timelapse-stabilize-help">Uses original framing if alignment fails.</small>
+                      <small><span id="timelapse-stabilize-timing" role="status">Browser saves per enclosure.</span> <span id="timelapse-stabilize-help">Original framing on failure.</span></small>
                     </span>
                     <span class="switch-control">
-                      <input type="checkbox" id="timelapse-stabilize" class="switch-input" role="switch" checked data-dirty-ignore="true" data-draft-policy="ignore" aria-labelledby="timelapse-stabilize-label" aria-describedby="timelapse-stabilize-help">
+                      <input type="checkbox" id="timelapse-stabilize" class="switch-input" role="switch" checked data-dirty-ignore="true" data-draft-policy="ignore" aria-labelledby="timelapse-stabilize-label" aria-describedby="timelapse-stabilize-timing timelapse-stabilize-help">
                       <span class="switch-state" aria-hidden="true"></span>
                     </span>
                   </label>
                   <div class="timelapse-threshold-controls" id="timelapse-threshold-controls" hidden>
                     <div class="timelapse-slider-row">
-                      <div class="timelapse-filter-head">
-                        <label for="timelapse-dark-enabled" class="timelapse-filter-name">Darkness filter</label>
+                      <label class="timelapse-filter-head">
+                        <span class="timelapse-filter-name">Darkness filter</span>
                         <span class="switch-control">
-                          <input type="checkbox" id="timelapse-dark-enabled" class="switch-input" role="switch" checked aria-controls="timelapse-dark-threshold">
+                          <input type="checkbox" id="timelapse-dark-enabled" class="switch-input" role="switch" checked aria-controls="timelapse-dark-threshold" aria-describedby="timelapse-render-timing">
                           <span class="switch-state" aria-hidden="true"></span>
                         </span>
-                      </div>
+                      </label>
                       <label for="timelapse-dark-threshold"><span>Darkness filter sensitivity:</span> <span class="timelapse-slider-val"><span id="timelapse-dark-value">35</span>%</span></label>
                       <input type="range" id="timelapse-dark-threshold" class="custom-range" min="0" max="100" value="35" step="1">
                       <small>Higher values require brighter daylight; 100% excludes all dusk or shadowed frames.</small>
                     </div>
                     <div class="timelapse-slider-row">
-                      <div class="timelapse-filter-head">
-                        <label for="timelapse-blur-enabled" class="timelapse-filter-name">Blur filter</label>
+                      <label class="timelapse-filter-head">
+                        <span class="timelapse-filter-name">Blur filter</span>
                         <span class="switch-control">
-                          <input type="checkbox" id="timelapse-blur-enabled" class="switch-input" role="switch" checked aria-controls="timelapse-blur-threshold">
+                          <input type="checkbox" id="timelapse-blur-enabled" class="switch-input" role="switch" checked aria-controls="timelapse-blur-threshold" aria-describedby="timelapse-render-timing">
                           <span class="switch-state" aria-hidden="true"></span>
                         </span>
-                      </div>
+                      </label>
                       <label for="timelapse-blur-threshold"><span>Blur filter sensitivity:</span> <span class="timelapse-slider-val"><span id="timelapse-blur-value">35</span>%</span></label>
                       <input type="range" id="timelapse-blur-threshold" class="custom-range" min="0" max="100" value="35" step="1">
                       <small>Higher values demand sharper focus; 100% excludes any camera softness.</small>
                     </div>
                     <div class="timelapse-slider-row">
-                      <div class="timelapse-filter-head">
-                        <label for="timelapse-condensation-enabled" class="timelapse-filter-name">Condensation filter</label>
+                      <label class="timelapse-filter-head">
+                        <span class="timelapse-filter-name">Condensation filter</span>
                         <span class="switch-control">
-                          <input type="checkbox" id="timelapse-condensation-enabled" class="switch-input" role="switch" checked aria-controls="timelapse-condensation-threshold">
+                          <input type="checkbox" id="timelapse-condensation-enabled" class="switch-input" role="switch" checked aria-controls="timelapse-condensation-threshold" aria-describedby="timelapse-render-timing">
                           <span class="switch-state" aria-hidden="true"></span>
                         </span>
-                      </div>
+                      </label>
                       <label for="timelapse-condensation-threshold"><span>Condensation filter sensitivity:</span> <span class="timelapse-slider-val"><span id="timelapse-condensation-value">25</span>%</span></label>
                       <input type="range" id="timelapse-condensation-threshold" class="custom-range" min="0" max="100" value="25" step="1">
                       <small>Higher values require clearer glass; 100% excludes even minor corner or bottom droplets.</small>

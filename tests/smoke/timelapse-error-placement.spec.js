@@ -16,6 +16,8 @@ async function assertStatusPlacement(page, message) {
   await expect(status).toHaveAttribute('role', 'status');
   await expect(status).toBeVisible();
   await expect(status).toHaveText(message);
+  const owners = page.locator('[role="status"]:visible, [role="alert"]:visible, [aria-live="polite"]:visible, [aria-live="assertive"]:visible');
+  expect(await owners.filter({ hasText: message.replace(/\.$/, '') }).count()).toBe(1);
   const geometry = await status.evaluate(el => {
     const generate = document.getElementById('btn-generate-timelapse');
     const box = el.getBoundingClientRect();
@@ -43,6 +45,50 @@ async function assertStatusPlacement(page, message) {
   expect(geometry.pageOverflow).toBe(false);
   expect(geometry.beforePlayer).toBe(true);
 }
+
+test('saved playback retains its announcement owner across idle refresh and reentry', async ({ page }) => {
+  await setupGhostEditsFixture(page);
+  await page.goto('/?tab=tab-settings&settings=timelapse-capture');
+  const select = page.locator('#timelapse-video-select');
+  const player = page.locator('#timelapse-player');
+  const status = page.locator('#timelapse-render-status');
+  const saved = 'timelapse_2026-10-01.mp4';
+  await select.selectOption(saved);
+  await expect.poll(() => player.evaluate(el => el.readyState)).toBeGreaterThan(0);
+  const reenter = async () => {
+    const option = await select.locator('option:checked').elementHandle();
+    await page.locator('#settings-subpage-chip-data-support').click();
+    await page.locator('#settings-subpage-chip-timelapse-capture').click();
+    await expect.poll(() => option.evaluate(el => el.isConnected)).toBe(false);
+    await expect(select).toHaveValue(saved);
+    await expect(status).toHaveJSProperty('hidden', false);
+    await expect(status).toHaveRole('status');
+  };
+  await reenter();
+  await player.dispatchEvent('error');
+  await expect(status).toContainText('Video playback failed');
+  const failure = await status.evaluateHandle(el => el.firstChild);
+  await reenter();
+  expect(await status.evaluate((el, node) => el.firstChild === node, failure)).toBe(true);
+  await status.evaluate(el => { el.hidden = true; });
+  const reload = page.locator('#btn-reload-timelapse');
+  const loading = Promise.withResolvers();
+  await page.route('**/saved-timelapse.mp4*', route => loading.resolve(route), { times: 1 });
+  await reload.click();
+  const request = await loading.promise;
+  await expect(status).toHaveJSProperty('hidden', false);
+  await expect(status).toHaveText('');
+  await request.abort();
+  await expect(status).toContainText('Video playback failed');
+  await expect(status).toBeVisible();
+  await expect(page.locator('.toast[role="alert"]')).toHaveCount(0);
+  await reload.click();
+  await expect.poll(() => player.evaluate(el => el.readyState)).toBeGreaterThan(0);
+  await expect(status).toHaveText('');
+  await player.dispatchEvent('error');
+  await select.selectOption('');
+  await expect(status).not.toContainText('Video playback failed');
+});
 
 for (const viewport of VIEWPORTS) {
   for (const outcome of ['rejection', 'polled-error', 'network']) {
@@ -104,16 +150,19 @@ for (const viewport of VIEWPORTS) {
       const message = outcome === 'network' ? 'Error starting timelapse render.'
         : outcome === 'polled-error' ? `Error: ${RENDER_ERROR}` : REJECTION;
       await assertStatusPlacement(page, message);
-      await expect(generate).toBeEnabled();
-      await expect(page.locator('#timelapse-mode')).toBeEnabled();
-      await expect(page.locator('#timelapse-progress-container')).toBeHidden();
-      await expect(page.locator('#timelapse-player-card')).toBeVisible();
       if (outcome !== 'polled-error') {
+        const toast = page.locator('.toast.error').filter({ hasText: message.replace(/\.$/, '') });
+        await expect(toast).toBeVisible();
+        await expect(toast).toHaveAttribute('aria-hidden', 'true');
         await expect(player).toHaveAttribute('src', priorSrc);
         await expect(saved).toHaveValue('timelapse_2026-10-01.mp4');
       } else {
         expect(renderPolls).toBeGreaterThanOrEqual(2);
       }
+      await expect(generate).toBeEnabled();
+      await expect(page.locator('#timelapse-mode')).toBeEnabled();
+      await expect(page.locator('#timelapse-progress-container')).toBeHidden();
+      await expect(page.locator('#timelapse-player-card')).toBeVisible();
 
       const screenshot = testInfo.outputPath(`timelapse-${outcome}-${viewport.name}.png`);
       await generate.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -134,7 +183,7 @@ for (const viewport of VIEWPORTS) {
       } finally {
         releaseRetry?.();
       }
-      await expect(status).toHaveText('Retry rejected by controlled fixture.');
+      await assertStatusPlacement(page, 'Retry rejected by controlled fixture.');
       await expect(generate).toBeEnabled();
       await saved.selectOption('timelapse_2026-10-01.mp4');
       await expect(page.locator('#link-watch-timelapse')).toHaveAttribute('href', /\/saved-timelapse\.mp4/);

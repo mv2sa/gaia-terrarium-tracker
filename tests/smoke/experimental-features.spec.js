@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { expect, test, getSmokeNotesDir } = require('./smoke-server-fixture');
-const { seedTrendsWorkspace, createSmokePage } = require('./trends-loading-helpers');
+const { seedTrendsWorkspace, seedDownloadWorkspace, createSmokePage } = require('./trends-loading-helpers');
 
 function resetExperimentalState() {
   const notes = getSmokeNotesDir();
@@ -15,6 +15,37 @@ const SETTINGS = '/?tab=tab-settings&settings=setup-hardware&section=experimenta
 const DATA_SUPPORT = '/?tab=tab-settings&settings=data-support';
 const BACKUP_LABEL = 'Backup & Restore';
 const pathOf = request => new URL(request.url()).pathname;
+
+test.describe('timelapse touch controls', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  test('filter row edges activate just the named switch, including at 320px with doubled text', async ({ page }) => {
+    seedTrendsWorkspace();
+    await page.route('https://**', route => route.abort());
+    await page.route('**/api/sensors/scan*', route => route.fulfill({ json: { channels: [] } }));
+    await open(page, '/?tab=tab-settings&settings=timelapse-capture');
+    await page.locator('#timelapse-mode').selectOption('all');
+    const row = page.locator('.timelapse-filter-head').first();
+    const control = row.getByRole('switch', { name: 'Darkness filter' });
+    for (const width of [390, 320]) {
+      if (width === 320) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      }
+      await row.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      const { x, y, height, width: w } = await row.boundingBox();
+      expect(height).toBeGreaterThanOrEqual(44);
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + w).toBeLessThanOrEqual(width);
+      for (const [dx, dy] of [[2, height / 2], [w - 2, height / 2], [w / 2, 2], [w / 2, height - 2]]) {
+        const was = await control.isChecked();
+        await page.touchscreen.tap(x + dx, y + dy);
+        await expect(control).toBeChecked({ checked: !was });
+        await expect(page.locator('#timelapse-dark-threshold')).toBeEnabled({ enabled: !was });
+        await expect(page.locator('#timelapse-blur-enabled')).toBeChecked();
+      }
+    }
+  });
+});
 
 function experimentalRequests(requests, feature) {
   return requests.filter(request => {
@@ -103,7 +134,101 @@ async function expectPair(page, keeper_ai, blue_whale) {
   expect(response.ok()).toBe(true);
   expect(response.headers()['cache-control']).toBe('no-store');
   expect(await response.json()).toEqual({ features: { keeper_ai, blue_whale } });
+  const file = path.join(getSmokeNotesDir(), 'auth', 'experimental-features.json');
+  if (fs.existsSync(file) || keeper_ai || blue_whale) {
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ features: { keeper_ai, blue_whale } });
+  }
 }
+
+test('timelapse distinguishes this browser and enclosure from Generate and Save', async ({ page }, info) => {
+  seedDownloadWorkspace();
+  await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
+  await page.route('https://fonts.gstatic.com/**', route => route.abort());
+  await page.route('**/api/sensors/scan*', route => route.fulfill({ json: { channels: [] } }));
+  await page.setViewportSize({ width: 320, height: 844 });
+  const renders = [];
+  await page.route('**/api/timelapse/render?*', route => {
+    renders.push(route.request().postDataJSON());
+    return route.fulfill({ status: renders.length === 1 ? 503 : 200, json: renders.length === 1 ? { message: 'Try again.' } : { status: 'started' } });
+  });
+  const first = 'smoke-enclosure';
+  const url = `/?terrarium=${first}&tab=tab-settings&settings=timelapse-capture`;
+  const directory = path.join(getSmokeNotesDir(), first);
+  const config = () => fs.readFileSync(path.join(directory, 'config.json'), 'utf8');
+  const baseline = () => fs.readFileSync(path.join(directory, 'enclosure_baseline.json'), 'utf8');
+  const change = id => page.locator('#terrarium-switcher').selectOption(id, { force: true });
+  const stabilize = page.locator('#timelapse-stabilize');
+  const scale = page.locator('#timelapse-downscale-hd');
+  const fade = page.locator('#timelapse-crossfade');
+  await open(page, url);
+  await expect(stabilize).toBeEnabled();
+  const saved = config();
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await expect(stabilize).toHaveAccessibleDescription('Browser saves per enclosure. Original framing on failure.');
+  await expect(scale).toHaveAccessibleDescription(/On Generate: downscaling/);
+  await expect(fade).toHaveAccessibleDescription(/On Generate: .*cross-fade/);
+  await stabilize.press('Space');
+  await expect(stabilize).not.toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem('gaia:timelapse-stabilize:smoke-enclosure'))).toBe('false');
+  expect(config()).toBe(saved);
+  await expect(page.locator('#settings-dirty-status')).toBeHidden();
+  await info.attach('Browser preference at 320px doubled text', { body: await page.screenshot(), contentType: 'image/png' });
+  const context = await page.context().browser().newContext();
+  try {
+    const peer = await context.newPage();
+    await peer.route('https://**', route => route.abort());
+    await peer.goto(page.url());
+    await expect(peer.locator('#app-loading-splash')).toBeHidden();
+    await expect(peer.locator('#timelapse-stabilize')).toBeChecked();
+    expect(await peer.evaluate(() => localStorage.getItem('gaia:timelapse-stabilize:smoke-enclosure'))).toBeNull();
+  } finally { await context.close(); }
+  await change('second');
+  await expect(page).toHaveURL(/terrarium=second/);
+  await expect(stabilize).toBeChecked();
+  await change(first);
+  await expect(page).toHaveURL(/terrarium=smoke-enclosure/);
+  await expect(stabilize).not.toBeChecked();
+  await scale.press('Space');
+  await fade.press('Space');
+  await change('second');
+  await expect(page.locator('#system-dialog-modal')).toContainText(/timelapse/i);
+  await page.keyboard.press('Escape');
+  await expect(scale).toBeChecked();
+  await expect(fade).not.toBeChecked();
+  expect(renders).toEqual([]);
+  async function generate(attempt) {
+    await page.locator('#btn-generate-timelapse').press('Enter');
+    await expect.poll(() => renders.length).toBe(attempt);
+    expect(renders.at(-1)).toMatchObject({ downscaleHd: true, crossfade: false, stabilize: false });
+  }
+  await generate(1);
+  await expect(page.locator('#timelapse-render-status')).toContainText('Try again.');
+  await generate(2);
+  await expect(page.locator('#toast-container')).toContainText('Timelapse generation started!');
+  await expect(page.locator('#settings-dirty-status')).toBeHidden();
+  await open(page, url);
+  await expect(scale).not.toBeChecked();
+  await expect(fade).toBeChecked();
+  await expect(stabilize).not.toBeChecked();
+  expect(config()).toBe(saved);
+  const before = baseline();
+  await page.locator('#settings-subpage-chip-bioactive-inventory').click();
+  const bioactive = page.locator('#baseline-bioactive');
+  await expect(bioactive).toHaveAccessibleDescription(/Save to keep this setting/);
+  await bioactive.press('Space');
+  expect(baseline()).toBe(before);
+  await bioactive.press('Space');
+  await expect(page.locator('#settings-dirty-status')).toBeHidden();
+  await bioactive.press('Space');
+  await page.locator('#btn-save-baseline').click();
+  await expect.poll(() => JSON.parse(baseline()).bioactive).toBe(false);
+  await expect(page.locator('#settings-dirty-status')).toBeHidden();
+  await open(page, url);
+  await expect(stabilize).not.toBeChecked();
+  await page.locator('#settings-subpage-chip-bioactive-inventory').click();
+  await expect(bioactive).not.toBeChecked();
+  expect(renders).toHaveLength(2);
+});
 
 async function expectSurfaces(page, requests, { keeper, backup }) {
   const start = requests.length;
@@ -142,7 +267,7 @@ async function expectFit(page) {
 
 async function expectCompactOffRows(page, count) {
   const card = page.locator('#experimental-features-section');
-  await expect(card.locator('.section-desc')).toHaveText('Show or hide each feature across this installation.');
+  await expect(card.locator('.section-desc')).toHaveText('Installation-wide. Saving starts immediately.');
   await expect(card).not.toContainText('New experimental entry points stay hidden.');
   const status = card.locator('.experimental-features-control:not([hidden]) .experimental-features-status[data-state="off"]');
   await expect(status).toHaveCount(count);

@@ -99,11 +99,12 @@ export function openMeasurements(ctx, scope) {
     disposed = true; generation++; scrub(); ctx.state.reloadBlockers.delete(blocker);
     doc.removeEventListener('keydown', keyboard, true);
     ctx.deps.closeModal(modal); ctx.deps.unlockBodyScroll('resident-weights'); modal.remove();
+    if (modal.inert) return;
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     else doc.querySelector('.tab-btn.active')?.focus({ preventScroll: true });
   }
   function keyboard(event) {
-    if (disposed || modal.hidden) return;
+    if (disposed || modal.hidden || modal.inert) return;
     if (doc.getElementById('system-dialog-modal') && !doc.getElementById('system-dialog-modal').hidden) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
     const tab = event.target.closest('[role="tab"]');

@@ -4,6 +4,7 @@
 // whether to auto-start live view for every configured camera. Reading is Keeper-allowed; writing
 // is Owner-only, and a non-Owner or Demo session never renders or saves the control.
 import { appState } from '../../app-state.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 import { isSettingsFormDirty, markSettingsFormClean } from './state.js';
 import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 
@@ -22,7 +23,6 @@ function call(name, ...args) {
   const fn = dep(name) || action(name);
   return typeof fn === 'function' ? fn(...args) : undefined;
 }
-function showToast(...args) { return call('showToast', ...args); }
 
 const OWNER_ROLES = new Set(['owner', 'admin']);
 
@@ -160,14 +160,14 @@ export async function saveLiveMonitorModeSetting(event) {
     const saved = data.enabled;
     toggle.checked = saved;
     markSettingsFormClean('liveMonitorMode');
-    setStatus(saved ? 'On. The Overview starts live view for every configured camera.' : '');
-    showToast(saved ? 'Live monitor mode on.' : 'Live monitor mode off.', 'success');
+    showStatusToast(dep('showToast') || action('showToast'), elements().status,
+      saved ? 'Live monitor mode on.' : 'Live monitor mode off.', 'success',
+      () => setStatus(saved ? 'On. The Overview starts live view for every configured camera.' : ''));
     // Propagate to the Overview without a reload: enabling starts the wall, disabling stops it.
     call('syncLiveMonitorMode', saved);
   } catch (error) {
     if (!requestIsCurrent(ctx, form, state, requestId)) return;
-    setStatus(error.message);
-    showToast(error.message, 'error');
+    showStatusToast(dep('showToast') || action('showToast'), elements().status, error.message, 'error', () => setStatus(error.message));
   } finally {
     state.saving = false;
     if (elements().form === form) {

@@ -8,6 +8,11 @@ async function expectNoHorizontalOverflow(page) {
   }));
   expect(overflow.body).toBeLessThanOrEqual(overflow.viewport);
   expect(overflow.document).toBeLessThanOrEqual(overflow.viewport);
+  const sizes = await page.locator('input:visible, button:visible').evaluateAll(controls => controls.map(el => {
+    const { width, height } = el.getBoundingClientRect();
+    return Math.min(width, height);
+  }));
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
 }
 
 test('/login first-run create account layout does not overflow on narrow screens', async ({ page, authServer }) => {

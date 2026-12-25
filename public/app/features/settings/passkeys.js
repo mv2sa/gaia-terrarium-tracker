@@ -19,6 +19,7 @@
 import { currentRole, currentUserId } from '../auth/role.js';
 import { accountScopeHeld, beginAccountWorkflow } from './account-workflow.js';
 import { browserSupportsPasskey } from '../../domain/passkey-signin.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 
 const importDomainDefault = () => import('../../domain/passkey-registration.js');
 
@@ -54,7 +55,12 @@ function call(name, ...args) {
   return typeof fn === 'function' ? fn(...args) : undefined;
 }
 
-function showToast(...args) { return call('showToast', ...args); }
+function reportEnrollment(message, type, summary = message) {
+  showStatusToast(dep('showToast') || action('showToast'), elements().resultEl, summary, type, () => {
+    if (type === 'success') setResultMessage(`\u2705 ${message}`, 'ok');
+    else setResultMessage(`\u26a0\ufe0f ${message}`, 'error');
+  });
+}
 
 function elements() {
   return {
@@ -177,7 +183,10 @@ function setResultMessage(message, variant) {
   const { resultEl } = elements();
   if (!resultEl) return;
   const text = String(message || '');
-  resultEl.hidden = !text;
+  // The panel controls availability. Clearing an earlier result should not
+  // remove the live region while a new enrollment is pending.
+  resultEl.hidden = false;
+  resultEl.classList.toggle('visually-hidden', !text);
   resultEl.replaceChildren();
   if (text) {
     let cleanText = text;
@@ -237,18 +246,16 @@ export async function enrollPasskeyFromSettings({ importDomain = importDomainDef
     });
     if (!isCurrent()) return;
     if (result.ok) {
-      setResultMessage('\u2705 Passkey enrolled on this device. Your password still works for signing in.', 'ok');
-      showToast('Passkey enrolled. Your password still works.', 'success');
+      reportEnrollment('Passkey enrolled on this device. Your password still works for signing in.',
+        'success', 'Passkey enrolled. Your password still works.');
     } else {
-      setResultMessage(`\u26a0\ufe0f ${result.message}`, 'error');
-      showToast(result.message, 'error');
+      reportEnrollment(result.message, 'error');
     }
   } catch (_err) {
     if (!isCurrent()) return;
     // A chunk-load or unexpected failure must never leak an exception or strand the button; show
     // one sanitized message (never the raw error) and let the owner retry.
-    setResultMessage('\u26a0\ufe0f Passkey enrollment is unavailable right now. Try again.', 'error');
-    showToast('Passkey enrollment is unavailable right now. Try again.', 'error');
+    reportEnrollment('Passkey enrollment is unavailable right now. Try again.', 'error');
   } finally {
     if (isCurrent()) restoreButton();
     workflow.release();

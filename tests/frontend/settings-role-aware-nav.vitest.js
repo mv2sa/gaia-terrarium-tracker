@@ -9,6 +9,7 @@ import {
   visibleSettingsSubPageIds
 } from '../../public/app/features/settings/constants.js';
 import {
+  activateSettingsSubPage,
   applySettingsTabVisibility,
   isSettingsTabVisible,
   resolveSettingsSubPageId,
@@ -134,6 +135,10 @@ describe('role-aware settings navigation', () => {
     setupSettingsSubPages();
     const chips = document.querySelectorAll('.settings-subpage-chip');
     expect(chips.length).toBe(6);
+    expect(document.querySelector('.settings-subpage-chip[aria-selected]')).toBeNull();
+    activateSettingsSubPage('data-support');
+    expect(document.querySelectorAll('.settings-subpage-chip[aria-current="page"]')).toHaveLength(1);
+    expect(document.getElementById('settings-subpage-chip-data-support').getAttribute('aria-current')).toBe('page');
     expect(document.getElementById('settings-subpage-chip-setup-hardware')).not.toBeNull();
     expect(document.getElementById('settings-subpage-chip-data-support')).not.toBeNull();
     expect(settingsTabButton().hidden).toBe(false);

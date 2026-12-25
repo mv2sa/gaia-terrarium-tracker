@@ -39,10 +39,9 @@ function closeModal(id) {
   const modal = byId(id);
   if (!modal) return null;
   modal.hidden = true;
-  // `modal-open` is a shared body-scroll-lock marker, so it may only be cleared once no other
-  // modal is still visible. #legacy-profile-modal is included here because the shared photo
-  // lightbox opens *above* it (and closes first): clearing the marker then would leave the still
-  // open profile modal with an unlocked body and no modal-open styling.
+  // Named locks (including the caretaker log) keep the body fixed until their last release.
+  // A visible parent such as the legacy profile also retains the marker under its lightbox.
+  if (document.body.style.position === 'fixed') return modal;
   if (!document.querySelector('.lightbox-modal:not([hidden]), .photo-picker-modal:not([hidden]), .benchmark-modal:not([hidden]), .onboarding-overlay:not([hidden]), .system-dialog-modal:not([hidden]), #legacy-profile-modal:not([hidden])')) {
     document.body.classList.remove('modal-open');
   }
@@ -200,18 +199,33 @@ function renderErrorState({ icon = 'x-circle', title = 'Something went wrong', m
   `;
 }
 
+function canFocus(el) {
+  // Busy triggers such as Clear quality cache use aria-disabled to stay keyboard focusable.
+  if (!el?.isConnected || el.ownerDocument !== document || typeof el.focus !== 'function' ||
+      el.matches(':disabled, input[type="hidden"]') ||
+      el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+  for (let node = el; node; node = node.parentElement) {
+    const style = window.getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' ||
+        style.contentVisibility === 'hidden' || style.opacity === '0') return false;
+  }
+  return true;
+}
+
 function focusableElements(root) {
-  return Array.from(root.querySelectorAll([
-    'a[href]',
-    'button:not([disabled]):not([hidden])',
-    'input:not([disabled]):not([hidden])',
-    'select:not([disabled]):not([hidden])',
-    'textarea:not([disabled]):not([hidden])',
-    '[tabindex]:not([tabindex="-1"]):not([hidden])'
-  ].join(','))).filter(el => {
-    const style = window.getComputedStyle(el);
-    return style.display !== 'none' && style.visibility !== 'hidden';
-  });
+  return Array.from(root.querySelectorAll('a[href], button, input, select, textarea, [tabindex]'))
+    .filter(el => el.tabIndex >= 0 && canFocus(el));
+}
+
+function trapDialogTab(event, card) {
+  event.stopImmediatePropagation();
+  const items = focusableElements(card);
+  const edge = event.shiftKey ? items[0] : items.at(-1);
+  if (items.includes(document.activeElement) && document.activeElement !== edge) return;
+  event.preventDefault();
+  const target = event.shiftKey ? items.at(-1) : items[0];
+  if (target) target.focus();
+  else if (canFocus(card)) card.focus();
 }
 
 function ensureSystemDialog() {
@@ -291,34 +305,39 @@ function renderSystemDialogAcknowledge(messageEl, confirmBtn, acknowledge) {
   wrap.append(input, span);
   messageEl.appendChild(wrap);
   confirmBtn.disabled = true;
-  input.addEventListener('change', () => {
-    if (messageEl.contains(input)) confirmBtn.disabled = !input.checked;
-  });
   return input;
 }
 
 function configureSystemDialogReview(messageEl, scrollable, reviewLabel) {
   if (scrollable) {
-    // The surrounding grid keeps the title and actions outside this viewport-bounded review region.
-    messageEl.style.maxBlockSize = 'calc(100dvh - (var(--space-15) * 4))';
     messageEl.style.overflowY = 'auto';
-    messageEl.style.overscrollBehavior = 'contain';
     messageEl.style.paddingInlineEnd = 'var(--space-1)';
     messageEl.tabIndex = 0;
     messageEl.setAttribute('role', 'region');
     messageEl.setAttribute('aria-label', reviewLabel);
     return;
   }
-  messageEl.style.maxBlockSize = '';
   messageEl.style.overflowY = '';
-  messageEl.style.overscrollBehavior = '';
   messageEl.style.paddingInlineEnd = '';
   messageEl.removeAttribute('tabindex');
   messageEl.removeAttribute('role');
   messageEl.removeAttribute('aria-label');
 }
 
-let cancelActiveDialog = null;
+let retireActiveDialog = null;
+let dialogGeneration = 0;
+
+// A swipe can move on to the card, but a repeated reading key at the end of
+// the focused review must not scroll its focus ring or consent out of view.
+function keepReviewInView(event, review) {
+  if (event.target !== review || event.altKey || event.metaKey || event.ctrlKey) return;
+  const up = ['Home', 'PageUp', 'ArrowUp'].includes(event.key) || (event.key === ' ' && event.shiftKey);
+  const down = ['End', 'PageDown', 'ArrowDown', ' '].includes(event.key);
+  if (!up && !down) return;
+  review.scrollIntoView?.({ block: 'nearest' });
+  const remaining = up ? review.scrollTop : review.scrollHeight - review.clientHeight - review.scrollTop;
+  if (remaining <= 1) event.preventDefault();
+}
 
 function showSystemDialog({
   signal,
@@ -336,10 +355,10 @@ function showSystemDialog({
   acknowledge = null
 } = {}) {
   if (signal?.aborted) return Promise.resolve(false);
-  // The shared buttons must belong only to the prompt currently on screen.
-  cancelActiveDialog?.();
+  const generation = ++dialogGeneration;
+  // Replace a prompt without focusing its trigger in between the two dialogs.
+  const previousFocus = retireActiveDialog?.() ?? document.activeElement;
   const modal = ensureSystemDialog();
-  const previousFocus = document.activeElement;
   const titleEl = modal.querySelector('#system-dialog-title');
   // A reused scrollport can restore its previous offset on the first key in
   // Firefox, even if it reported zero when opened. Keep the labelled ID.
@@ -353,10 +372,13 @@ function showSystemDialog({
 
   card.classList.toggle('action-review', actionReview);
   card.classList.toggle('fit-review', fitReview);
+  // Action reviews already define their own message and card scrollports.
+  const scrollReview = scrollable && !actionReview && !fitReview;
+  card.classList.toggle('scroll-review', scrollReview);
   titleEl.textContent = title;
   renderSystemDialogMessage(messageEl, message, sections);
   configureSystemDialogReview(messageEl, scrollable, reviewLabel);
-  renderSystemDialogAcknowledge(messageEl, confirmBtn, acknowledge);
+  const gate = renderSystemDialogAcknowledge(messageEl, confirmBtn, acknowledge);
   iconEl.innerHTML = renderIcon(icon);
   confirmBtn.textContent = confirmLabel;
   cancelBtn.textContent = cancelLabel || 'Cancel';
@@ -366,26 +388,36 @@ function showSystemDialog({
 
   return new Promise(resolve => {
     let settled = false;
-    const cleanup = (result) => {
+    const cleanup = (result, restoreFocus = true) => {
       if (settled) return;
       settled = true;
-      cancelActiveDialog = null;
+      retireActiveDialog = null;
       clearTimeout(focusTimer);
       signal?.removeEventListener('abort', onCancel);
+      gate?.removeEventListener('change', onAcknowledge);
+      gate?.removeEventListener('focus', revealConsent);
       if (signal) messageEl.replaceChildren();
       confirmBtn.removeEventListener('click', onConfirm);
       cancelBtn.removeEventListener('click', onCancel);
       modal.removeEventListener('click', onBackdrop);
       document.removeEventListener('keydown', onKeydown, true);
       closeModal(modal);
-      if (previousFocus && typeof previousFocus.focus === 'function') {
-        previousFocus.focus();
+      if (restoreFocus && canFocus(previousFocus)) previousFocus.focus();
+      // Focus restoration can synchronously open another prompt. Only the final
+      // dismissal may release a history navigation waiting behind this layer.
+      if (restoreFocus && generation === dialogGeneration && modal.hidden) {
+        modal.dispatchEvent(new Event('system-dialog-closed'));
       }
       resolve(result);
     };
+    const onAcknowledge = () => { confirmBtn.disabled = !gate.checked; };
+    const revealConsent = (event) => {
+      if (event.type === 'focus' && !gate.matches(':focus-visible')) return;
+      if (scrollable) messageEl.scrollIntoView?.({ block: 'nearest' });
+      gate.closest('label')?.scrollIntoView?.({ block: 'nearest' });
+    };
     const onConfirm = () => {
-      const gate = messageEl.querySelector('.system-dialog-acknowledge input');
-      if (confirmBtn.disabled || (gate && !gate.checked)) return;
+      if (confirmBtn.disabled || (gate && (!messageEl.contains(gate) || !gate.checked))) return;
       cleanup(true);
     };
     const onCancel = () => cleanup(false);
@@ -400,39 +432,41 @@ function showSystemDialog({
         cleanup(!cancelLabel);
         return;
       }
-      if (event.key === 'Tab') {
-        const focusable = focusableElements(card);
-        if (focusable.length === 0) {
-          event.preventDefault();
-          card.focus();
-          return;
-        }
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-      }
+      if (scrollable) keepReviewInView(event, messageEl);
+      if (gate && event.target === gate && event.key === ' ') revealConsent(event);
+      if (event.key === 'Tab') trapDialogTab(event, card);
     };
 
-    cancelActiveDialog = onCancel;
+    retireActiveDialog = () => {
+      const focused = document.activeElement;
+      const trigger = modal.contains(focused) || focused === document.body ? previousFocus : focused;
+      cleanup(false, false);
+      return trigger;
+    };
     signal?.addEventListener('abort', onCancel, { once: true });
+    gate?.addEventListener('change', onAcknowledge);
+    gate?.addEventListener('focus', revealConsent);
     confirmBtn.addEventListener('click', onConfirm);
     cancelBtn.addEventListener('click', onCancel);
     modal.addEventListener('click', onBackdrop);
     document.addEventListener('keydown', onKeydown, true);
     const focusTimer = setTimeout(() => {
-      (scrollable ? messageEl : confirmBtn).focus();
-      if (fitReview) messageEl.scrollIntoView?.({ block: 'nearest' });
+      const items = focusableElements(card);
+      if (items.includes(document.activeElement)) return;
+      // An overflowing ordinary warning has just one scrollport. Start there
+      // so keyboard users can read it before tabbing to consent or actions.
+      if (!scrollable && card.scrollHeight > card.clientHeight && canFocus(card)) {
+        card.focus({ preventScroll: true });
+        return;
+      }
+      const preferred = scrollable ? messageEl : gate || confirmBtn;
+      const target = items.includes(preferred) ? preferred : items[0] || card;
+      if (canFocus(target)) target.focus();
+      if (!settled && (scrollReview || fitReview) && target === messageEl) messageEl.scrollIntoView?.({ block: 'nearest' });
     }, 0);
     openModal(modal);
-    if (fitReview) card.scrollTop = 0;
+    card.scrollTop = 0;
+    if (scrollable) messageEl.scrollTop = 0;
   });
 }
 

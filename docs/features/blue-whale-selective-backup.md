@@ -14,10 +14,17 @@ The buffered API uses the same file-backed engine. Choices come only from the Ow
 `GET /api/backup/export/options`; failed or malformed metadata disables export and offers Retry.
 All registered IDs, including Room Reference, initially appear selected. Core is locked on.
 
-Native checkbox cards retain visible focus, generous touch targets and associated labels. The
-desktop two-column scope/category layout stacks at mobile widths. One primary action creates and
-downloads the archive. Empty selection, metadata failure and active operations disable it.
-Unavailable categories stay visible, distinct from categories the keeper chose to exclude.
+Under **In this backup**, each zone and record category uses a native checkbox with `role="switch"`.
+The entire label is a touch target. Space toggles the focused choice. The On/Off caption follows
+native checked state, including resets. Required and unavailable entries stay visible, labelled
+and disabled. Changing a switch only changes the selection. Encryption remains a radio choice;
+separate warnings still require explicit, initially unchecked acknowledgement.
+
+The two columns stack on narrow screens. **Create & download** starts a browser download.
+**Prepare to copy** prepares a source without downloading it. Copying requires a separate step.
+Empty selection, metadata failure and active operations disable both. The guide’s Example state menu
+shows one of the five action states at a time without running a backup. Encryption and restore material use labelled radio cards.
+The destination risk appears under the selector. A changed destination clears consent.
 
 ## Coverage and omissions
 

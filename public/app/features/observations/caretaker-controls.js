@@ -51,6 +51,9 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
     return caretakerFocusTargets(card);
   };
 
+  const ownsFocus = () => caretakerModal.isConnected && !caretakerModal.hidden &&
+    !document.querySelector('#system-dialog-modal:not([hidden]), #lightbox:not([hidden])');
+
   const setCaretakerModalOpen = (isOpen) => {
     if (!caretakerModal) return;
     if (isOpen) {
@@ -64,9 +67,14 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
       if (state?.caretakerNoteReady === false) loadCaretakerNote(ctx);
       syncCaretakerForm();
       lockBodyScroll('caretaker-log');
-      setTimeout(() => document.getElementById('txt-caretaker-note')?.focus(), 0);
+      setTimeout(() => {
+        if (signal?.aborted || !ownsFocus()) return;
+        const note = document.getElementById('txt-caretaker-note');
+        note?.focus();
+        if (document.activeElement === note) note.scrollIntoView?.({ block: 'nearest' });
+      }, 0);
     } else {
-      closeCaretakerModal(true, ctx);
+      closeCaretakerModal(ownsFocus(), ctx);
     }
   };
 
@@ -76,9 +84,7 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
     }, listenerOpts);
 
     document.addEventListener('keydown', e => {
-      if (!caretakerModal.isConnected || caretakerModal.hidden) return;
-      const systemDialog = document.getElementById('system-dialog-modal');
-      if (systemDialog && !systemDialog.hidden) return;
+      if (e.defaultPrevented || !ownsFocus()) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -139,7 +145,7 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
         showToast('Choose a valid date before saving the note.', 'error');
         return;
       }
-      if (!sameActor() || !recordWriteReady(ctx) || await state?.caretakerResidentEditor?.submit(() => closeCaretakerModal(true, ctx))) return;
+      if (!sameActor() || !recordWriteReady(ctx) || await state?.caretakerResidentEditor?.submit(() => closeCaretakerModal(ownsFocus(), ctx))) return;
       if (!noteScopeCurrent()) return;
       if (state?.caretakerNoteReady === false || state?.caretakerNoteSaving) return;
 

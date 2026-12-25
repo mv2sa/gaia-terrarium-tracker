@@ -687,7 +687,7 @@ export function setupSettingsSubPages() {
       page.sections?.length ? settingsSubPagePanelId(page.id) : '',
       page.baselineSections?.length ? settingsSubPagePanelId(page.id, 'baseline') : ''
     ].filter(Boolean).join(' ');
-    return `<button type="button" id="${settingsSubPageButtonId(page.id)}" class="settings-subpage-chip" data-settings-sub-page="${page.id}" aria-controls="${controls}" aria-selected="false">${page.label}</button>`;
+    return `<button type="button" id="${settingsSubPageButtonId(page.id)}" class="settings-subpage-chip" data-settings-sub-page="${page.id}" aria-controls="${controls}">${page.label}</button>`;
   }).join('');
 
   const baselineForm = document.getElementById('baseline-form');

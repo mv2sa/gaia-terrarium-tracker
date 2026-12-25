@@ -271,6 +271,23 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expect(page.locator('#backup-category-core')).toBeDisabled();
       await expect(page.locator('#backup-category-sensor_authority')).toBeDisabled();
       await expect(root).toContainText('Unavailable in this version');
+      await expect(root.locator('.backup-choice').getByRole('switch')).toHaveCount(9);
+      const core = root.getByRole('switch', { name: 'Enclosure records', exact: true });
+      await expect(core).toHaveAccessibleDescription(/Required.*resident reference photos, even if uploads are off/);
+      await expect(root.getByRole('switch', { name: 'Canonical sensor history' })).not.toBeChecked();
+      await expect(root.getByRole('switch', { name: 'Room Reference' })).toHaveAccessibleDescription('Ambient records');
+      await expect(root.locator('#backup-encryption-choice').getByRole('radio')).toHaveCount(2);
+      await expect(root.locator('.backup-selection-heading .experimental-badge')).toHaveText('Experimental');
+      for (const name of ['Create & download', 'Prepare to copy']) {
+        await expect(root.getByRole('button', { name, exact: true })).toHaveAccessibleDescription(/^Experimental /);
+      }
+      const uploads = root.getByRole('switch', { name: 'Uploaded photos' });
+      await uploads.locator('xpath=ancestor::label').locator('small').click();
+      await expect(uploads).not.toBeChecked();
+      await uploads.press('Space');
+      await expect(uploads).toBeChecked();
+      await expect(uploads).toBeFocused();
+      expect(backupCalls.filter(r => r.method() !== 'GET')).toEqual([]);
       const unselected = page.locator('[data-backup-terrarium="unselected-zone"]');
       await unselected.focus(); await unselected.press('Space'); await expect(unselected).not.toBeChecked();
       await page.locator('[data-backup-terrarium="room-reference"]').uncheck();
@@ -298,6 +315,8 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       expect(fs.readFileSync(fixture.observation)).toEqual(fixture.raw);
       const body = backupCalls.find(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/backup/export/jobs').postDataJSON();
       expect(body.format_version).toBe(2); expect(body.terrariums).toEqual(['smoke-enclosure']);
+      expect([...manifest.selection.categories].sort()).toEqual([...body.categories].sort());
+      expect(backupCalls.filter(r => r.method() === 'POST' && new URL(r.url()).pathname === '/api/backup/export/jobs')).toHaveLength(1);
       await expect(page.locator('#backup-export-progress')).toContainText('Download started');
       await expect(page.locator('#backup-export-progress')).toContainText('Canonical sensor history: unavailable');
       const unclassified = manifest.files.reduce((total, file) => total + ['oversize', 'invalid_utf8', 'unparseable'].reduce((sum, key) => sum + (file.candidate_filter?.unclassified?.[key] || 0), 0), 0);

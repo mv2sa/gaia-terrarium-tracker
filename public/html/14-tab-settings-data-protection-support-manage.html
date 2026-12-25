@@ -28,38 +28,40 @@
                     <div data-retention-mount></div>
                   </section>
                   <div id="backup-selective" class="backup-selective" data-draft-policy="ignore" aria-busy="false">
-                     <div class="backup-selection-heading"><h4>Choose your backup <span class="experimental-badge">Experimental</span></h4><span class="backup-choice-tag">Portable · format 2</span></div>
+                    <div class="backup-selection-heading"><h4>In this backup <span class="experimental-badge" id="backup-selection-experiment">Experimental</span></h4><span class="backup-choice-tag">Portable · format 2</span></div>
                     <p id="backup-options-status" class="section-desc" role="status" aria-live="polite">Loading backup choices…</p>
                     <button type="button" id="backup-options-retry" class="btn secondary small" hidden>Retry backup choices</button>
                     <fieldset id="backup-selection-fields" class="backup-selection-fields" disabled>
                       <legend class="visually-hidden">Backup selection</legend>
                       <div class="backup-selection-grid">
                         <fieldset class="backup-choice-group"><legend>Enclosures &amp; reference zones</legend><div id="backup-enclosures" class="backup-choice-list"></div></fieldset>
-                        <fieldset class="backup-choice-group"><legend>Records to include</legend><div id="backup-categories" class="backup-choice-list"></div></fieldset>
+                        <fieldset class="backup-choice-group"><legend>Records</legend><div id="backup-categories" class="backup-choice-list"></div></fieldset>
                       </div>
                     </fieldset>
-                    <p id="backup-selection-summary" class="backup-selection-summary" role="status" aria-live="polite" aria-atomic="true">Backup choices are unavailable.</p>
-                    <details class="backup-coverage-details">
+                    <div class="backup-scope-review">
+                      <p id="backup-selection-summary" class="backup-selection-summary" role="status" aria-live="polite" aria-atomic="true">Backup choices are unavailable.</p>
+                      <details class="backup-coverage-details">
                       <summary>What stays outside this archive?</summary>
                       <p>Auth, accounts, credentials, setup tokens and local consent are never included. A plain ZIP is not encrypted; anyone with the file can read it. Managed encrypted ZIPs use only the explicitly selected active key. Keep that key’s separate plaintext recovery file available for restore.</p>
                       <p>Raw camera frames, raw videos and generated timelapses are excluded. Keep raw media separately; timelapses can be regenerated from it.</p>
                       <p>Protected archived-resident profiles and keeper continuity are separate export scopes, not part of this backup. Use the protected export in <a id="backup-protected-profile-link" href="?tab=tab-settings&amp;settings=residents-care">Residents &amp; Care</a> for archived profiles. Keeper continuity requires its separate export.</p>
-                    </details>
+                      </details>
+                    </div>
                     <p id="backup-size-limits" class="section-desc backup-size-limits"></p>
                     <fieldset id="backup-encryption-choice" class="backup-encryption-choice" data-draft-policy="ignore">
                       <legend>Encryption</legend>
                       <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="plain" data-dirty-ignore="true" checked><span><strong>Unencrypted ZIP</strong><small>Anyone with the ZIP can read it.</small></span></label>
-                      <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="managed-key" data-dirty-ignore="true" disabled><span><strong>Encrypt with the active managed key</strong><small>Requires an active key and an acknowledged recovery file.</small></span></label>
+                      <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="managed-key" data-dirty-ignore="true" disabled><span><strong>Managed encryption</strong><small>Requires an active key and an acknowledged recovery file.</small></span></label>
                       <p id="backup-encryption-summary" class="backup-encryption-summary" role="status" aria-live="polite" aria-atomic="true">Managed encryption is unavailable until an Owner configures and activates a key. Plain export remains available.</p>
                     </fieldset>
-                     <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary backup-encryption-summary" disabled>Create &amp; download backup <span class="experimental-badge experimental-badge-action">Experimental</span></button><button type="button" id="btn-prepare-backup-destination" class="btn secondary" aria-describedby="backup-selection-summary backup-encryption-summary backup-destination-preparation-help" disabled>Prepare for a registered destination <span class="experimental-badge experimental-badge-action">Experimental</span></button><span class="section-desc">Source records stay unchanged.</span></div>
+                    <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-experiment backup-selection-summary backup-encryption-summary" disabled><span data-backup-action-label>Create &amp; download</span></button><button type="button" id="btn-prepare-backup-destination" class="btn secondary" aria-describedby="backup-selection-experiment backup-selection-summary backup-encryption-summary backup-destination-preparation-help" disabled><span data-backup-action-label>Prepare to copy</span></button><span class="section-desc">Source records stay unchanged.</span></div>
                     <p id="backup-destination-preparation-help" class="backup-destination-preparation-help">Prepare without downloading, then choose one destination.</p>
                     <pre id="backup-export-progress" class="restore-preview-output" role="status" aria-live="polite" tabindex="0" hidden></pre>
                     <section id="backup-destinations" class="backup-destinations" aria-labelledby="backup-destinations-title" hidden>
                       <div class="backup-destinations-heading">
                         <div>
                           <p class="backup-destinations-eyebrow">One archive · one destination</p>
-                           <h4 id="backup-destinations-title"><span class="icon ph ph-hard-drives" aria-hidden="true"></span> Copy a prepared archive <span class="experimental-badge">Experimental</span></h4>
+                           <h4 id="backup-destinations-title"><span class="icon ph ph-stack" aria-hidden="true"></span> Copy a prepared archive <span class="experimental-badge">Experimental</span></h4>
                         </div>
                       </div>
                       <p class="backup-destinations-intro">Copies the prepared archive without downloading or rebuilding it.</p>
@@ -157,12 +159,12 @@
                       <input type="file" id="restore-archive-file" accept=".zip,application/zip" class="custom-file-input">
                       <fieldset id="restore-material-fields" class="restore-material-fields" data-draft-policy="ignore">
                         <legend>Encrypted backup material</legend>
-                        <p id="restore-material-help" class="section-desc">For encrypted ZIPs, choose one key source. Gaia won’t try other keys or switch to plaintext.</p>
+                        <p id="restore-material-help" class="section-desc">Encrypted ZIPs: choose one key source. No guessing or plaintext fallback.</p>
                         <div class="restore-material-options">
-                          <label class="form-check"><input type="radio" name="restore-material-source" value="none" data-dirty-ignore="true" checked><span>Unencrypted backup · no key</span></label>
-                          <label class="form-check"><input type="radio" name="restore-material-source" value="passphrase" data-dirty-ignore="true"><span>Passphrase</span></label>
-                          <label class="form-check"><input type="radio" name="restore-material-source" value="managed-key" data-dirty-ignore="true"><span>Managed key on this installation</span></label>
-                          <label class="form-check"><input type="radio" name="restore-material-source" value="recovery-file" data-dirty-ignore="true"><span>Recovery file</span></label>
+                          <label class="backup-encryption-option"><input type="radio" name="restore-material-source" value="none" data-dirty-ignore="true" checked><span><strong>Unencrypted backup</strong> <small>No key</small></span></label>
+                          <label class="backup-encryption-option"><input type="radio" name="restore-material-source" value="passphrase" data-dirty-ignore="true"><span><strong>Passphrase</strong> <small>For this ZIP</small></span></label>
+                          <label class="backup-encryption-option"><input type="radio" name="restore-material-source" value="managed-key" data-dirty-ignore="true"><span><strong>Managed key</strong> <small>On this installation</small></span></label>
+                          <label class="backup-encryption-option"><input type="radio" name="restore-material-source" value="recovery-file" data-dirty-ignore="true"><span><strong>Recovery file</strong> <small>Maximum 8 KiB</small></span></label>
                         </div>
                         <div id="restore-passphrase-panel" class="restore-material-panel" hidden>
                           <label for="restore-passphrase" class="form-label">Backup passphrase</label>
@@ -188,7 +190,7 @@
                         <option value="overwrite">Explicit overwrite</option>
                       </select>
                       <button type="button" id="btn-restore-dry-run" class="btn secondary small" disabled>Preview archive</button>
-                       <button type="button" id="btn-restore-apply" class="btn danger small" disabled>Apply Restore <span class="experimental-badge experimental-badge-action">Experimental</span></button>
+                       <button type="button" id="btn-restore-apply" class="btn danger small" disabled>Apply Restore</button>
                     </div>
                   </div>
                  </div>
@@ -196,7 +198,7 @@
                    <div class="backup-media-merge-heading">
                      <div>
                        <p class="backup-key-eyebrow">Offline CLI review · BW-C14</p>
-                       <h4 id="backup-media-merge-title"><span class="icon ph ph-film-strip" aria-hidden="true"></span> Raw camera media merge review <span class="experimental-badge">Experimental</span></h4>
+                       <h4 id="backup-media-merge-title"><span class="icon ph ph-film-slate" aria-hidden="true"></span> Raw camera media merge review <span class="experimental-badge">Experimental</span></h4>
                      </div>
                    </div>
                    <p class="section-desc">Review a verified merge preview. A separate, authorized offline step is required. This browser changes no files and runs no commands.</p>

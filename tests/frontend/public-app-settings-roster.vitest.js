@@ -343,6 +343,24 @@ describe('Settings resident roster', () => {
       });
 
       expect(document.querySelectorAll('.resident-card')).toHaveLength(5);
+      const fields = [...document.querySelectorAll('.resident-card [data-resident-field]')];
+      expect(fields).toHaveLength(5 * 13);
+      expect(new Set(fields.map(field => field.id)).size).toBe(fields.length);
+      expect(new Set(fields.map(field => field.labels[0]?.textContent.trim())).size).toBe(fields.length);
+      for (const field of fields) {
+        expect(field.labels).toHaveLength(1);
+        expect(field.labels[0].control).toBe(field);
+      }
+      expect(document.getElementById('res-name').value).toBe('Resident 1');
+      expect(document.querySelector('.resident-primary:checked').value).toBe('resident-1');
+      for (const [index, row] of [...document.querySelectorAll('.resident-card')].entries()) {
+        for (const field of row.querySelectorAll('[data-resident-field]')) {
+          expect(field.labels[0].textContent).toContain(`(Resident ${index + 1})`);
+        }
+        row.querySelector('[data-resident-field="origin"]').value = `Origin ${index + 1}`;
+      }
+      expect(collectResidentsForBaseline().residents.map(({ id, origin }) => [id, origin])).toEqual(
+        [1, 2, 3, 4, 5].map(n => [`resident-${n}`, `Origin ${n}`]));
       expect(document.getElementById('resident-roster-status').textContent).toBe('5/5 active residents configured.');
       expect(document.getElementById('btn-add-resident').disabled).toBe(true);
     });
@@ -447,7 +465,7 @@ describe('Settings resident roster', () => {
     });
 
     it('does not download a blank care profile', async () => {
-      const app = await boot('?terrarium=gaia');
+      await boot('?terrarium=gaia');
       document.body.insertAdjacentHTML('beforeend', `
         <div class="care-profile-card" data-care-profile-id="empty-profile">
           <input data-care-profile-field="species" value="">
@@ -455,16 +473,45 @@ describe('Settings resident roster', () => {
           <textarea data-care-profile-field="care_sheet">   </textarea>
         </div>
       `);
-      const originalCreate = window.URL.createObjectURL;
-      window.URL.createObjectURL = vi.fn();
       const card = document.querySelector('.care-profile-card');
-
-      expect(careProfileDownloadFilename(card)).toBe('empty-profile-care-profile.md');
-      expect(downloadCareProfileMarkdown(card)).toBe(false);
-      expect(window.URL.createObjectURL).not.toHaveBeenCalled();
-      expect(document.getElementById('toast-container').textContent).toContain('Add care sheet text');
-
-      window.URL.createObjectURL = originalCreate;
+      const hub = document.getElementById('toast-container');
+      const original = Object.getOwnPropertyDescriptor(window.URL, 'createObjectURL');
+      const click = vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const noDownload = () => {
+        expect(window.URL.createObjectURL).not.toHaveBeenCalled();
+        expect(click).not.toHaveBeenCalled();
+        expect(document.querySelector('a[download]')).toBeNull();
+      };
+      try {
+        vi.useFakeTimers();
+        window.URL.createObjectURL = vi.fn();
+        expect(careProfileDownloadFilename(card)).toBe('empty-profile-care-profile.md');
+        expect(downloadCareProfileMarkdown(card)).toBe(false);
+        noDownload();
+        expect(hub.children).toHaveLength(1);
+        const toast = hub.firstElementChild;
+        expect(toast.isConnected).toBe(true);
+        expect(toast.matches('.toast.info[role="status"]')).toBe(true);
+        expect(toast.closest('[hidden], [inert], [aria-hidden="true"]')).toBeNull();
+        expect(getComputedStyle(toast).visibility).not.toBe('hidden');
+        expect(getComputedStyle(toast).display).not.toBe('none');
+        expect(toast.textContent).toBe('');
+        vi.advanceTimersToNextFrame();
+        expect(toast.textContent).toBe('');
+        vi.advanceTimersToNextFrame();
+        expect(hub.children).toHaveLength(1);
+        expect(hub.firstElementChild).toBe(toast);
+        expect(toast.textContent).toBe('Add care sheet text before downloading this care profile.');
+        noDownload();
+      } finally {
+        vi.clearAllTimers();
+        vi.useRealTimers();
+        click.mockRestore();
+        if (original) Object.defineProperty(window.URL, 'createObjectURL', original);
+        else delete window.URL.createObjectURL;
+        hub.replaceChildren();
+        card.remove();
+      }
     });
 
     it('preserves sanitized normalized Oracle provenance on resident reference-photo scores across render and collect', async () => {

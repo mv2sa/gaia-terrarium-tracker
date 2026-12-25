@@ -42,9 +42,11 @@ verification and deployment. The initial implementation is not authority to chan
 - Future experimental features start behind the same small shared
   mechanism. Graduation requires an explicit classification change; no alternate flag framework.
 
-The switch card reads “Show or hide each feature across this installation.” A confirmed Off row
-shows its switch and Off state without helper copy or reserved helper space. Checking, saving and
-unresolved feedback stay visible and accessible; recovery notices stay with the affected feature.
+The switch card reads “Installation-wide. Saving starts immediately.”
+An Owner’s change starts a request for that feature. Wait for confirmation before relying on the
+new setting. Another browser may still show its previous reading until it refreshes. A confirmed
+Off row shows its switch and Off state without helper copy or reserved helper space. Checking,
+saving and unresolved feedback stay visible and accessible beside the affected switch.
 
 Experimental markers should be discreet, compact inline labels rather than control-sized pills.
 Keep the label readable and accessible; reducing a noninteractive marker must not reduce the touch
@@ -52,6 +54,8 @@ target or affordance of its associated button or switch.
 Heading markers share the retained heading line box and must not grow collapsed peer cards or
 crowd their carets. Keep the existing marker font size and full word; action labels and markers
 may wrap onto separate lines when needed, without splitting the marker or reducing button targets.
+For the [two backup actions](buttons.md#backup-action-states), update only the text inside
+`[data-backup-action-label]`. Both descriptions reference the **Experimental** badge in the heading.
 
 ## Trusted setting and HTTP boundary
 
