@@ -1,6 +1,7 @@
 import { appState } from '../app-state.js';
 import { renderIcon } from '../../components.js';
 import * as lightboxCore from '../features/core/lightbox.js';
+import { captureRecordActor } from '../features/evidence/record-actor.js';
 import { bindLightboxRecovery, hideLightboxFailure, prepareLightboxMedia } from './lightbox-recovery.js';
 
 let activeCtx = null;
@@ -8,9 +9,17 @@ let lightbox = null;
 let lightboxImg = null;
 let lightboxCaption = null;
 let toastContainer = null;
+let lightboxTrigger = null;
+let lightboxMediaRequestId = 0;
+let pendingNotices = new AbortController();
 
 export function init(ctx) {
+  pendingNotices.abort();
+  pendingNotices = new AbortController();
   activeCtx = ctx;
+  releasePhotoEditors();
+  lightboxTrigger = null;
+  lightboxMediaRequestId++;
   lightbox = document.getElementById('lightbox');
   lightboxImg = document.getElementById('lightbox-img');
   lightboxCaption = document.getElementById('lightbox-caption');
@@ -36,14 +45,85 @@ function state() {
   return activeCtx?.state || appState;
 }
 
-function showToast(message, type = 'info') {
+function toastOverride() {
   const override = typeof window !== 'undefined' ? window.showToast : null;
-  const registeredAction = activeCtx?.actions?.showToast;
-  if (typeof override === 'function' && override !== showToast && override !== registeredAction) {
-    return override(message, type);
+  if (typeof override === 'function' && override !== showToast && override !== action('showToast')) return override;
+}
+
+function showToast(message, type = 'info') {
+  const override = toastOverride();
+  if (override) return override(message, type);
+  renderToast(message, type, true);
+}
+
+function exposedLiveRegion(status) {
+  if (!status?.isConnected || status.ownerDocument !== document ||
+      !status.matches('[role="status"], [role="alert"], [aria-live="polite"], [aria-live="assertive"]') ||
+      status.closest('[hidden], [inert], [aria-hidden="true"], [aria-live="off"]')) return false;
+  for (let el = status; el; el = el.parentElement) {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.contentVisibility === 'hidden' || style.opacity === '0') return false;
   }
+  return status.checkVisibility?.() !== false;
+}
+
+// The caller pairs two presentations of one result. Only a fresh local
+// publication can own the announcement; never deduplicate unrelated messages.
+export function showStatusToast(port, status, message, type, publish) {
+  const previous = status?.lastChild;
+  publish();
+  if (port === showToast && !toastOverride() && status?.lastChild !== previous && status?.textContent.trim() && exposedLiveRegion(status)) {
+    renderToast(message, type, false);
+  } else {
+    port?.(message, type);
+  }
+}
+
+// Allow a rendering opportunity with an empty status before its first polite
+// update. Each toast owns its frames; an unrelated or repeated message cannot
+// cancel it. Alerts have native initial-content announcement semantics.
+function publishPoliteToast(toast, text, message) {
+  const signal = pendingNotices.signal;
+  const hub = toast.parentElement;
+  const ctx = activeCtx;
+  const sameActor = captureRecordActor(ctx);
+  const enclosure = ctx?.state?.activeTerrarium;
+  const epoch = ctx?.state?.evidenceEpoch;
+  let frame;
+  function current() {
+    return !signal.aborted && toast.parentElement === hub && text.parentElement === toast &&
+      !text.hasChildNodes() && sameActor() && enclosure === ctx?.state?.activeTerrarium &&
+      epoch === ctx?.state?.evidenceEpoch && exposedLiveRegion(toast);
+  }
+  function retire() {
+    cancelAnimationFrame(frame);
+    signal.removeEventListener('abort', retire);
+    toast.remove();
+  }
+  signal.addEventListener('abort', retire, { once: true });
+  frame = requestAnimationFrame(() => {
+    if (!current()) return retire();
+    frame = requestAnimationFrame(() => {
+      signal.removeEventListener('abort', retire);
+      if (!current()) return retire();
+      text.textContent = message;
+    });
+  });
+  return retire;
+}
+
+function renderToast(message, type, announce) {
+  if (!toastContainer?.isConnected) toastContainer = document.getElementById('toast-container');
+  if (!toastContainer) {
+    toastContainer = document.createElement('div');
+    toastContainer.id = toastContainer.className = 'toast-container';
+    document.body.append(toastContainer);
+  }
+  if (type === 'danger') type = 'error';
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
+  if (announce) toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  else toast.setAttribute('aria-hidden', 'true');
 
   let iconName = 'info';
   if (type === 'success') iconName = 'check-circle';
@@ -52,12 +132,17 @@ function showToast(message, type = 'info') {
   const icon = document.createElement('span');
   icon.innerHTML = renderIcon(iconName);
   const text = document.createElement('span');
-  text.textContent = String(message || '');
   toast.append(icon, text);
   toastContainer.appendChild(toast);
+  const value = String(message || '');
+  const retire = value && announce && type !== 'error' ? publishPoliteToast(toast, text, value) : null;
+  if (!retire) text.textContent = value;
 
   // Auto remove toast
   setTimeout(() => {
+    if (retire && !text.textContent) return retire();
+    if (!toast.isConnected) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return toast.remove();
     toast.style.animation = 'slideIn 0.3s reverse forwards';
     setTimeout(() => toast.remove(), 300);
   }, 4000);
@@ -78,9 +163,13 @@ function lockBodyScroll(lockId) {
 
 function unlockBodyScroll(lockId) {
   const currentState = state();
-  currentState.modalLocks.delete(lockId);
+  if (!currentState.modalLocks.delete(lockId)) return;
   if (currentState.modalLocks.size === 0) {
-    document.body.classList.remove('modal-open');
+    const hasOverlay = [...document.querySelectorAll('[aria-modal="true"], .system-dialog-modal')]
+      .some(el => !el.closest('[hidden]'));
+    if (!hasOverlay) {
+      document.body.classList.remove('modal-open');
+    }
     document.body.style.position = '';
     document.body.style.top = '';
     document.body.style.width = '';
@@ -108,11 +197,6 @@ function hexToRgba(hex, alpha) {
   const int = parseInt(match[1], 16);
   return `rgba(${(int >> 16) & 255}, ${(int >> 8) & 255}, ${int & 255}, ${alpha})`;
 }
-
-// Monotonic token for the most recent media request. setLightboxMedia replaces the element's
-// onload/onerror handlers on every call; this token additionally makes any callback captured from
-// a superseded request a no-op if it is invoked later (including tests that hold a callback).
-let lightboxMediaRequestId = 0;
 
 function lightboxShell() {
   return document.getElementById('lightbox-image-shell');
@@ -164,6 +248,8 @@ function hideLightboxLoading() {
 // it can never keep painting into the next open. Used on close and at the start of every open.
 function clearLightboxMedia() {
   lightboxMediaRequestId += 1;
+  if (lightboxCaption) lightboxCaption.textContent = '';
+  if (lightbox) lightbox.dataset.imageUrl = '';
   if (lightboxImg) {
     lightboxImg.onload = null;
     lightboxImg.onerror = null;
@@ -175,6 +261,7 @@ function clearLightboxMedia() {
 
 function setLightboxMedia(url) {
   prepareLightboxMedia(recoveryCtx());
+  const current = captureLightboxScope();
   const shell = lightboxShell();
   const existingPlaceholder = shell?.querySelector('.lightbox-camera-unavailable');
   if (existingPlaceholder) existingPlaceholder.remove();
@@ -193,6 +280,10 @@ function setLightboxMedia(url) {
 
   const settle = reveal => {
     if (requestId !== lightboxMediaRequestId) return;
+    if (!current()) {
+      clearLightboxMedia();
+      return;
+    }
     if (reveal) {
       lightboxImg.onload = null;
       lightboxImg.onerror = null;
@@ -214,20 +305,64 @@ function setLightboxMedia(url) {
   if (lightboxImg.complete && lightboxImg.naturalWidth > 0) settle(true);
 }
 
-let lightboxTriggerElement = null;
+export function captureLightboxScope(ctx = activeCtx) {
+  const { activeTerrarium, selectedDate, evidenceEpoch = 0 } = ctx.state;
+  const sameActor = captureRecordActor(ctx);
+  return () => sameActor() && activeTerrarium === ctx.state.activeTerrarium &&
+    selectedDate === ctx.state.selectedDate && evidenceEpoch === (ctx.state.evidenceEpoch || 0);
+}
 
 function focusImageLightbox() {
-  if (!lightbox?.contains(document.activeElement)) lightboxTriggerElement = document.activeElement;
+  if (document.querySelector('#system-dialog-modal:not([hidden])')) return;
+  if (!lightbox?.contains(document.activeElement)) {
+    lightboxTrigger = { element: document.activeElement, current: captureLightboxScope() };
+  }
+  // Document-level traps yield separately. Inert also excludes scheduled
+  // recovery focus and native tab stops until the viewer releases this layer.
+  if (lightboxTrigger && !lightboxTrigger.editors) {
+    lightboxTrigger.editors = [...document.querySelectorAll(
+      ':is(#resident-weight-modal, #resident-notes-modal, #resident-lifecycle-modal):not([hidden], [inert])'
+    )];
+    for (const editor of lightboxTrigger.editors) editor.inert = true;
+  }
   document.getElementById('close-lightbox')?.focus({ preventScroll: true });
 }
 
+function releasePhotoEditors() {
+  for (const editor of lightboxTrigger?.editors || []) editor.inert = false;
+}
+
 function restoreLightboxFocus() {
-  if (lightboxTriggerElement?.isConnected) lightboxTriggerElement.focus({ preventScroll: true });
-  lightboxTriggerElement = null;
+  const trigger = lightboxTrigger;
+  releasePhotoEditors();
+  lightboxTrigger = null;
+  if (!trigger || document.querySelector('#system-dialog-modal:not([hidden])')) return;
+  // Chromium can still report focus on the just-hidden viewer's Close button.
+  const owner = document.activeElement?.closest('[role="dialog"], dialog[open]');
+  if (owner && owner !== lightbox && !owner.closest('[hidden], [inert]')) return;
+  // Redaction can replace the focused field while its editor is inert. Resolve
+  // the surviving editor's current title only after releasing that layer.
+  const editor = trigger.editors?.find(node => node.isConnected && !node.hidden);
+  if (!trigger.current() || !trigger.element?.isConnected) {
+    editor?.querySelector('#weight-title, #notes-title')?.focus();
+    return;
+  }
+  // An approved save may have closed the day editor beneath the photograph.
+  const element = trigger.element?.closest('#caretaker-modal[hidden]')
+    ? document.getElementById('btn-caretaker-toggle') : trigger.element;
+  if (element?.isConnected && !element.closest('[hidden], [inert], :disabled, [aria-hidden="true"]') &&
+      element.checkVisibility?.({ visibilityProperty: true }) !== false) {
+    element.focus({ preventScroll: true });
+    // A keyboard target can be outside the editor after a wheel scroll. Reveal
+    // it only in a layer we released, preserving ordinary page return positions.
+    if (document.activeElement === element && trigger.editors?.some(editor => editor.contains(element))) {
+      element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+  }
 }
 
 function openImageLightbox(url, caption) {
-  if (!lightbox || !lightboxImg || !lightboxCaption) return;
+  if (!lightbox || !lightboxImg || !lightboxCaption || document.querySelector('#system-dialog-modal:not([hidden])')) return;
   setLightboxMedia(url);
   lightboxCaption.textContent = caption;
   lightbox.dataset.imageUrl = url || '';
@@ -248,7 +383,6 @@ function openImageLightbox(url, caption) {
 function closeImageLightbox() {
   call('closeModal', 'lightbox');
   unlockBodyScroll('lightbox');
-  lightbox.dataset.imageUrl = '';
   // Drop the last original so a stale src cannot flash into the next open.
   clearLightboxMedia();
   restoreLightboxFocus();

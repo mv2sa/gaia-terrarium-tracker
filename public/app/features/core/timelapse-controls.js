@@ -1,5 +1,6 @@
 import { appState as defaultAppState } from '../../app-state.js';
 import { requirePorts } from '../../core/ports.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { applyFieldValidity } from '../../core/form-validation.js';
 import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
@@ -45,6 +46,21 @@ const RENDER_INPUT_IDS = [
 ];
 
 const MEDIA_ERR_ABORTED = 1;
+
+// Render and playback share one status. Identify only the text node we published.
+const playbackFailures = new WeakSet();
+export function hasPlaybackFailure(status) {
+  return playbackFailures.has(status?.firstChild);
+}
+
+function reportMediaError(toast, status, message, { warning = false, summary = message } = {}) {
+  showStatusToast(toast, status, summary, 'error', () => {
+    if (!status) return;
+    status.hidden = false;
+    status.style.color = warning ? 'var(--accent-warning)' : 'var(--accent-danger)';
+    status.textContent = message;
+  });
+}
 
 function selectionOptions() {
   const value = id => document.getElementById(id)?.value;
@@ -258,25 +274,15 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
           const message = fieldError ? RANGE_NOTICE : data.storage
             ? showTimelapseStorageRecovery(data.storage, ctx?.state || defaultAppState) || 'Timelapse storage could not be assessed. Ask the server operator to check storage.'
             : data.message || 'Failed to start rendering';
-          services.showToast(message, 'error');
-          if (renderStatusEl) {
-            renderStatusEl.hidden = false;
-            renderStatusEl.style.color = data.storage ? 'var(--accent-warning)' : 'var(--accent-danger)';
-            renderStatusEl.textContent = message;
-          }
+          reportMediaError(services.showToast, renderStatusEl, message, { warning: data.storage });
           if (data.code === 'TIMELAPSE_BUSY') services.checkRenderStatus();
           btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
         }
       } catch (err) {
         if (!sameActor() || !isCurrentScope(currentActiveTerrarium) || request !== renderRequest) return;
         console.error('Failed to trigger render:', err);
-        services.showToast('Error starting timelapse render', 'error');
-        const renderStatusEl = document.getElementById('timelapse-render-status');
-        if (renderStatusEl) {
-          renderStatusEl.hidden = false;
-          renderStatusEl.style.color = 'var(--accent-danger)';
-          renderStatusEl.textContent = 'Error starting timelapse render.';
-        }
+        reportMediaError(services.showToast, document.getElementById('timelapse-render-status'),
+          'Error starting timelapse render.', { summary: 'Error starting timelapse render' });
         btnGenerateTimelapse.disabled = false;
         setTimelapseControlsLocked(false, ctx?.state);
         btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
@@ -389,9 +395,16 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
     }, listenerOptions);
   }
 
+  const clearPlaybackFailure = () => {
+    const status = document.getElementById('timelapse-render-status');
+    if (hasPlaybackFailure(status)) status.textContent = '';
+    return status;
+  };
   const btnReloadTimelapse = document.getElementById('btn-reload-timelapse');
   if (btnReloadTimelapse) {
     btnReloadTimelapse.addEventListener('click', () => {
+      const status = clearPlaybackFailure();
+      if (status && !status.textContent && document.getElementById('timelapse-video-select')?.value) status.hidden = false;
       services.reloadTimelapsePlayer();
       services.showToast('Timelapse player reloaded.', 'info');
     }, listenerOptions);
@@ -420,6 +433,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
     syncSpeed();
     timelapsePlayer.addEventListener('ratechange', syncSpeed, listenerOptions);
     timelapsePlayer.addEventListener('loadedmetadata', syncSpeed, listenerOptions);
+    timelapsePlayer.addEventListener('loadedmetadata', clearPlaybackFailure, listenerOptions);
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', () => { pageTearingDown = true; retireCancel(); clearTimelapseStorageRecovery(ctx?.state || defaultAppState); }, listenerOptions);
       window.addEventListener('pageshow', () => { pageTearingDown = false; }, listenerOptions);
@@ -430,13 +444,9 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
       const message = errorCode
         ? `Video playback failed in this browser (media error ${errorCode}). Try Open or Download.`
         : 'Video playback failed in this browser. Try Open or Download.';
-      const renderStatusEl = document.getElementById('timelapse-render-status');
-      if (renderStatusEl) {
-        renderStatusEl.hidden = false;
-        renderStatusEl.style.color = 'var(--accent-danger)';
-        renderStatusEl.textContent = message;
-      }
-      services.showToast(message, 'error');
+      const status = document.getElementById('timelapse-render-status');
+      reportMediaError(services.showToast, status, message);
+      if (status?.firstChild) playbackFailures.add(status.firstChild);
     }, listenerOptions);
   }
 }

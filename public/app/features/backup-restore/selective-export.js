@@ -1,4 +1,5 @@
 import { requirePorts } from '../../core/ports.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 import { validateOptions, renderChoices, selectionSummary, exportProgress, limitFailureSummary } from './selective-view.js';
 import { authoritySelectionValid, syncAuthorityChoice } from './sensor-authority-view.js';
 import { validateDestinationSource } from './destinations-view.js';
@@ -119,7 +120,7 @@ function destinationPreparationHelpCopy({ sensorHistorySelected, preparationStat
     case 'invalid-configuration':
       return 'Destination configuration is invalid. Refresh destinations or ask an administrator to review it.';
     case 'unavailable':
-      return 'Manual copy requires an authenticated Owner session with reachable destinations. Create & download remains available.';
+      return 'Manual copy needs a signed-in Owner and a reachable destination.';
     case 'inactive':
       return 'Open Data & Support to prepare an archive for a registered destination.';
     case 'checking':
@@ -187,7 +188,7 @@ export function createSelectiveExportController(ctx, capabilities) {
           ? `Selected: encrypted ZIP · key generation ${keySummary.generation} · fingerprint ${keySummary.fingerprint} · key state revision ${managedSelection.expectedRevision}. No other key or plaintext fallback will be used.`
           : 'Managed encryption is selected but no current acknowledged active key is available. No request will be sent and the backup will not fall back to plaintext. Refresh key status or explicitly choose unencrypted export.';
       } else {
-        el.encryptionSummary.textContent = `Selected: unencrypted ZIP · anyone with the file can read it.${managedAvailable && keySummary ? ` Managed encryption is also available with active key generation ${keySummary.generation}; choose it explicitly if desired.` : ' Managed encryption is unavailable until an acknowledged active key is ready.'}`;
+        el.encryptionSummary.textContent = `Selected: unencrypted ZIP.${managedAvailable && keySummary ? ` Managed key ${keySummary.generation} available.` : ' Managed encryption unavailable.'}`;
       }
     }
     el.button.disabled = !ports.isExperimentalEnabled() || !allowed() || !model.metadata || !model.terrariums.size || !authoritySelectionValid(model) || busy || (encryptionMode === 'managed-key' && !managedSelection);
@@ -218,6 +219,15 @@ export function createSelectiveExportController(ctx, capabilities) {
     }
   }
 
+  function setActionLabel(button, label) {
+    if (!button) return;
+    // Keep legacy text-node shells usable without replacing their child elements.
+    const slot = button.querySelector('[data-backup-action-label]');
+    if (slot) slot.textContent = label;
+    else if (button.firstChild?.nodeType === Node.TEXT_NODE) button.firstChild.textContent = `${label} `;
+    else button.prepend(`${label} `);
+  }
+
   function reset({ loading = false } = {}) {
     const interruptedPreparation = model.operation === 'destination-export';
     model.generation++;
@@ -234,9 +244,9 @@ export function createSelectiveExportController(ctx, capabilities) {
     el.status.textContent = 'Loading backup choices…';
     if (model.operation === 'export' || model.operation === 'destination-export') ctx.state.dataProtectionBusy = false;
     model.operation = null;
-    el.button.textContent = 'Create & download backup';
+    setActionLabel(el.button, 'Create & download');
     if (interruptedPreparation) {
-      if (el.prepare) el.prepare.textContent = 'Prepare for a registered destination';
+      setActionLabel(el.prepare, 'Prepare to copy');
       ports.onDestinationPreparationState?.('unavailable');
     }
     el.progress.hidden = true;
@@ -351,8 +361,8 @@ export function createSelectiveExportController(ctx, capabilities) {
     }
     el.progress.classList.remove('backup-status-error');
     el.progress.hidden = false; el.progress.textContent = 'Starting selected backup…';
-    if (forDestination) el.prepare.textContent = 'Preparing source…';
-    else el.button.textContent = 'Preparing backup…';
+    if (forDestination) setActionLabel(el.prepare, 'Preparing source…');
+    else setActionLabel(el.button, 'Preparing backup…');
     render();
     ports.syncRestore();
     try {
@@ -403,35 +413,40 @@ export function createSelectiveExportController(ctx, capabilities) {
         const custodyLine = source.encryption === 'managed'
           ? 'Encrypted with the selected managed key. Keep its separate recovery file available for restore.'
           : 'This archive is unencrypted; anyone with the ZIP can read it.';
-        el.progress.textContent = `${exportProgress({ ...job, error: safeJobError(job) })}\n${custodyLine}\nSource ready for one registered destination. No browser download was started.`;
-        ports.showToast('A settled archive is ready to copy to one registered destination.', 'success');
+        reportResult(`${exportProgress({ ...job, error: safeJobError(job) })}\n${custodyLine}\nSource ready for one registered destination. No browser download was started.`,
+          'A settled archive is ready to copy to one registered destination.', 'success');
       } else {
         verifyReadyExportJob(job, request, acceptedJobId);
-        el.button.textContent = 'Downloading…';
+        setActionLabel(el.button, 'Downloading…');
         await download(job, signal, generation);
         if (!current(generation)) return;
-        el.progress.textContent = exportProgress({ ...job, error: safeJobError(job) }, true);
-        ports.showToast(job.encryption?.mode === 'managed-key' ? 'Encrypted backup download started.' : 'Backup download started.', 'success');
+        reportResult(exportProgress({ ...job, error: safeJobError(job) }, true),
+          job.encryption?.mode === 'managed-key' ? 'Encrypted backup download started.' : 'Backup download started.', 'success');
       }
     } catch (error) {
       if (!current(generation)) return;
       if (forDestination) ports.onDestinationPreparationState('unavailable');
-      el.progress.textContent = error.code === 'BACKUP_V2_LIMIT_EXCEEDED'
+      const detail = error.code === 'BACKUP_V2_LIMIT_EXCEEDED'
         ? limitFailureSummary(error.details, model.metadata, model.categories)
         : `Backup unavailable. ${error?.message && !String(error.message).includes('/') ? error.message : 'Refresh key status and try again. No plaintext fallback was attempted.'}`;
       el.progress.classList.add('backup-status-error');
-      ports.showToast('Backup could not be downloaded. Review the backup status.', 'error');
+      reportResult(detail, 'Backup could not be downloaded. Review the backup status.', 'error');
     } finally {
       if (current(generation)) {
         model.operation = null; ctx.state.dataProtectionBusy = false;
-        el.button.textContent = 'Create & download backup'; render();
-        if (el.prepare) el.prepare.textContent = 'Prepare for a registered destination';
+        setActionLabel(el.button, 'Create & download');
+        setActionLabel(el.prepare, 'Prepare to copy');
+        render();
         ports.syncRestore();
       }
     }
   }
 
   function prepareForDestination() { return start({ forDestination: true }); }
+
+  function reportResult(detail, message, type) {
+    showStatusToast(ports.showToast, el.progress, message, type, () => { el.progress.textContent = detail; });
+  }
 
   function bind({ signal } = {}) {
     bindings.get(el.root)?.dispose();

@@ -383,6 +383,156 @@ test('archived card keeps Weight history before Notes and the dialog fits themes
   await expect(done).toHaveCSS('outline-style', 'solid');
 });
 
+async function preparePhotoHistory() {
+  const mutate = async (suffix, body) => {
+    const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
+    const response = await context.request.post(`/api/residents${suffix}?terrarium=${terrarium}`, { data: {
+      operation_id: require('crypto').randomUUID(), expected_context_epoch: baseline.data.context_epoch, ...body
+    } });
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+  await mutate('', { resident: { id: 'iris', name: 'Iris', species: 'Synthetic' }, arrival_date: '2026-01-01' });
+  await mutate('/iris/archive', { reason: 'rehomed', departure_date: '2026-01-02' });
+  await page.route('**/api/residents/*/media-catalogue*', route => route.fulfill({ json: { media: [{
+    media_id: 'resident-reference:profile', slot: 'profile', thumbnail_url: '/assets/brand/gaia-compact.svg', original_url: '/assets/brand/gaia-full.svg'
+  }] } }));
+  await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('.resident-legacy-profile').click();
+  const image = page.locator('#legacy-profile-media-list .evidence-image-button');
+  await image.press('Enter');
+  await expect(page.locator('#close-lightbox')).toBeFocused();
+  const length = await page.evaluate(() => history.length);
+  await page.goBack();
+  await expect(image).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#legacy-profile-modal')).toBeHidden();
+  return length;
+}
+
+for (const kind of ['Notes', 'Measurements']) {
+  for (const back of [true, false]) {
+    test(`history photo returns to redacted ${kind} on ${back ? 'Back' : 'Escape'}`, async () => {
+      await preparePhotoHistory();
+      const notes = kind === 'Notes';
+      const modal = page.locator(notes ? '#resident-notes-modal' : '#resident-weight-modal');
+      const field = page.locator(notes ? '#notes-text' : '#weight-value');
+      const heading = modal.locator(notes ? '#notes-title' : '#weight-title');
+      await page.getByRole('button', { name: `${kind} for Fern`, exact: true }).click();
+      if (notes) await page.locator('#notes-add').click();
+      await expect(field).toBeEditable();
+      await field.fill(notes ? 'Synthetic private draft' : '42.75');
+      await page.goForward();
+      await expect(page.locator('#close-lightbox')).toBeFocused();
+      await page.evaluate(async accessLost => {
+        const { appContext } = await import(new URL('/app/runtime-context.js', location.href).href);
+        const { invalidateEvidenceViews } = await import(new URL('/app/features/evidence/paging.js', location.href).href);
+        invalidateEvidenceViews(appContext, { accessLost });
+      }, back);
+      await expect(heading).toHaveText(`${kind} unavailable`);
+      await expect(field).toHaveCount(0);
+      await expect(modal).toHaveJSProperty('inert', true);
+      if (back) await page.goBack();
+      else await page.keyboard.press('Escape');
+      await expect(modal).toHaveJSProperty('inert', false);
+      await expect(heading).toBeFocused();
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await page.keyboard.press(key);
+        expect(await modal.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      }
+      await page.keyboard.press('Escape');
+      await expect(modal).toBeHidden();
+    });
+  }
+}
+
+for (const kind of ['measurement', 'lifecycle']) {
+  test(`history photo keeps keys above the ${kind} editor`, async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const length = await preparePhotoHistory();
+    const lifecycle = kind === 'lifecycle';
+    const trigger = lifecycle ? page.locator('#btn-add-resident') : page.getByRole('button', { name: 'Measurements for Fern', exact: true });
+    const input = page.locator(lifecycle ? '#lifecycle-create-name' : '#weight-value');
+    const draft = lifecycle ? 'Draft name' : '42.75';
+    const writes = [];
+    page.on('request', r => { if (r.method() !== 'GET') writes.push(new URL(r.url()).pathname); });
+    await trigger.click();
+    await expect(input).toBeEditable();
+    await input.fill(draft);
+    const lock = await page.evaluate(() => document.body.style.top);
+    const prompt = page.locator('#system-dialog-modal');
+    const close = page.locator('#close-lightbox');
+    const viewer = async back => {
+      await expect(close).toBeFocused();
+      await expect(close).toBeInViewport();
+      // A later update trying to recover focus must not enter the covered editor.
+      await input.evaluate(el => new Promise(resolve => requestAnimationFrame(() => { el.focus(); resolve(); })));
+      expect(await page.evaluate(() => document.activeElement.id)).toBe('close-lightbox');
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await page.keyboard.press(key);
+        expect(await page.evaluate(() => document.activeElement.id)).toBe('close-lightbox');
+      }
+      if (back) await page.goBack();
+      else await page.keyboard.press('Escape');
+      await expect(close).toBeHidden();
+      await expect(prompt).toBeHidden();
+      await expect(page.locator('body')).toHaveCSS('top', lock);
+      await expect(page.locator('body')).toHaveCSS('position', 'fixed');
+      await expect(input).toHaveValue(draft);
+      expect(await page.evaluate(() => history.length)).toBe(length);
+    };
+    // A wheel scroll can leave the focused control outside its editor's scrollport.
+    // Returning from the photo must reveal that control without moving the page.
+    if (!lifecycle) {
+      await page.mouse.move(200, 450);
+      await page.mouse.wheel(0, -360);
+      await expect(input).not.toBeInViewport();
+    } else {
+      await expect(input).toBeInViewport({ ratio: 1 });
+    }
+    await expect(input).toBeFocused();
+    await page.goForward();
+    await viewer(true);
+    await expect(input).toBeFocused();
+    await expect(input).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => input.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const bounds = el.closest('.weight-dialog-body, #resident-lifecycle-modal').getBoundingClientRect();
+      const style = getComputedStyle(el);
+      const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      return style.outlineStyle !== 'none' && rect.top - ring >= bounds.top && rect.bottom + ring <= bounds.bottom;
+    })).toBe(true);
+    expect(writes).toEqual([]);
+    if (lifecycle) {
+      await page.locator('#lifecycle-create-species').fill('Synthetic');
+      await page.route('**/api/residents?*', route => route.abort());
+      await page.locator('#resident-lifecycle-modal-submit').click();
+      await expect(page.locator('#resident-lifecycle-modal-error')).toContainText('Retry');
+    } else {
+      await expect(page.locator('#weight-draft-status')).toHaveText('Unsaved weight changes');
+    }
+    const resume = lifecycle ? page.locator('#resident-lifecycle-modal-submit') : input;
+    for (const backFirst of [true, false]) {
+      await resume.press('Escape');
+      await expect(prompt).toBeVisible();
+      await expect.poll(() => prompt.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      await page.goForward();
+      await expect(close).toBeHidden();
+      if (backFirst) await page.goBack();
+      await page.keyboard.press('Escape');
+      if (!backFirst) await viewer(false);
+      await expect(resume).toBeFocused();
+      await expect(input).toHaveValue(draft);
+      expect(writes).toEqual(lifecycle ? ['/api/residents'] : []);
+    }
+    await page.keyboard.press('Escape');
+    await page.locator('#system-dialog-confirm').click();
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('body')).not.toHaveClass(/modal-open/);
+    expect(writes).toEqual(lifecycle ? ['/api/residents'] : []);
+  });
+}
+
 test('replacement requires discard and rapid triggers cannot bypass it', async () => {
   await openHistory(); await page.locator('#weight-value').fill('77.500'); await page.locator('#weight-display-unit').selectOption('kg');
   // Unit selection saves immediately; replacement is blocked while that write is pending.

@@ -539,7 +539,7 @@ function createFleetReviewPorts() {
   };
 }
 
-function showToast(message, type = 'info') { return uiPrimitives.showToast(message, type); }
+const showToast = uiPrimitives.showToast;
 function setLightboxMedia(url) { return uiPrimitives.setLightboxMedia(url); }
 function openImageLightbox(url, caption) { return uiPrimitives.openImageLightbox(url, caption); }
 function closeImageLightbox() { return uiPrimitives.closeImageLightbox(); }

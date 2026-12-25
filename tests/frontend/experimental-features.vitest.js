@@ -51,7 +51,8 @@ describe('installation-wide experimental switches', () => {
     const { fetch, load } = fixture();
     fetch.mockResolvedValue(decision(false, false));
     const card = byId('experimental-features-section');
-    expect(card.querySelector('.section-desc').textContent).toBe('Show or hide each feature across this installation.');
+    expect(card.querySelector(':scope > .section-desc.section-desc-spaced').textContent)
+      .toBe('Installation-wide. Saving starts immediately.');
     const rows = [ui('keeper-ai'), ui('blue-whale')];
     const loaded = load();
     for (const { enabled, status } of rows) {
@@ -255,6 +256,30 @@ describe('installation-wide experimental switches', () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(byId('experimental-features-section').hidden).toBe(true);
     expect(byId('keeper-review').hidden).toBe(true);
+  });
+
+  it('drops a late Owner switch reply after entering Demo and never resubmits it on return', async () => {
+    const { ctx, fetch, load } = fixture();
+    let release;
+    fetch.mockResolvedValueOnce(decision(false, true))
+      .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+      .mockResolvedValueOnce(decision(false, false));
+    await load();
+    const keeper = ui('keeper-ai');
+    keeper.enabled.click();
+    expect(keeper.enabled.checked).toBe(false);
+    expect(keeper.status.textContent).toBe('Saving…');
+    ctx.state.demoModeActive = true;
+    syncExperimentalIdentity(ctx);
+    release(decision(true, true));
+    await vi.waitFor(() => expect(ctx.state.experimentalFeatures.request).toBeNull());
+    expect(byId('experimental-features-section').hidden).toBe(true);
+    expect(experimentalFeatureEnabled(ctx, 'keeper_ai')).toBe(false);
+    ctx.state.demoModeActive = false;
+    await syncExperimentalIdentity(ctx);
+    expect(keeper.enabled.checked).toBe(false);
+    expect(ui('blue-whale').enabled.checked).toBe(false);
+    expect(fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['GET', 'PUT', 'GET']);
   });
 
   it('allows Keeper to read the decision without exposing Owner controls or setup', async () => {

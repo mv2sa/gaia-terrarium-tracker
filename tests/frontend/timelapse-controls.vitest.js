@@ -6,6 +6,8 @@ import {
   syncFilterControls
 } from '../../public/app/features/core/timelapse-controls.js';
 import { blockingReasons } from '../../public/app/core/unload-guard.js';
+import { showToast } from '../../public/app/core/ui-primitives.js';
+import { init as initRenderStatus } from '../../public/app/features/core/render-status.js';
 import { init as initPlayer, updateTimelapsePlayer } from '../../public/app/features/core/timelapse-player.js';
 
 describe('features/core/timelapse-controls', () => {
@@ -588,6 +590,66 @@ describe('features/core/timelapse-controls', () => {
     statusEl.remove();
     player.dispatchEvent(new Event('error'));
     expect(ports.showToast).toHaveBeenCalledWith('Video playback failed in this browser (media error 3). Try Open or Download.', 'error');
+  });
+
+  it('primes saved video status before load and preserves one owner across errors and retries', () => {
+    setupPriorClip();
+    ports.showToast = showToast;
+    const options = { signal: abortController.signal };
+    initRenderStatus(ctx, ports, options);
+    bindTimelapseControls(ctx, ports, options);
+    const player = document.getElementById('timelapse-player');
+    const local = document.getElementById('timelapse-render-status');
+    local.setAttribute('role', 'status');
+    local.textContent = 'Earlier result';
+    const atLoad = [];
+    player.load.mockImplementation(() => atLoad.push([local.hidden, local.textContent]));
+    const choose = () => document.getElementById('timelapse-video-select').dispatchEvent(new Event('change'));
+    choose();
+    expect(document.getElementById('timelapse-player-title').textContent).toBe('Saved Timelapse');
+    expect(atLoad).toEqual([[false, '']]);
+    for (let i = 0; i < 2; i++) {
+      const prior = local.firstChild;
+      player.dispatchEvent(new Event('error'));
+      expect(local.firstChild).not.toBe(prior);
+      expect(local.textContent).toContain('Video playback failed');
+      expect(document.querySelector('.toast:last-child').getAttribute('aria-hidden')).toBe('true');
+    }
+    document.getElementById('btn-reload-timelapse').click();
+    expect(local.textContent).toBe('');
+    player.dispatchEvent(new Event('error'));
+    choose();
+    expect(local.textContent).toBe('');
+    player.dispatchEvent(new Event('error'));
+    player.dispatchEvent(new Event('loadedmetadata'));
+    expect(local.textContent).toBe('');
+    local.textContent = 'Another render';
+    player.dispatchEvent(new Event('loadedmetadata'));
+    expect(local.textContent).toBe('Another render');
+    expect(document.querySelector('.toast[role="alert"]')).toBeNull();
+  });
+
+  it('falls back to the toast while playback status has no live role or its original node is retired', async () => {
+    ports.showToast = showToast;
+    bindTimelapseControls(ctx, ports, { signal: abortController.signal });
+    const player = document.getElementById('timelapse-player');
+    const local = document.getElementById('timelapse-render-status');
+    player.dispatchEvent(new Event('error'));
+    expect(document.querySelector('.toast').role).toBe('alert');
+    local.setAttribute('role', 'status');
+    player.dispatchEvent(new Event('error'));
+    expect(local.textContent).toContain('Try Open or Download');
+    expect(document.querySelector('.toast:last-child').getAttribute('aria-hidden')).toBe('true');
+    const response = Promise.withResolvers();
+    vi.stubGlobal('fetch', vi.fn(() => response.promise));
+    document.getElementById('btn-generate-timelapse').click();
+    const replacement = local.cloneNode(false);
+    replacement.textContent = 'Later work';
+    local.replaceWith(replacement);
+    response.resolve({ ok: false, json: async () => ({ message: 'Queue unavailable' }) });
+    await vi.waitFor(() => expect(document.querySelector('.toast:last-child').textContent).toBe('Queue unavailable'));
+    expect(document.querySelector('.toast:last-child').role).toBe('alert');
+    expect(replacement.textContent).toBe('Later work');
   });
 
   it('coordinates unload guard with timelapseRendering state', () => {

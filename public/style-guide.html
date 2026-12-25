@@ -19,7 +19,8 @@
 <body class="style-guide-page">
   <!-- [html-validate-disable no-inline-style] -->
   <div class="glass-bg"></div>
-  <main class="style-guide-shell">
+  <main>
+  <div class="style-guide-shell">
     <header class="style-guide-hero glass-card">
       <div class="style-guide-hero-copy"><p class="terrarium-switcher-label">Identity &amp; interface</p><h1>Gaia Terrarium Tracker Style Guide</h1><p>Reusable Gaia identity tokens, assets, and component states for the dark forest design system.</p></div>
       <img class="style-guide-hero-mark" src="/assets/brand/gaia-full.svg" width="160" height="160" alt="Gaia circular gecko and cloud-forest foliage mark">
@@ -35,7 +36,8 @@
     <section class="style-guide-section glass-card" aria-label="Color semantics">
       <h2>Color semantics</h2>
       <div class="style-guide-swatches">
-        <div class="style-guide-swatch"><span style="background:var(--accent-neon)"></span><strong>--accent-neon</strong><small>Active, primary, live</small></div>
+        <div class="style-guide-swatch"><span style="background:var(--btn-primary-bg)"></span><strong>--btn-<wbr>primary-<wbr>bg</strong><small>Primary action fill · forest</small></div>
+        <div class="style-guide-swatch"><span style="background:var(--accent-neon)"></span><strong>--accent-neon</strong><small>Active indicators, keyboard focus and live status</small></div>
         <div class="style-guide-swatch"><span style="background:var(--accent-cyan)"></span><strong>--accent-cyan</strong><small>Resident and camera</small></div>
         <div class="style-guide-swatch"><span style="background:var(--accent-warning)"></span><strong>--accent-warning</strong><small>Caution, needs attention</small></div>
         <div class="style-guide-swatch"><span style="background:var(--accent-danger)"></span><strong>--accent-danger</strong><small>Errors, destructive actions</small></div>
@@ -45,6 +47,7 @@
     </section>
     <section class="style-guide-section glass-card" aria-label="Type scale">
       <h2>Type scale</h2>
+      <p class="section-desc">Settings uses --space-6 below the header and between cards. The Add Terrarium panel uses --radius-lg. The compact fleet review cue uses --text-sm.</p>
       <div class="style-guide-type-scale">
         <p style="font-size:var(--text-xs)">--text-xs · metadata and timestamps</p><p style="font-size:var(--text-sm)">--text-sm · secondary labels and tabs</p><p style="font-size:var(--text-base)">--text-base · body copy</p><p style="font-size:var(--text-md)">--text-md · card titles</p><p style="font-size:var(--text-lg)">--text-lg · section headers</p><p style="font-size:var(--text-xl)">--text-xl · page headings</p>
       </div>
@@ -58,13 +61,14 @@
     </section>
     <section class="style-guide-section glass-card experimental-features-card" aria-labelledby="sg-experimental-title">
       <h2 id="sg-experimental-title"><span class="icon ph ph-flask" aria-hidden="true"></span> Experimental reveal gate <span class="experimental-badge">Experimental</span></h2>
-      <p class="section-desc">These Owner-only switches control experiments independently. Unknown and unverified settings stay closed to new work.</p>
+      <p class="section-desc">Installation-wide. Saving starts immediately.</p>
+      <p class="section-desc">Only Owners can change these switches. Unknown or unverified settings block new work.</p>
       <div class="experimental-features-control">
         <label class="form-check experimental-features-switch"><input type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-experimental-keeper-label" aria-describedby="sg-experimental-keeper-status" checked><span id="sg-experimental-keeper-label" class="keeper-check-label">Keeper AI</span><span class="switch-state" aria-hidden="true"></span></label>
         <p id="sg-experimental-keeper-status" class="experimental-features-status" data-state="on">Shows Keeper AI setup, Reports review and care research where available.</p>
       </div>
       <div class="experimental-features-control">
-        <label class="form-check experimental-features-switch"><input type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-experimental-backup-label" aria-describedby="sg-experimental-backup-status" aria-disabled="true" disabled><span id="sg-experimental-backup-label" class="keeper-check-label">Backup &amp; Restore (Blue Whale)</span><span class="switch-state" aria-hidden="true"></span></label>
+        <label class="form-check experimental-features-switch"><input type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-experimental-backup-label" aria-describedby="sg-experimental-backup-status" aria-disabled="true" disabled><span id="sg-experimental-backup-label" class="keeper-check-label">Backup &amp; Restore</span><span class="switch-state" aria-hidden="true"></span></label>
         <div>
           <p id="sg-experimental-backup-status" class="experimental-features-status" data-state="error">Couldn’t confirm the change. Reload to check.</p>
         </div>
@@ -353,33 +357,42 @@
         <section class="sensor-technical-section sensor-nodes-section" aria-labelledby="sg-sensor-nodes"><div class="sensor-technical-section-heading"><span>Physical connections</span><h4 id="sg-sensor-nodes">Sensor nodes</h4></div><div class="sensor-technical-node-list"><article class="sensor-technical-node"><header class="sensor-technical-node-heading"><span>Connected node</span><h5>Sensor node 1</h5></header><dl class="sensor-technical-node-meta"><div><dt>Exact node ID</dt><dd><code>sensor-controller-with-a-production-length-opaque-node-identifier-001</code></dd></div><div><dt>Node/map version</dt><dd><code>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code></dd></div></dl><section class="sensor-technical-series-list" aria-label="Assigned series"><h6>Assigned series</h6><dl class="sensor-technical-series"><div><dt>Series ID</dt><dd><code>series-11111111-1111-4111-8111-111111111111</code></dd></div><div><dt>Recorded label</dt><dd><code>upper-canopy-production-recorded-label</code></dd></div><div><dt>Name version</dt><dd>4</dd></div><div><dt>Purpose version</dt><dd>2</dd></div></dl><dl class="sensor-technical-series"><div><dt>Series ID</dt><dd><code>series-22222222-2222-4222-8222-222222222222</code></dd></div><div><dt>Recorded label</dt><dd><code>forest-floor-humidity</code></dd></div></dl></section></article></div></section>
       </div></details>
     </section>
-    <section class="style-guide-section glass-card" aria-label="Data Protection">
+    <section class="style-guide-section glass-card backup-guide" aria-label="Data Protection">
       <h2>Data Protection</h2>
-      <p class="section-desc">Choose explicit scope; unavailable coverage never means empty history. These examples use synthetic records only.</p>
+      <p class="section-desc">Synthetic examples. Unavailable coverage never means empty history.</p>
       <div class="backup-selective" data-style-guide-backup="normal">
-        <div class="backup-selection-heading"><h4>Choose your backup</h4><span class="backup-choice-tag">Portable · format 2</span></div>
-        <div class="backup-selection-fields"><div class="backup-selection-grid">
+        <div class="backup-selection-heading"><h4 id="sg-backup-scope">In this backup <span id="sg-backup-selection-experiment" class="experimental-badge">Experimental</span></h4>
+          <span class="backup-example"><select class="custom-select" aria-label="Example state" id="sg-backup-state"></select></span>
+        </div>
+        <div class="backup-selection-fields" role="group" aria-labelledby="sg-backup-scope"><div class="backup-selection-grid">
           <fieldset class="backup-choice-group"><legend>Enclosures &amp; reference zones</legend><div class="backup-choice-list">
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Fern enclosure</strong></span></label>
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Room Reference</strong><small>Room Reference · ambient records</small></span></label>
+            <label class="backup-choice"><strong>Fern enclosure</strong></label>
+            <label class="backup-choice"><strong>Room Reference</strong><small>Ambient records</small></label>
           </div></fieldset>
-          <fieldset class="backup-choice-group"><legend>Records to include</legend><div class="backup-choice-list">
-            <label class="backup-choice"><input type="checkbox" checked disabled><span><strong>Enclosure records</strong><small>Settings, measurements, care profiles and resident reference photos, even if uploads are off.</small></span><span class="backup-choice-tag">Required</span></label>
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Observations</strong><small>Daily logs, including caretaker and resident notes. Classified pending sightings excluded.</small></span></label>
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Historical reports</strong><small>Original reports only. Nothing is regenerated.</small></span></label>
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Uploaded photos</strong><small>Includes uploads from enclosures without cameras.</small></span></label>
-            <label class="backup-choice"><input type="checkbox" checked><span><strong>Sensor cache</strong><small>Local readings only, not canonical history.</small></span></label>
-            <label class="backup-choice backup-choice-unavailable"><input type="checkbox" disabled><span><strong>Canonical sensor history</strong><small>Unavailable in this version. Exporting sensor cache does not include canonical history.</small></span><span class="backup-choice-tag">Unavailable</span></label>
+          <fieldset class="backup-choice-group"><legend>Records</legend><div class="backup-choice-list">
+            <label class="backup-choice" data-locked><strong>Enclosure records</strong><small><b>Required · </b>Settings, measurements, care profiles and resident reference photos, even if uploads are off.</small></label>
+            <label class="backup-choice"><strong>Observations</strong><small>Daily logs, caretaker and resident notes. Excludes classified pending sightings.</small></label>
+            <label class="backup-choice"><strong>Historical reports</strong><small>Originals only. Nothing regenerated.</small></label>
+            <label class="backup-choice"><strong>Uploaded photos</strong><small>Includes enclosures without cameras.</small></label>
+            <label class="backup-choice"><strong>Sensor cache</strong><small>Local readings only.</small></label>
+            <label class="backup-choice backup-choice-unavailable" data-locked><strong>Canonical sensor history</strong><small><b>Unavailable in this version · </b>Cache does not include canonical history.</small></label>
           </div></fieldset>
         </div></div>
-        <p class="backup-selection-summary">2 of 2 enclosures / reference zones selected. Enclosure records are always included.</p>
+        <p id="sg-backup-selection-summary" class="backup-selection-summary" role="status"></p>
         <details class="backup-coverage-details"><summary>What stays outside this archive?</summary><p>Auth, accounts, credentials, setup tokens and local consent are never included. Raw camera frames, raw videos and generated timelapses are excluded. Protected archived-resident profiles and keeper continuity require separate exports.</p></details>
-        <p class="section-desc backup-size-limits">Archive limits: 5,000 ZIP entries, 50 MB per file and 512 MB total uncompressed data. Larger collections need separate archives.</p>
-        <div class="backup-selection-actions"><button type="button" class="btn primary">Create &amp; download backup</button><span class="section-desc">Unencrypted ZIP · source records stay unchanged.</span></div>
+        <p class="section-desc backup-size-limits">ZIP limits: 5,000 entries · 50 MB/file · 512 MB uncompressed. Split larger backups.</p>
+        <p class="section-desc" id="sg-backup-encryption-summary">Unencrypted ZIP. Anyone with it can read it.</p>
+        <div class="backup-selection-actions" data-guide-action="idle">
+          <button type="button" class="btn primary" aria-describedby="sg-backup-selection-experiment sg-backup-selection-summary sg-backup-encryption-summary"><span data-backup-action-label>Create &amp; download</span></button>
+          <button type="button" class="btn secondary" aria-describedby="sg-backup-selection-experiment sg-backup-selection-summary sg-backup-encryption-summary sg-backup-preparation-help"><span data-backup-action-label>Prepare to copy</span></button>
+          <span class="section-desc">Source records stay unchanged.</span>
+        </div>
+        <p id="sg-backup-preparation-help" class="backup-destination-preparation-help">Prepare without downloading, then choose one destination.</p>
+        <pre id="sg-backup-export-progress" class="restore-preview-output backup-status-error" role="status" aria-live="polite" tabindex="0" hidden>Backup unavailable. Too many requests. Try again later.</pre>
       </div>
-      <div class="backup-selective" data-style-guide-backup="error"><h4>Backup choices unavailable</h4><p class="backup-status-error" role="status">Backup choices could not be verified. Retry before creating an archive.</p><button type="button" class="btn secondary small">Retry backup choices</button></div>
-      <div class="backup-selective" data-style-guide-backup="empty"><h4>No zones selected</h4><p class="backup-selection-summary backup-selection-empty">Select at least one enclosure or reference zone to continue.</p><button type="button" class="btn primary" disabled>Create &amp; download backup</button></div>
-      <div class="backup-selective" data-style-guide-backup="limit"><h4>Selection exceeds archive limits</h4><p class="backup-status-error" role="status">Select fewer enclosures or leave out photos, reports or sensor cache, then create separate backups. No archive was downloaded.</p></div>
+      <div class="backup-selective" data-style-guide-backup="error"><h4>Backup choices unavailable</h4><p class="backup-status-error" role="status">Retry to verify your choices before export.</p><button type="button" class="btn secondary small">Retry backup choices</button></div>
+      <div class="backup-selective" data-style-guide-backup="empty"><h4>No zones selected <span class="experimental-badge" id="sg-empty-experiment">Experimental</span></h4><p class="backup-selection-summary backup-selection-empty">Select at least one enclosure or reference zone.</p><div class="backup-selection-actions"><button type="button" class="btn primary" aria-describedby="sg-empty-experiment" disabled><span data-backup-action-label>Create &amp; download</span></button></div></div>
+      <div class="backup-selective" data-style-guide-backup="limit"><h4>Selection exceeds archive limits</h4><p class="backup-status-error" role="status">No archive downloaded. Split the backup or omit photos, reports or sensor cache.</p></div>
       <div class="setup-check-row info"><div><strong>Restore preview</strong><p>Preview and confirm the same ZIP. Additive stops on conflicts. Interrupted restores can leave some files applied.</p><p>2 rows could not be classified and were kept as-is; they may include pending candidates.</p></div></div>
       <section class="restore-conflicts-panel" id="sg-restore-conflicts" aria-label="Example blocked restore">
         <strong class="restore-conflicts-heading">Review before overwrite</strong>
@@ -389,12 +402,12 @@
         <button type="button" class="btn secondary" disabled>Apply Restore</button>
       </section>
       <p class="section-desc" role="status">Settings editing is paused for restore. Go to Data &amp; Support → Refresh restore status before editing.</p>
-      <div class="backup-encryption-choice" role="group" aria-label="Example selective backup encryption choice">
-        <strong>Encryption · synthetic example</strong>
+      <fieldset class="backup-encryption-choice">
+        <legend>Encryption</legend>
         <label class="backup-encryption-option"><input type="radio" name="sg-backup-encryption" checked disabled><span><strong>Unencrypted ZIP</strong><small>Anyone with the ZIP can read it.</small></span></label>
-        <label class="backup-encryption-option"><input type="radio" name="sg-backup-encryption" disabled><span><strong>Encrypt with the active managed key</strong><small>Generation 4 · fingerprint 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef</small></span></label>
-        <p class="backup-encryption-summary">Example only · choose encryption explicitly. No plaintext fallback is used if a selected key becomes unavailable.</p>
-      </div>
+        <label class="backup-encryption-option"><input type="radio" name="sg-backup-encryption" disabled><span><strong>Managed encryption</strong><small>Active key · generation 4 · fingerprint 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef</small></span></label>
+        <p class="backup-encryption-summary">Choose encryption explicitly. If the key is unavailable, there’s no plaintext fallback.</p>
+      </fieldset>
       <section class="backup-key-workflow" data-style-guide-backup-key="ready" aria-label="Example managed backup key status">
         <div class="backup-key-heading"><div><p class="backup-key-eyebrow">Installation-wide · Owner only</p><h4><span class="icon ph ph-key" aria-hidden="true"></span> Managed backup keys</h4></div><button type="button" class="btn secondary small" disabled>Refresh key status</button></div>
         <p class="backup-key-safety"><strong>Recovery files contain plaintext key material.</strong> Anyone who obtains one can decrypt backups made with that key. Keep it separately from its backups and away from this server. Download does not prove custody.</p>
@@ -411,14 +424,14 @@
       </section>
       <section class="backup-key-workflow" data-style-guide-backup-key="recovery-required" aria-label="Example recovery-required key state">
         <p class="backup-key-status" role="alert">Recovery required. A durable key operation needs review. This screen cannot clear a hold or retry provider effects. A disjoint historical key may still appear for an explicit restore if current status is readable; the server decides whether its separate decrypt lease is allowed.</p>
-        <fieldset class="restore-material-fields"><legend>Encrypted backup material · choose one</legend><p class="section-desc">No key is guessed and no plaintext fallback is attempted.</p><div class="restore-material-options"><label class="form-check"><input type="radio" checked disabled><span>Unencrypted backup · no key</span></label><label class="form-check"><input type="radio" disabled><span>Passphrase</span></label><label class="form-check"><input type="radio" disabled><span>Managed key generation 3 · decrypt-only</span></label><label class="form-check"><input type="radio" disabled><span>Recovery file · maximum 8 KiB</span></label></div></fieldset>
+        <fieldset class="restore-material-fields"><legend>Encrypted backup material</legend><p class="section-desc">Choose one. No key guessing or plaintext fallback.</p><div class="restore-material-options"><label class="backup-encryption-option"><input type="radio" name="sg-material" disabled checked><span><strong>Unencrypted backup</strong> <small>No key</small></span></label><label class="backup-encryption-option"><input type="radio" name="sg-material" disabled><span><strong>Passphrase</strong> <small>For this ZIP</small></span></label><label class="backup-encryption-option"><input type="radio" name="sg-material" disabled><span><strong>Managed key</strong> <small>Generation 3 · decrypt-only</small></span></label><label class="backup-encryption-option"><input type="radio" name="sg-material" disabled><span><strong>Recovery file</strong> <small>Maximum 8 KiB</small></span></label></div></fieldset>
       </section>
       </section>
     <section class="style-guide-section glass-card backup-destinations-guide" aria-label="Manual destination copy" data-style-guide-destinations="showcase">
       <h2>Manual destination copy</h2>
       <p class="section-desc">Synthetic example only.</p>
       <div class="backup-destinations" data-style-guide-destination="ready">
-        <div class="backup-destinations-heading"><div><p class="backup-destinations-eyebrow">One archive · one destination</p><h4><span class="icon ph ph-hard-drives" aria-hidden="true"></span> Copy a prepared archive</h4></div></div>
+        <div class="backup-destinations-heading"><div><p class="backup-destinations-eyebrow">One archive · one destination</p><h4><span class="icon ph ph-stack" aria-hidden="true"></span> Copy a prepared archive</h4></div></div>
         <p class="backup-destinations-intro">Copy one settled archive as-is. No automatic download or per-target export.</p>
         <p class="backup-destination-status" data-tone="info" role="status">Registered destinations ready.</p>
         <div class="backup-destination-source-card"><div class="backup-destination-source-heading"><h5>Prepared source</h5></div><p class="backup-destination-source-status" role="status">Ready to copy · managed ciphertext · 1.5 MiB.</p>
@@ -426,26 +439,14 @@
             <dl class="backup-destination-source-facts"><div><dt>Source job</dt><dd><code>10000000-0000-4000-8000-000000000009</code></dd></div><div><dt>Archive size</dt><dd>1,572,864 bytes (1.5 MiB)</dd></div><div><dt>SHA-256</dt><dd><code>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</code></dd></div><div><dt>Encryption</dt><dd>Managed ciphertext · not decrypted or re-encrypted.</dd></div></dl>
           </details>
         </div>
-        <div class="backup-destination-controls"><div class="form-group"><label for="sg-backup-destination-select" class="form-label">Registered destination</label><select id="sg-backup-destination-select" class="custom-select"><option>Choose one registered destination</option><option selected>Canopy reserve · Mounted · Available</option></select></div><p id="sg-backup-destination-risk" class="backup-destination-risk" data-condition="different-filesystem-unverified">Different filesystem observed. It may still share a device, site, or failure.</p></div>
-        <p class="backup-destination-caution"><strong>Independence remains unverified.</strong> Readback and your acknowledgement do not prove an independent fault domain.</p>
-        <label class="form-check backup-destination-ack"><input type="checkbox" id="sg-backup-destination-risk-ack" aria-describedby="sg-backup-destination-risk" checked><span>I acknowledge this exact copy's filesystem relationship; fault-domain independence is unverified.</span></label>
-        <div class="backup-destination-actions"><button type="button" class="btn primary" id="sg-backup-destination-copy">Copy this archive</button><button type="button" class="btn secondary">Refresh destinations</button></div>
+        <div class="backup-destination-controls"><div class="form-group"><label for="sg-backup-destination-select" class="form-label">Registered destination</label><select id="sg-backup-destination-select" class="custom-select" aria-describedby="sg-backup-destination-risk sg-backup-caution"><option>Choose one registered destination</option><option selected>Canopy reserve · Mounted · Available</option></select></div><p id="sg-backup-destination-risk" class="backup-destination-risk" data-condition="different-filesystem-unverified">Different filesystem observed. It may still share a device, site, or failure.</p></div>
+        <p class="backup-destination-caution" id="sg-backup-caution">Readback and your acknowledgement do not prove an independent fault domain.</p>
+        <label class="form-check backup-destination-ack"><input type="checkbox" id="sg-backup-destination-risk-ack" aria-describedby="sg-backup-destination-risk sg-backup-caution"><span>I acknowledge this exact copy's filesystem relationship; fault-domain independence is unverified.</span></label>
+        <div class="backup-destination-actions"><button type="button" class="btn primary" id="sg-backup-destination-copy" aria-describedby="sg-backup-destination-risk sg-backup-caution" disabled>Copy this archive</button><button type="button" class="btn secondary">Refresh destinations</button></div>
       </div>
       <details class="backup-destination-state-guide" data-style-guide-destination="states">
         <summary>See all 12 delivery states</summary>
         <div class="backup-destination-state-grid" role="list">
-          <div class="setup-check-row" role="listitem"><div><strong>Disabled</strong><p>Manual copying is disabled on this installation.</p></div><span class="setup-check-badge warning">Disabled</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Unavailable</strong><p>No registered target can be used; there is no fallback.</p></div><span class="setup-check-badge warning">Unavailable</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Preparing source</strong><p>One archive is being prepared; it will not download automatically.</p></div><span class="setup-check-badge info">Preparing</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Source ready</strong><p>Exact SHA-256 and byte count are available before copying.</p></div><span class="setup-check-badge info">Ready</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Copying</strong><p>The server is copying the selected archive.</p></div><span class="setup-check-badge info">Copying</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Verifying</strong><p>Destination bytes are checked against the prepared source.</p></div><span class="setup-check-badge info">Verifying</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Verified</strong><p>Readback and the completion receipt were recorded; independence remains unverified.</p></div><span class="setup-check-badge ok">Verified</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Cancellation requested</strong><p>Wait for the server to confirm closure; a browser stop is not cancellation.</p></div><span class="setup-check-badge warning">Waiting</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Cancelled</strong><p>The server confirms cancellation before publication.</p></div><span class="setup-check-badge info">Cancelled</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Failed</strong><p>The attempt stays visible; no alternate target is chosen.</p></div><span class="setup-check-badge error">Failed</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Completion uncertain</strong><p>The archive may be published; reconcile this same attempt.</p></div><span class="setup-check-badge warning">Uncertain</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Reconciliation required</strong><p>Do not start another copy; refresh the same attempt.</p></div><span class="setup-check-badge warning">Reconcile</span></div>
         </div>
       </details>
     </section>
@@ -574,11 +575,6 @@
       <details class="backup-health-state-guide" data-style-guide-backup-health="states">
         <summary>See degraded, disabled, and alert states</summary>
         <div class="backup-health-state-grid" role="list">
-          <div class="setup-check-row" role="listitem"><div><strong>History not inspected</strong><p>Scheduling is off. Manual backups and restores are still available.</p></div><span class="setup-check-badge info">Disabled</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Missed or failed run retaining prior point</strong><p>The latest scheduled attempt failed; the earlier verified cycle stays recorded while catch-up or retry is pending.</p></div><span class="setup-check-badge error">Failed</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Partial storage &amp; unavailable headroom</strong><p>Directory scanning omitted entries or a pool returned unavailable headroom; pools are never summed.</p></div><span class="setup-check-badge warning">Partial</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Managed key recovery required</strong><p>A durable managed key operation needs review below; this dashboard cannot clear holds.</p></div><span class="setup-check-badge error">Action needed</span></div>
-          <div class="setup-check-row" role="listitem"><div><strong>Camera attention &amp; older evidence</strong><p>Corrupt or incomplete points surface clearly, and a failed recheck preserves the previous check labeled as older evidence.</p></div><span class="setup-check-badge warning">Older evidence</span></div>
         </div>
       </details>
     </section>
@@ -700,15 +696,17 @@
     </section>
     <section class="style-guide-section glass-card" aria-label="Timelapse stabilization">
       <h2>Timelapse stabilization</h2>
-      <p class="section-desc">An enclosure-local preference for the next render, not a result. Visible in Daily Best and All Photos; original photos stay untouched.</p>
+      <p class="section-desc">On Generate: downscaling, cross-fade, filters.</p>
+      <p class="section-desc">Stabilization applies to your next Daily Best or All Photos video.</p>
       <label class="timelapse-toggle-row">
-        <span class="timelapse-toggle-copy"><strong id="sg-stabilize-label">Stabilize timelapse</strong><small id="sg-stabilize-help">Uses original framing if alignment fails.</small></span>
-        <span class="switch-control"><input type="checkbox" id="sg-timelapse-stabilize" class="switch-input" role="switch" checked aria-labelledby="sg-stabilize-label" aria-describedby="sg-stabilize-help"><span class="switch-state" aria-hidden="true"></span></span>
+        <span class="timelapse-toggle-copy"><strong id="sg-stabilize-label">Stabilize timelapse</strong><small><span id="sg-stabilize-timing" role="status">Browser saves per enclosure.</span> <span id="sg-stabilize-help">Original framing on failure.</span></small></span>
+        <span class="switch-control"><input type="checkbox" id="sg-timelapse-stabilize" class="switch-input" role="switch" checked aria-labelledby="sg-stabilize-label" aria-describedby="sg-stabilize-timing sg-stabilize-help"><span class="switch-state" aria-hidden="true"></span></span>
       </label>
       <label class="timelapse-toggle-row">
-        <span class="timelapse-toggle-copy"><strong id="sg-stabilize-locked-label">Stabilize timelapse</strong><small>Render in progress. Your next-render choice stays unchanged.</small></span>
+        <span class="timelapse-toggle-copy"><strong id="sg-stabilize-locked-label">Stabilize timelapse</strong><small>Rendering. Your choice stays unchanged.</small></span>
         <span class="switch-control"><input type="checkbox" class="switch-input" role="switch" checked disabled aria-disabled="true" aria-labelledby="sg-stabilize-locked-label"><span class="switch-state" aria-hidden="true"></span></span>
       </label>
+      <p class="section-desc"><strong>Browser storage blocked:</strong> Unsaved. Only in this tab until reload.</p>
       <details open><summary>Render result examples</summary><p>Stabilization off</p><p>Aligning frames…</p><p>Stabilized · 29 frames aligned · 96% image retained</p><p>Original framing used · alignment unavailable. Alignment would crop too much of the image.</p><p>Stabilization result unavailable</p></details>
       <p class="section-desc">Only videos are stabilized. File lists use original photos.</p>
     </section>
@@ -845,7 +843,7 @@
         <div class="backup-media-merge-heading">
           <div>
             <p class="backup-key-eyebrow">Offline CLI review · BW-C14 · synthetic</p>
-            <h4 id="sg-c14-merge-title"><span class="icon ph ph-film-strip" aria-hidden="true"></span> Raw camera media merge preview</h4>
+            <h4 id="sg-c14-merge-title"><span class="icon ph ph-film-slate" aria-hidden="true"></span> Raw camera media merge preview</h4>
           </div>
         </div>
         <div class="c14-merge-banner" data-state="ready">
@@ -875,7 +873,7 @@
         </details>
       </section>
     </section>
-  </main>
+  </div>
   <section class="style-guide-shell" aria-labelledby="sg-weight-title"><div class="glass-card style-guide-section">
     <h2 id="sg-weight-title">Resident measurements · Weight</h2><p class="section-desc">Manual measurements. Source decimals remain unchanged; corrections retain earlier versions.</p>
     <div class="weight-dialog-header"><span class="evidence-meta" role="status">Unsaved weight changes</span><button type="button" class="btn-close" aria-label="Close measurements">×</button></div>
@@ -985,7 +983,6 @@ Recorded the new position beside the climbing branch.</p><p class="evidence-meta
     </div>
     <p class="style-guide-inline-help">Inline hint: Remove assignment ends the assignment while recorded history stays available <button type="button" class="help-trigger" data-tooltip="Removes this series from the enclosure. Recorded history stays available." data-tooltip-touch="toggle" aria-label="About Remove assignment"><span aria-hidden="true">?</span></button></p>
   </section>
-  <div class="benchmark-modal" id="style-guide-modal" hidden><div class="benchmark-modal-card glass-card" role="dialog" aria-modal="true" aria-labelledby="sg-modal-title"><div class="benchmark-modal-header"><h3 id="sg-modal-title">Reusable modal</h3><button type="button" class="btn-close" onclick="closeModal('style-guide-modal')" aria-label="Close modal"><span class="icon ph ph-x" aria-hidden="true"></span></button></div><div class="benchmark-modal-body"><p class="section-desc">Modal content uses the shared hidden/open contract.</p><button type="button" class="help-trigger" data-tooltip="Explains how this dialog behaves. Closing it saves nothing by itself." data-tooltip-touch="toggle" aria-label="About this dialog"><span aria-hidden="true">?</span></button></div><div class="benchmark-modal-footer"><span></span><button type="button" class="btn primary" onclick="closeModal('style-guide-modal')">Done</button></div></div></div>
   <section class="style-guide-shell" aria-labelledby="sg-day-notes-title"><div class="style-guide-section glass-card">
     <h2 id="sg-day-notes-title">Resident notes in the day log and Timeline</h2>
     <p class="section-desc">Synthetic keeper records. General and resident notes are separate, with deliberate resident selection.</p>
@@ -1065,7 +1062,7 @@ Keep uncertain or conflicting evidence visible.</div>
       <p class="timelapse-quality-cache-status" role="status" aria-atomic="true">Cleared 12 saved photo quality checks.</p>
     </div>
   </div></section>
-  <div class="style-guide-shell">
+  <div class="style-guide-shell" data-guide-monitoring>
     <section class="style-guide-section glass-card" aria-labelledby="sg-monitoring-title">
       <h2 id="sg-monitoring-title">Monitoring incidents <span class="experimental-badge">Experimental</span></h2>
       <div class="buzz-layout">
@@ -1195,6 +1192,8 @@ Keep uncertain or conflicting evidence visible.</div>
       </article>
     </section>
   </div>
+  </main>
+  <div class="benchmark-modal" id="style-guide-modal" hidden><div class="benchmark-modal-card glass-card" role="dialog" aria-modal="true" aria-labelledby="sg-modal-title"><div class="benchmark-modal-header"><h3 id="sg-modal-title">Reusable modal</h3><button type="button" class="btn-close" onclick="closeModal('style-guide-modal')" aria-label="Close modal"><span class="icon ph ph-x" aria-hidden="true"></span></button></div><div class="benchmark-modal-body"><p class="section-desc">Modal content uses the shared hidden/open contract.</p><button type="button" class="help-trigger" data-tooltip="Explains how this dialog behaves. Closing it saves nothing by itself." data-tooltip-touch="toggle" aria-label="About this dialog"><span aria-hidden="true">?</span></button></div><div class="benchmark-modal-footer"><span></span><button type="button" class="btn primary" onclick="closeModal('style-guide-modal')">Done</button></div></div></div>
   <script type="module" src="/style-guide.js"></script>
 </body>
 </html>

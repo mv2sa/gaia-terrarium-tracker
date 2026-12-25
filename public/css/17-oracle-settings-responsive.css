@@ -79,10 +79,13 @@ ol.keeper-evidence-values { padding-left: var(--space-5); }
 .keeper-setup-step [data-keeper-outcome] { display: block; }
 .keeper-setup-step .keeper-error > .keeper-disclosure p { margin: var(--space-2) 0 0; }
 #keeper-settings-controls > .keeper-disclosure { margin: 0; }
-.system-dialog-card.keeper-key-consent { max-block-size: calc(100dvh - var(--space-8)); min-width: 0; min-height: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
-.keeper-key-consent .system-dialog-copy { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.keeper-key-consent .system-dialog-copy h3 { flex-shrink: 0; }
-.keeper-key-consent .system-dialog-message { min-height: 0; }
+.system-dialog-card.keeper-key-consent { grid-template-columns: minmax(0, 1fr); }
+@media (height > 32rem) {
+  .system-dialog-card.keeper-key-consent {
+    grid-template-rows: max-content max-content minmax(min(7em, 75dvh), 1fr) max-content;
+  }
+  .keeper-key-consent .system-dialog-icon { grid-row: auto; margin-bottom: var(--space-3-5); }
+}
 .keeper-key-consent .keeper-actions a { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 600px) {
   .keeper-review, .keeper-manifest, .keeper-finding, .keeper-setup-step { padding: var(--space-4); }

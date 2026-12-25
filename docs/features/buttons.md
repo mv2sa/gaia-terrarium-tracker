@@ -73,6 +73,20 @@ Each enclosure theme pairs `--btn-primary-text` with `--btn-primary-bg` and supp
 and press. Check settled enabled, hover, active and keyboard-focus text at 4.5:1 or higher.
 Keep warning, danger and chart-series colors independent.
 
+### Backup action states
+
+**Create & download** is primary. **Prepare to copy** is secondary.
+Both reference the heading’s **Experimental** badge in their descriptions, outside the buttons.
+Keep the actions together when space permits. Place preparation help below the row.
+Disable both during either operation. The primary label progresses through **Preparing backup…**
+and **Downloading…**. Preparing a destination source changes only the secondary label to
+**Preparing source…**. The later **Copy this archive** action belongs to the destination step.
+
+After a rejection, show **Backup unavailable.** and the reason in the local progress area.
+Restore the original labels and check eligibility again. An empty selection, a changed role or
+an unavailable destination can still prevent an action. A restored label says nothing about
+whether a download completed or a copy exists.
+
 ## One danger palette
 
 Every destructive control uses the same palette, derived from `--accent-danger`:

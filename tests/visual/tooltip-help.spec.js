@@ -11,6 +11,24 @@ const VIEWPORTS = [
   ['narrow', { width: 320, height: 900 }, 8 / 64]
 ];
 
+test.describe('touch help', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  test('the trailing edge of a named hint toggles help without activating another action', async ({ page }) => {
+    await page.route('https://**', route => route.abort());
+    await page.goto('/style-guide', { waitUntil: 'networkidle' });
+    const hint = page.getByRole('button', { name: 'About Remove assignment', exact: true }).first();
+    await hint.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const { x, y, height } = await hint.boundingBox();
+    const tooltip = page.locator('.tooltip[data-visible="true"]');
+    await page.touchscreen.tap(x + 42, y + height / 2);
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveCSS('animation-name', 'none');
+    await expect(hint).toHaveAccessibleDescription(/Recorded history stays available/);
+    await page.touchscreen.tap(x + 42, y + height / 2);
+    await expect(tooltip).toHaveCount(0);
+  });
+});
+
 for (const [name, viewport, phase] of VIEWPORTS) {
   test(`tooltip help style-guide section and open tooltip on ${name}`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
@@ -63,5 +81,24 @@ for (const [name, viewport, phase] of VIEWPORTS) {
       maxDiffPixelRatio: 0.005
     });
     await page.screenshot({ path: info.outputPath(`tooltip-help-open-${name}-actual.png`), fullPage: false, animations: 'disabled' });
+
+    await page.mouse.move(0, 0);
+    const hint = section.getByRole('button', { name: 'About Remove assignment' });
+    await section.getByRole('button', { name: 'Keyboard-focus state' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(hint).toBeFocused();
+    await expect(hint).toHaveCSS('outline-style', 'solid');
+    await expect(tooltip).toHaveText('Removes this series from the enclosure. Recorded history stays available.');
+    await expect(hint).toHaveAccessibleDescription(await tooltip.textContent());
+    await page.keyboard.press('Escape');
+    await expect(tooltip).toHaveCount(0);
+    await expect(hint).toBeFocused();
+    await hint.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    expect(await hint.evaluate(el => {
+      const { left, top, height } = el.getBoundingClientRect();
+      const center = top + height / 2;
+      return [[1, 0], [43, 0], [22, -21], [22, 21]].every(([x, y]) =>
+        document.elementFromPoint(left + x, center + y)?.closest('button') === el);
+    })).toBe(true);
   });
 }

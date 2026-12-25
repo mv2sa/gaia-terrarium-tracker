@@ -1,4 +1,5 @@
 import { requirePorts } from '../../core/ports.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 import { applyFieldValidity, clearFieldValidity, trimAsciiWhitespace } from '../../core/form-validation.js';
 import { usageText } from './presentation.js';
 import { confirmKeeperKeyStorage } from './key-consent.js';
@@ -206,7 +207,9 @@ async function performSetupAction(ctx, { area = 'settings', action, working, wor
     updateCooldown(ctx, data, () => availability(ctx));
     render(ctx);
     const result = typeof success === 'function' ? success(s.data) : success;
-    status(ctx, result, result.error === true, area);
+    const publish = () => status(ctx, result, result.error === true, area);
+    if (result.toast) showStatusToast(s.ports.showToast, node(ctx, `keeper-${area}-status`), result.toast, 'success', publish);
+    else publish();
     return s.data;
   } catch (error) {
     if (current()) {
@@ -428,8 +431,7 @@ async function testModel(ctx) {
     success: latest => {
       // performSetupAction checks authorization, scope and generation immediately before this callback.
       if (latest.validated && latest.model === model) {
-        s.ports.showToast('Key and model test passed.', 'success');
-        return 'Test passed. Enable AI when ready.';
+        return { message: 'Test passed. Enable AI when ready.', toast: 'Key and model test passed.' };
       }
       return { message: 'Test not confirmed.', detail: 'The synthetic test did not validate the current saved key and selected model. Reload AI settings before testing again.', error: true };
     }

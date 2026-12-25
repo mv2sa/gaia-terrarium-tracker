@@ -245,6 +245,14 @@ Setup labels in plain language. Place the shared save action in the page flow so
 remains reachable. Cards collapse by default. Guided URLs can open a card with
 `?section=<settings-section-id>`. Unavailable camera and sensor cards explain why.
 
+Use `--space-6` (24px) below the Settings header and between cards. The Add Terrarium validation
+panel uses `--radius-lg` (12px). The [fleet review](keeper-ai-fleet-review.md) cue in Overview uses
+`--text-sm` at mobile widths and retains its touch target. Keep the caption free to wrap.
+
+**Bioactive** follows the shared enclosure save: “Off hides inventory without deleting records or
+drafts. Save to keep this setting.” [Stabilization](timelapse-media-quality.md#stabilization-ui-contract)
+uses a separate browser preference for the selected enclosure.
+
 Rules for slotting future cards:
 
 - Troubleshooting content lives as links inside **Support & Diagnostics**, not as its own top-level card, to avoid Settings-card sprawl.
@@ -255,7 +263,7 @@ Rules for slotting future cards:
 - New global cards still respect capability gating and the one-`.primary`-CTA-per-card rule; a readiness/summary card should link out to the relevant existing card instead of duplicating its save action.
 - **Setup & Hardware → Experimental features** lets the Owner independently show Keeper AI and Backup & Restore across the installation; see the [experimental contract](experimental-features.md). Keeper AI setup remains in **Data & Support**. Review defaults off; saving a key or passing a test never enables it, and each send needs consent. See the [review contract](keeper-ai-review.md); [Oracle routing](oracle.md) is historical.
 - Setup Validation rows use `.setup-check-row` plus `.setup-check-badge` status chips (`ok`, `info`, `warning`, `error`). Retest buttons are secondary actions with consistent compact sizing; nested per-terrarium rows wrap rather than overlapping. Camera checks use recent matching-frame evidence (24h) and sensor checks use recent cached-reading evidence (30m) before falling back to Retest guidance; the card must not imply animal welfare status.
-- Backup & Restore is a global Data Protection card near the end of Settings. Export and dry-run are secondary actions; apply restore is destructive and must use `.danger` plus a confirmation dialog. Backup export progress uses the restore-preview-output/progress area for phase, file counts, byte counts, and relative exclusions, and must not expose raw private paths. Restore preview output stays visible before apply, summarizes affected terrariums/file actions/auth exclusions in keeper-readable text, and must not claim data is “verified safe.” Backup/restore operations set an in-progress leave warning while work is running.
+- Backup & Restore is a global Data Protection card near the end of Settings. [Create & download](buttons.md#backup-action-states) is primary in the selection step. Destination preparation and restore preview are secondary; apply restore is destructive and must use `.danger` plus a confirmation dialog. Backup export progress uses the restore-preview-output/progress area for phase, file counts, byte counts, and relative exclusions, and must not expose raw private paths. Restore preview output stays visible before apply, summarizes affected terrariums/file actions/auth exclusions in keeper-readable text, and must not claim data is “verified safe.” Backup/restore operations set an in-progress leave warning while work is running.
 - Support & Diagnostics sits after Backup & Restore. It exports redacted local support bundles only; it must never imply automatic upload/submission, and optional feedback notes stay explicitly user-authored support context.
 - The former static Privacy & Data Flow card is historical, not a current Settings card. Current optional review has separate Google data-use disclosures, key-connection consent and explicit per-send consent; see [Privacy and data flow](../beta-privacy-notice.md). Historical privacy acceptance/withdrawal gates remain retired.
 
@@ -293,6 +301,11 @@ editable. `tests/visual/schedule-row-controls.spec.js` also asserts this, includ
 textarea in the same form is forced to `nowrap`.
 
 ## Sensor assignment editor
+
+Environmental Setup keeps [basking probe selections](keeper-ai-fleet-review.md#sources-and-biological-context)
+with the enclosure. After discovery, a missing saved probe remains checked and labelled unavailable
+until the keeper clears it and saves. A failed lookup offers **Retry probe list** and preserves the
+selection. These probes measure local air conditions, not surface temperature.
 
 Legacy Pi maps keep every identity the previous reader assigned uniquely. If its single channel
 suffix still leaves two probes sharing an enclosure and label, acquisition pauses for both.
@@ -372,6 +385,11 @@ field groups with visible label/value and card spacing, keeps controls 44px+, an
 boundary between an open tray and the next series.
 
 ## Banner and notification surfaces
+
+For [browser notifications](buzz-monitoring-incidents.md#experimental-access-and-delivery), the
+browser must grant permission and Gaia must save the signed-in account’s preference in that browser.
+Permission alone leaves the switch off. If the preference cannot be read, show **Unavailable**.
+Closed-tab Web Push requires separate setup. The incident inbox remains available without alerts.
 
 The retired page-level issue-banner slot (`#agy-issue-banner`) and its `showIssueBanner`/`hideIssueBanner`/`dismissActiveIssueBanner` controller were removed with the AI/provider runtime. Page-level conditions now use the retained shared surfaces instead of a dedicated banner slot:
 

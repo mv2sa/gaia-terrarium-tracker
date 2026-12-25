@@ -8,10 +8,10 @@ const CATEGORY_LABELS = Object.freeze({
 });
 const CATEGORY_HELP = Object.freeze({
   core: 'Settings, measurements, care profiles and resident reference photos, even if uploads are off.',
-  observations: 'Daily logs, including caretaker and resident notes. Classified pending sightings excluded.',
-  reports: 'Original reports only. Nothing is regenerated.',
-  uploads: 'Includes uploads from enclosures without cameras.',
-  sensor_cache: 'Local readings only, not canonical history.'
+  observations: 'Daily logs, caretaker and resident notes. Excludes classified pending sightings.',
+  reports: 'Originals only. Nothing regenerated.',
+  uploads: 'Includes enclosures without cameras.',
+  sensor_cache: 'Local readings only.'
 });
 
 export function validateOptions(data) {
@@ -29,28 +29,44 @@ export function validateOptions(data) {
   return data;
 }
 
+function choice(group, key, { id: value, name, checked, help, tag, locked }) {
+  const id = `backup-${group}-${key}`;
+  const label = `backup-${group}-label-${key}`;
+  const description = `backup-${group}-help-${key}`;
+  return `<label class="backup-choice${locked && !checked ? ' backup-choice-unavailable' : ''}" for="${id}">
+    <strong id="${label}">${escapeHtml(name)}</strong>
+    <span class="switch-control">
+      <input id="${id}" type="checkbox" class="switch-input" role="switch" data-backup-${group === 'enclosure' ? 'terrarium' : 'category'}="${escapeAttr(value)}"
+        aria-labelledby="${label}" ${help ? `aria-describedby="${description}"` : ''} ${checked ? 'checked' : ''} ${locked ? 'disabled' : ''}>
+      <span class="switch-state" aria-hidden="true"></span>
+    </span>
+    ${help ? `<small id="${description}">${tag ? `<b>${tag} · </b>` : ''}${escapeHtml(help)}</small>` : ''}
+  </label>`;
+}
+
 export function renderChoices(el, model) {
   const { metadata, terrariums, categories } = model;
-  el.enclosures.innerHTML = metadata.terrariums.map((t, index) => `<label class="backup-choice" for="backup-enclosure-${index}">
-    <input id="backup-enclosure-${index}" type="checkbox" data-backup-terrarium="${escapeAttr(t.id)}" ${terrariums.has(t.id) ? 'checked' : ''}>
-    <span><strong>${escapeHtml(t.name)}</strong>${t.role === 'reference' || t.role === 'ambient' ? '<small>Room Reference · ambient records</small>' : ''}</span>
-  </label>`).join('');
-  el.categories.innerHTML = metadata.categories.map(c => `<label class="backup-choice ${!c.available ? 'backup-choice-unavailable' : ''}" for="backup-category-${escapeAttr(c.id)}">
-    <input id="backup-category-${escapeAttr(c.id)}" type="checkbox" data-backup-category="${escapeAttr(c.id)}" aria-labelledby="backup-category-label-${escapeAttr(c.id)}" aria-describedby="backup-category-help-${escapeAttr(c.id)}" ${categories.has(c.id) ? 'checked' : ''} ${c.mandatory || !c.available ? 'disabled' : ''}>
-    <span><strong id="backup-category-label-${escapeAttr(c.id)}">${CATEGORY_LABELS[c.id]}</strong><small id="backup-category-help-${escapeAttr(c.id)}">${c.id === 'sensor_authority' ? authorityChoiceHelp(c) : CATEGORY_HELP[c.id]}</small></span>
-    ${c.mandatory || !c.available || c.id === 'sensor_authority' ? `<span class="backup-choice-tag">${c.mandatory ? 'Required' : !c.available ? 'Unavailable' : 'Full installation'}</span>` : ''}
-  </label>`).join('');
-  el.limits.textContent = `Archive limits: ${metadata.limits.max_entries.toLocaleString()} ZIP entries, ${formatBytes(metadata.limits.max_entry_bytes)} per file and ${formatBytes(metadata.limits.max_total_bytes)} total uncompressed data. Larger collections need separate archives.`;
+  el.enclosures.innerHTML = metadata.terrariums.map((t, index) => choice('enclosure', index, {
+    id: t.id, name: t.name, checked: terrariums.has(t.id),
+    help: ['reference', 'ambient'].includes(t.role) ? 'Ambient records' : ''
+  })).join('');
+  el.categories.innerHTML = metadata.categories.map(c => choice('category', escapeAttr(c.id), {
+    id: c.id, name: CATEGORY_LABELS[c.id], checked: categories.has(c.id), locked: c.mandatory || !c.available,
+    help: c.id === 'sensor_authority' ? authorityChoiceHelp(c) : CATEGORY_HELP[c.id],
+    tag: !c.available ? 'Unavailable in this version' : c.mandatory ? 'Required' : c.id === 'sensor_authority' ? 'Full installation' : ''
+  })).join('');
+  const { max_entries, max_entry_bytes, max_total_bytes } = metadata.limits;
+  el.limits.textContent = `ZIP limits: ${max_entries.toLocaleString()} entries · ${formatBytes(max_entry_bytes)}/file · ${formatBytes(max_total_bytes)} uncompressed. Split larger backups.`;
 }
 
 export function selectionSummary(model) {
   if (!model.metadata) return 'Backup choices are unavailable.';
   const selected = model.terrariums.size;
   const authority = authoritySelectionSummary(model);
-  if (!selected) return `Select at least one enclosure or reference zone to continue.${authority}`;
+  if (!selected) return `Select at least one enclosure or reference zone.${authority}`;
   const omitted = model.metadata.categories.filter(c => c.available && !model.categories.has(c.id)).map(c => CATEGORY_LABELS[c.id]);
   const zones = model.metadata.terrariums.length - selected;
-  return `${selected} of ${model.metadata.terrariums.length} enclosures / reference zones selected. Enclosure records are always included.${zones ? ` ${zones} unselected ${zones === 1 ? 'zone is' : 'zones are'} excluded.` : ''}${omitted.length ? ` Not selected: ${omitted.join(', ')}.` : ''}${authority}`;
+  return `${selected} of ${model.metadata.terrariums.length} zones selected.${zones ? ` ${zones} unselected ${zones === 1 ? 'zone is' : 'zones are'} excluded.` : ''}${omitted.length ? ` Not selected: ${omitted.join(', ')}.` : ''}${authority}`;
 }
 
 function unclassifiedCount(counts) {

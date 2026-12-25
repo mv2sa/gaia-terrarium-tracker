@@ -56,6 +56,101 @@ async function installFixture(page, { enabled }) {
   return { errors, liveRequests };
 }
 
+async function liveStatusSnapshot(page, selector) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send('DOM.getDocument');
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId });
+    const region = nodes[0];
+    expect(region.ignored).toBe(false);
+    expect(region.role.value).toBe('status');
+    expect(region.properties.find(p => p.name === 'live')?.value.value).toBe('polite');
+    return { backendNodeId: region.backendDOMNodeId, role: region.role.value, live: 'polite', content: await page.locator(selector).ariaSnapshot() };
+  } finally {
+    await cdp.detach();
+  }
+}
+
+for (const source of ['camera', 'passkey', 'toast']) {
+  test(`a primed live region precedes the ${source} result`, async ({ page }, info) => {
+    const { liveRequests } = await installFixture(page, { enabled: false });
+    const writes = [];
+    await page.route('**/api/cameras/*/config*', route => {
+      if (route.request().method() !== 'GET') writes.push(route.request().method());
+      return route.fulfill({ headers: { 'X-Camera-Revision': 'synthetic' }, json: {
+        configured: true, host: '192.168.1.50', port: 443, channel: 0, username: 'synthetic', hasPassword: true,
+        pinnedFingerprint: 'a'.repeat(64), snapshotQuality: '720p'
+      } });
+    });
+    const section = source === 'passkey' ? 'data-support&section=passkeys-section' : 'setup-hardware&section=live-camera-section';
+    await page.goto(`/?tab=tab-settings&settings=${section}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    const selector = source === 'passkey' ? '#passkeys-enroll-result' : source === 'camera' ? '#live-camera-status' : '.toast.info';
+    if (source === 'passkey') {
+      await page.evaluate(async () => {
+        const { appState } = await import('/app/app-state.js');
+        appState.auth = { role: 'owner', userId: 'synthetic', enabled: true, authenticated: true };
+        const passkeys = await import('/app/features/settings/passkeys.js');
+        await passkeys.loadPasskeyCapability({ importDomain: async () => ({
+          fetchPasskeyCapability: async () => ({ available: true, registrationEnabled: true, secureContextEligible: true })
+        }) });
+        window.enrollFixture = () => passkeys.enrollPasskeyFromSettings({ importDomain: async () => ({
+          enrollPasskey: async () => ({ ok: true })
+        }) });
+      });
+      const toggle = page.locator('#passkeys-section .settings-section-toggle');
+      if (await toggle.count() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+      await expect(page.locator('#btn-passkeys-enroll')).toBeVisible();
+    } else {
+      await expect(page.locator('#btn-live-camera-save')).toBeEnabled();
+    }
+    const owner = page.locator(selector);
+    await page.evaluate(({ selector, source }) => {
+      window.publications = [];
+      const sample = () => {
+        const node = document.querySelector(selector);
+        if (node) window.publications.push({ text: node.textContent.trim(), exposed: node.checkVisibility() && !node.closest('[hidden], [aria-hidden="true"], [inert]') });
+      };
+      if (source === 'toast') {
+        const frames = [];
+        const original = window.requestAnimationFrame;
+        window.requestAnimationFrame = callback => frames.push(callback);
+        window.step = () => frames.splice(0).forEach(fn => fn(performance.now()));
+        window.showToast('Standalone result', 'info');
+        window.restoreFrames = () => { window.requestAnimationFrame = original; };
+      }
+      const node = document.querySelector(selector);
+      new MutationObserver(sample).observe(node, { subtree: true, childList: true, characterData: true });
+      sample();
+    }, { selector, source });
+    const before = await liveStatusSnapshot(page, selector);
+    expect(before.content).toContain('status');
+    expect(await owner.textContent()).toBe('');
+    if (source === 'toast') {
+      await page.evaluate(() => window.step());
+      expect(await owner.textContent()).toBe('');
+      await page.evaluate(() => { window.restoreFrames(); window.step(); });
+    } else {
+      expect(writes).toEqual([]);
+      if (source === 'camera') await page.locator('#btn-live-camera-save').click();
+      else await page.evaluate(() => window.enrollFixture());
+    }
+    const expected = source === 'camera' ? 'Live camera settings saved.' : source === 'toast' ? 'Standalone result' : 'Passkey enrolled on this device';
+    await expect(owner).toContainText(expected);
+    const after = await liveStatusSnapshot(page, selector);
+    const changes = await page.evaluate(() => window.publications);
+    await info.attach('Live region lifecycle', { body: JSON.stringify({ before, changes, after }), contentType: 'application/json' });
+    expect(after.backendNodeId).toBe(before.backendNodeId);
+    expect(after.content).toContain(expected);
+    expect(changes[0]).toEqual({ text: '', exposed: true });
+    expect(changes.filter(row => row.text.includes(expected) && row.exposed)).toHaveLength(1);
+    await expect(page.locator('[role=status], [role=alert], [aria-live=polite], [aria-live=assertive]').filter({ hasText: expected })).toHaveCount(1);
+    expect(writes).toEqual(source === 'camera' ? ['PUT'] : []);
+    expect(liveRequests).toEqual([]);
+  });
+}
+
 async function visibility(page, hidden) {
   await page.evaluate(value => {
     Object.defineProperties(document, {

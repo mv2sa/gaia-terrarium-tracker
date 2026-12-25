@@ -50,6 +50,20 @@ for (const [name, width, height, phase] of viewports) {
 
     const acknowledgement = example.getByRole('checkbox', { name: /I acknowledge this exact copy's filesystem relationship/ });
     const copy = example.getByRole('button', { name: 'Copy this archive', exact: true });
+    await expect(acknowledgement).not.toBeChecked();
+    await expect(copy).toBeDisabled();
+    await acknowledgement.press('Space');
+    await expect(copy).toBeEnabled();
+    const destination = ready.locator('#sg-backup-destination-select');
+    await expect(destination).toHaveAccessibleDescription(/Different filesystem observed/);
+    await destination.selectOption({ index: 0 });
+    await expect(destination).toHaveAccessibleDescription(/^Choose a destination/);
+    await expect(acknowledgement).toBeDisabled();
+    await expect(acknowledgement).not.toBeChecked();
+    await expect(copy).toBeDisabled();
+    await destination.selectOption({ index: 1 });
+    await expect(copy).toBeDisabled();
+    await acknowledgement.press('Space');
     await expect(acknowledgement).toBeChecked();
     await expect(copy).toBeEnabled();
     await acknowledgement.focus();

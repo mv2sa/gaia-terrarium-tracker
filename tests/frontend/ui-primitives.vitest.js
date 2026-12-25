@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialAppState } from '../../public/app/app-state.js';
+import { openModal, closeModal } from '../../public/components.js';
 import {
   init,
   showToast,
+  showStatusToast,
   lockBodyScroll,
   unlockBodyScroll,
   readThemeColor,
@@ -79,6 +81,10 @@ describe('core/ui-primitives', () => {
     expect(toasts).toHaveLength(3);
     expect(toasts[0].className).toBe('toast success');
     expect(toasts[0].querySelector('.ph-check-circle')).not.toBeNull();
+    expect(toasts[0].textContent).toBe('');
+    vi.advanceTimersToNextFrame();
+    expect(toasts[0].textContent).toBe('');
+    vi.advanceTimersToNextFrame();
     expect(toasts[0].textContent).toContain('Saved');
     expect(toasts[1].querySelector('.ph-x-circle')).not.toBeNull();
     expect(toasts[1].textContent).toContain('Problem');
@@ -91,12 +97,15 @@ describe('core/ui-primitives', () => {
   });
 
   it('delegates toast calls to an external window override without recursing through the registered action', () => {
+    vi.useFakeTimers();
     const ctx = setupUiContext();
     const registeredAction = vi.fn();
     ctx.actions.showToast = registeredAction;
     window.showToast = registeredAction;
 
     showToast('Local', 'info');
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
     expect(registeredAction).not.toHaveBeenCalled();
     expect(document.querySelector('.toast')?.textContent).toContain('Local');
 
@@ -104,6 +113,128 @@ describe('core/ui-primitives', () => {
     window.showToast = override;
     showToast('Override', 'error');
     expect(override).toHaveBeenCalledWith('Override', 'error');
+  });
+
+  it('keeps independent identical events audible and only mirrors this publication visually', () => {
+    vi.useFakeTimers();
+    const local = document.createElement('p');
+    local.setAttribute('role', 'status');
+    document.body.append(local);
+    const message = 'Retry the current request.';
+    showToast(message);
+    showStatusToast(showToast, local, message, 'warning', () => { local.textContent = message; });
+    const mirror = document.querySelector('.toast.warning');
+    expect(mirror.querySelector('.ph-warning')).not.toBeNull();
+    expect(mirror.getAttribute('aria-hidden')).toBe('true');
+    expect(mirror.hasAttribute('role')).toBe(false);
+    expect(mirror.textContent).toBe(message);
+    expect(document.querySelector('.toast.info').role).toBe('status');
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
+    expect([...document.querySelectorAll('[role=status]')].map(el => el.textContent)).toEqual([message, message]);
+    vi.advanceTimersByTime(4300);
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(local.textContent).toBe(message);
+  });
+
+  it('keeps separate ordered publications for repeated identical outcomes', () => {
+    vi.useFakeTimers();
+    for (const text of ['First', 'Repeated', 'Repeated']) showToast(text);
+    const notices = [...document.querySelectorAll('.toast[role="status"]')];
+    const updates = new MutationObserver(() => {});
+    updates.observe(document.getElementById('toast-container'), { subtree: true, childList: true });
+    vi.advanceTimersToNextFrame();
+    expect(notices.map(el => el.textContent)).toEqual(['', '', '']);
+    vi.advanceTimersToNextFrame();
+    expect(updates.takeRecords().map(change => change.target.textContent)).toEqual(['First', 'Repeated', 'Repeated']);
+    updates.disconnect();
+    vi.advanceTimersByTime(4300);
+    expect(document.querySelector('.toast')).toBeNull();
+  });
+
+  it.each(['removed', 'replaced', 'inert', 'rebound', 'identity', 'scope', 'enclosure', 'hidden'])('does not announce a retired message: %s', cause => {
+    vi.useFakeTimers();
+    const ctx = setupUiContext();
+    showToast('Earlier result');
+    vi.advanceTimersToNextFrame();
+    const toast = document.querySelector('.toast');
+    if (cause === 'removed') toast.remove();
+    if (cause === 'replaced') toast.replaceWith(document.createElement('span'));
+    if (cause === 'inert') toast.parentElement.setAttribute('inert', '');
+    if (cause === 'hidden') toast.parentElement.hidden = true;
+    if (cause === 'enclosure') ctx.state.activeTerrarium = 'different';
+    if (cause === 'rebound') init(ctx);
+    if (cause === 'identity') ctx.state.auth = { role: 'keeper', userId: 'different' };
+    if (cause === 'scope') ctx.state.evidenceEpoch = 11;
+    vi.advanceTimersToNextFrame();
+    expect(toast.textContent).toBe('');
+    expect(document.body.textContent).not.toContain('Earlier result');
+  });
+
+  it('does not replay a notice when its first empty frame was hidden', () => {
+    vi.useFakeTimers();
+    const hub = document.getElementById('toast-container');
+    hub.hidden = true;
+    showToast('Superseded');
+    vi.advanceTimersToNextFrame();
+    hub.hidden = false;
+    showToast('Current');
+    vi.advanceTimersToNextFrame();
+    expect(hub.textContent).toBe('');
+    vi.advanceTimersToNextFrame();
+    expect(hub.textContent).toBe('Current');
+  });
+
+  it.each(['missing', 'hidden', 'css', 'inert', 'aria-hidden', 'silent', 'off', 'empty', 'stale', 'replaced'])(
+    'announces through the toast when the paired output is %s', mode => {
+      const parent = document.createElement('section');
+      const local = document.createElement('p');
+      local.textContent = 'Earlier status';
+      parent.append(local);
+      document.body.append(parent);
+      if (mode !== 'silent') local.setAttribute('role', 'status');
+      if (mode === 'off') local.setAttribute('aria-live', 'off');
+      if (['inert', 'aria-hidden', 'hidden'].includes(mode)) parent.setAttribute(mode, 'true');
+      if (mode === 'css') parent.style.display = 'none';
+      showStatusToast(showToast, mode === 'missing' ? null : local, 'Try again.', 'error', () => {
+        if (mode === 'replaced') local.replaceWith(local.cloneNode(true));
+        if (!['missing', 'stale'].includes(mode)) local.textContent = mode === 'empty' ? '' : 'Try again.';
+      });
+      expect(document.querySelectorAll('.toast.error[role=alert]')).toHaveLength(1);
+      expect(document.querySelector('.toast').hasAttribute('aria-hidden')).toBe(false);
+    });
+
+  it('honors an injected port even when it is both the registered action and the window callback', () => {
+    const injected = vi.fn();
+    setupUiContext({ actions: { showToast: injected } });
+    window.showToast = injected;
+    const local = document.createElement('p');
+    local.setAttribute('aria-live', 'polite');
+    document.body.append(local);
+    const publish = () => { local.textContent = 'Saved.'; };
+    showStatusToast(injected, local, 'Saved.', 'success', publish);
+    expect(injected).toHaveBeenCalledExactlyOnceWith('Saved.', 'success');
+    const external = window.showToast = vi.fn();
+    showStatusToast(showToast, local, 'Saved.', 'success', publish);
+    expect(external).toHaveBeenCalledExactlyOnceWith('Saved.', 'success');
+    expect(document.querySelector('.toast')).toBeNull();
+  });
+
+  it('gives each message one live role, even if the hub was absent at startup', () => {
+    vi.useFakeTimers();
+    document.getElementById('toast-container').remove();
+    init({ state: {}, deps: { document, window } });
+    showToast('Connection cancelled. Monitoring remains interrupted until you reconnect the probe.', 'warning');
+    showToast('<failed>', 'danger');
+    showToast('Ready', 'success');
+    const hub = document.getElementById('toast-container');
+    expect(hub.matches('[aria-live], [role]')).toBe(false);
+    expect([...hub.querySelectorAll('[role], [aria-live]')].map(el => el.role)).toEqual(['status', 'alert', 'status']);
+    expect(hub.querySelector('.warning .ph-warning')).not.toBeNull();
+    expect(hub.querySelector('.error .ph-x-circle')).not.toBeNull();
+    expect(hub.querySelector('.error').textContent).toBe('<failed>');
+    vi.advanceTimersByTime(4300);
+    expect(hub.childElementCount).toBe(0);
   });
 
   it('locks body scroll until the last modal lock is released', () => {
@@ -126,6 +257,37 @@ describe('core/ui-primitives', () => {
     expect(document.body.style.position).toBe('');
     expect(window.scrollTo).toHaveBeenCalledWith(0, 42);
     expect(ctx.state.lockedBodyScrollY).toBe(0);
+    unlockBodyScroll('lightbox');
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('keeps the remaining overlay locked when named lock closes first: %s', namedFirst => {
+    const dialog = document.createElement('div');
+    dialog.className = 'system-dialog-modal';
+    dialog.hidden = true;
+    document.body.append(dialog);
+    const hidden = document.createElement('div');
+    hidden.hidden = true;
+    hidden.innerHTML = '<div aria-modal="true"></div>';
+    document.body.append(hidden);
+    const caretaker = document.createElement('div');
+    caretaker.id = 'caretaker-modal';
+    caretaker.className = 'caretaker-modal';
+    caretaker.setAttribute('aria-modal', 'true');
+    document.body.append(caretaker);
+    lockBodyScroll('caretaker-log');
+    openModal(dialog);
+    const release = () => {
+      caretaker.hidden = true;
+      unlockBodyScroll('caretaker-log');
+      unlockBodyScroll('caretaker-log');
+    };
+    const close = () => closeModal(dialog);
+    (namedFirst ? release : close)();
+    expect(document.body.classList.contains('modal-open')).toBe(true);
+    (namedFirst ? close : release)();
+    expect(document.body.classList.contains('modal-open')).toBe(false);
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
   });
 
   it('reads theme colors with fallbacks and converts hex colors to rgba', () => {
@@ -326,6 +488,53 @@ describe('core/ui-primitives', () => {
     expect(backSpy).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['identity', 'epoch', 'enclosure', 'date'])('refuses a late photo and stale trigger after a changed %s', change => {
+    const ctx = setupUiContext();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    const opener = document.getElementById('image-opener');
+    opener.focus();
+    openImageLightbox('/earlier.jpg', 'Earlier caption');
+    const image = document.getElementById('lightbox-img');
+    const late = image.onload;
+    if (change === 'identity') ctx.state.auth = { role: 'keeper', userId: 'new' };
+    if (change === 'epoch') ctx.state.evidenceEpoch = 91;
+    if (change === 'enclosure') ctx.state.activeTerrarium = 'second';
+    if (change === 'date') ctx.state.selectedDate = '2026-07-11';
+    late();
+    expect(image.hidden).toBe(true);
+    expect(image.hasAttribute('src')).toBe(false);
+    expect(document.getElementById('lightbox-caption').textContent).toBe('');
+    closeImageLightbox();
+    expect(document.activeElement).not.toBe(opener);
+    expect(ctx.state.modalLocks.size).toBe(0);
+  });
+
+  it.each(['redacted', 'closed', 'replacement'])('releases the photo editor without reviving a stale field: %s', state => {
+    const ctx = setupUiContext();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    const modal = document.createElement('div');
+    modal.id = 'resident-notes-modal';
+    modal.innerHTML = '<h2 id="notes-title" tabindex="-1">Notes</h2><input>';
+    document.body.append(modal);
+    const field = modal.querySelector('input');
+    document.getElementById('lightbox').setAttribute('role', 'dialog');
+    field.focus();
+    openImageLightbox('/original.jpg', 'Original');
+    ctx.state.evidenceEpoch = 91;
+    modal.hidden = state === 'closed';
+    const title = modal.querySelector('h2');
+    title.textContent = 'Notes unavailable';
+    if (state === 'replacement') {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><button id="next">Close</button></div>');
+      document.getElementById('next').focus();
+    }
+    closeImageLightbox();
+    expect(modal.inert).toBe(false);
+    expect(document.activeElement).not.toBe(field);
+    expect(document.activeElement === title).toBe(state === 'redacted');
+    expect(document.activeElement.id === 'next').toBe(state === 'replacement');
+  });
+
   it('records source history before fixing the body and focusing the lightbox', () => {
     const ctx = setupUiContext();
     ctx.state.evidenceEpoch = 7;
@@ -419,5 +628,15 @@ describe('core/ui-primitives', () => {
     unlockBodyScroll('parent-modal');
     expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 320);
     expect(document.body.style.overflow).toBe('');
+  });
+
+  it('returns to the day log launcher if an approved save retired the photo opener', () => {
+    document.body.insertAdjacentHTML('beforeend', '<button id="btn-caretaker-toggle">Day log</button><div id="caretaker-modal"><button id="save-note">Save</button></div>');
+    document.getElementById('save-note').focus();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    openImageLightbox('/original.jpg', 'Original');
+    document.getElementById('caretaker-modal').hidden = true;
+    closeImageLightbox();
+    expect(document.activeElement.id).toBe('btn-caretaker-toggle');
   });
 });

@@ -90,7 +90,7 @@ Plan-scope CSS values must be tokenized: `font-size`, `border-radius`, `margin`,
 
 | Variable | Meaning |
 | --- | --- |
-| `--accent-neon` | Active state, primary action, live/realtime data. |
+| `--accent-neon` | Active indicators, keyboard focus and live status. Primary buttons pair the theme’s forest fill (`--btn-primary-bg`) with `--btn-primary-text`. |
 | `--accent-cyan` | Camera and resident-context features, not inferred presence or detection. |
 | `--accent-warning` | Cautions and needs-attention states. |
 | `--accent-danger` | Destructive actions and errors. |
@@ -165,11 +165,12 @@ Form checkboxes and switches keep native `<input type="checkbox">` controls. Ind
 source filters are native toggle buttons with `aria-pressed`, not checkbox stand-ins; see the
 [reviewed evidence UI contract](docs/features/overview-timeline.md#ui-design-and-interaction).
 
-- **Standard checkboxes** (checklist items, one-off confirmations and ordinary multi-item selection
-  lists) are polished with a high-contrast
-  checkmark drawn from `input[type="checkbox"]` in `public/css/01-tokens-reset-base.css`. Checked
-  uses `--forest-light`; disabled is muted (reduced opacity, `not-allowed` cursor) rather than
-  hidden.
+- [Selective backup](docs/features/blue-whale-selective-backup.md) uses native On/Off switches for
+  independent inclusions in this backup only. Required and unavailable choices are locked.
+  Keep encryption radios and explicit consent checkboxes distinct.
+- **Standard checkboxes** for checklists, one-off consent and ordinary multi-selection use the
+  high-contrast `input[type="checkbox"]` checkmark in `public/css/01-tokens-reset-base.css`.
+  Checked uses `--forest-light`; disabled stays visible with reduced opacity and `not-allowed` cursor.
 - **Binary settings/display controls** — a standing on/off configuration or display preference,
   such as Reports section inclusion, optional AI-review enablement, Trends display toggles,
   Setup/Onboarding capability flags (Has camera/Has sensors), and
@@ -177,8 +178,7 @@ source filters are native toggle buttons with `aria-pressed`, not checkbox stand
   checkboxes. Add the `.switch-input` class plus `role="switch"` to the same native checkbox, keep
   an explicit descriptive label (the visible label text when it is already unique, or an
   `aria-label` naming the specific setting when the visible text repeats),
-  and pair it with a `.switch-state` span placed after the
-  input in markup so `input.switch-input:checked ~ .switch-state` can flip its `::after` content
+  and follow the input with `.switch-state` so `input.switch-input:checked ~ .switch-state` flips `::after`
   between `Off` and `On` purely in CSS — this stays correctly synced no matter how `.checked`
   changes (user click, programmatic assignment, or form reset), unlike a manually maintained text
   node. Dynamic chart controls (`public/app/features/trends/chart-controls.js`) use the same
@@ -320,13 +320,13 @@ See [Settings and demo](docs/features/settings-and-demo.md) for Hydra navigation
 
 ## Visual regression workflow
 
-`npm run test:visual` targets `/style-guide` at desktop `1280x900` and mobile `390x844` and is blocking locally. Screenshot tolerances are `0.005` for style-guide suites and `0.02` for application suites.
+`npm run test:visual` covers `/style-guide` at `1280x900`, `700x900` and `390x844`, including [deterministic Reports](docs/features/reports-workspace.md). Screenshot tolerances are `0.005` for style-guide suites and `0.02` for application suites.
 
 `npm run test:smoke` runs functional dashboard journeys with Local Auth disabled and isolated per-worker data, failing on browser console/page errors. Screenshot comparisons run separately under single-worker visual configurations. Chart.js 4.6.3 is exact-pinned and served from `/vendor/chart.umd.min.js`; smoke uses that real runtime and stubs only external fonts. `npm run check:vendor-chart` verifies its bytes. Missing Chromium fails explicitly; prepare the controlled toolset rather than silently skipping coverage.
 
 `npm run test:arcadia:browser` runs the authenticated populated-dashboard critical journey in a separate empty-mount server. It provisions Arcadia through the public lifecycle API, exercises Reports, Timeline, Uploads, Trends, Residents & Care, a sandbox mutation, and confirmed reset, while blocking non-local browser requests.
 
-`npm run test:arcadia:visual` captures populated Arcadia report, observation, sensor-trend, and resident surfaces at desktop and mobile widths using an isolated server. Trends baselines render the workspace's complete synthetic JSONL telemetry (all configured `(terrarium, label)` series and daily variation), not a sparse live/Pi fallback. It is blocking locally, not a burn-in warning.
+`npm run test:arcadia:visual` captures populated Arcadia observation, sensor-trend and resident surfaces at desktop and mobile widths using an isolated server. Trends baselines render the workspace's complete synthetic JSONL telemetry (all configured `(terrarium, label)` series and daily variation). The two earlier Arcadia report images remain historical references.
 
 Husky pre-push requires the exact-candidate `npm run ci:all` gate or its valid receipt. All four visual commands (standard, Arcadia, Evergreen, settings) are blocking and single-worker; hosted CI only verifies receipts. Settings comparisons use `playwright.settings-visual.config.js`. Intentional baseline changes still require screenshot-diff review before pushing.
 

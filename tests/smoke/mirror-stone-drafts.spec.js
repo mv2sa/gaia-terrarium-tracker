@@ -16,6 +16,112 @@ const go = async (page, url) => page.goto(url, { waitUntil: 'networkidle' });
 const unload = page => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 const change = (page, id) => page.locator('#terrarium-switcher').selectOption(id, { force: true });
 
+for (const legacy of [false, true]) {
+  test(`Forward waits for the ${legacy ? 'legacy discard' : 'day overwrite'} confirmation and respects Back`, async ({ page }) => {
+    const media = { thumbnail_url: '/assets/brand/gaia-compact.svg', original_url: '/assets/brand/gaia-full.svg' };
+    if (legacy) {
+      await page.route('**/api/residents/*/media-catalogue*', route => route.fulfill({ json: {
+        media: [{ ...media, media_id: 'resident-reference:profile', slot: 'profile' }]
+      } }));
+      await go(page, settings + 'residents-care');
+      await page.locator('.resident-archive').click();
+      await page.locator('#lifecycle-archive-reason').selectOption({ index: 1 });
+      await page.locator('#resident-lifecycle-modal-submit').click();
+      await page.locator('.resident-legacy-profile').click();
+    } else {
+      await page.route('**/api/caretaker-note?*', route => route.fulfill({ json: { note: 'Earlier entry' } }));
+      await page.route('**/api/timeline?*', route => route.fulfill({ json: {
+        terrarium_id: first, timezone: 'Etc/UTC', sources: { camera: { status: 'ok' } },
+        items: [{ id: 'first', type: 'camera', date: '2026-05-01', time: { localTime: '12:00:00' }, media }]
+      } }));
+      await go(page, `/?terrarium=${first}&tab=tab-timeline&date=2026-05-01`);
+    }
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    const photo = page.locator(`${legacy ? '#legacy-profile-media-list' : '#timeline-list'} .evidence-image-button`).first();
+    const writes = [];
+    page.on('request', r => { if (!['GET', 'HEAD'].includes(r.method())) writes.push(r.method()); });
+    await photo.press('Enter');
+    const close = page.locator('#close-lightbox');
+    await expect(close).toBeFocused();
+    const length = await page.evaluate(() => history.length);
+    await page.goBack();
+    await expect(photo).toBeFocused();
+    if (!legacy) await page.locator('#btn-caretaker-toggle').press('Enter');
+    const editor = page.locator(legacy ? '#legacy-profile-story' : '#txt-caretaker-note');
+    const trigger = legacy ? editor : page.locator('#btn-save-note');
+    await expect(editor).toHaveValue(legacy ? '' : 'Earlier entry');
+    await editor.fill('Retained draft');
+    const locked = await page.evaluate(() => document.body.style.top);
+    for (const backFirst of [true, false]) {
+      await trigger.press(legacy ? 'Escape' : 'Enter');
+      const confirm = page.locator('#system-dialog-confirm');
+      await expect(confirm).toBeFocused();
+      await page.goForward();
+      await expect(confirm).toBeFocused();
+      await expect(close).toBeHidden();
+      await page.keyboard.press('Tab');
+      await expect(page.locator('#system-dialog-cancel')).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(confirm).toBeFocused();
+      if (backFirst) {
+        await page.goBack();
+        await expect(confirm).toBeFocused();
+        await page.keyboard.press('Escape');
+      } else {
+        await page.keyboard.press('Escape');
+        await expect(close).toBeFocused();
+        await expect(page.locator('#lightbox-img')).toHaveAttribute('src', media.original_url);
+        await page.keyboard.press('Escape');
+        await expect.poll(() => page.evaluate(() => history.state?.lightboxOpen)).toBeFalsy();
+      }
+      await expect(close).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expect(editor).toHaveValue('Retained draft');
+      await expect(page.locator('body')).toHaveCSS('top', locked);
+      expect(await page.evaluate(() => history.length)).toBe(length);
+      expect(writes).toEqual([]);
+    }
+  });
+}
+
+test('legacy export announces each result once and keeps the unsaved draft', async ({ page, request }) => {
+  expect((await request.put('/api/experimental-features', { data: { feature: 'blue_whale', enabled: true } })).ok()).toBe(true);
+  await go(page, settings + 'residents-care');
+  await page.locator('.resident-archive').click();
+  await page.locator('#lifecycle-archive-reason').selectOption({ index: 1 });
+  await page.locator('#resident-lifecycle-modal-submit').click();
+  await page.locator('.resident-legacy-profile').click();
+  const story = page.locator('#legacy-profile-story');
+  const create = page.locator('#btn-create-protected-export');
+  const local = page.locator('#legacy-profile-export-status');
+  const posts = [];
+  await page.route('**/api/backup/export/jobs/protected-resident-profile*', route => {
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ status: 503, json: { error: 'Synthetic queue unavailable' } });
+  });
+  const oneOwner = async text => {
+    await expect(local).toContainText(text);
+    await expect(page.locator('.toast.error').filter({ hasText: text })).toBeVisible();
+    const owners = page.locator('[role="status"]:visible, [role="alert"]:visible, [aria-live="polite"]:visible, [aria-live="assertive"]:visible');
+    expect.soft(await owners.filter({ hasText: text }).count()).toBe(1);
+  };
+  await story.fill('Keep this draft');
+  await create.click();
+  await oneOwner('Save your legacy profile before creating a protected export.');
+  await expect(story).toHaveValue('Keep this draft');
+  expect(posts).toEqual([]);
+  await page.locator('#btn-save-legacy-profile').click();
+  await expect(page.locator('#legacy-profile-save-state')).toHaveText('Saved.');
+  await expect(page.locator('.toast.success').filter({ hasText: 'Legacy profile saved.' })).toBeVisible();
+  expect.soft(await page.locator('.toast[role]').filter({ hasText: 'Legacy profile saved.' }).count()).toBe(0);
+  await create.click();
+  await page.locator('#protected-export-acknowledge').check();
+  await page.locator('#system-dialog-confirm').click();
+  await oneOwner('Synthetic queue unavailable');
+  await expect(create).toBeEnabled();
+  expect(posts).toHaveLength(1);
+});
+
 test('Owner can retry missing configuration from care while the browser clock stays usable', async ({ page }) => {
   let failed = true;
   await page.route('**/api/config?*', route => failed ? route.fulfill({ status: 503, json: {} }) : route.continue());

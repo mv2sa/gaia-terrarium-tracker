@@ -57,12 +57,12 @@ function residentFieldId(field, index) {
     dob_confirmed: 'res-dob-confirmed',
     diet: 'res-diet'
   };
-  return index === 0 ? ids[field] : '';
+  return index === 0 ? ids[field] : `${ids[field]}-${index + 1}`;
 }
 
 function residentInputAttrs(field, index) {
   const id = residentFieldId(field, index);
-  return `${id ? ` id="${id}"` : ''} data-resident-field="${field}"`;
+  return ` id="${id}" data-resident-field="${field}"`;
 }
 
 const RESIDENT_TOPOLOGY_LOCK_NOTE_ID = 'resident-roster-topology-note';
@@ -170,6 +170,8 @@ export function renderResidentRoster(data = {}) {
       `<option value="${escapeAttr(profile.id)}">${escapeHtml(careProfileOptionLabel(profile, profileIndex))}</option>`)
   ].join('');
   container.innerHTML = reviewNotice + active.map((resident, index) => {
+    const suffix = `<span class="visually-hidden"> (Resident ${index + 1})</span>`;
+    const label = (field, text) => `<label for="${residentFieldId(field, index)}">${text}${suffix}</label>`;
     const selectedProfileId = inferred && resident.id === primaryId ? careProfiles[0].id : resident.care_profile_id;
     const selected = `value="${escapeAttr(selectedProfileId)}"`;
     const options = selectedProfileId && !careProfiles.some(profile => profile.id === selectedProfileId)
@@ -180,45 +182,45 @@ export function renderResidentRoster(data = {}) {
         ${residentCardHeaderHtml(resident, index, primaryId, lifecycleReady)}
         <div class="form-grid">
           <div class="form-group">
-            <label${residentFieldId('name', index) ? ` for="${residentFieldId('name', index)}"` : ''}>Name</label>
+            ${label('name', 'Name')}
             <input type="text"${residentInputAttrs('name', index)} value="${escapeAttr(resident.name)}" placeholder="e.g. Resident name">
           </div>
           <div class="form-group">
-            <label${residentFieldId('species', index) ? ` for="${residentFieldId('species', index)}"` : ''}>Species</label>
+            ${label('species', 'Species')}
             <input type="text"${residentInputAttrs('species', index)} value="${escapeAttr(resident.species)}" placeholder="e.g. Species">
           </div>
           <div class="form-group">
-            <label for="resident-care-profile-${index}">Care Profile</label>
+            <label for="resident-care-profile-${index}">Care Profile${suffix}</label>
             <select id="resident-care-profile-${index}" class="custom-select" data-resident-field="care_profile_id">
               ${options}
             </select>
           </div>
           <div class="form-group">
-            <label${residentFieldId('gender', index) ? ` for="${residentFieldId('gender', index)}"` : ''}>Gender</label>
+            ${label('gender', 'Gender')}
             <select${residentInputAttrs('gender', index)} class="custom-select">
               <option value="unknown_unsexed"${resident.gender === 'unknown_unsexed' ? ' selected' : ''}>Unknown / Unsexed</option>
               <option value="female"${resident.gender === 'female' ? ' selected' : ''}>Female</option>
               <option value="male"${resident.gender === 'male' ? ' selected' : ''}>Male</option>
             </select>
-            <label class="settings-check-row"${residentFieldId('gender_confirmed', index) ? ` for="${residentFieldId('gender_confirmed', index)}"` : ''}>
+            <label class="settings-check-row">
               <input type="checkbox"${residentInputAttrs('gender_confirmed', index)}${resident.gender_confirmed ? ' checked' : ''}>
-              <span>Gender confirmed</span>
+              <span>Gender confirmed${suffix}</span>
             </label>
           </div>
           <div class="form-group">
-            <label${residentFieldId('origin', index) ? ` for="${residentFieldId('origin', index)}"` : ''}>Origin / Breeder</label>
+            ${label('origin', 'Origin / Breeder')}
             <input type="text"${residentInputAttrs('origin', index)} value="${escapeAttr(resident.origin)}" placeholder="e.g. Origin, breeder, rescue, or acquisition notes">
           </div>
           <div class="form-group">
-            <label${residentFieldId('dob', index) ? ` for="${residentFieldId('dob', index)}"` : ''}>Estimated Date of Birth</label>
+            ${label('dob', 'Estimated Date of Birth')}
             <input type="date"${residentInputAttrs('dob', index)} class="custom-date-input" value="${escapeAttr(resident.dob)}">
-            <label class="settings-check-row"${residentFieldId('dob_confirmed', index) ? ` for="${residentFieldId('dob_confirmed', index)}"` : ''}>
+            <label class="settings-check-row">
               <input type="checkbox"${residentInputAttrs('dob_confirmed', index)}${resident.dob_confirmed ? ' checked' : ''}>
-              <span>Date of birth confirmed</span>
+              <span>Date of birth confirmed${suffix}</span>
             </label>
           </div>
           <div class="form-group full-width">
-            <label${residentFieldId('diet', index) ? ` for="${residentFieldId('diet', index)}"` : ''}>Diet (one item per line)</label>
+            ${label('diet', 'Diet (one item per line)')}
             <textarea${residentInputAttrs('diet', index)} rows="3" placeholder="Staple feeder&#10;Occasional treat&#10;Supplement schedule">${escapeHtml(Array.isArray(resident.diet) ? resident.diet.join('\n') : '')}</textarea>
           </div>
           <fieldset class="resident-care-overrides full-width">
@@ -226,7 +228,7 @@ export function renderResidentRoster(data = {}) {
             ${[['diet', 'Diet override', 'Diet override notes (one item per line)'], ['health_notes', 'Health or veterinary notes', 'Add keeper or veterinary notes'], ['temperament_notes', 'Temperament notes', 'Add temperament notes'], ['handling_notes', 'Handling notes', 'Add handling notes']].map(([field, label, placeholder]) => {
               const id = `resident-${resident.id}-override-${field}`;
               const value = resident.care_overrides?.[field];
-              return `<div class="form-group"><label for="${escapeAttr(id)}">${label}</label><textarea id="${escapeAttr(id)}" data-resident-field="override_${field}" rows="2" placeholder="${placeholder}">${escapeHtml(Array.isArray(value) ? value.join('\n') : value || '')}</textarea></div>`;
+              return `<div class="form-group"><label for="${escapeAttr(id)}">${label}${suffix}</label><textarea id="${escapeAttr(id)}" data-resident-field="override_${field}" rows="2" placeholder="${placeholder}">${escapeHtml(Array.isArray(value) ? value.join('\n') : value || '')}</textarea></div>`;
             }).join('')}
           </fieldset>
         </div>
@@ -272,6 +274,8 @@ function updateResidentRosterControls(lifecycleReady = false, primaryId = null) 
   const note = document.getElementById(RESIDENT_TOPOLOGY_LOCK_NOTE_ID);
   const add = document.getElementById('btn-add-resident');
   const status = document.getElementById('resident-roster-status');
+  const count = rows.length ? `${rows.length}/${MAX_ACTIVE_RESIDENTS} active residents configured.` : 'No active residents configured.';
+  if (status && status.textContent !== count) status.textContent = count;
   if (lifecycleReady) {
     if (note) note.hidden = true;
     if (add) {
@@ -280,11 +284,6 @@ function updateResidentRosterControls(lifecycleReady = false, primaryId = null) 
     }
     const succession = document.getElementById('btn-start-succession');
     if (succession) succession.hidden = !primaryId;
-    if (status) {
-      status.textContent = rows.length
-        ? `${rows.length}/${MAX_ACTIVE_RESIDENTS} active residents configured.`
-        : 'No active residents configured.';
-    }
     return;
   }
   if (note) note.hidden = false;
@@ -299,11 +298,6 @@ function updateResidentRosterControls(lifecycleReady = false, primaryId = null) 
   if (add) {
     add.disabled = true;
     add.setAttribute('aria-describedby', RESIDENT_TOPOLOGY_LOCK_NOTE_ID);
-  }
-  if (status) {
-    status.textContent = rows.length
-      ? `${rows.length}/${MAX_ACTIVE_RESIDENTS} active residents configured.`
-      : 'No active residents configured.';
   }
 }
 

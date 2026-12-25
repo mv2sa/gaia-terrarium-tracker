@@ -32,6 +32,16 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
     for (const state of ['normal', 'error', 'empty', 'limit']) {
       const example = page.locator(`[data-style-guide-backup="${state}"]`);
+      const heading = example.locator('h4');
+      const token = state === 'normal' ? '--section-heading-color' : '--text-primary';
+      expect(await heading.evaluate((el, name) => {
+        const probe = document.createElement('span');
+        probe.style.color = `var(${name})`;
+        el.append(probe);
+        const matches = getComputedStyle(probe).color === getComputedStyle(el).color;
+        probe.remove();
+        return matches;
+      }, token)).toBe(true);
       await example.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
       expect(await example.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
       await expectAlignedScreenshot(example, `backup-selective-${state}-${name}.png`);
@@ -40,7 +50,10 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await expect(normal).toContainText('Unavailable in this version');
     await expect(normal.locator('label:has(input:checked:disabled)')).toContainText('resident reference photos, even if uploads are off');
     await expect(normal.locator('input:checked:disabled')).toHaveCount(1);
-    await expect(page.locator('[data-style-guide-backup="empty"] button')).toBeDisabled();
+    const empty = page.locator('[data-style-guide-backup="empty"] button');
+    await expect(empty).toBeDisabled();
+    await expect(empty).toHaveAccessibleName('Create & download');
+    await expect(empty).toHaveAccessibleDescription('Experimental');
     for (const state of ['ready', 'awaiting-ack', 'recovery-required']) {
       const workflow = page.locator(`[data-style-guide-backup-key="${state}"]`);
       await workflow.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
@@ -77,6 +90,10 @@ test('managed backup-key state examples fit a 768px tablet viewport', async ({ p
     await workflow.screenshot({ path: info.outputPath(`backup-key-rendered-${state}-768.png`), animations: 'disabled' });
   }
   const dataProtection = page.getByRole('region', { name: 'Data Protection', exact: true });
+  const actions = dataProtection.locator('[data-guide-action] button');
+  const [download, prepare] = await actions.evaluateAll(list => list.map(el => el.getBoundingClientRect().top));
+  expect(download).toBe(prepare);
+  await expect(dataProtection.getByRole('group', { name: 'Encryption', exact: true }).getByRole('radio')).toHaveCount(2);
   await dataProtection.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
   expect(await dataProtection.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await expectAlignedScreenshot(dataProtection, 'backup-data-protection-768.png');

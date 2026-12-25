@@ -187,6 +187,34 @@ describe('Legacy profile modal stacking above the shared lightbox (Evergreen EV-
     return imageButton;
   }
 
+  it('wraps focus at the visible edge as the archive link becomes available', async () => {
+    await openProfileModal();
+    const first = document.getElementById('legacy-profile-modal-close');
+    const download = document.getElementById('legacy-profile-export-download');
+    const tab = shiftKey => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Tab', bubbles: true, cancelable: true, shiftKey
+    }));
+    const section = download.closest('.legacy-profile-export-section');
+    section.hidden = true;
+    first.focus();
+    tab(true);
+    expect(document.activeElement.matches('[data-evidence-original]')).toBe(true);
+    section.hidden = false;
+    const create = document.getElementById('btn-create-protected-export');
+    create.disabled = create.hidden = false;
+    for (const hidden of [true, false]) {
+      download.hidden = hidden;
+      first.focus();
+      tab(true);
+      expect(document.activeElement.id).toBe(hidden ? 'btn-create-protected-export' : download.id);
+      tab(false);
+      expect(document.activeElement).toBe(first);
+    }
+    section.setAttribute('inert', '');
+    tab(true);
+    expect(document.activeElement.matches('[data-evidence-original]')).toBe(true);
+  });
+
   it('does not clear body modal-open while #legacy-profile-modal is still visible', () => {
     openModal('legacy-profile-modal');
     openModal('lightbox');

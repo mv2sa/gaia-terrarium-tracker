@@ -923,7 +923,7 @@ function setupSelectiveBackupControls(signal) {
   backupDestinations?.bind({ signal });
   selectiveExport = createSelectiveExportController(ctx, {
     document: doc(), window: ctx.deps.window || window,
-    fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast,
+    fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast: dep('showToast') || action('showToast') || showToast,
     isDestinationPreparationBlocked: () => backupDestinations?.isSourcePreparationBlocked() !== false,
     getDestinationPreparationState: () => backupDestinations?.getSourcePreparationState(),
     onSelectionChanged: change => backupDestinations?.selectionChanged(change),

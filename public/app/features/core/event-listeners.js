@@ -4,7 +4,7 @@ import * as tabUrlState from './tab-url-state.js';
 import { readHeaderDate, retainHeaderDate } from './header-date.js';
 import { invalidateEvidenceViews, recordEditorBlocksNavigation } from '../evidence/paging.js';
 import { showLightboxFailure } from '../../core/lightbox-recovery.js';
-import { clearLightboxMedia, focusImageLightbox, restoreLightboxFocus } from '../../core/ui-primitives.js';
+import { captureLightboxScope, clearLightboxMedia, focusImageLightbox, restoreLightboxFocus } from '../../core/ui-primitives.js';
 
 const REQUIRED_PORTS = [
   'getActiveTabId',
@@ -29,6 +29,59 @@ const REQUIRED_PORTS = [
   'setLightboxMedia',
   'closeImageLightbox'
 ];
+
+function revealHistoryPhoto(ctx, ports, entry) {
+  // The wizard and account dialogs paint above the viewer and own their
+  // own capture listeners. Never put focus or a new lock behind them.
+  if (document.querySelector('.onboarding-overlay:not([hidden]), .benchmark-modal:not([hidden])')) return;
+  ports.openModal('lightbox');
+  ports.lockBodyScroll('lightbox');
+  focusImageLightbox();
+  if (ctx.state?.experimentalFeatures?.scopeChanged ||
+      (entry.evidenceEpoch !== undefined && entry.evidenceEpoch !== (ctx.state?.evidenceEpoch || 0))) {
+    clearLightboxMedia();
+    showLightboxFailure(ctx, true);
+    return;
+  }
+  ports.setLightboxMedia(entry.lightboxUrl);
+  const caption = document.getElementById('lightbox-caption');
+  if (caption) caption.textContent = entry.lightboxCaption;
+  const box = document.getElementById('lightbox');
+  if (box) box.dataset.imageUrl = entry.lightboxUrl || '';
+}
+
+// A photo history entry can become current while the system prompt still owns
+// the keyboard. Keep the original out of the DOM until the final prompt closes.
+function deferHistoryPhoto(ctx, ports, entry, dialog, signal, release) {
+  const currentScope = captureLightboxScope(ctx);
+  const tab = ports.getActiveTabId();
+  const destination = window.location.href;
+  const original = history.state;
+  let timer;
+  function cancel() {
+    clearTimeout(timer);
+    dialog.removeEventListener('system-dialog-closed', onClose);
+    signal?.removeEventListener('abort', cancel);
+    release();
+  }
+  function onClose() {
+    // Let the prompt's caller finish its synchronous close / navigation work.
+    timer = setTimeout(() => {
+      if (dialog.isConnected && !dialog.hidden) {
+        dialog.addEventListener('system-dialog-closed', onClose, { once: true });
+        return;
+      }
+      cancel();
+      if (signal?.aborted || !dialog.isConnected || history.state !== original ||
+          window.location.href !== destination || !currentScope() || tab !== ports.getActiveTabId() ||
+          entry.evidenceEpoch !== (ctx.state.evidenceEpoch || 0)) return;
+      revealHistoryPhoto(ctx, ports, entry);
+    }, 0);
+  }
+  dialog.addEventListener('system-dialog-closed', onClose, { once: true });
+  signal?.addEventListener('abort', cancel, { once: true });
+  return { cancel, destination };
+}
 
 export function bindShellListeners(ctx, ports, { signal } = {}) {
   const boundPorts = requirePorts('shell', ports, REQUIRED_PORTS);
@@ -101,9 +154,13 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
 
   // Browser navigation popstate listener (lines 321-399)
   let historyMove = 0;
+  let pendingPhoto;
   window.addEventListener('popstate', async (e) => {
     const appState = ctx?.state;
     const move = ++historyMove;
+    const pending = pendingPhoto;
+    pendingPhoto = null;
+    pending?.cancel();
     let reset;
     const deferReset = commit => { reset = commit; };
     if (appState?.isInternalLightboxClose) {
@@ -112,20 +169,10 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
     }
 
     const state = e.state;
-    const lightbox = document.getElementById('lightbox');
-    const lightboxCaption = document.getElementById('lightbox-caption');
-
-    if (state && state.lightboxOpen) {
-      boundPorts.openModal('lightbox');
-      boundPorts.lockBodyScroll('lightbox');
-      focusImageLightbox();
-      if (state.evidenceEpoch !== undefined && state.evidenceEpoch !== (appState?.evidenceEpoch || 0)) {
-        showLightboxFailure(ctx, true);
-        return;
-      }
-      boundPorts.setLightboxMedia(state.lightboxUrl);
-      if (lightboxCaption) lightboxCaption.textContent = state.lightboxCaption;
-      if (lightbox) lightbox.dataset.imageUrl = state.lightboxUrl || '';
+    if (state?.lightboxOpen) {
+      const dialog = document.querySelector('#system-dialog-modal:not([hidden])');
+      if (dialog) pendingPhoto = deferHistoryPhoto(ctx, boundPorts, state, dialog, signal, () => { pendingPhoto = null; });
+      else revealHistoryPhoto(ctx, boundPorts, state);
       return;
     }
 
@@ -134,11 +181,12 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
       boundPorts.unlockBodyScroll('lightbox');
       // Back/forward navigation must reset the media exactly like the close button does, or the
       // last original stays decoded in the hidden modal and dataset.imageUrl stays stale.
-      if (lightbox) lightbox.dataset.imageUrl = '';
       clearLightboxMedia();
       restoreLightboxFocus();
       return;
     }
+    // Back from the unshown entry returns to the same mounted editor.
+    if (pending?.destination === window.location.href) return;
 
     const nextDate = readHeaderDate(ctx);
     const destination = window.location.href;

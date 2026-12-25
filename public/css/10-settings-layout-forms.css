@@ -46,7 +46,7 @@
 }
 
 .settings-header {
-  margin-bottom: 25px;
+  margin-bottom: var(--space-6);
 }
 
 .settings-header h2 {
@@ -138,7 +138,7 @@
 
 .settings-section {
   padding: var(--space-6);
-  margin-bottom: 24px;
+  margin-bottom: var(--space-6);
   border-radius: var(--radius-lg);
 }
 
@@ -282,24 +282,22 @@
 }
 #timelapse-settings-section .settings-section-title { min-width: 0; overflow-wrap: anywhere; }
 .timelapse-controls-panel > div:first-child { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
+/* The grid already separates the timing cue from its controls. */
+#timelapse-render-timing { margin-bottom: 0; }
 /* These are native links with button chrome. Leave ordinary text links untouched. */
 .timelapse-controls-panel a.btn { text-decoration: none; }
 #btn-remove-terrarium { white-space: normal; overflow-wrap: anywhere; }
 .system-dialog-card.action-review {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
   max-height: calc(100dvh - var(--space-8));
-  overflow-wrap: anywhere;
-  overflow-y: auto;
 }
+/* Let the card reveal the full message and its ring. An intervening scrolling
+   copy clips the last line even when the message itself has reached End. */
 .action-review .system-dialog-copy {
-  min-height: 0;
-  overflow-y: auto;
-}
-.action-review .btn {
   min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
+}
+.action-review .system-dialog-message {
+  scroll-margin-block: var(--space-2);
 }
 /* On short screens the title and actions can consume the entire card. Let the
    card scroll and reserve a readable, keyboard-focusable part of the review. */
@@ -311,7 +309,6 @@
   }
   .action-review .system-dialog-message {
     min-block-size: min(4.5em, 65dvh);
-    scroll-margin-block: var(--space-2);
   }
 }
 .timelapse-intro { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; margin: 0; }
@@ -333,6 +330,9 @@
 .timelapse-toggle-copy small,
 .timelapse-range > small { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
 .timelapse-toggle-row .switch-control { flex-shrink: 0; }
+.timelapse-toggle-row, .timelapse-filter-head { flex-wrap: wrap; }
+.timelapse-toggle-copy, .timelapse-filter-name { flex: 1 1 7rem; }
+.timelapse-toggle-row .switch-control, .timelapse-filter-head .switch-control { margin-inline-start: auto; }
 .timelapse-range { align-self: start; border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: 0 var(--space-4); }
 .timelapse-range[open] { padding-bottom: var(--space-4); }
 /* Center spare minimum-target space without replacing list-item/native marker or clipping wraps. */
@@ -404,11 +404,11 @@
 }
 .timelapse-threshold-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); background: rgba(0, 0, 0, 0.15); border: 1px solid var(--card-border); border-radius: var(--radius-md); }
 .timelapse-slider-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
-.timelapse-filter-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.timelapse-filter-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); cursor: pointer; }
 .timelapse-filter-name { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); cursor: pointer; }
-.timelapse-slider-row > label { font-size: var(--text-xs); color: var(--text-primary); display: flex; justify-content: space-between; align-items: baseline; }
+.timelapse-slider-row > label[for] { font-size: var(--text-xs); color: var(--text-primary); display: flex; justify-content: space-between; align-items: baseline; }
 .timelapse-slider-row > label > span:first-child { min-width: 0; }
-.timelapse-slider-val { font-weight: 600; color: var(--forest-light); font-variant-numeric: tabular-nums; }
+.timelapse-slider-val { font-weight: 600; color: var(--section-heading-color); font-variant-numeric: tabular-nums; }
 .timelapse-slider-row small { font-size: var(--text-xs); color: var(--text-secondary); line-height: 1.4; }
 .custom-range { width: 100%; accent-color: var(--forest-light); cursor: pointer; min-height: 28px; }
 .custom-range:disabled { cursor: not-allowed; opacity: 0.5; }
@@ -417,6 +417,7 @@
 .timelapse-video-select-group select { flex: 1 1 10rem; min-width: 0; width: auto; }
 .timelapse-video-select-group .btn { width: auto; max-width: 100%; flex-shrink: 0; white-space: normal; }
 .timelapse-render-status { display: inline-flex; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.timelapse-render-status:empty { position: absolute; }
 .timelapse-storage-recovery { display: grid; gap: var(--space-3); min-width: 0; padding: var(--space-4); background: var(--card-bg); border: 1px solid var(--card-border); border-left: 3px solid var(--accent-warning); border-radius: var(--radius-md); color: var(--text-primary); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .timelapse-storage-recovery p, .timelapse-storage-recovery dl { margin: 0; }
 .timelapse-storage-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-3); }
@@ -623,6 +624,7 @@
    viewports (narrow width, short landscape height, or a coarse pointer). */
 @media (pointer: coarse), (max-width: 768px), (max-height: 540px) {
   .settings-subpage-chip,
+  .timelapse-filter-head,
   .custom-range,
   .form-check,
   .form-check-sm {
@@ -670,8 +672,8 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3);
-  background: var(--bg-surface-glass);
-  border: 1px solid var(--border-glass);
+  background: var(--glass-bg);
+  border: var(--space-hairline) solid var(--glass-border);
   border-radius: var(--radius-md);
 }
 
@@ -696,7 +698,7 @@
 
 .data-report-progress-pct {
   font-weight: 600;
-  color: var(--color-primary-light, #34d399);
+  color: var(--section-heading-color);
   font-variant-numeric: tabular-nums;
 }
 
@@ -713,7 +715,7 @@
 .data-report-progress-bar {
   height: 6px;
   background: rgba(255, 255, 255, 0.12);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   overflow: hidden;
 }
 
@@ -721,18 +723,24 @@
   width: 0;
   height: 100%;
   background: var(--forest-light);
-  border-radius: var(--radius-full);
-  transition: width 0.3s ease;
+  border-radius: var(--radius-pill);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .data-report-progress-fill { transition: width var(--duration-base) var(--ease-standard); }
 }
 
 .data-report-progress-warning {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-xs);
-  line-height: var(--line-height-normal);
+  line-height: 1.5;
 }
 
-#timelapse-progress-container {
+.data-report-progress-container:has(> .timelapse-cancel-action) {
+  /* Paint the glass edge inside the card so Cancel spans the same column as Generate. */
+  border: 0;
+  box-shadow: inset 0 0 0 var(--space-hairline) var(--glass-border);
   overflow: hidden;
 }
 
@@ -748,6 +756,10 @@
 
 .timelapse-cancel-action .btn {
   width: 100%;
+}
+
+.timelapse-cancel-action .btn:focus-visible {
+  outline-offset: calc(-1 * var(--space-1));
 }
 
 .form-check-span-2 {

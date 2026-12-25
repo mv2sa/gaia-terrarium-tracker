@@ -92,7 +92,7 @@
   line-height: 1.55;
 }
 
-.experimental-features-status[data-state="on"] { color: var(--forest-light); }
+.experimental-features-status[data-state="on"] { color: var(--section-heading-color); }
 .experimental-features-status:is([data-state="error"], [data-state="blocked"]) { color: var(--accent-warning); }
 .experimental-features-status:is([data-state="unknown"], [data-state="saving"]) { color: var(--accent-info); }
 

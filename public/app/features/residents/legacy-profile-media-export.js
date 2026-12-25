@@ -16,6 +16,7 @@ import {
 } from '../data-protection.js';
 import { bindEvidenceMedia, mediaMarkup } from '../evidence/media.js';
 import { experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey } from '../../core/experimental-access.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 
 let activeCtx = null;
 let contextProvider = null;
@@ -51,7 +52,6 @@ function call(name, ...args) {
 
 function escapeHtml(...args) { return call('escapeHtml', ...args); }
 function escapeAttr(...args) { return call('escapeAttr', ...args); }
-function showToast(...args) { return call('showToast', ...args); }
 function showConfirmDialog(...args) { return call('showConfirmDialog', ...args); }
 function apiPathForTerrarium(...args) { return call('apiPathForTerrarium', ...args); }
 
@@ -230,6 +230,10 @@ function setExportStatus(message) {
   if (el) el.textContent = message || '';
 }
 
+function reportExport(message, type, summary = message) {
+  showStatusToast(dep('showToast') || action('showToast'), exportStatusEl(), summary, type, () => setExportStatus(message));
+}
+
 function exportEnabled() {
   return activeCtx?.state?.auth?.role === 'owner' && experimentalFeatureEnabled(activeCtx, 'blue_whale');
 }
@@ -272,8 +276,8 @@ async function pollExportJob(jobId, stillCurrent) {
   while (stillCurrent()) {
     const current = await fetchExportJob(jobId);
     if (!stillCurrent()) throw EXPORT_SUPERSEDED;
-    setExportStatus(formatProtectedExportJobSummary(current));
     if (exportJobDone(current)) return current;
+    setExportStatus(formatProtectedExportJobSummary(current));
     await sleep(650);
   }
   throw EXPORT_SUPERSEDED;
@@ -305,8 +309,7 @@ function revealDownloadLink(jobId, residentName) {
 // the keeper has actually activated the download link.
 function markProtectedExportDownloadStarted() {
   if (state.exportStatus !== 'ready') return;
-  setExportStatus(`${state.readySummary || ''}\nDownload started.`);
-  showToast('Download started.', 'success');
+  reportExport(`${state.readySummary || ''}\nDownload started.`, 'success', 'Download started.');
 }
 
 async function runProtectedExport(mediaIds, { terrariumId, residentId, residentName, revision }, stillCurrent) {
@@ -336,15 +339,13 @@ async function runProtectedExport(mediaIds, { terrariumId, residentId, residentN
     state.exportStatus = 'ready';
     state.readySummary = formatProtectedExportJobSummary(finished);
     revealDownloadLink(created.job_id, residentName);
-    setExportStatus(`${state.readySummary}\nProtected archive ready.`);
-    showToast('Protected archive ready.', 'success');
+    reportExport(`${state.readySummary}\nProtected archive ready.`, 'success', 'Protected archive ready.');
     resetExportButton();
   } catch (err) {
     if (err === EXPORT_SUPERSEDED || !stillCurrent()) return;
     state.exportStatus = 'failed';
     state.exportError = err.message;
-    setExportStatus(`Protected export failed: ${err.message}`);
-    showToast(err.message, 'error');
+    reportExport(`Protected export failed: ${err.message}`, 'error', err.message);
     // Preserve the keeper's media selections on failure/retry; only the acknowledgement resets
     // (a brand-new disclosure dialog is shown, unchecked, the next time Create is pressed).
     resetExportButton();
@@ -376,8 +377,7 @@ async function beginProtectedExport() {
     return;
   }
   if (dirty) {
-    setExportStatus(UNSAVED_PROFILE_EXPORT_MESSAGE);
-    showToast(UNSAVED_PROFILE_EXPORT_MESSAGE, 'error');
+    reportExport(UNSAVED_PROFILE_EXPORT_MESSAGE, 'error');
     focusSaveLegacyProfileButton();
     return;
   }

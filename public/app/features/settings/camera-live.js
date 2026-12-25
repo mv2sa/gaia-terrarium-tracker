@@ -25,6 +25,7 @@ import {
 } from '../../core/form-validation.js';
 import { markSettingsFormClean, registerDirtySnapshotProvider } from './state.js';
 import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 import {
   acceptSnapshot, cameraRevision, recoveryRevision, revisionHeader, trackCameraWrite, waitForCameraWrite
 } from './camera-revision.js';
@@ -174,11 +175,22 @@ function setStatus(message, { withReapprove = false } = {}) {
       el.status.textContent = cleanText;
     }
   }
-  if (el.statusBlock) el.statusBlock.hidden = !text;
+  // Keep the empty status exposed while the panel is open, including when
+  // renderConfig clears the old result just before publishing its successor.
+  if (el.statusBlock) {
+    el.statusBlock.hidden = false;
+    el.statusBlock.classList.toggle('visually-hidden', !text);
+  }
   if (el.statusActions) el.statusActions.hidden = !(text && withReapprove);
 }
 
 function clearStatus() { setStatus(''); }
+
+function reportCameraResult(message, type, summary = message, options) {
+  showStatusToast(dep('showToast') || action('showToast'), elements().status, summary, type, () => {
+    setStatus(`${type === 'success' ? '✅' : '⚠️'} ${message}`, options);
+  });
+}
 
 function setBusy(busy, activeAction = '') {
   const el = elements();
@@ -529,18 +541,16 @@ async function saveCameraConfig() {
     // CAMERA_PIN_NOT_CONFIGURED until the Owner runs Test connection, which pins the certificate
     // in the background.
     if (!panel.pinnedFingerprint) {
-      setStatus(hostChanged && hadPin
-        ? '✅ Saved. Camera address changed — run Test connection to pin the new certificate before live view works.'
-        : '✅ Saved. Run Test connection to pin the camera’s certificate before live view works.');
-      showToast('Camera saved. Run Test connection to pin the certificate.', 'success');
+      const message = hostChanged && hadPin
+        ? 'Saved. Camera address changed — run Test connection to pin the new certificate before live view works.'
+        : 'Saved. Run Test connection to pin the camera’s certificate before live view works.';
+      reportCameraResult(message, 'success', 'Camera saved. Run Test connection to pin the certificate.');
     } else {
-      setStatus('✅ Live camera settings saved.');
-      showToast('Live camera settings saved.', 'success');
+      reportCameraResult('Live camera settings saved.', 'success');
     }
   } catch (err) {
     if (isCurrent()) {
-      setStatus(`⚠️ ${err.message}`);
-      showToast(err.message, 'error');
+      reportCameraResult(err.message, 'error');
     }
   } finally {
     if (isCurrent()) setBusy(false);
@@ -571,15 +581,13 @@ async function verifyConnection(terrarium, fingerprint, draft, isCurrent) {
   if (!isCurrent()) return;
   if (response.ok && data && data.ok === true) {
     panel.pinnedFingerprint = typeof data.fingerprint === 'string' && data.fingerprint ? data.fingerprint : fingerprint;
-    setStatus('✅ Connected. Camera certificate pinned.');
-    showToast('Camera certificate pinned. Connection verified.', 'success');
+    reportCameraResult('Connected. Camera certificate pinned.', 'success', 'Camera certificate pinned. Connection verified.');
     return;
   }
   // A later mismatch still fails closed: the honest changed-certificate copy keeps the explicit
   // Re-approve action, which clears the stale pin and re-runs discovery.
   const message = cameraTestErrorMessage(data, response.status);
-  setStatus(`⚠️ ${message}`, { withReapprove: data?.code === 'CAMERA_CERTIFICATE_CHANGED' });
-  showToast(message, 'error');
+  reportCameraResult(message, 'error', message, { withReapprove: data?.code === 'CAMERA_CERTIFICATE_CHANGED' });
 }
 
 async function testConnection() {
@@ -618,8 +626,8 @@ async function testConnection() {
       if (!canContinue()) return;
       const fingerprint = typeof data.fingerprint === 'string' ? data.fingerprint : '';
       if (!fingerprint) {
-        setStatus('⚠️ The camera did not return a certificate to pin. Try again.');
-        showToast('The camera did not return a certificate to pin.', 'error');
+        reportCameraResult('The camera did not return a certificate to pin. Try again.', 'error',
+          'The camera did not return a certificate to pin.');
         return;
       }
       const credentialValidation = validateCameraForm({ includeCredentials: true, draft });
@@ -645,18 +653,15 @@ async function testConnection() {
 
     if (response.ok && data && data.ok === true) {
       if (typeof data.fingerprint === 'string' && data.fingerprint) panel.pinnedFingerprint = data.fingerprint;
-      setStatus('✅ Connection verified. Live view is ready for this enclosure.');
-      showToast('Camera connection verified.', 'success');
+      reportCameraResult('Connection verified. Live view is ready for this enclosure.', 'success', 'Camera connection verified.');
       return;
     }
     const message = cameraTestErrorMessage(data, response.status);
-    setStatus(`⚠️ ${message}`, { withReapprove: data?.code === 'CAMERA_CERTIFICATE_CHANGED' });
-    showToast(message, 'error');
+    reportCameraResult(message, 'error', message, { withReapprove: data?.code === 'CAMERA_CERTIFICATE_CHANGED' });
   } catch (err) {
     if (!isCurrent()) return;
     const message = err?.message || 'The camera connection could not be tested.';
-    setStatus(`⚠️ ${message}`);
-    showToast(message, 'error');
+    reportCameraResult(message, 'error');
   } finally {
     if (isCurrent()) setBusy(false);
   }
@@ -691,8 +696,7 @@ async function reapproveCertificate() {
     renderConfig(saved, { markClean: true });
   } catch (err) {
     if (!isCurrent()) return;
-    setStatus(`⚠️ ${err.message}`);
-    showToast(err.message, 'error');
+    reportCameraResult(err.message, 'error');
     setBusy(false);
     return;
   }
@@ -724,12 +728,10 @@ async function removeCameraConfig() {
     await writeConfig(terrarium, { method: 'DELETE' });
     if (!isCurrent()) return;
     renderConfig({ configured: false, host: '', port: 443, username: '', hasPassword: false, pinnedFingerprint: '' }, { markClean: true });
-    setStatus('✅ Live camera configuration removed.');
-    showToast('Live camera configuration removed.', 'success');
+    reportCameraResult('Live camera configuration removed.', 'success');
   } catch (err) {
     if (!isCurrent()) return;
-    setStatus(`⚠️ ${err.message}`);
-    showToast(err.message, 'error');
+    reportCameraResult(err.message, 'error');
   } finally {
     if (isCurrent()) setBusy(false);
   }

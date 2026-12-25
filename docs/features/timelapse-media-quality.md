@@ -170,8 +170,9 @@ not counts of distinct camera photos.
 
 **Stabilize timelapse** is a native checked `.switch-input` with `role="switch"` and the shared
 On/Off `.switch-state`. It sits beside cross-fade in Timelapse & Capture, visible in both Daily Best
-and All Photos, outside the quality-filter block. Its persistent helper reads: “Align small framing
-shifts. Uses original framing when alignment is unavailable.” Preserve the existing forest tokens,
+and All Photos, outside the quality-filter block. “Original framing on failure.” explains what happens
+if alignment fails. The other options share one cue: “On Generate: downscaling, cross-fade, filters.”
+Preserve the existing forest tokens,
 44px row targets, visible keyboard focus, and Generate as the sole primary action.
 
 - Each render sends the root JSON field `stabilize: boolean` to `POST /api/timelapse/render`.
@@ -179,8 +180,10 @@ shifts. Uses original framing when alignment is unavailable.” Preserve the exi
   disabled with the existing panel `aria-busy` while a request/render is active.
 - The browser remembers the choice at `gaia:timelapse-stabilize:<explicit active ID>`, defaulting
   on unless the stored value is exactly `false`. Missing IDs never use a default enclosure key;
-  arbitrary explicit IDs retain their own keys. Blocked/corrupt storage does not force the switch
-  off, and a blocked write retains the choice for this browser session. Storage events synchronize
+  arbitrary explicit IDs retain their own keys. The normal cue reads “Browser saves per enclosure.”
+  If the ID is missing or storage access fails, show “Unsaved. Only in this tab until
+  reload.” A failed write keeps the choice in memory for this tab. The next
+  successful change restores the normal cue for that enclosure. Storage events synchronize
   idle tabs; updates received during rendering are cached and applied to the switch on unlock.
   Mount/enclosure changes restore only that enclosure's choice; idle status polls never
   overwrite a current choice with server settings. This is not global server configuration and does

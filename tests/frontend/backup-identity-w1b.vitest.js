@@ -921,7 +921,7 @@ describe('TB-53 and TB-62–78 backup and restore copy', () => {
     expect(restoreRow).toMatch(/records added after this backup/i);
     expect(restoreRow).toContain('Interrupted restores can leave some files applied.');
     expect(container.querySelector('#restore-material-help').textContent.trim())
-      .toBe('For encrypted ZIPs, choose one key source. Gaia won’t try other keys or switch to plaintext.');
+      .toBe('Encrypted ZIPs: choose one key source. No guessing or plaintext fallback.');
     expect(container.querySelector('#backup-media-merge > .section-desc').textContent.trim())
       .toBe('Review a verified merge preview. A separate, authorized offline step is required. This browser changes no files and runs no commands.');
   });
@@ -935,15 +935,15 @@ describe('TB-53 and TB-62–78 backup and restore copy', () => {
     expect(status.hidden).toBe(true);
     // TB-63–67
     expect(document.getElementById('backup-category-help-core').textContent)
-      .toBe('Settings, measurements, care profiles and resident reference photos, even if uploads are off.');
+      .toBe('Required · Settings, measurements, care profiles and resident reference photos, even if uploads are off.');
     expect(document.getElementById('backup-category-help-observations').textContent)
-      .toBe('Daily logs, including caretaker and resident notes. Classified pending sightings excluded.');
+      .toBe('Daily logs, caretaker and resident notes. Excludes classified pending sightings.');
     expect(document.getElementById('backup-category-help-reports').textContent)
-      .toBe('Original reports only. Nothing is regenerated.');
+      .toBe('Originals only. Nothing regenerated.');
     expect(document.getElementById('backup-category-help-uploads').textContent)
-      .toBe('Includes uploads from enclosures without cameras.');
+      .toBe('Includes enclosures without cameras.');
     expect(document.getElementById('backup-category-help-sensor_cache').textContent)
-      .toBe('Local readings only, not canonical history.');
+      .toBe('Local readings only.');
   });
 
   it('applies destinations-view TB-73 / TB-74 and owner-workflow TB-75 copy decisions', async () => {
