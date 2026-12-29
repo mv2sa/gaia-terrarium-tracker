@@ -6,6 +6,18 @@ export const isValidRestoreMode = mode => ['additive', 'overwrite'].includes(mod
 export const isSameRestoreArchive = (left, right) => isValidRestoreJob(left) && isValidRestoreJob(right) && left.id === right.id && left.sha256 === right.sha256;
 export const isProtectedRestoreJob = job => job?.protected_scope === 'protected_resident_profile';
 
+// A peer can cancel after writing files, even before the next checkpoint.
+// The ordinary Abort reply carries only an ID and status; use the status GET.
+export function restoreWriteEvidence(job) {
+  return job.files_written_count > 0 || ['interrupted', 'applying', 'aborting'].includes(job.status) ||
+    (job.status === 'aborted' && isValidRestoreMode(job.mode));
+}
+
+export function confirmedNoWrites(job) {
+  return job.status === 'failed' && job.live_writes_performed === false && job.files_written_count === 0 &&
+    !job.recovery_required && !job.completion_pending && !job.persistence_warning;
+}
+
 export function validateRestoreApplyReceipt(result, job, mode, { allowContinuity = true } = {}) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return { valid: false };
   if ((result.success !== undefined && result.success !== true) ||
@@ -51,8 +63,15 @@ export function newerRestoreFinish(saved, reviewed) {
 // A caller may still hold its pre-dispatch review when the reply arrives.
 export function watchRestoreReference() {
   let observed;
+  let lostArchive;
   let readable = false;
   return {
+    recover(storage, unresolved) {
+      observed = readRestorePointer(storage);
+      lostArchive = unresolved;
+      return observed;
+    },
+    lost(job) { return isSameRestoreArchive(lostArchive, job); },
     read(storage) {
       const saved = readReference(storage);
       // Losing a previously observed reference revokes the review once.
@@ -63,12 +82,15 @@ export function watchRestoreReference() {
     changed(saved, job) {
       const previous = isSameRestoreArchive(observed, job) ? observed : null;
       const lost = !saved && previous !== null;
+      // Revoke a stale decision once, but remember the gap across status reads.
+      if (lost) lostArchive = previous;
       const dispatch = isSameRestoreArchive(saved, job) && !saved.completion_pending && !job.completion_pending &&
         saved.mode && saved.mode !== (previous ? previous.mode : job.mode);
       observed = saved;
       return lost || dispatch || newerRestoreFinish(saved, job);
     },
     written(storage, job) {
+      if (!job) lostArchive = null;
       if (!storage || !readable) return;
       // A read-back could already be a different tab's dispatch.
       const value = writeRestorePointer(storage, job);

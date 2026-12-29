@@ -175,7 +175,7 @@ async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
     if (!current()) return;
     sensorsState.assignmentLoading = false;
     loadAssignmentEditor(mapPayload);
-    if (sensorsState.assignmentLogicalSeriesAvailable) {
+    if (sensorsState.assignmentCapabilities.logicalSeriesAvailable) {
       const projection = enrichAssignmentLogicalSeries(mapPayload, epoch);
       // The annotation timeout bounds ordinary rendering only. The restored
       // editor must have a current, valid projection before editing resumes.

@@ -140,6 +140,11 @@ through a rebind of the same setup panel for the same Owner. Carry only the job 
 digest, mode and pending Finish marker. A late Cancel cannot retire an applied ordinary
 job or release its lock while Finish remains pending.
 
+A tab can miss both Apply and Cancel. If a previously observed reference disappears
+or becomes unreadable, keep checking the same job even if the tab never saw an Apply
+mode. An expired job then has an unknown outcome. A confirmed cancellation in setup
+can return to the picker with a reminder that earlier files may remain applied.
+
 ### Editing during recovery
 
 An unconfirmed Apply is resolved by checking the same job, never by silently applying again. A
@@ -168,8 +173,9 @@ works with Backup off. Keep the original job ID, digest and mode through recover
 read must confirm absence and an idle restore system both before and after reloading the registry,
 same enclosure configuration, revision-checked baseline and dependent views. Wait for the
 applicable Settings reads or the active Overview, Timeline or Trends view to succeed.
-Wait for the sensor assignment editor’s applicable logical series read even after its
-ordinary display timeout. Explicit sensor, camera, target or configuration read failures
+Wait for the sensor assignment editor’s advertised logical series read even after its
+ordinary display timeout, including on read-only installations. Skip that request when
+the map reports the series unavailable. Explicit sensor, camera, target or configuration read failures
 on any loaded Overview card keep editing paused. Empty or unconfigured sources are valid.
 A loader that displays a read error still leaves editing paused. Require fresh consent
 for dirty Settings and check the approved drafts again before replacing them. A changed account,
@@ -203,7 +209,9 @@ enclosure, registry snapshot, job, archive and mode. Both values must match apar
 challenge. An active or interrupted restore, lock, outstanding cleanup, pending publication or
 repair, missing verifier, malformed evidence or an older server cannot supply proof. A restart
 or even a restore that starts and finishes during the reload invalidates the pair. The header
-confers no authority and is never saved. First-run setup keeps the reference through an uncertain
+confers no authority and is never saved. When a lost reference leaves the mode unknown,
+only this read-only comparison can bind `unknown` in place of the mode. It cannot
+authorize Apply, Resume or Finish. First-run setup keeps the reference through an uncertain
 miss; setup alone cannot verify a configured workspace.
 
 Apply status covers archive validation before the first checkpoint. Zero recorded files alone

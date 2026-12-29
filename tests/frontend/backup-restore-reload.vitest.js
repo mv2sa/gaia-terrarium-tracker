@@ -770,6 +770,49 @@ describe('editing after the original Apply reply was lost', () => {
       expect(ports.fetch).toHaveBeenCalledTimes(3);
     });
 
+  it.each(['off', 'on', 'storage', 'writer', 'replacement', 'finish'])(
+    'verifies a disappeared preview without inventing an Apply mode: %s', async variant => {
+      const { controller, ports } = fixture(variant !== 'off');
+      const preview = { id: pointer.id, sha256: HASH };
+      save(preview);
+      ports.fetch.mockResolvedValueOnce(response(stagedJob({ status: 'previewed', mode: null, files_written_count: 0 })));
+      await controller.recover();
+      expect(saved()).toEqual(preview);
+      localStorage.removeItem(key);
+      const denial = variant === 'storage' && vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('denied'); });
+      window.dispatchEvent(new Event('storage'));
+      held();
+      if (denial) {
+        await controller.refresh();
+        denial.mockRestore();
+      }
+      held();
+      expect(ports.onApplied).not.toHaveBeenCalled();
+      const challenges = [];
+      const replacement = { ...preview, id: 'newer' };
+      ports.fetch.mockImplementation(async (_url, opts) => {
+        if (!opts.headers) return miss(opts);
+        challenges.push(JSON.parse(decodeURIComponent(opts.headers[header])));
+        if (challenges.length === 2) {
+          if (variant === 'replacement') save(replacement);
+          if (variant === 'finish') save({ ...pointer, completion_pending: true });
+          if (variant === 'writer') return miss(opts, 'd'.repeat(64));
+        }
+        return miss(opts);
+      });
+      await controller.refresh();
+      expect(challenges).toHaveLength(2);
+      expect(challenges[0][0]).not.toBe(challenges[1][0]);
+      for (const binding of challenges) expect(binding.slice(1)).toEqual(['synthetic-current-owner', 'fern', HASH, 'unknown']);
+      expect(ports.fetch.mock.calls.every(([url, options]) => url === path && !options.method)).toBe(true);
+      expect(ports.onApplied).toHaveBeenCalledOnce();
+      const blocked = ['writer', 'replacement', 'finish'].includes(variant);
+      held(blocked);
+      expect(output().includes('Editing can resume')).toBe(!blocked);
+      expect(saved()).toEqual(variant === 'replacement' ? replacement : variant === 'finish' ? { ...pointer, completion_pending: true } : null);
+      expect(ports.showToast).not.toHaveBeenCalledWith(expect.anything(), 'success');
+    });
+
   it('brackets a reload after a lost dispatch, never repeats the write or presents a receipt', async () => {
     const { controller, ports } = fixture();
     Object.defineProperty(q('restore-archive-file'), 'files', { value: [new File(['zip'], 'example.zip')] });

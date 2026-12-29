@@ -404,6 +404,25 @@ describe('first-run staged restore', () => {
     await vi.waitFor(() => expect(f.q('#ob-restore-cancel').disabled).toBe(false));
   });
 
+  it('preserves a peer dispatch that becomes readable between setup disposal and rebind', async () => {
+    const key = 'terrarium_selective_restore_job_v2';
+    const pointer = { id, sha256: hash };
+    const f = fixture(() => response(job({ status: 'previewed', mode: null })));
+    localStorage.setItem(key, JSON.stringify(pointer));
+    await controller.recover();
+    localStorage.removeItem(key);
+    controller.dispose();
+    const dispatched = { ...pointer, mode: 'overwrite' };
+    localStorage.setItem(key, JSON.stringify(dispatched));
+    controller = createOnboardingRestoreController({}, f.ports);
+    controller.open();
+    await controller.recover();
+    expect(calls(f, `/${id}`)).toHaveLength(2);
+    expect(JSON.parse(localStorage.getItem(key))).toEqual(dispatched);
+    expect(calls(f, '/apply')).toHaveLength(0);
+    expect(f.ports.onComplete).not.toHaveBeenCalled();
+  });
+
   it('clears an expired pointer and unlocks file selection', async () => {
     const f = fixture(() => response({ code: 'RESTORE_JOB_NOT_FOUND' }, 404));
     window.localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id, sha256: hash }));

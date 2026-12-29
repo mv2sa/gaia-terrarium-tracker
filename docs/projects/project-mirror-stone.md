@@ -2,9 +2,9 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 5 A: focused restore checks passed for keyboard retry and Owner confirmation. The original combined PR #119 remains in Draft."
-next: "Verify recovery and consent with Backup off on the final A revision. Assess B separately. Keep rollout on hold."
-updated: "2026-12-27"
+current: "Wave 5 A: checking first-run restore picker reflow alongside cancellation and sensor recovery. PR #120 remains in Draft."
+next: "Verify recovery and consent with Backup off on the final A revision. Complete independent review and assess B separately. Keep rollout on hold."
+updated: "2026-12-29"
 availability: "partial"
 availability_note: "73 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
@@ -1696,6 +1696,21 @@ capacity label does not establish the settled roster count.
 phone and short landscape, plus an incomplete focus outline at doubled text size. Return
 owned inline Retry focus to the roster result. Recheck actual input, announcement count,
 sticky navigation and the complete outline on both successors before visual clearance.
+
+**Peer cancellation and sensor reads · 2026-12-28.** Independent review found that
+a tab could miss Apply and Cancel, and that a read-only V8 map could trigger a request
+for an unavailable series. The same focused tests on both parents recorded 19 failures
+and 188 passes each, including the new read-only comparison for an unknown mode.
+Keep editing paused through recovery of possible writes. Recheck server write counts,
+expiry, same-Owner setup recovery and Finish precedence. Require every advertised sensor
+projection, including read-only V9 and V10. Recheck both revisions independently.
+
+**Setup restore pickers · 2026-12-29.** At 320 CSS pixels and 200% text the native ZIP
+input widened the whole selection grid, leaving 240 pixels of internal horizontal
+overflow. At default phone size the input was 21 pixels high. Let the ZIP and recovery
+file tracks shrink, keep both native buttons at least 44 pixels high and wrap the
+material labels. Check the dialog scroll area itself, keyboard focus and Back after
+a cancelled restore. The restore and consent rules are unchanged.
 
 Verified reload can restore editing while the Apply outcome remains unknown. Pending
 Finish still blocks editing if its evidence is lost. Final recovery and consent checks,

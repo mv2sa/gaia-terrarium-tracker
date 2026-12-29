@@ -12,6 +12,7 @@ import {
   isSameRestoreArchive,
   newerRestoreFinish,
   isProtectedRestoreJob,
+  restoreWriteEvidence,
   readRestorePointer,
   restorePointer,
   restoreStorage,
@@ -77,9 +78,12 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   const client = createRestoreJobClient({ fetch: ports.fetch });
   const reference = watchRestoreReference();
   const storage = () => restoreStorage(ports.window);
-  const saved = remembered && readRestorePointer(storage());
+  const saved = remembered && reference.recover(storage(), remembered);
+  // A dispatch can appear between disposal and rebind. A known Finish still
+  // takes precedence over a mode-only pointer for the same archive.
+  const preferSaved = saved?.completion_pending || (saved?.mode && !remembered.completion_pending);
   const inherited = remembered && (!saved || isSameRestoreArchive(saved, remembered))
-    ? (saved?.completion_pending ? saved : remembered) : null;
+    ? (preferSaved ? saved : remembered) : null;
   const listenerController = new AbortController();
   const state = {
     open: false, disposed: false, busy: false, generation: 0,
@@ -91,6 +95,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   let requestController = null;
 
   const finishRequired = () => state.job?.completion_pending === true;
+  const needsEvidence = job => finishRequired() || isValidRestoreMode(job.mode) || reference.lost(job) || restoreWriteEvidence(job);
   const completionPending = () => finishRequired() && state.job.status !== 'interrupted';
   const hasActiveJob = () => Boolean(state.job && (completionPending() || !['applied', 'aborted'].includes(state.job.status)));
   const isBusy = () => state.busy || Boolean(state.pendingConfirm);
@@ -671,6 +676,11 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     } else if (state.continuityRefused) refuseContinuity();
     renderOnboardingPreviewSummary(d, ui, state.job, null);
     if (!persistPointer(job)) return;
+    if (status.status === 'aborted' && !state.protectedRefused && !state.continuityRefused) {
+      resetCompleted();
+      showError({ heading: 'Staged restore cancelled', message: 'Earlier files may remain applied. Check your records before restoring again.' });
+      return;
+    }
     if (status.status === 'applied' && !pending && !state.protectedRefused && !state.continuityRefused) {
       state.appliedResult = status;
     }
@@ -695,7 +705,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       state.verifiedJob = null;
       state.preview = null;
       if (error?.code === 'RESTORE_JOB_NOT_FOUND') {
-        if (finishRequired() || isValidRestoreMode(job.mode)) {
+        if (needsEvidence(job)) {
           job.missing = true;
           renderOnboardingPreviewSummary(d, ui, null, null);
           state.completionUnverified = true;
@@ -767,7 +777,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     if (state.disposed || state.busy) return;
     if (state.job === inherited && inherited) return runRefresh();
     if (state.job) return;
-    const pointer = readRestorePointer(storage());
+    const pointer = reference.recover(storage());
     if (!isValidRestoreJob(pointer)) return;
     state.job = { id: pointer.id, sha256: pointer.sha256, ...(isValidRestoreMode(pointer.mode) ? { mode: pointer.mode } : {}),
       ...(pointer.completion_pending === true ? { status: 'applied', completion_pending: true } : {}) };
@@ -797,10 +807,11 @@ export function createOnboardingRestoreController(ctx, capabilities) {
 
   function dispose() {
     if (state.disposed) return;
+    if (hasActiveJob()) ownsPointer(state.job);
     state.disposed = true;
     // The same mount can be rebound while storage is denied. Retain only
     // the unresolved reference, never the prior review or its authorization.
-    if (hasActiveJob() && identity === experimentalIdentityKey(ctx) && (finishRequired() || isValidRestoreMode(state.job.mode))) {
+    if (hasActiveJob() && identity === experimentalIdentityKey(ctx) && needsEvidence(state.job)) {
       detached.set(ports.mount, { identity, pointer: restorePointer(state.job) });
     }
     bindings.delete(ports.mount);

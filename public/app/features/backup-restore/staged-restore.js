@@ -18,6 +18,8 @@ import {
   isSameRestoreArchive,
   restoreStorage,
   isProtectedRestoreJob,
+  restoreWriteEvidence,
+  confirmedNoWrites,
   readRestorePointer,
   watchRestoreReference,
   validateRestoreApplyReceipt,
@@ -61,10 +63,7 @@ const VERIFY_EVIDENCE_COPY = 'Gaia could not verify how this staged restore can 
 const VERIFY_EVIDENCE_HELP = 'Use Refresh restore status to check this same staged restore. No new archive is needed to check its status.';
 
 function safeLocalError(message, extra = {}) {
-  const error = new Error(message);
-  error.safeCopy = true;
-  Object.assign(error, extra);
-  return error;
+  return Object.assign(new Error(message), { safeCopy: true }, extra);
 }
 
 function selectiveRecoveryGuidance(status, previous) {
@@ -320,7 +319,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     if (reference.changed(pointer, job)) {
       model.job = { ...job, ...pointer, [RECHECK]: true };
       if (model.job.completion_pending) model.job.status = 'applied';
-      if (pointer?.mode) mayHaveWritten = true;
+      if (!pointer || pointer.mode) mayHaveWritten = true;
       verifiedKeyJob = model.preview = null;
       completionStatusUnverified = finishRequired();
       holdEditors();
@@ -794,7 +793,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     const generation = ++model.generation;
     const actorIdentity = experimentalIdentityKey(ctx);
     const requestedJob = model.job;
-    const verify = captureReload(ctx, ports, requestedJob);
+    const verify = captureReload(ctx, ports, requestedJob, reference.lost(requestedJob));
     const commitFile = prepareFieldDraftCommit(el.file, { owner: 'backup-restore' });
     const commitMode = prepareFieldDraftCommit(el.mode, { owner: 'backup-restore' });
     const statusCurrent = () => current(generation) && canStart() && !ports.isProtectedActive()
@@ -812,12 +811,11 @@ export function createStagedRestoreController(ctx, capabilities) {
       notice.setChecking(false);
       const previous = model.job;
       checkSettlement(previous, status);
+      if (restoreWriteEvidence(status)) mayHaveWritten = true;
       if (previous.coldPointer && !mayHaveWritten && status.status === 'uploaded' && !status.recovery_required &&
           !status.completion_pending && !status.persistence_warning) releaseEditors();
       const guidance = selectiveRecoveryGuidance(status, previous);
-      if (['interrupted', 'applying', 'aborting'].includes(status.status)) mayHaveWritten = true;
-      if (status.status === 'failed' && status.live_writes_performed === false && status.files_written_count === 0 &&
-          !status.recovery_required && !completionPending()) releaseEditors();
+      if (confirmedNoWrites(status) && !finishRequired()) releaseEditors();
       const completionMismatch = guidance && status.completion_pending !== undefined && status.completion_pending !== false;
       if (completionMismatch && completionPending()) throw safeLocalError('Restore completion status is ambiguous. Refresh status before finishing this archive.');
       const pending = status.status === 'applied'
@@ -1085,7 +1083,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     if (disposed || (!ports.isExperimentalEnabled() && !recoveryAdmission()) || model.job || ports.isProtectedActive()) return;
     if (!ports.isExperimentalEnabled() && !experimentalRecoveryAuthorityVerified(ctx)) return;
     const pause = model.pausedArchive;
-    const record = readRestorePointer(storage()) || pause;
+    const record = reference.recover(storage(), pause?.lostReference ? pause : null) || pause;
     if (!record || (pause && !isSameRestoreArchive(pause, record))) return;
     recoveryCurrent = isCurrent;
     const sameActor = captureRecordActor(ctx);
@@ -1123,6 +1121,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     const job = model.job;
     if (job && (mayHaveWritten || job.workspacePending || finishRequired())) {
       model.pausedArchive = { id: job.id, sha256: job.sha256,
+        ...(reference.lost(job) ? { lostReference: true } : {}),
         ...(isValidRestoreMode(job.mode) ? { mode: job.mode } : {}),
         ...(finishRequired() ? { completion_pending: true } : job.workspacePending ? { workspaceStatus: job.status } : {}),
         ...(completionStatusUnverified || job.status === 'interrupted' ? { unverified: true } : {}) };

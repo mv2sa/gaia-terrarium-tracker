@@ -64,9 +64,11 @@ describe('Restore verification with the mounted sensor assignment editor', () =>
 
   afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); });
 
-  it.each([true, false])('keeps slow logical reads mandatory only for verification: %s', async verifyRestore => {
+  it.each([[true, 'enabled'], [false, 'enabled'], [true, 'disabled'], [false, 'disabled']])(
+    'keeps slow logical reads mandatory only for verification: %s, controls %s', async (verifyRestore, controls) => {
     const gate = Promise.withResolvers(), started = Promise.withResolvers();
     fleetFixture({ request(path) {
+      if (path.endsWith('/map')) return response(mapBody(), { headers: { ...mapHeaders(), 'X-Sensor-Assignment-Controls': controls } });
       if (!path.includes('logical-series')) return;
       started.resolve();
       return gate.promise;
@@ -126,6 +128,47 @@ describe('Restore verification with the mounted sensor assignment editor', () =>
     gate.resolve(response({}, { ok: false }));
     expect(await obsolete).toBe(false);
     expect(document.body.textContent).toContain('Upper canopy');
+  });
+
+  it.each([
+    ['disabled', true], ['disabled', false], ['enabled', true], ['enabled', false]
+  ])('uses only the V8 map with controls %s, verifying: %s', async (controls, verifyRestore) => {
+    const logical = vi.fn();
+    const writes = fleetFixture({ request(path) {
+      if (path.endsWith('/map')) return response(mapBody(), { headers: {
+        'X-Sensor-Logical-Series': 'unavailable',
+        'X-Sensor-Assignment-Controls': controls,
+        'X-Sensor-Purpose-Edit': 'unavailable'
+      } });
+      if (path.includes('logical-series')) {
+        logical();
+        return response({ code: 'SENSOR_LOGICAL_SERIES_V9_REQUIRED' }, { ok: false, status: 409 });
+      }
+    } });
+    const ready = await loadSensorAssignment({ verifyRestore });
+    expect({ ready, reads: logical.mock.calls.length, writes }).toEqual({ ready: true, reads: 0, writes: [] });
+    const action = document.querySelector('[data-assignment-action="review-save"]');
+    expect(Boolean(action && !action.hidden)).toBe(controls === 'enabled');
+  });
+
+  it.each([
+    ['unavailable', 'success'], ['unavailable', 'failed'], ['unavailable', 'invalid'],
+    ['disabled', 'success'], ['disabled', 'failed'], ['disabled', 'invalid']
+  ])('requires the advertised read-only projection with Purpose %s: %s', async (purpose, outcome) => {
+    const headers = { ...mapHeaders(purpose), 'X-Sensor-Assignment-Controls': 'disabled' };
+    const paths = [];
+    const writes = fleetFixture({ request(path) {
+      if (path.endsWith('/map')) return response(mapBody(), { headers });
+      if (!path.includes('logical-series')) return;
+      paths.push(path);
+      const body = purpose === 'unavailable' ? { contract_version: 'sensor-logical-series-browser-v1', series: [] } : projection();
+      return response(body, { ok: outcome !== 'failed', headers: {
+        'X-Sensor-Purpose-Edit': outcome === 'invalid' ? 'enabled' : purpose
+      } });
+    } });
+    expect(await loadSensorAssignment({ verifyRestore: true })).toBe(outcome === 'success');
+    expect(paths).toEqual([`/api/sensors/logical-series${purpose === 'disabled' ? '?format=v2' : ''}`]);
+    expect(writes).toEqual([]);
   });
 
   it('does not require logical series on a V8 map without that capability', async () => {

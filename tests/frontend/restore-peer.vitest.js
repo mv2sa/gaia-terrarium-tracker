@@ -53,7 +53,7 @@ function tab(firstRun, archive = job, mount = document.createElement('section'),
   };
   const ctx = { state: { backupAvailabilityKnown: true, auth: { role: 'owner', userId },
     experimentalFeatures: { features: { blue_whale: true } } } };
-  if (!firstRun) mount.innerHTML = `${html}<form id="baseline-form"></form><form id="config-form" inert></form>`;
+  if (!firstRun && !mount.querySelector('#baseline-form')) mount.innerHTML = `${html}<form id="baseline-form"></form><form id="config-form" inert></form>`;
   const controller = firstRun ? createOnboardingRestoreController(ctx, ports) : createStagedRestoreController(ctx, ports);
   if (firstRun) controller.open();
   dispose.push(firstRun ? controller.dispose : controller.bind());
@@ -121,6 +121,128 @@ function storageWindow() {
 }
 
 const ordinary = { ...job, status: 'interrupted', mode: 'overwrite', recovery_required: true };
+
+async function cancelPartial(peer) {
+  peer.mode.value = 'overwrite';
+  peer.apply.mockRejectedValueOnce(new Error('lost reply'));
+  peer.submit.click();
+  await vi.waitFor(() => expect(peer.apply).toHaveBeenCalledOnce());
+  await peer.idle();
+  expect(saved()).toEqual({ ...job, mode: 'overwrite' });
+  peer.status.mockResolvedValueOnce(response({ ...ordinary, files_written_count: 1 }));
+  peer.refresh.click();
+  await peer.idle();
+  peer.cancel.click();
+  await vi.waitFor(() => expect(peer.abort).toHaveBeenCalledOnce());
+  await peer.idle();
+  expect(saved()).toBeNull();
+}
+
+for (const first of [true, false]) {
+  const surface = first ? 'setup' : 'Settings';
+  it.each([null, 'getter', 'read'])(`${surface} remembers a missed peer Apply and Cancel across expiry and rebind: %s`, async denial => {
+    const access = storageWindow();
+    const peer = tab(true);
+    await peer.stage(true);
+    const t = tab(first, job, document.createElement('section'), access.win);
+    await t.stage(false);
+    expect(saved()).toEqual(job);
+    const stale = Promise.withResolvers();
+    t.status.mockReturnValueOnce(stale.promise);
+    t.refresh.click();
+    expect(t.status).toHaveBeenCalledTimes(2);
+    access.denial = denial;
+    await cancelPartial(peer);
+    stale.resolve(response({ ...job, status: 'previewed', files_written_count: 0 }));
+    await t.idle();
+    expect(t.submit.disabled || t.submit.hidden).toBe(true);
+    expect(t.ports.onApplied).not.toHaveBeenCalled();
+    t.status.mockResolvedValueOnce(missing());
+    t.refresh.click();
+    await t.idle();
+    expect(t.refresh.hidden).toBe(false);
+    expect(t.mount.textContent).toMatch(/outcome unknown/i);
+    expect(t.apply).not.toHaveBeenCalled();
+    expect(t.abort).not.toHaveBeenCalled();
+    dispose.pop()();
+    const next = tab(first, job, t.mount, access.win);
+    next.status.mockResolvedValueOnce(missing());
+    await next.controller.recover();
+    expect(next.status).toHaveBeenCalledOnce();
+    expect(next.mount.textContent).toMatch(/outcome unknown/i);
+    expect(next.apply).not.toHaveBeenCalled();
+    expect(next.ports.onComplete).not.toHaveBeenCalled();
+    expect(saved()).toBeNull();
+    access.denial = null;
+    localStorage.setItem(key, JSON.stringify(pending));
+    access.win.dispatchEvent(new Event('storage'));
+    await retry(next);
+  });
+
+  it(`${surface} expires a never-shared preview with storage unavailable from the start`, async () => {
+    const access = storageWindow();
+    access.denial = 'getter';
+    const t = tab(first, job, document.createElement('section'), access.win);
+    await t.stage(true);
+    expect(saved()).toBeNull();
+    t.status.mockResolvedValueOnce(missing());
+    t.refresh.click();
+    await t.idle();
+    expect(t.control('file', 'restore-archive-file').disabled).toBe(false);
+    expect(t.mount.textContent).toContain('expired');
+    expect(t.ports.onApplied).not.toHaveBeenCalled();
+  });
+}
+
+it.each([
+  ['count alone', { files_written_count: 1 }],
+  ['dispatch before checkpoint', { mode: 'overwrite', files_written_count: 0 }],
+  ['peer loss alone', { files_written_count: 0 }]
+])('Settings reloads a cancelled restore with %s and retries reads only', async (reason, evidence) => {
+  const t = tab(false);
+  await t.stage(true);
+  if (reason === 'peer loss alone') {
+    localStorage.removeItem(key);
+    window.dispatchEvent(new Event('storage'));
+  }
+  const result = { ...job, status: 'aborted', ...evidence };
+  t.status.mockResolvedValueOnce(response(result));
+  t.ports.onApplied.mockResolvedValueOnce(false);
+  await t.controller.refresh();
+  expect(t.ports.onApplied).toHaveBeenCalledOnce();
+  expect(t.mount.querySelector('#baseline-form').hasAttribute('inert')).toBe(true);
+  expect(t.controller.active()).toBe(true);
+  const hold = Promise.withResolvers();
+  t.ports.onApplied.mockReturnValueOnce(hold.promise);
+  const reading = t.controller.refresh();
+  expect(t.ports.onApplied).toHaveBeenCalledTimes(2);
+  expect(t.mount.querySelector('#baseline-form').hasAttribute('inert')).toBe(true);
+  hold.resolve(true);
+  await reading;
+  expect(t.mount.querySelector('#baseline-form').hasAttribute('inert')).toBe(false);
+  expect(t.mount.querySelector('#config-form').hasAttribute('inert')).toBe(true);
+  expect(t.status).toHaveBeenCalledOnce();
+  expect(t.abort).not.toHaveBeenCalled();
+  expect(t.apply).not.toHaveBeenCalled();
+  expect(saved()).toBeNull();
+});
+
+it('setup distinguishes a peer cancellation with recorded writes from success or an unused ZIP', async () => {
+  const t = tab(true);
+  await t.stage(true);
+  localStorage.removeItem(key);
+  window.dispatchEvent(new Event('storage'));
+  t.status.mockResolvedValueOnce(response({ ...job, status: 'aborted', mode: 'overwrite', files_written_count: 1 }));
+  t.refresh.click();
+  await t.idle();
+  expect(t.mount.querySelector('#ob-restore-error').textContent).toMatch(/earlier files may remain applied/i);
+  expect(t.mount.querySelector('.onboarding-restore-complete').hidden).toBe(true);
+  expect(t.controller.hasActiveJob()).toBe(false);
+  expect(t.mount.querySelector('#ob-restore-back').disabled).toBe(false);
+  expect(t.ports.onComplete).not.toHaveBeenCalled();
+  expect(t.apply).not.toHaveBeenCalled();
+});
+
 it.each(['ordinary', 'evidence'])('Settings checks %s recovery after invalidating a peer dispatch', async kind => {
   const t = tab(false);
   await t.stage(true);

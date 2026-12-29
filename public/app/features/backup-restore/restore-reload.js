@@ -29,7 +29,7 @@ function reference(win, job) {
     const raw = win.localStorage.getItem(SELECTIVE_RESTORE_STORAGE_KEY);
     if (raw === null) return null;
     const pointer = JSON.parse(raw);
-    if (isSameRestoreArchive(pointer, job) && pointer.mode === job.mode &&
+    if (isSameRestoreArchive(pointer, job) && pointer.mode === (job.mode ?? undefined) &&
         Object.keys(pointer).every(key => ['id', 'sha256', 'mode'].includes(key))) return raw;
   } catch { /* A conflicting or unreadable reference cannot be cleared. */ }
   return undefined;
@@ -41,7 +41,7 @@ async function proof(ports, job, owner, scope, signal) {
   const bytes = ports.window.crypto.getRandomValues(new Uint8Array(16));
   const challenge = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   const header = 'X-Restore-Reload';
-  const value = encodeURIComponent(JSON.stringify([challenge, owner, scope, job.sha256, job.mode]));
+  const value = encodeURIComponent(JSON.stringify([challenge, owner, scope, job.sha256, job.mode ?? 'unknown']));
   const timeout = AbortSignal.timeout(15000);
   const response = await ports.fetch(`/api/backup/restore/jobs/${encodeURIComponent(job.id)}`, {
     cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, timeout]), headers: { [header]: value }
@@ -54,7 +54,7 @@ async function proof(ports, job, owner, scope, signal) {
   return stamp.slice(33);
 }
 
-export function captureReload(ctx, ports, job) {
+export function captureReload(ctx, ports, job, lostReference) {
   const { state } = ctx;
   const { activeTerrarium: scope, registryRequestSequence: sequence, settingsFormGeneration: forms,
     evidenceEpoch: epoch, registryReadinessGeneration: readiness, experimentalFeatures: authority } = state;
@@ -76,7 +76,8 @@ export function captureReload(ctx, ports, job) {
     const valid = () => !signal.aborted && owns() && current();
     const before = () => valid() && state.registryRequestSequence === sequence && state.settingsFormGeneration === forms &&
       state.evidenceEpoch === epoch && state.registryReadinessGeneration === readiness && (!state.registryReadinessKnown || ready());
-    if (!isValidRestoreMode(job.mode) || job.protected_scope !== undefined || job.recovery_required ||
+    const modeBound = isValidRestoreMode(job.mode) || (lostReference && job.mode == null);
+    if (!modeBound || job.protected_scope !== undefined || job.recovery_required ||
         job.completion_pending || job.persistence_warning || job.cleanup_warning || job.status === 'interrupted' ||
         job.status === 'aborting' || !before()) return;
     const read = () => proof(ports, job, state.auth.userId, scope, signal);
