@@ -4,14 +4,14 @@ import { whenShellVisible } from '../../core/loading-splash.js';
 import { captureRecordActor } from '../evidence/record-actor.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { experimentalIdentityKey, experimentalRecoveryAuthorityVerified } from '../../core/experimental-access.js';
-import { SETTINGS_DIRTY_CONTAINER_IDS } from '../settings/constants.js';
-import { onSettingsSectionExit, updateSettingsDirtyIndicator } from '../settings/state.js';
+import { onSettingsSectionExit } from '../settings/state.js';
+import { queryElements, createEditorHold, releaseHold, retireReplacedReview } from './restore-editors.js';
 import { stagedRestoreSummary, validateStagedPreview } from './selective-view.js';
 import { DORMANT_NOTICE } from './sensor-authority-view.js';
 import { describeRestoreError } from './restore-copy.js';
-import { createRestoreNotice, restoreOutputExposed, setProgressDisplay, showErrorDisplay, clearErrorDisplay } from './restore-notice.js';
+import { createReplacementNotice, createRestoreNotice, restoreOutputExposed, setProgressDisplay, showErrorDisplay, clearErrorDisplay } from './restore-notice.js';
 import { renderRestoreConflicts, restoreBlock, restoreConsequences } from './change-review.js';
-import { captureRecoveryScope, captureReload, UNKNOWN_RESULT } from './restore-reload.js';
+import { captureRecoveryScope, captureReload, replacementReview, UNKNOWN_RESULT } from './restore-reload.js';
 import {
   isValidRestoreJob,
   isValidRestoreMode,
@@ -20,6 +20,9 @@ import {
   isProtectedRestoreJob,
   restoreWriteEvidence,
   confirmedNoWrites,
+  confirmedCancellation,
+  rememberWorkspace,
+  sharedReview,
   readRestorePointer,
   watchRestoreReference,
   validateRestoreApplyReceipt,
@@ -28,27 +31,16 @@ import {
 import { captureRestoreMaterial, wipeMaterialPayload } from './restore-material.js';
 
 const bindings = new WeakMap();
-const REPLACED = 'The saved restore changed. Reload the page to check it before editing.';
 export const PAUSE_FALLBACK = 'Settings editing is paused for restore. Reload the page to verify the workspace before editing.';
 export function detachedRestoreHold(d) {
   const record = bindings.get(d?.getElementById('restore-archive-file'));
   return record?.pausedArchive ? record : null;
 }
 
-function releaseHold(heldEditors, holdNotice) {
-  holdNotice.remove();
-  for (const editor of heldEditors) {
-    if (!editor.hasAttribute('data-markdown-only')) editor.removeAttribute('inert');
-    editor.removeAttribute('data-restore-held');
-  }
-  if (heldEditors.size) updateSettingsDirtyIndicator();
-  heldEditors.clear();
-}
-
 export function releaseDetachedRestore(d, record) {
   if (detachedRestoreHold(d) !== record) return;
   bindings.delete(d.getElementById('restore-archive-file'));
-  releaseHold(record.heldEditors, record.holdNotice);
+  releaseHold(record.editors);
 }
 const RECOVERY_AUTHORITY_UNAVAILABLE = 'The current account or Demo scope could not be verified. No restore material was sent. Check the same job and try again.';
 const COMPLETION_PENDING_MESSAGE = 'Restore files are applied, but completion is not recorded. Care entries remain paused. Finish this same restore to record completion.';
@@ -92,23 +84,6 @@ function verifiedPreview(value) {
 
 export { renderRestoreConflicts };
 
-function queryElements(d) {
-  const ids = {
-    file: 'restore-archive-file', mode: 'restore-mode', preview: 'btn-restore-dry-run', apply: 'btn-restore-apply',
-    output: 'restore-preview-output', accountingWarning: 'restore-key-accounting-warning',
-    cancel: 'btn-staged-restore-cancel', refresh: 'btn-staged-restore-refresh', recovery: 'staged-restore-recovery',
-    materialFields: 'restore-material-fields', materialHelp: 'restore-material-help', passphrase: 'restore-passphrase',
-    recoveryFile: 'restore-recovery-file', managedKey: 'restore-managed-key', managedKeyPanel: 'restore-managed-key-panel',
-    managedKeySummary: 'restore-managed-key-summary', passphrasePanel: 'restore-passphrase-panel',
-    recoveryPanel: 'restore-recovery-file-panel', progress: 'staged-restore-progress',
-    progressLabel: 'staged-restore-progress-label', progressDetail: 'staged-restore-progress-detail',
-    progressBar: 'staged-restore-progress-bar', errorBanner: 'staged-restore-error-banner',
-    errorHeading: 'staged-restore-error-heading', errorMessage: 'staged-restore-error-message',
-    errorNext: 'staged-restore-error-next', conflicts: 'staged-restore-conflicts'
-  };
-  return Object.fromEntries(Object.entries(ids).map(([key, id]) => [key, d.getElementById(id)]));
-}
-
 export { awaitingInitialTerrarium } from './restore-reload.js';
 
 export function createStagedRestoreController(ctx, capabilities) {
@@ -142,7 +117,7 @@ export function createStagedRestoreController(ctx, capabilities) {
   const recoveryAdmission = () => baseAllowed() && ports.isRecoveryAllowed() && !model.job;
   const current = generation => allowed() && generation === model.generation && model.epoch === (ctx.state.evidenceEpoch || 0) && ownsArchive();
   const canStart = () => !ctx.state.retentionWriteBusy && allowed() && (ports.isExperimentalEnabled() || experimentalRecoveryAuthorityVerified(ctx));
-  const evidenceUnverified = () => model.job?.[RECHECK] || model.job?.[RECOVERY_GUIDANCE] === 'verify_evidence';
+  const evidenceUnverified = () => model.job?.checkAbort || model.job?.[RECHECK] || model.job?.[RECOVERY_GUIDANCE] === 'verify_evidence';
   const cancelConflict = () => model.job?.cancel_required === true || model.job?.error === SELECTIVE_CONFLICT_ERROR || model.job?.[RECOVERY_GUIDANCE] === 'cancel_additive_conflict';
 
   function rememberJob(job) {
@@ -335,27 +310,51 @@ export function createStagedRestoreController(ctx, capabilities) {
     }
     if (!pointer || isSameRestoreArchive(pointer, job)) return true;
     replaced = true;
+    if (model.job && active()) {
+      mayHaveWritten = true;
+      holdEditors();
+    }
     notice.showWayfinding();
-    const owned = node => [el.file, el.mode, el.preview, el.apply, el.refresh, el.cancel].includes(node) ||
-      node?.closest('#restore-preview-output, #restore-material-fields, #staged-restore-conflicts') || (model.busy && node?.closest('#backup-key-confirmation'));
-    const focused = owned(d.activeElement) || (model.busy && d.activeElement === d.body);
-    requestController?.abort();
-    const focus = focused || owned(d.activeElement); // A dialog may have returned focus.
+    const hideReview = retireReplacedReview(d, el, model.busy, requestController);
     cancelNotice?.();
     retirePreview?.();
     verifiedKeyJob = model.preview = null;
     clearOnViewChange();
     clearErrorDisplay(el);
     renderRestoreConflicts(d, el.conflicts, null, null);
-    el.output.textContent = '';
-    el.output.hidden = true;
-    el.accountingWarning.hidden = true;
-    if (focus) {
-      el.recovery.tabIndex = -1;
-      el.recovery.focus();
-      if (d.activeElement === el.recovery) el.recovery.scrollIntoView?.({ block: 'center', behavior: 'instant' });
-    }
+    hideReview();
     return false;
+  }
+
+  // This action owns only the old workspace hold. Never persist, clear or
+  // reconstruct the peer's pointer, and never reuse the old review buttons.
+  const replacement = createReplacementNotice(el.recovery);
+  const replacementBlocked = () => !canStart() || model.busy || ctx.state.dataProtectionBusy || ports.isProtectedActive();
+  async function verifyReplaced() {
+    const job = model.job;
+    if (disposed || !replaced || !job || !mayHaveWritten) return;
+    const next = replacementReview(ports.window, job);
+    if (!replacement.accepts(next, replacementBlocked())) return;
+    const verify = captureReload(ctx, ports, job, true, next);
+    const controller = beginRequest();
+    const generation = ++model.generation;
+    const owns = () => !disposed && requestController === controller && model.job === job && replaced &&
+      ctx.state.stagedBackupRestore === model && model.busy && ctx.state.dataProtectionBusy &&
+      recoveryCurrent() && canStart() && !ports.isProtectedActive();
+    job.reloadingWorkspace = true;
+    busy(true);
+    try {
+      await verify({ signal: controller.signal, owns, release: () => {
+        replacement.released(UNKNOWN_RESULT);
+        model.job = null;
+        releaseEditors();
+        materialEpoch = model.epoch = ctx.state.evidenceEpoch || 0;
+      } });
+      if (owns()) replacement.button.textContent = 'Editing stays paused. Check again';
+    } finally {
+      delete job.reloadingWorkspace;
+      finishRequest(controller, generation);
+    }
   }
 
   function render() {
@@ -378,7 +377,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     const blocked = replaced || Boolean(model.pausedArchive) || !canStart() || model.busy || external || ports.isProtectedActive();
     const stale = active() && model.epoch !== (ctx.state.evidenceEpoch || 0);
     const pending = completionPending();
-    if (pending || mayHaveWritten || model.job?.workspacePending || model.pausedArchive) holdEditors();
+    if (pending || mayHaveWritten || model.job?.workspacePending || (model.pausedArchive && !model.pausedArchive.reviewOnly)) holdEditors();
     else if (!model.busy && !active()) releaseEditors();
     const reviewBlocked = cancelConflict() || evidenceUnverified() || model.job?.missing;
     const reviewExisting = active() && !pending && !reviewBlocked && !model.job.workspacePending && !['applying', 'aborting', 'applied'].includes(model.job?.status);
@@ -400,12 +399,13 @@ export function createStagedRestoreController(ctx, capabilities) {
     el.file.disabled = blocked || active();
     el.materialFields.disabled = blocked || reviewBlocked;
     const recovery = active() && (reviewBlocked || pending || !model.preview || stale || conflict);
-    const quiet = !replaced && (notice.sync(holdNotice) || model.job?.reloadingWorkspace);
+    const quiet = !replaced && (notice.sync(editors.holdNotice) || model.job?.reloadingWorkspace);
     el.recovery.hidden = !replaced && (!recovery || Boolean(quiet));
     if (replaced) {
-      if (el.recovery.textContent !== REPLACED) el.recovery.textContent = REPLACED;
+      const review = mayHaveWritten && model.job ? replacementReview(ports.window, model.job) : {};
+      replacement.sync(review, replacementBlocked(), model.busy);
       const paused = 'Settings editing is paused for restore. See Data & Support.';
-      if (holdNotice.isConnected && holdNotice.textContent !== paused) holdNotice.textContent = paused;
+      if (editors.holdNotice.isConnected && editors.holdNotice.textContent !== paused) editors.holdNotice.textContent = paused;
     } else if (recovery && !quiet) {
       const help = model.job?.workspacePending ? 'Refresh restore status to reload the workspace before editing.' : cancelConflict()
       ? (stale || !verifiedArchive() ? 'Use Refresh restore status to verify this staged restore before cancelling.'
@@ -427,33 +427,12 @@ export function createStagedRestoreController(ctx, capabilities) {
     model.busy = value; ctx.state.dataProtectionBusy = value; render();
   }
 
-  // Keep recovery controls usable while the affected editors are fenced. Never remove a
-  // pre-existing inert state owned by another feature.
-  let heldEditors = new Set();
-  let holdNotice = d.createElement('p');
-  holdNotice.dataset.restoreEditorHold = '';
-  holdNotice.className = 'section-desc';
-  holdNotice.setAttribute('role', 'status');
-  holdNotice.textContent = 'Settings editing is paused for restore. Go to Data & Support → Refresh restore status before editing.';
-  function holdEditors() {
-    if (!holdNotice.isConnected) {
-      if (model.job?.coldPointer) holdNotice.textContent = 'Settings editing is paused for restore. See Data & Support.';
-      (d.querySelector('#tab-settings .settings-container') || d.body).prepend(holdNotice);
-    }
-    const previousSize = heldEditors.size;
-    for (const id of Object.values(SETTINGS_DIRTY_CONTAINER_IDS)) {
-      const editor = d.getElementById(id);
-      if (!editor || (editor.hasAttribute('inert') && !editor.hasAttribute('data-markdown-hold'))) continue;
-      editor.setAttribute('inert', '');
-      editor.dataset.restoreHeld = '';
-      heldEditors.add(editor);
-    }
-    if (heldEditors.size !== previousSize) updateSettingsDirtyIndicator();
-  }
+  let editors = createEditorHold(d);
+  const holdEditors = () => editors.holdEditors(model.job?.coldPointer);
   function releaseEditors() {
     if (disposed || model.pausedArchive) return;
     mayHaveWritten = false;
-    releaseHold(heldEditors, holdNotice);
+    releaseHold(editors);
   }
 
   function restoreReviewFocus(target, requestGeneration, expectedJob) {
@@ -471,7 +450,10 @@ export function createStagedRestoreController(ctx, capabilities) {
   function reset({ keepPause = false } = {}) {
     if (disposed) return;
     notice.clear();
-    if (replaced) el.output.hidden = false;
+    if (replaced) {
+      replacement.clear();
+      el.output.hidden = false;
+    }
     retirePreview?.();
     replaced = false;
     if (!keepPause) delete model.pausedArchive;
@@ -724,6 +706,9 @@ export function createStagedRestoreController(ctx, capabilities) {
 
   function checkSettlement(previous, status) {
     if (!isSameRestoreArchive(status, previous)) throw safeLocalError('The staged archive no longer matches its confirmation.');
+    if (((previous.checkAbort && !finishRequired()) || status.status === 'aborted') && !confirmedCancellation(previous, status)) {
+      throw safeLocalError('Cancellation is not complete. Refresh status.');
+    }
     if (finishRequired() && (status.protected_scope !== undefined || status.cleanup_warning ||
         (status.status === 'applied' && status.recovery_required))) throw safeLocalError(COMPLETION_UNVERIFIED_MESSAGE);
     if (previous.workspacePending && (status.status !== previous.status || isProtectedRestoreJob(status))) {
@@ -785,6 +770,18 @@ export function createStagedRestoreController(ctx, capabilities) {
     } finally { delete job.reloadingWorkspace; }
   }
 
+  function showReviewState(status, pending, guidance, mode) {
+    if (['applying', 'aborting'].includes(status.status)) { el.output.textContent = 'This restore is already in progress. Refresh status to check its outcome; do not start another restore.'; return; }
+    if ((pending || (!guidance && status.status === 'interrupted')) && !isValidRestoreMode(mode)) throw safeLocalError('The original restore mode could not be verified. Refresh status before continuing.');
+    if (pending) showPendingCompletion({ unverified: completionStatusUnverified });
+    else if (status.cancel_required === true) el.output.textContent = CANCEL_REQUIRED_COPY;
+    else if (guidance === 'cancel_additive_conflict') el.output.textContent = SELECTIVE_CONFLICT_COPY;
+    else if (guidance === 'verify_evidence') el.output.textContent = VERIFY_EVIDENCE_COPY;
+    else if (status.status === 'interrupted') el.output.textContent = 'Restore interrupted. Earlier files may already be written; this does not roll them back. Re-enter one matching material source and review this same staged archive before resuming; no new ZIP will be uploaded.';
+    else el.output.textContent = 'The staged archive is still available. Re-enter any required material and review the exact uploaded bytes before applying.';
+    if (isValidRestoreMode(mode)) el.mode.value = mode;
+  }
+
   async function reconcileStatus(appliedStatus) {
     if (!canStart() || !active() || model.busy || ctx.state.dataProtectionBusy || ports.isProtectedActive() || !ownsArchive()) return;
     verifiedKeyJob = null;
@@ -793,7 +790,8 @@ export function createStagedRestoreController(ctx, capabilities) {
     const generation = ++model.generation;
     const actorIdentity = experimentalIdentityKey(ctx);
     const requestedJob = model.job;
-    const verify = captureReload(ctx, ports, requestedJob, reference.lost(requestedJob));
+    const sharedPreview = sharedReview(reference, requestedJob);
+    const verify = captureReload(ctx, ports, requestedJob, sharedPreview || reference.lost(requestedJob));
     const commitFile = prepareFieldDraftCommit(el.file, { owner: 'backup-restore' });
     const commitMode = prepareFieldDraftCommit(el.mode, { owner: 'backup-restore' });
     const statusCurrent = () => current(generation) && canStart() && !ports.isProtectedActive()
@@ -811,7 +809,7 @@ export function createStagedRestoreController(ctx, capabilities) {
       notice.setChecking(false);
       const previous = model.job;
       checkSettlement(previous, status);
-      if (restoreWriteEvidence(status)) mayHaveWritten = true;
+      if (restoreWriteEvidence(status) || (status.status === 'aborted' && reference.shared(previous))) mayHaveWritten = true;
       if (previous.coldPointer && !mayHaveWritten && status.status === 'uploaded' && !status.recovery_required &&
           !status.completion_pending && !status.persistence_warning) releaseEditors();
       const guidance = selectiveRecoveryGuidance(status, previous);
@@ -860,20 +858,18 @@ export function createStagedRestoreController(ctx, capabilities) {
         return;
       }
       if (!active()) {
+        if (status.status === 'aborted') {
+          commitFile();
+          commitMode();
+          el.output.textContent = 'Staged restore cancelled. Already-restored files remain in place.';
+          return;
+        }
         el.output.textContent = status.status === 'applied' && keyWarning
           ? 'Restore applied. The restored data remains in place. Do not apply this archive again.'
           : `Restore ${status.status}.`;
         return;
       }
-      if (['applying', 'aborting'].includes(status.status)) { el.output.textContent = 'This restore is already in progress. Refresh status to check its outcome; do not start another restore.'; return; }
-      if ((pending || (!guidance && status.status === 'interrupted')) && !isValidRestoreMode(mode)) throw safeLocalError('The original restore mode could not be verified. Refresh status before continuing.');
-      if (pending) showPendingCompletion({ unverified: completionStatusUnverified });
-      else if (status.cancel_required === true) el.output.textContent = CANCEL_REQUIRED_COPY;
-      else if (guidance === 'cancel_additive_conflict') el.output.textContent = SELECTIVE_CONFLICT_COPY;
-      else if (guidance === 'verify_evidence') el.output.textContent = VERIFY_EVIDENCE_COPY;
-      else if (status.status === 'interrupted') el.output.textContent = 'Restore interrupted. Earlier files may already be written; this does not roll them back. Re-enter one matching material source and review this same staged archive before resuming; no new ZIP will be uploaded.';
-      else el.output.textContent = 'The staged archive is still available. Re-enter any required material and review the exact uploaded bytes before applying.';
-      if (isValidRestoreMode(mode)) el.mode.value = mode;
+      showReviewState(status, pending, guidance, mode);
     } catch (error) {
       if (statusCurrent()) {
         model.preview = null;
@@ -884,11 +880,13 @@ export function createStagedRestoreController(ctx, capabilities) {
         } else if (error.code === 'RESTORE_JOB_NOT_FOUND' && requestedJob.workspacePending) {
           notice.setChecking(false);
           await completeRestore(requestedJob, { recovered: true, currentRequest: statusCurrent, commitFile, commitMode });
-        } else if (error.code === 'RESTORE_JOB_NOT_FOUND' && !mayHaveWritten) {
+        } else if (error.code === 'RESTORE_JOB_NOT_FOUND' && error.status === 404 && !mayHaveWritten && !sharedPreview) {
           model.job = null;
           if (!persist(requestedJob)) return;
           notice.result('The staged archive expired or is no longer available.');
         } else if (error.code === 'RESTORE_JOB_NOT_FOUND') {
+          mayHaveWritten = true;
+          holdEditors();
           requestedJob.missing = true;
           if (error.status !== 404 || completionStatusUnverified || statusRequest?.left) return;
           await reloadMissing(requestedJob, generation, verify, commitFile, commitMode);
@@ -1044,8 +1042,6 @@ export function createStagedRestoreController(ctx, capabilities) {
     const confirmed = await ports.showConfirmDialog({ signal: controller.signal, title: 'Cancel this staged restore?', message: 'Cancelling does not undo files already restored. Wait for cancellation to finish before starting another restore.', confirmLabel: 'Cancel restore', cancelLabel: 'Keep staged restore', variant: 'danger' });
     if (controller.signal.aborted || !sameActor() || !current(generation) || !confirmed || !canStart() || model.job !== job || ctx.state.dataProtectionBusy) return finishRequest(controller);
     const requestGeneration = ++model.generation;
-    const commitFile = prepareFieldDraftCommit(el.file, { owner: 'backup-restore' });
-    const commitMode = prepareFieldDraftCommit(el.mode, { owner: 'backup-restore' });
     busy(true);
     try {
       const result = await client.abort(job.id, { signal: controller.signal });
@@ -1058,20 +1054,14 @@ export function createStagedRestoreController(ctx, capabilities) {
         el.output.textContent = 'Restore cancelled. Cancellation cannot verify completion. Keep the original restore evidence and refresh status before editing.';
         return;
       }
-      if (mayHaveWritten) {
-        model.job = { ...job, status: 'aborted', completion_pending: false };
-        delete model.job.cancel_required;
-        await completeRestore(model.job, { recovered: true, currentRequest: () => current(requestGeneration), commitFile, commitMode });
-        return;
-      }
-      model.job = null; model.preview = null;
-      if (!persist(job)) return;
-      clearErrorDisplay(el);
-      renderRestoreConflicts(d, el.conflicts, null, null);
-      commitFile();
-      commitMode();
-      el.output.textContent = 'Staged restore cancelled. Already-restored files remain in place.';
-      clearMaterialInputs();
+      // Abort does not say what another tab wrote. Retire the review before
+      // the status read so an unavailable answer can only retry recovery.
+      model.job = { ...job, checkAbort: true, [RECHECK]: true };
+      verifiedKeyJob = model.preview = null;
+      mayHaveWritten = true;
+      holdEditors();
+      finishRequest(controller, requestGeneration);
+      return refresh();
     } catch (error) {
       if (current(requestGeneration)) el.output.textContent = `Restore could not be cancelled. ${error?.safeCopy === true ? error.message : 'Refresh status before continuing.'}`;
     } finally {
@@ -1084,13 +1074,21 @@ export function createStagedRestoreController(ctx, capabilities) {
     if (!ports.isExperimentalEnabled() && !experimentalRecoveryAuthorityVerified(ctx)) return;
     const pause = model.pausedArchive;
     const record = reference.recover(storage(), pause?.lostReference ? pause : null) || pause;
-    if (!record || (pause && !isSameRestoreArchive(pause, record))) return;
+    if (!record) return;
     recoveryCurrent = isCurrent;
+    if (pause && !isSameRestoreArchive(pause, record)) {
+      model.job = pause;
+      delete model.pausedArchive;
+      render();
+      return;
+    }
     const sameActor = captureRecordActor(ctx);
     model.job = { ...record, coldPointer: !pause, ...(pause?.mode && (!record.mode || pause.completion_pending) && !record.completion_pending ? { mode: pause.mode } : {}) };
+    if (pause?.sharedPreview) model.job.sharedPreview = true;
+    if (pause?.checkAbort) model.job.checkAbort = true;
     if (record.completion_pending || pause?.completion_pending) Object.assign(model.job, { status: 'applied', completion_pending: true });
     delete model.pausedArchive;
-    if (pause || isValidRestoreMode(record.mode)) {
+    if ((pause && !pause.reviewOnly) || isValidRestoreMode(record.mode)) {
       mayHaveWritten = true;
       if (pause?.workspaceStatus && !completionPending()) Object.assign(model.job, { status: pause.workspaceStatus, workspacePending: true });
       if (pause?.unverified) completionStatusUnverified = true;
@@ -1119,13 +1117,7 @@ export function createStagedRestoreController(ctx, capabilities) {
   function suspend() {
     if (model.job) ownsArchive();
     const job = model.job;
-    if (job && (mayHaveWritten || job.workspacePending || finishRequired())) {
-      model.pausedArchive = { id: job.id, sha256: job.sha256,
-        ...(reference.lost(job) ? { lostReference: true } : {}),
-        ...(isValidRestoreMode(job.mode) ? { mode: job.mode } : {}),
-        ...(finishRequired() ? { completion_pending: true } : job.workspacePending ? { workspaceStatus: job.status } : {}),
-        ...(completionStatusUnverified || job.status === 'interrupted' ? { unverified: true } : {}) };
-    }
+    if (job) model.pausedArchive = rememberWorkspace(reference, job, mayHaveWritten, completionStatusUnverified);
     reset({ keepPause: true });
   }
 
@@ -1136,14 +1128,18 @@ export function createStagedRestoreController(ctx, capabilities) {
     // Only a matching status can settle possible writes or a pending Finish.
     const predecessor = bindings.get(el.file);
     if (predecessor?.pausedArchive) {
-      holdNotice = predecessor.holdNotice;
-      heldEditors = predecessor.heldEditors;
+      editors = predecessor.editors;
       if (!predecessor.pausedArchive.workspaceStatus || isSameRestoreArchive(predecessor.pausedArchive, readRestorePointer(storage()))) {
         model.pausedArchive = predecessor.pausedArchive;
       }
     }
     const binding = new AbortController(); const options = { signal: binding.signal };
-    ports.window.addEventListener('storage', () => { if (model.job) ownsArchive(); else render(); }, options);
+    ports.window.addEventListener('storage', () => {
+      if (replaced && model.busy) clearOnViewChange();
+      else if (!replaced && model.job) ownsArchive();
+      else render();
+    }, options);
+    replacement.button.addEventListener('click', () => void verifyReplaced(), options);
     el.preview.addEventListener('click', () => void preview(), options);
     el.apply.addEventListener('click', () => void apply(), options);
     el.cancel.addEventListener('click', () => void cancel(), options);
@@ -1156,6 +1152,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     // The router can refuse a click or history move. Only an effective exit
     // retires consent. Startup recovery must still learn the job's outcome.
     onSettingsSectionExit('data-protection-section', () => {
+      replacement.leave();
       notice.leave();
       retirePreview?.();
       if (statusRequest?.controller !== requestController) return clearOnViewChange();
@@ -1163,6 +1160,7 @@ export function createStagedRestoreController(ctx, capabilities) {
       clearMaterialInputs();
     }, binding.signal);
     ports.window.addEventListener('pagehide', event => {
+      replacement.leave();
       notice.leave();
       if (!event.persisted) { dispose(); return; }
       retirePreview?.();
@@ -1183,7 +1181,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     const dispose = () => {
       if (disposed || bindings.get(el.file)?.dispose !== dispose) return;
       suspend();
-      if (model.pausedArchive) bindings.set(el.file, { pausedArchive: model.pausedArchive, heldEditors, holdNotice });
+      if (model.pausedArchive) bindings.set(el.file, { pausedArchive: model.pausedArchive, editors, holdNotice: editors.holdNotice });
       else bindings.delete(el.file);
       binding.abort();
       disposed = true;

@@ -1,6 +1,6 @@
 import { experimentalLocalOwner, experimentalRecoveryAuthorityVerified, hasProtectedRecoveryPointer } from '../../core/experimental-access.js';
 import { captureRecordActor } from '../evidence/record-actor.js';
-import { isSameRestoreArchive, isValidRestoreMode, SELECTIVE_RESTORE_STORAGE_KEY } from './restore-session.js';
+import { confirmedCancellation, isSameRestoreArchive, isValidRestoreMode, readRestorePointer, restoreStorage, SELECTIVE_RESTORE_STORAGE_KEY } from './restore-session.js';
 
 export const UNKNOWN_RESULT = 'Workspace reloaded. Editing can resume. The original restore outcome is still unknown. Check your records before making changes.';
 
@@ -35,9 +35,26 @@ function reference(win, job) {
   return undefined;
 }
 
+// Rendering and activation must agree on which saved bytes can be checked.
+// In particular, a normalized pointer alone can hide an unexpected field.
+export function replacementReview(win, job) {
+  const next = readRestorePointer(restoreStorage(win));
+  if (job?.completion_pending) {
+    return { message: 'The earlier restore still needs completion. Check its original tab. Reload the page in a separate tab to check the new archive.' };
+  }
+  if (next?.completion_pending) {
+    return { message: 'The new restore still needs completion. Reload the page in its tab to check for Finish restore. Do not reapply.' };
+  }
+  const raw = next && reference(win, next);
+  if (!raw || isSameRestoreArchive(next, job)) {
+    return { message: 'The saved archive changed or is unavailable. Keep this page open and check the original restore in its tab.' };
+  }
+  return { next, raw };
+}
+
 // A cache miss, a response to another read or a status from an older
 // server carries no evidence. The challenge and stamp never enter storage.
-async function proof(ports, job, owner, scope, signal) {
+async function proof(ports, job, owner, scope, signal, replaced) {
   const bytes = ports.window.crypto.getRandomValues(new Uint8Array(16));
   const challenge = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   const header = 'X-Restore-Reload';
@@ -46,24 +63,29 @@ async function proof(ports, job, owner, scope, signal) {
   const response = await ports.fetch(`/api/backup/restore/jobs/${encodeURIComponent(job.id)}`, {
     cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, timeout]), headers: { [header]: value }
   });
-  if (response.status !== 404 || response.redirected || response.headers.get('Cache-Control') !== 'private, no-store') return null;
+  if (response.redirected || response.headers.get('Cache-Control') !== 'private, no-store') return null;
   const body = await response.json();
   const stamp = response.headers.get(header);
-  if (timeout.aborted || body?.code !== 'RESTORE_JOB_NOT_FOUND' || body.error !== 'Restore job not found.' ||
-      Object.keys(body).length !== 2 || !stamp?.startsWith(`${challenge}.`) || !/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(stamp)) return null;
-  return stamp.slice(33);
+  const missing = response.status === 404 && body?.code === 'RESTORE_JOB_NOT_FOUND' &&
+    body.error === 'Restore job not found.' && Object.keys(body).length === 2;
+  const cancelled = replaced && response.status === 200 && confirmedCancellation(job, body) &&
+    (!job.mode || body.mode === job.mode);
+  if (timeout.aborted || (!missing && !cancelled) ||
+      !stamp?.startsWith(`${challenge}.`) || !/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(stamp)) return null;
+  return `${response.status}.${stamp.slice(33)}`;
 }
 
-export function captureReload(ctx, ports, job, lostReference) {
+export function captureReload(ctx, ports, job, allowUnknown, replacement) {
   const { state } = ctx;
   const { activeTerrarium: scope, registryRequestSequence: sequence, settingsFormGeneration: forms,
     evidenceEpoch: epoch, registryReadinessGeneration: readiness, experimentalFeatures: authority } = state;
   const sameActor = captureRecordActor(ctx);
   const generation = authority?.identityGeneration;
-  const saved = reference(ports.window, job);
+  const expected = replacement?.next || job;
+  const saved = replacement?.raw ?? reference(ports.window, expected);
   const current = () => {
     const explicit = new URLSearchParams(ports.window.location.search).getAll('terrarium');
-    return saved !== undefined && reference(ports.window, job) === saved && sameActor() && state.experimentalFeatures === authority &&
+    return saved !== undefined && reference(ports.window, expected) === saved && sameActor() && state.experimentalFeatures === authority &&
       experimentalLocalOwner(ctx) && experimentalRecoveryAuthorityVerified(ctx) && !authority.recordCheckRequired && !authority.recordProbe &&
       authority.identityGeneration === generation && !authority.needsRefresh &&
       !state.demoRecoveryRequired && !hasProtectedRecoveryPointer(ctx) && ports.document.visibilityState !== 'hidden' &&
@@ -76,11 +98,11 @@ export function captureReload(ctx, ports, job, lostReference) {
     const valid = () => !signal.aborted && owns() && current();
     const before = () => valid() && state.registryRequestSequence === sequence && state.settingsFormGeneration === forms &&
       state.evidenceEpoch === epoch && state.registryReadinessGeneration === readiness && (!state.registryReadinessKnown || ready());
-    const modeBound = isValidRestoreMode(job.mode) || (lostReference && job.mode == null);
+    const modeBound = isValidRestoreMode(job.mode) || (allowUnknown && job.mode == null);
     if (!modeBound || job.protected_scope !== undefined || job.recovery_required ||
         job.completion_pending || job.persistence_warning || job.cleanup_warning || job.status === 'interrupted' ||
         job.status === 'aborting' || !before()) return;
-    const read = () => proof(ports, job, state.auth.userId, scope, signal);
+    const read = () => proof(ports, job, state.auth.userId, scope, signal, Boolean(replacement));
     try {
       const first = await read();
       if (!first || !before()) return;

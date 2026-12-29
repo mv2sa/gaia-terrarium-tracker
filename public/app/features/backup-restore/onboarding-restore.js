@@ -13,6 +13,8 @@ import {
   newerRestoreFinish,
   isProtectedRestoreJob,
   restoreWriteEvidence,
+  confirmedCancellation,
+  confirmedNoWrites,
   readRestorePointer,
   restorePointer,
   restoreStorage,
@@ -83,7 +85,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   // takes precedence over a mode-only pointer for the same archive.
   const preferSaved = saved?.completion_pending || (saved?.mode && !remembered.completion_pending);
   const inherited = remembered && (!saved || isSameRestoreArchive(saved, remembered))
-    ? (preferSaved ? saved : remembered) : null;
+    ? (preferSaved ? { ...saved, checkAbort: remembered.checkAbort } : remembered) : null;
   const listenerController = new AbortController();
   const state = {
     open: false, disposed: false, busy: false, generation: 0,
@@ -95,7 +97,8 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   let requestController = null;
 
   const finishRequired = () => state.job?.completion_pending === true;
-  const needsEvidence = job => finishRequired() || isValidRestoreMode(job.mode) || reference.lost(job) || restoreWriteEvidence(job);
+  const needsEvidence = job => finishRequired() || isValidRestoreMode(job.mode) || reference.lost(job) ||
+    restoreWriteEvidence(job) || job.checkAbort || (job.status === 'previewed' && reference.shared(job));
   const completionPending = () => finishRequired() && state.job.status !== 'interrupted';
   const hasActiveJob = () => Boolean(state.job && (completionPending() || !['applied', 'aborted'].includes(state.job.status)));
   const isBusy = () => state.busy || Boolean(state.pendingConfirm);
@@ -641,6 +644,9 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   }
 
   function adoptStatus(status, job) {
+    if (((job.checkAbort && !finishRequired()) || status.status === 'aborted') && !confirmedCancellation(job, status)) {
+      throw safeError('Cancellation is not complete. Refresh status.');
+    }
     if (finishRequired() && (!['applied', 'interrupted'].includes(status.status) ||
         !isValidRestoreMode(status.mode) || status.protected_scope !== undefined || status.cleanup_warning ||
         (status.status === 'applied' && status.recovery_required) ||
@@ -705,7 +711,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       state.verifiedJob = null;
       state.preview = null;
       if (error?.code === 'RESTORE_JOB_NOT_FOUND') {
-        if (needsEvidence(job)) {
+        if (needsEvidence(job) || error.status !== 404) {
           job.missing = true;
           renderOnboardingPreviewSummary(d, ui, null, null);
           state.completionUnverified = true;
@@ -755,6 +761,12 @@ export function createOnboardingRestoreController(ctx, capabilities) {
         showError({ message: 'Cancellation cannot verify completion. Keep the original restore evidence.' });
         return;
       }
+      state.verifiedJob = state.preview = null;
+      state.evidenceUnverified = job.checkAbort = true;
+      const status = await client.status(job.id, { signal: controller.signal });
+      if (!current()) return;
+      if (!confirmedCancellation(job, status)) throw safeError('Cancellation is not complete. Refresh status.');
+      if (!confirmedNoWrites(status)) return adoptStatus(status, job);
       state.job = null; state.preview = null; state.protectedRefused = false; state.continuityRefused = false;
       state.verifiedJob = null; state.completionUnverified = false;
       state.cancelConflict = false; state.evidenceUnverified = false;
@@ -812,7 +824,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     // The same mount can be rebound while storage is denied. Retain only
     // the unresolved reference, never the prior review or its authorization.
     if (hasActiveJob() && identity === experimentalIdentityKey(ctx) && needsEvidence(state.job)) {
-      detached.set(ports.mount, { identity, pointer: restorePointer(state.job) });
+      detached.set(ports.mount, { identity, pointer: { ...restorePointer(state.job), checkAbort: state.job.checkAbort } });
     }
     bindings.delete(ports.mount);
     interruptPendingWork();

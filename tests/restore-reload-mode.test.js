@@ -57,6 +57,24 @@ test.each(['additive', 'overwrite'])('still verifies known %s mode', async mode 
   expect(await fixture().probe(mode)).toMatch(/^b{32}\.[a-f0-9]{64}$/);
 });
 
+test('checks the cancelled archive and every remaining obligation before signing a reload', async () => {
+  const { probe, jobs } = fixture();
+  const target = { id, sha256: 'c'.repeat(64), mode: 'overwrite', status: 'aborted' };
+  jobs.set(id, target);
+  jobs.set('next', { status: 'previewed' });
+  expect(await probe('unknown')).toBeDefined();
+  expect(await probe('overwrite')).toBeDefined();
+  expect(await probe('additive')).toBeUndefined();
+  for (const changes of [{ id: 'other' }, { sha256: 'a'.repeat(64) }, { completionPersistPending: true },
+    { protectedPlan: {} }, { continuityPlan: {} }, { recoveryRequired: true }, { status: 'applied' }]) {
+    jobs.set(id, { ...target, ...changes });
+    expect(await probe('unknown')).toBeUndefined();
+  }
+  jobs.set(id, target);
+  jobs.set('next', { status: 'interrupted' });
+  expect(await probe('unknown')).toBeUndefined();
+});
+
 test.each([null, '', 'UNKNOWN', 'other', false])('rejects malformed verification mode %j', async mode => {
   expect(await fixture().probe(mode)).toBeUndefined();
 });

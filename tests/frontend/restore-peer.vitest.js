@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { webcrypto } from 'node:crypto';
+import { randomUUID, webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createOnboardingRestoreController } from '../../public/app/features/backup-restore/onboarding-restore.js';
 import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
@@ -29,7 +29,9 @@ afterEach(() => {
 // write the shared pointer. A peer write can be visible before its storage event.
 function tab(firstRun, archive = job, mount = document.createElement('section'), win = window, userId = 'fixture') {
   document.body.append(mount);
-  const status = vi.fn(async () => response({ ...archive, status: 'previewed' }));
+  const status = vi.fn(async () => response(abort.mock.calls.length
+    ? { ...archive, status: 'aborted', files_written_count: 0, live_writes_performed: false }
+    : { ...archive, status: 'previewed' }));
   const apply = vi.fn(async body => clean(body.mode));
   const abort = vi.fn(async () => response({ id: archive.id, status: 'aborted' }));
   const review = vi.fn(async () => response({ ...archive, status: 'previewed', preview }));
@@ -132,11 +134,279 @@ async function cancelPartial(peer) {
   peer.status.mockResolvedValueOnce(response({ ...ordinary, files_written_count: 1 }));
   peer.refresh.click();
   await peer.idle();
+  peer.status.mockResolvedValueOnce(response({ ...job, status: 'aborted', mode: 'overwrite', files_written_count: 1 }));
   peer.cancel.click();
   await vi.waitFor(() => expect(peer.abort).toHaveBeenCalledOnce());
   await peer.idle();
   expect(saved()).toBeNull();
 }
+
+// The server publishes before the transport fails. Storage cannot tell another
+// tab whether this happened, even if it can still read its own exact pointer.
+async function missedDispatch(access, denyWrite, published) {
+  const peer = tab(true, job, document.createElement('section'), access.win);
+  await peer.stage(false);
+  const before = localStorage.getItem(key);
+  const write = vi.spyOn(access.win.localStorage, 'setItem');
+  if (denyWrite) write.mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError'); });
+  peer.mode.value = 'overwrite';
+  peer.apply.mockImplementationOnce(async body => {
+    published.push(body);
+    throw new Error('lost reply');
+  });
+  peer.submit.click();
+  await vi.waitFor(() => expect(peer.apply).toHaveBeenCalledOnce());
+  await peer.idle();
+  expect(write).toHaveBeenCalledWith(key, JSON.stringify({ ...job, mode: 'overwrite' }));
+  expect(localStorage.getItem(key)).toBe(before);
+  expect(published).toEqual([{ sha256: job.sha256, mode: 'overwrite' }]);
+  return peer;
+}
+
+it.each(['same mode', 'failed persistence'])('checks for peer writes after a local material decline and Cancel: %s', async reason => {
+  const local = storageWindow();
+  local.win.crypto = webcrypto;
+  const t = tab(false, job, document.createElement('section'), local.win);
+  await t.stage(true);
+  t.mode.value = 'overwrite';
+  t.mount.querySelector('input[value="recovery-file"]').click();
+  Object.defineProperty(t.control('', 'restore-recovery-file'), 'files', {
+    value: [{ size: 2, arrayBuffer: async () => new TextEncoder().encode('{}').buffer }]
+  });
+  t.ports.confirmRestoreMaterial.mockResolvedValueOnce(null);
+  await t.controller.apply();
+  expect(t.ports.confirmRestoreMaterial).toHaveBeenCalledWith(expect.objectContaining({ phase: 'apply', jobId: job.id }));
+  expect(t.apply).not.toHaveBeenCalled();
+  const pointer = { ...job, mode: 'overwrite' };
+  expect(saved()).toEqual(pointer);
+  const published = [];
+  const failed = reason === 'failed persistence';
+  const peer = await missedDispatch(storageWindow(), failed, published);
+  const aborted = { ...pointer, status: 'aborted', files_written_count: failed ? 0 : published.length };
+  t.status.mockResolvedValue(response(aborted));
+  if (failed) t.status.mockRejectedValueOnce(new Error('offline'));
+  t.ports.onApplied.mockResolvedValueOnce(false);
+  await t.controller.cancel();
+  expect(t.abort).toHaveBeenCalledOnce();
+  expect(t.status).toHaveBeenCalledOnce();
+  expect(t.abort.mock.invocationCallOrder[0]).toBeLessThan(t.status.mock.invocationCallOrder[0]);
+  const editor = t.mount.querySelector('#baseline-form');
+  expect(editor.hasAttribute('inert')).toBe(true);
+  expect(saved()).toEqual(pointer);
+  expect(t.ports.onApplied).toHaveBeenCalledTimes(Number(!failed));
+  if (failed) await t.controller.refresh();
+  expect(t.ports.onApplied).toHaveBeenCalledOnce();
+  expect(editor.hasAttribute('inert')).toBe(true);
+  await t.controller.refresh();
+  expect(t.ports.onApplied).toHaveBeenCalledTimes(2);
+  expect(editor.hasAttribute('inert')).toBe(false);
+  expect(saved()).toBeNull();
+  expect(t.abort).toHaveBeenCalledOnce();
+  expect(t.apply).not.toHaveBeenCalled();
+  expect(peer.apply).toHaveBeenCalledOnce();
+});
+
+it.each([true, false])('retries only matching cancellation evidence after a stale reply, Setup: %s', async first => {
+  const t = tab(first);
+  await t.stage(true);
+  const cancelled = { ...job, status: 'aborted', mode: null, files_written_count: 0 };
+  t.status.mockResolvedValueOnce(response({ ...cancelled, sha256: 'b'.repeat(64) }))
+    .mockResolvedValueOnce(response({ ...job, status: 'previewed' }))
+    .mockResolvedValueOnce(response(cancelled));
+  t.cancel.click();
+  await vi.waitFor(() => expect(t.status).toHaveBeenCalledOnce());
+  await t.idle();
+  expect(saved()).toEqual(job);
+  t.refresh.click();
+  await t.idle();
+  expect(t.submit.disabled || t.submit.hidden).toBe(true);
+  expect(t.cancel.disabled || t.cancel.hidden).toBe(true);
+  expect(saved()).toEqual(job);
+  t.refresh.click();
+  await t.idle();
+  expect(saved()).toBeNull();
+  expect(t.abort).toHaveBeenCalledOnce();
+  expect(t.apply).not.toHaveBeenCalled();
+  expect(t.status).toHaveBeenCalledTimes(3);
+  expect(t.ports.onApplied).toHaveBeenCalledTimes(Number(!first));
+  expect(t.ports.onComplete).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('keeps cancellation read-only after unavailable status and rebind, Setup: %s', async first => {
+  const archive = { ...job, mode: 'overwrite' };
+  const t = tab(first, archive);
+  await t.stage(true);
+  t.status.mockRejectedValueOnce(new Error('Unavailable'));
+  t.cancel.click();
+  await vi.waitFor(() => expect(t.status).toHaveBeenCalledOnce());
+  await t.idle();
+  expect(saved()).toEqual(archive);
+  dispose.pop()();
+  const next = tab(first, archive, t.mount);
+  await next.controller.recover();
+  expect(saved()).toEqual(archive);
+  next.control('primary', 'btn-restore-dry-run').click();
+  next.cancel.click();
+  await next.idle();
+  expect(next.review).not.toHaveBeenCalled();
+  expect(next.abort).not.toHaveBeenCalled();
+  expect(next.apply).not.toHaveBeenCalled();
+  next.status.mockResolvedValueOnce(response({ ...archive, status: 'aborted', files_written_count: 1 }));
+  next.refresh.click();
+  await next.idle();
+  expect(next.status).toHaveBeenCalledTimes(2);
+  expect(next.ports.onApplied).toHaveBeenCalledTimes(Number(!first));
+  expect(next.ports.onComplete).not.toHaveBeenCalled();
+  expect(saved()).toBeNull();
+});
+
+it.each([true, false])('retains a shared preview after invisible peer publication and expiry, Setup: %s', async first => {
+  const t = tab(first);
+  await t.stage(true);
+  const unbind = dispose.at(-1);
+  const peer = await missedDispatch(storageWindow(), true, []);
+  expect(saved()).toEqual(job);
+  t.status.mockResolvedValueOnce(missing());
+  t.refresh.click();
+  await t.idle();
+  expect(t.status).toHaveBeenCalledOnce();
+  expect(t.ports.onApplied).not.toHaveBeenCalled();
+  expect(saved()).toEqual(job);
+  expect(t.mount.textContent).toMatch(/outcome unknown/i);
+  expect(t.control('file', 'restore-archive-file').disabled).toBe(true);
+  unbind();
+  const next = tab(first, job, t.mount);
+  next.status.mockResolvedValueOnce(missing());
+  await next.controller.recover();
+  expect(next.status).toHaveBeenCalledOnce();
+  expect(next.mount.textContent).toMatch(/outcome unknown/i);
+  expect(next.refresh.hidden).toBe(false);
+  expect(next.submit.disabled || next.submit.hidden).toBe(true);
+  expect(next.ports.onComplete).not.toHaveBeenCalled();
+  expect(next.ports.onApplied).not.toHaveBeenCalled();
+  expect(next.apply).not.toHaveBeenCalled();
+  expect(next.abort).not.toHaveBeenCalled();
+  expect(peer.apply).toHaveBeenCalledOnce();
+  expect(saved()).toEqual(job);
+});
+
+it('fences the old workspace when a missed partial Apply and Cancel are followed by a new archive', async () => {
+  const peer = tab(true);
+  await peer.stage(true);
+  const t = tab(false);
+  await t.stage(false);
+  const editor = t.mount.querySelector('#baseline-form');
+  expect(editor.hasAttribute('inert')).toBe(false);
+  await cancelPartial(peer);
+  const replacement = { id: 'next', sha256: 'b'.repeat(64) };
+  const newer = tab(true, replacement);
+  await newer.stage(true);
+  const raw = localStorage.getItem(key);
+  expect(saved()).toEqual(replacement);
+  window.dispatchEvent(new Event('storage'));
+  expect(t.submit.disabled).toBe(true);
+  expect(t.cancel.hidden || t.cancel.disabled).toBe(true);
+  expect(localStorage.getItem(key)).toBe(raw);
+  expect(editor.hasAttribute('inert')).toBe(true);
+  t.controller.sync();
+  expect(editor.hasAttribute('inert')).toBe(true);
+  expect(t.apply).not.toHaveBeenCalled();
+  expect(t.abort).not.toHaveBeenCalled();
+  expect(t.ports.onApplied).not.toHaveBeenCalled();
+  expect(newer.submit.disabled).toBe(false);
+  expect(localStorage.getItem(key)).toBe(raw);
+});
+
+it.each(['first', 'old Finish', 'rebind', 'event', 'click', 'read', 'getter', 'missing', 'same', 'malformed', 'extra', 'ordinary', 'late status'])(
+  'explains replacement recovery without consuming either archive: %s', async boundary => {
+    const access = storageWindow();
+    let t = tab(false, job, document.createElement('section'), access.win);
+    t.mount.querySelector('#data-protection-section').hidden = false;
+    await t.stage(true);
+    if (boundary === 'old Finish') await publish(t);
+    const stale = Promise.withResolvers();
+    const late = boundary === 'late status';
+    if (late) {
+      t.status.mockReturnValueOnce(stale.promise);
+      t.refresh.click();
+    }
+    expect(t.status).toHaveBeenCalledTimes(Number(late));
+    const next = { id: 'newer', sha256: 'c'.repeat(64) };
+    const finish = { ...next, mode: 'overwrite', completion_pending: true };
+    const store = access.win.localStorage;
+    const write = vi.spyOn(store, 'setItem');
+    const remove = vi.spyOn(store, 'removeItem');
+    // Deliver a peer's bytes before, or independently of, the storage event.
+    let raw = JSON.stringify(['first', 'rebind', 'late status'].includes(boundary) ? finish : next, null, 2);
+    const read = store.getItem;
+    vi.spyOn(store, 'getItem').mockImplementation(name => {
+      if (access.denial === 'read') return read(name);
+      return name === key ? raw : null;
+    });
+    const recovery = t.mount.querySelector('#staged-restore-recovery');
+    const action = () => recovery.querySelector('button');
+    const changed = () => access.win.dispatchEvent(new Event('storage'));
+    changed();
+    const usesRetry = !['first', 'old Finish', 'rebind', 'late status'].includes(boundary);
+    const retry = action();
+    if (late) {
+      stale.resolve(response({ ...job, status: 'applied', mode: 'overwrite' }));
+      await stale.promise;
+      await t.idle();
+    } else if (boundary === 'rebind') {
+      t = tab(false, job, t.mount, access.win);
+      await t.controller.recover();
+    }
+    if (usesRetry) {
+      expect(retry.disabled).toBe(false);
+      retry.focus();
+      if (['read', 'getter'].includes(boundary)) access.denial = boundary;
+      if (boundary === 'missing') raw = null;
+      if (boundary === 'same') raw = JSON.stringify(job);
+      if (boundary === 'malformed') raw = '{';
+      if (boundary === 'extra') raw = JSON.stringify({ ...next, unexpected: true });
+      if (['event', 'click'].includes(boundary)) raw = JSON.stringify(finish);
+      if (['event', 'ordinary'].includes(boundary)) changed();
+      else retry.click();
+    } else expect(retry).toBeNull();
+    expect(t.mount.querySelector('#baseline-form').hasAttribute('inert')).toBe(true);
+    expect(t.submit.disabled).toBe(true);
+    expect(t.controller.model.job).toMatchObject(boundary === 'old Finish' ? pending : job);
+    expect(t.ports.onApplied).not.toHaveBeenCalled();
+    expect(t.ports.confirmDiscardSettingsChanges).not.toHaveBeenCalled();
+    expect(t.apply).toHaveBeenCalledTimes(Number(boundary === 'old Finish'));
+    expect(t.abort).not.toHaveBeenCalled();
+    expect(t.status).toHaveBeenCalledTimes(Number(boundary === 'late status'));
+    expect(write).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(recovery.hidden).toBe(false);
+    expect(recovery.getAttribute('role')).toBe('status');
+    const available = boundary === 'ordinary';
+    const oldFinish = boundary === 'old Finish';
+    const newFinish = ['first', 'rebind', 'click', 'event', 'late status'].includes(boundary);
+    const guidance = oldFinish ? /earlier restore.*completion.*original tab/i
+      : newFinish ? /new restore.*completion.*Reload the page.*Finish restore/i
+        : available ? /Check and reload workspace/ : /check.*original restore/i;
+    expect(recovery.textContent).toMatch(guidance);
+    if (available) {
+      expect(action()).toBe(retry);
+      expect(action().disabled).toBe(false);
+      expect(document.activeElement).toBe(retry);
+    } else {
+      expect(action()).toBeNull();
+      if (usesRetry) expect(document.activeElement).toBe(recovery);
+      else expect(recovery.textContent).toMatch(/completion/i);
+    }
+    const message = recovery.firstChild;
+    changed();
+    t.controller.sync();
+    expect(recovery.firstChild).toBe(message);
+    access.denial = null;
+    raw = JSON.stringify(next);
+    changed();
+    if (oldFinish) expect(action()).toBeNull();
+    else expect(action().disabled).toBe(false);
+  });
 
 for (const first of [true, false]) {
   const surface = first ? 'setup' : 'Settings';
@@ -450,7 +720,7 @@ for (const first of [true, false]) {
     } else expect(t.review).toHaveBeenCalledTimes(Number(phase === 'preview reply'));
     await publish(peer);
     if (phase === 'owner submit') {
-      t.mount.querySelector('#ob-restore-owner-password').value = 'synthetic-input';
+      t.mount.querySelector('#ob-restore-owner-password').value = randomUUID();
       form.querySelector('button[type="submit"]').click();
     } else gate.resolve(phase === 'material' ? bytes : response({ ...job, status: 'previewed', preview }));
     if (first) {

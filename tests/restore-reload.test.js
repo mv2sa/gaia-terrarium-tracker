@@ -63,7 +63,7 @@ async function probe({ client }, job = missing, options = {}) {
   expect(response.headers['cache-control']).toContain('no-store');
   expect(snapshot()).toEqual(before);
   const stamp = response.headers[header];
-  if (stamp) expect(stamp).toMatch(/^b{32}\.[0-9a-f]{64}$/);
+  expect(stamp === undefined || /^b{32}\.[0-9a-f]{64}$/.test(stamp)).toBe(true);
   return stamp;
 }
 
@@ -81,6 +81,30 @@ async function prepare(client, value) {
 function apply(client, { id, sha256, review_id }) {
   return client.post(`${base}/${id}/apply`).send({ mode: 'overwrite', sha256, review_id }).expect(200);
 }
+
+it('verifies only the matching settled cancellation with a newer preview still staged', async () => {
+  const { client } = server();
+  const job = await prepare(client, 1);
+  const url = `${base}/${job.id}`;
+  const check = (digest = job.sha256, mode = 'unknown') => client.get(url).set(header, encodeURIComponent(
+    JSON.stringify([nonce, owner.id, 'primary', digest, mode])
+  )).expect(200);
+  expect((await check()).headers[header]).toBeUndefined();
+  const cancelled = await client.post(`${url}/abort`).send({}).expect(200);
+  expect(cancelled.body).toEqual({ id: job.id, status: 'aborted' });
+  const replacement = await prepare(client, 2);
+  const before = snapshot();
+  const first = await check();
+  expect(first.body).toMatchObject({ id: job.id, sha256: job.sha256, status: 'aborted',
+    live_writes_performed: false, files_written_count: 0 });
+  expect(first.headers[header]).toMatch(/^b{32}\.[0-9a-f]{64}$/);
+  expect((await check()).headers[header]).toBe(first.headers[header]);
+  expect((await check(replacement.sha256)).headers[header]).toBeUndefined();
+  expect((await check(job.sha256, 'overwrite')).headers[header]).toBeUndefined();
+  expect(snapshot()).toEqual(before);
+  await apply(client, replacement);
+  expect((await check()).headers[header]).not.toBe(first.headers[header]);
+});
 
 it.each([false, true])('retains unknown outcome across expiry, restart and a second restart (applied: %s)', async applied => {
   const instance = server();

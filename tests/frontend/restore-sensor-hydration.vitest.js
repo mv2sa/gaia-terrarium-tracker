@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '../../public/app/app-state.js';
 import { init, loadSensorAssignment, setupSensorAssignment } from '../../public/app/features/settings/sensors.js';
+import { moveReceipt } from '../../public/app/features/settings/sensors/state.js';
+import { buildAssignmentSaveRequest } from '../../public/app/domain/sensor-assignment.js';
 import { init as initSettingsState } from '../../public/app/features/settings/state.js';
 const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
 const SERIES_ID = 'series-11111111-1111-4111-8111-111111111111';
@@ -53,16 +55,119 @@ function fleetFixture({ request } = {}) {
 }
 
 describe('Restore verification with the mounted sensor assignment editor', () => {
+  let enclosure;
   beforeEach(() => {
     document.body.innerHTML = '<div id="sensor-assignment-section"><div id="sensor-assignment-body"></div><div id="sensor-assignment-actions"><button id="btn-rescan-sensors">Refresh detection</button></div></div>';
     appState.demoModeActive = false;
-    appState.terrariumsRegistry = [{ id: 'primary', name: 'Primary Enclosure', role: 'enclosure' }];
+    appState.activeTerrarium = 'primary';
+    enclosure = { id: 'primary', name: 'Primary Enclosure', role: 'enclosure', has_sensors: true };
+    appState.terrariumsRegistry = [enclosure];
     const showToast = vi.fn();
-    const context = { deps: { escapeHtml, showToast, showConfirmDialog: vi.fn().mockResolvedValue(true), getActiveTerrarium: () => ({ has_sensors: true }), getTerrariumName: () => 'Primary' }, actions: {} };
+    const context = { deps: { escapeHtml, showToast, showConfirmDialog: vi.fn().mockResolvedValue(true), getActiveTerrarium: () => enclosure, getTerrariumName: () => 'Primary' }, actions: {} };
     init(context); initSettingsState(context); setupSensorAssignment();
   });
 
   afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); });
+
+  it.each([
+    ['manual V7', false, true], ['configured V7', true, false], ['unknown', undefined, false],
+    ['fleet failure', false, false], ['unclassified failure', false, false], ['neutral fallback', false, false]
+  ])('accepts only an authoritative unconfigured editor on map failure: %s', async (kind, enabled, ready) => {
+    enclosure.has_sensors = enabled;
+    if (kind === 'neutral fallback') appState.terrariumsRegistry = [];
+    const paths = [];
+    const writes = fleetFixture({ request(path) {
+      paths.push(path);
+      const code = kind === 'unclassified failure' ? 'UNAVAILABLE' : 'PI_OFFLINE';
+      return response({ code }, { ok: false, status: 503, headers: kind === 'fleet failure' ? mapHeaders() : {} });
+    } });
+    expect(await loadSensorAssignment({ verifyRestore: true }) === true).toBe(ready);
+    expect(paths).toEqual(['/api/sensors/map']);
+    expect(writes).toEqual([]);
+    expect(document.getElementById('sensor-assignment-actions').hidden).toBe(true);
+    expect(document.getElementById('sensor-assignment-body').textContent === '').toBe(ready);
+  });
+
+  it.each([true, false])('requires an advertised fleet even when the active enclosure has no sensors: valid %s', async valid => {
+    enclosure.has_sensors = false;
+    const logical = vi.fn();
+    const writes = fleetFixture({ request(path) {
+      if (!path.includes('logical-series')) return;
+      logical();
+      return response(projection(), { ok: valid, headers: mapHeaders() });
+    } });
+    expect(await loadSensorAssignment({ verifyRestore: true })).toBe(valid);
+    expect(logical).toHaveBeenCalledOnce();
+    expect(writes).toEqual([]);
+  });
+
+  function pendingRemoval() {
+    const [source] = mapBody();
+    const operationId = '456789ab-1234-4123-8123-123456789abc';
+    const request = buildAssignmentSaveRequest({
+      operationId, nodeId: source.node_id, baseVersion: source.node_version, probes: source.probes.slice(1)
+    });
+    moveReceipt().save({ sourceNodeId: source.node_id, scope: { ...source.probes[0], seriesId: SERIES_ID } }, request);
+    source.unresolved_operation = {
+      operation_id: operationId, intent: 'save', phase: 'requested', blocked_code: null, desired_probes: request.probes
+    };
+    return { maps: [source, { node_id: 'south', node_version: 'b'.repeat(64), probes: [], unresolved_operation: null }],
+      saved: moveReceipt().read() };
+  }
+
+  for (const version of [9, 10]) {
+    it.each(['delayed', 'failed', 'malformed', 'superseded'])(
+      `verifies V${version} details while retaining a pending removal: %s`, async outcome => {
+        const { maps, saved } = pendingRemoval();
+        const headers = mapHeaders(version === 9 ? 'unavailable' : 'enabled');
+        const body = version === 9 ? { contract_version: 'sensor-logical-series-browser-v1', series: [] } : projection();
+        const gate = Promise.withResolvers(), started = Promise.withResolvers();
+        const paths = [];
+        const writes = fleetFixture({ request(path) {
+          if (path.endsWith('/map')) return response(maps, { headers });
+          paths.push(path);
+          started.resolve('read');
+          return gate.promise;
+        } });
+        const verify = () => loadSensorAssignment({ admit: true, verifyRestore: true });
+        const settled = vi.fn();
+        const work = verify().then(value => { settled(value); return value; });
+        const first = await Promise.race([started.promise, work.then(() => 'settled')]);
+        let current;
+        if (outcome === 'superseded') {
+          const currentWrites = fleetFixture({ request(path) {
+            return response(path.endsWith('/map') ? maps : body, { headers });
+          } });
+          current = await verify();
+          writes.push(...currentWrites);
+        }
+        const early = settled.mock.calls.length;
+        gate.resolve(response(outcome === 'malformed' ? {} : body, { ok: outcome !== 'failed', headers }));
+        const ready = await work;
+        expect(moveReceipt().read()).toEqual(saved);
+        expect(document.querySelector('[data-assignment-action="crossnode-check-now"]')).not.toBeNull();
+        expect(writes).toEqual([]);
+        expect(current).toBe(outcome === 'superseded' ? true : undefined);
+        expect({ first, early, ready, paths }).toEqual({
+          first: 'read', early: 0, ready: outcome === 'delayed',
+          paths: [`/api/sensors/logical-series${version === 10 ? '?format=v2' : ''}`]
+        });
+      });
+  }
+
+  it('retains the move on V8 without requesting unavailable series', async () => {
+    const { maps, saved } = pendingRemoval();
+    const paths = [];
+    const writes = fleetFixture({ request(path) {
+      paths.push(path);
+      return response(maps, { headers: { ...mapHeaders('unavailable'), 'X-Sensor-Logical-Series': 'unavailable' } });
+    } });
+    expect(await loadSensorAssignment({ admit: true, verifyRestore: true })).toBe(true);
+    expect(paths).toEqual(['/api/sensors/map']);
+    expect(moveReceipt().read()).toEqual(saved);
+    expect(document.querySelector('[data-assignment-action="crossnode-check-now"]')).not.toBeNull();
+    expect(writes).toEqual([]);
+  });
 
   it.each([[true, 'enabled'], [false, 'enabled'], [true, 'disabled'], [false, 'disabled']])(
     'keeps slow logical reads mandatory only for verification: %s, controls %s', async (verifyRestore, controls) => {

@@ -17,7 +17,7 @@ import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { createSelectiveExportController } from './selective-export.js';
 import { fetchVerifiedArchive } from './download-verification.js';
 import { awaitingInitialTerrarium, createStagedRestoreController, detachedRestoreHold, PAUSE_FALLBACK, releaseDetachedRestore } from './staged-restore.js';
-import { isSameRestoreArchive, readRestorePointer } from './restore-session.js';
+import { canReconnectRestore, isSameRestoreArchive, readRestorePointer } from './restore-session.js';
 import { createBackupKeyOwnerWorkflow } from './owner-workflow.js';
 import { createBackupDestinationsController } from './destinations.js';
 import { experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey, experimentalRecoveryAuthorityVerified, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer } from '../../core/experimental-access.js';
@@ -907,7 +907,7 @@ function reconcileDetachedHold(signal) {
     try { return readRestorePointer((ctx.deps.window || window).localStorage); } catch { return null; }
   };
   const saved = read();
-  const reconnect = isSameRestoreArchive(saved, hold.pausedArchive) || (!saved && !hold.pausedArchive.workspaceStatus);
+  const reconnect = canReconnectRestore(saved, hold.pausedArchive);
   if (reconnect && experimentalRecoveryAuthorityVerified(ctx) && experimentalRole() === 'owner') {
     if (hold.holdNotice.querySelector('button')) hold.holdNotice.textContent = 'Settings editing is paused. Check the same restore in Data & Support.';
     return false;

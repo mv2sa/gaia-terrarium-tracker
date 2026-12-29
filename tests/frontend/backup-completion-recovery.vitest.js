@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
@@ -7,7 +8,6 @@ import * as settings from '../../public/app/features/settings/state.js';
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
 import { ACTIVE_KEY_ID, activeStatus, cleanupTestEnvironment, installBrowserCrypto, ownerContextState,
   stagedJob, stagedPreview, submitOwnerConfirmation } from './backup-owner-test-fixtures.js';
-
 const { activateSettingsSubPage, notifySettingsTabHidden, setupSettingsCollapsibles } = settings;
 const source = fs.readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
 const key = 'terrarium_selective_restore_job_v2';
@@ -280,7 +280,7 @@ describe('restore ownership at asynchronous boundaries', () => {
     await f.controller.recover();
     f.ports.showToast.mockClear();
     const passphrase = document.getElementById('restore-passphrase');
-    passphrase.value = 'synthetic-only';
+    passphrase.value = randomUUID();
     replace(replacement);
     window.dispatchEvent(new StorageEvent('storage', { key }));
     retired(f);
@@ -388,7 +388,7 @@ describe('restore ownership at asynchronous boundaries', () => {
         expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
         expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(Number(accepted));
         expect(f.ports.onApplied).not.toHaveBeenCalled();
-        f.checkHold(accepted, replaced ? replacement : accepted ? saved() : uploadPointer, field.form);
+        f.checkHold(accepted || replaced, replaced ? replacement : accepted ? saved() : uploadPointer, field.form);
       } finally {
         cancel.click();
         settings.resetSettingsDirtyTrackers(['enclosureBaseline']);

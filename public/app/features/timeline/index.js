@@ -161,7 +161,7 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
     more.textContent = view.cursor ? 'Load more entries' : 'All entries loaded';
     evidenceStatus(doc, 'timeline', incomplete ? `${failedSources.map(type => SOURCE_NAMES[type]).join(', ')} could not be fully loaded. Other records remain available.` : 'Timeline loaded.', incomplete);
     if (verifyRestore && editor) {
-      if (!note) return false;
+      if (note === null) return false;
       await deadline.wait(note);
       if (!ctx.state.caretakerNoteReady || deadline.expired() || !current()) return false;
     }

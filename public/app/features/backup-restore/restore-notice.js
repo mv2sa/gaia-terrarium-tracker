@@ -262,6 +262,17 @@ export function syncRestoreHelp(section, enabled) {
   if (limit) limit.hidden = first;
 }
 
+function watchRetryIntent(button) {
+  const doc = button.ownerDocument;
+  const intent = new AbortController();
+  if (doc.activeElement !== button || !foreground(doc)) intent.abort();
+  doc.defaultView.addEventListener('blur', () => intent.abort(), { signal: intent.signal });
+  for (const type of ['pointerdown', 'keydown', 'focusin', 'wheel', 'touchstart', 'visibilitychange']) {
+    doc.addEventListener(type, () => intent.abort(), { capture: true, signal: intent.signal });
+  }
+  return intent;
+}
+
 // A repeated read temporarily shortens the warning and disables its button.
 // Reserve the original height and return only focus lost to that disable.
 function reserveRetry({ output, refresh }, job, currentFocus, keyboard) {
@@ -269,12 +280,7 @@ function reserveRetry({ output, refresh }, job, currentFocus, keyboard) {
   const height = output.getBoundingClientRect().height;
   const previous = output.style.minHeight;
   if (height) output.style.minHeight = `${height}px`;
-  const intent = new AbortController();
-  if (doc.activeElement !== refresh || !foreground(doc)) intent.abort();
-  doc.defaultView.addEventListener('blur', () => intent.abort(), { signal: intent.signal });
-  for (const type of ['pointerdown', 'keydown', 'focusin', 'wheel', 'touchstart', 'visibilitychange']) {
-    doc.addEventListener(type, () => intent.abort(), { capture: true, signal: intent.signal });
-  }
+  const intent = watchRetryIntent(refresh);
   return current => {
     const restore = !intent.signal.aborted && current === job && current.missing;
     intent.abort();
@@ -283,6 +289,58 @@ function reserveRetry({ output, refresh }, job, currentFocus, keyboard) {
     if (doc.activeElement === doc.body) refresh.focus({ preventScroll: true });
     if (keyboard && doc.activeElement === refresh) return currentFocus;
   };
+}
+
+const REPLACED = 'The saved restore changed. Reload the page to check the new archive.';
+
+export function createReplacementNotice(recovery) {
+  const doc = recovery.ownerDocument;
+  const button = doc.createElement('button');
+  button.type = 'button';
+  button.className = 'btn secondary small';
+  const check = 'Check and reload workspace';
+  let intent;
+  let displayed;
+  let result;
+
+  function clear() {
+    intent?.abort();
+    intent = displayed = result = null;
+    if (button.isConnected) button.remove();
+  }
+
+  function sync(review, disabled, busy) {
+    const offered = Boolean(review.raw);
+    const message = result || review.message || REPLACED;
+    const losing = doc.activeElement === button && (!offered || disabled) && foreground(doc);
+    if (busy && losing) intent ??= watchRetryIntent(button);
+    if (offered && displayed !== review.raw) button.textContent = check;
+    displayed = review.raw;
+    if (offered) {
+      if (!button.isConnected) recovery.replaceChildren(`${message} `, button);
+      button.disabled = disabled;
+    } else if (recovery.textContent !== message) recovery.textContent = message;
+    if (busy) return;
+    const restore = intent ? !intent.signal.aborted && foreground(doc) : losing;
+    intent?.abort();
+    intent = null;
+    if (!restore || !restoreOutputExposed(recovery) || ![doc.body, button].includes(doc.activeElement)) return;
+    if (offered && !disabled) button.focus();
+    else {
+      recovery.tabIndex = -1;
+      recovery.focus();
+    }
+  }
+
+  function accepts(review, disabled) {
+    if (!button.isConnected || button.disabled) return false;
+    if (review.raw && review.raw === displayed && !disabled) return true;
+    sync(review, disabled, false);
+    if (review.raw && !disabled) button.textContent = 'Saved restore changed again. Check again';
+    return false;
+  }
+
+  return { button, sync, clear, accepts, leave: () => intent?.abort(), released(message) { result = `${message} ${REPLACED}`; } };
 }
 
 export function createRestoreNotice(ctx, ports, model, el) {

@@ -2,7 +2,7 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 5 A: checking first-run restore picker reflow alongside cancellation and sensor recovery. PR #120 remains in Draft."
+current: "Wave 5 A: checking recovery when another archive replaces the review and either restore still needs completion. PR #120 remains in Draft."
 next: "Verify recovery and consent with Backup off on the final A revision. Complete independent review and assess B separately. Keep rollout on hold."
 updated: "2026-12-29"
 availability: "partial"
@@ -1712,10 +1712,26 @@ file tracks shrink, keep both native buttons at least 44 pixels high and wrap th
 material labels. Check the dialog scroll area itself, keyboard focus and Back after
 a cancelled restore. The restore and consent rules are unchanged.
 
+**Shared preview and editor recovery · 2026-12-29.** Both parent revisions reproduced
+20 failed assertions across six findings alongside 564 passing controls each. Recheck
+same-mode and unrecorded peer dispatch, cancellation evidence, shared expiry, and a
+superseded review with a newer archive still staged. Keep earlier drafts paused until
+the workspace is verified. Exercise overlapping editor holds, manual-only enclosures
+and pending sensor moves. The [restore contract](../features/blue-whale-selective-backup.md#editing-during-recovery)
+describes the recovery action. Reassess its wording, focus and layout on both revisions.
+
 Verified reload can restore editing while the Apply outcome remains unknown. Pending
 Finish still blocks editing if its evidence is lost. Final recovery and consent checks,
 independent review, visual and owner acceptance, and exact CI remain open. The merged
 count stays at **73 of 88**. Rollout remains on hold.
+
+**Replacement recovery · 2026-12-29.** A newer archive awaiting Finish could leave
+an enabled workspace check that did nothing. Both parents reproduced the mismatch
+and loss of focus after a successful check. Use the existing recovery status for
+the reason and next step. Recheck the saved reference before starting a read.
+Keep drafts and editor holds until the original proof and consent checks succeed.
+Mounted tests cover focus intent and delayed replies. Interaction and visual
+acceptance, independent review and CI remain open.
 
 ## Original audit
 

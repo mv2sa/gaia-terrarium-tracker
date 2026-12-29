@@ -96,7 +96,7 @@ export async function loadSensorAssignment({ admit = false, verifyRestore = fals
   }
 }
 
-async function resumePendingMove(receipt, current, maps) {
+async function resumePendingMove(receipt, current, maps, verifyResponse) {
   await Promise.all([sensorUi(), v10()]);
   if (!current()) return;
   const controller = await crossNodeController();
@@ -104,7 +104,33 @@ async function resumePendingMove(receipt, current, maps) {
   sensorsState.assignmentLoading = false;
   sensorsState.assignmentV8Active = true;
   controller.resume(receipt, maps, maps ? null : 'Could not check the move. Try again.');
-  return Boolean(maps);
+  if (!maps || !verifyResponse) return Boolean(maps);
+  // Validate against this map's headers without replacing the move view.
+  try {
+    await readProjection(verifyResponse, maps);
+    return current();
+  } catch { return false; }
+}
+
+function unconfiguredSensors(body, actions) {
+  sensorsState.assignmentLoading = false;
+  sensorsState.assignmentV8Active = false;
+  setSettingsCapabilityEmpty('sensor-assignment-section', false, {
+    title: 'Sensors not configured',
+    message: `Sensors are not enabled for ${getTerrariumName()} yet. Enable sensors in Dashboard Configuration before assigning probes.`
+  });
+  body.innerHTML = '';
+  if (actions) actions.hidden = true;
+  resetSettingsDirtyTrackers(['sensorAssignment']);
+  return true;
+}
+
+function unconfiguredLegacyMap(resp, data) {
+  // getActiveTerrarium() also returns a neutral placeholder when lookup fails.
+  const registered = appState.terrariumsRegistry?.find(item => item.id === appState.activeTerrarium);
+  return resp.status === 503 && !resp.redirected && data?.code === 'PI_OFFLINE' &&
+    Boolean(appState.activeTerrarium) && registered?.has_sensors === false && getActiveTerrarium()?.has_sensors === false &&
+    ['Logical-Series', 'Assignment-Controls', 'Purpose-Edit'].every(name => resp.headers?.get(`X-Sensor-${name}`) === null);
 }
 
 async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
@@ -151,6 +177,8 @@ async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
     if (!current()) return;
     if (!resp.ok) {
       const data = await resp.json().catch(() => ({}));
+      if (!current()) return;
+      if (verifyRestore && !receipt && unconfiguredLegacyMap(resp, data)) return unconfiguredSensors(body, actions);
       throw new Error(data.code === 'PI_OFFLINE' ? '__offline__' : (data.error || data.code || 'Failed to load sensors'));
     }
     const capabilities = (await v10()).parseSensorMapCapabilities(resp.headers);
@@ -158,6 +186,7 @@ async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
     if (!current()) return;
     sensorsState.assignmentCapabilities = capabilities;
     sensorsState.assignmentLogicalSeriesAvailable = logicalMode(capabilities);
+    if (receipt) return resumePendingMove(receipt, current, mapPayload, verifyRestore ? resp : null);
   } catch (err) {
     if (!current()) return;
     if (receipt) return resumePendingMove(receipt, current);
@@ -169,7 +198,6 @@ async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
     return;
   }
 
-  if (receipt) return resumePendingMove(receipt, current, mapPayload);
   if (sensorAssignment.isV8SensorMapResponse(mapPayload)) {
     await sensorUi();
     if (!current()) return;
@@ -189,17 +217,7 @@ async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
   }
 
   sensorsState.assignmentV8Active = false;
-  if (getActiveTerrarium().has_sensors === false) {
-    sensorsState.assignmentLoading = false;
-    setSettingsCapabilityEmpty('sensor-assignment-section', false, {
-      title: 'Sensors not configured',
-      message: `Sensors are not enabled for ${getTerrariumName()} yet. Enable sensors in Dashboard Configuration before assigning probes.`
-    });
-    body.innerHTML = '';
-    if (actions) actions.hidden = true;
-    resetSettingsDirtyTrackers(['sensorAssignment']);
-    return true;
-  }
+  if (getActiveTerrarium().has_sensors === false) return unconfiguredSensors(body, actions);
 
   try {
     const resp = await fetch('/api/sensors/scan');

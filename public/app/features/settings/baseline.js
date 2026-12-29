@@ -1,5 +1,6 @@
 /* v8 ignore start -- Baseline Settings DOM orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
+import { holdEditor } from './editor-hold.js';
 import * as environmentTargets from '../../domain/environment-targets.js';
 import * as scheduleTime from '../../domain/schedule-time.js';
 import { inventoryDraft, populateInventoryGroup, soilFields, crewFields, plantFields } from './inventory-editor.js';
@@ -144,15 +145,13 @@ function clearResidentRosters() {
   }
 }
 
+const markdownHolds = new WeakMap();
 function markMarkdownOnly(terrariumId) {
   const form = document.getElementById('baseline-form');
   if (!form) return;
   loadedForms.delete(form);
   form.dataset.markdownOnly = terrariumId;
-  if (!form.hasAttribute('inert') || form.hasAttribute('data-restore-held')) {
-    form.setAttribute('inert', '');
-    form.dataset.markdownHold = '';
-  }
+  if (!markdownHolds.has(form)) markdownHolds.set(form, holdEditor(form));
   if (!document.getElementById('baseline-markdown-notice')) {
     const notice = document.createElement('p');
     notice.id = 'baseline-markdown-notice';
@@ -167,8 +166,8 @@ function markMarkdownOnly(terrariumId) {
 
 function releaseMarkdownHold(form) {
   if (!form) return;
-  if (form.hasAttribute('data-markdown-hold') && !form.hasAttribute('data-restore-held')) form.removeAttribute('inert');
-  delete form.dataset.markdownHold;
+  markdownHolds.get(form)?.();
+  markdownHolds.delete(form);
   delete form.dataset.markdownOnly;
 }
 
@@ -820,7 +819,8 @@ async function submitChanges(url, loaded, patch, ctx, sameActor) {
     if (confirmed && JSON.stringify(patch) === JSON.stringify(loaded.uncertain)) return confirmed;
     if (loadedRevision(read, body.data || body) !== loaded.revision) throw new Error(conflictingSave);
   }
-  if (!sameActor() || !settingsContextIsCurrent(ctx) || !recordWriteReady(activeCtx)) {
+  if (!sameActor() || !settingsContextIsCurrent(ctx) || !recordWriteReady(activeCtx) ||
+      document.querySelector('#baseline-form[data-restore-held], #baseline-form[data-markdown-only]')) {
     throw new Error('Check your account, then review the draft and save again.');
   }
   loaded.uncertain = patch;
@@ -858,7 +858,7 @@ function publishSave({ data, revision, enveloped, collapsedLighting }, terrarium
 }
 
 export async function saveBaseline() {
-  if (!recordWriteReady(activeCtx)) return;
+  if (!recordWriteReady(activeCtx) || document.getElementById('baseline-form')?.closest('[inert]')) return;
   const sameActor = captureRecordActor(activeCtx);
   const btnSave = document.getElementById('btn-save-baseline');
   const saveTerrarium = appState.activeTerrarium;

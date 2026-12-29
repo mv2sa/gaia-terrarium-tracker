@@ -331,8 +331,9 @@ it.each(['replacement', 'other control', 'leave', 'rebind', 'revoke', 'collapse'
     const peer = document.createElement('button');
     document.body.append(peer);
     const focus = vi.spyOn(h.trigger, 'focus');
-    const newer = change === 'replacement' && showConfirmDialog({ title: 'Another action' });
-    if (!newer) el('#system-dialog-cancel').click();
+    const replacing = change === 'replacement';
+    const newer = replacing ? showConfirmDialog({ title: 'Another action' }) : null;
+    if (!replacing) el('#system-dialog-cancel').click();
     if (change === 'other control') peer.focus();
     if (change === 'leave') h.state.activeSettingsSubPage = 'elsewhere';
     if (change === 'rebind') h.state.terrariumsRegistry = [];
@@ -342,9 +343,9 @@ it.each(['replacement', 'other control', 'leave', 'rebind', 'revoke', 'collapse'
     await flush();
     expect(focus).not.toHaveBeenCalled();
     expect(document.activeElement === peer).toBe(change === 'other control');
-    expect(el('#system-dialog-modal').hidden).toBe(!newer);
+    expect(el('#system-dialog-modal').hidden).toBe(!replacing);
     expect(h.fetch).not.toHaveBeenCalled();
-    if (newer) { el('#system-dialog-cancel').click(); await newer; }
+    if (replacing) { el('#system-dialog-cancel').click(); await newer; }
   });
 
 it('uses the current status if Apply becomes unavailable during review', async () => {

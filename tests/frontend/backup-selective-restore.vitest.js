@@ -182,7 +182,8 @@ describe('upload-once staged restore', () => {
     const editor = document.getElementById('baseline-form');
     f.ports.fetch.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(response(job({
       status: 'interrupted', mode: 'additive', files_written_count: 1, cancel_required: true
-    }))).mockResolvedValueOnce(response({ status: 'aborted', id: job().id }));
+    }))).mockResolvedValueOnce(response({ status: 'aborted', id: job().id }))
+      .mockResolvedValueOnce(response(job({ status: 'aborted', mode: 'additive', files_written_count: 1 })));
     f.ports.onApplied.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await f.controller.apply(); await f.controller.refresh(); await f.controller.cancel();
     expect(editor.hasAttribute('inert')).toBe(true);
@@ -546,9 +547,12 @@ describe('upload-once staged restore', () => {
     expect(f.controller.model.job.status).toBe('interrupted');
     expect(f.apply.textContent).toContain('Resume restore');
     expect(f.controller.model.job).not.toBeNull();
-    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' }));
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' }))
+      .mockResolvedValueOnce(response(job({ status: 'aborted', mode: 'overwrite', files_written_count: 0 })));
     await f.controller.cancel();
-    expect(f.ports.fetch.mock.calls.at(-1)[0]).toBe('/api/backup/restore/jobs/restore-2/abort');
+    expect(f.ports.fetch.mock.calls.slice(-2).map(([url]) => url)).toEqual([
+      '/api/backup/restore/jobs/restore-2/abort', '/api/backup/restore/jobs/restore-2'
+    ]);
     expect(f.controller.model.job).toBeNull();
   });
 
@@ -729,11 +733,14 @@ describe('restore recovery and failure', () => {
     f.ports.showConfirmDialog.mockResolvedValueOnce(false);
     await f.controller.cancel();
     expect(f.ports.fetch).toHaveBeenCalledTimes(4);
-    f.ports.fetch.mockResolvedValueOnce(response({ id: 'restore-2', status: 'aborted' }));
+    f.ports.fetch.mockResolvedValueOnce(response({ id: 'restore-2', status: 'aborted' }))
+      .mockResolvedValueOnce(response(job({ status: 'aborted', mode: 'additive', files_written_count: 0 })));
     await f.controller.cancel();
-    expect(f.ports.fetch).toHaveBeenCalledTimes(5);
-    expect(f.ports.fetch.mock.lastCall).toEqual(['/api/backup/restore/jobs/restore-2/abort',
+    expect(f.ports.fetch).toHaveBeenCalledTimes(6);
+    expect(f.ports.fetch.mock.calls[4]).toEqual(['/api/backup/restore/jobs/restore-2/abort',
       expect.objectContaining({ method: 'POST' })]);
+    expect(f.ports.fetch.mock.lastCall).toEqual(['/api/backup/restore/jobs/restore-2',
+      expect.objectContaining({ cache: 'no-store' })]);
     expect(window.localStorage.getItem('terrarium_selective_restore_job_v2')).toBeNull();
   });
 
@@ -1002,12 +1009,32 @@ describe('restore recovery and failure', () => {
     expect(f.output.textContent).toContain('does not match the uploaded archive');
   });
   it('clears an authoritatively expired job instead of trapping the next upload', async () => {
-    const f = fixture(); await stage(f); f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_JOB_NOT_FOUND', error: 'Gone' }, false)); await f.controller.refresh();
+    const f = fixture();
+    const denied = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('unavailable'); });
+    await stage(f);
+    f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_JOB_NOT_FOUND', error: 'Gone' }, false, 404));
+    await f.controller.refresh();
+    denied.mockRestore();
     expect(f.controller.active()).toBe(false); expect(f.output.textContent).toContain('expired'); expect(window.localStorage.length).toBe(0);
+  });
+  it('keeps a shared preview on a missing-job code with HTTP 409', async () => {
+    const f = fixture(); await stage(f);
+    const raw = window.localStorage.getItem(pointerKey);
+    expect(raw).not.toBeNull();
+    f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_JOB_NOT_FOUND', error: 'Gone' }, false, 409));
+    await f.controller.refresh();
+    expect(f.controller.active()).toBe(true);
+    expect(f.input.disabled).toBe(true);
+    expect(window.localStorage.getItem(pointerKey)).toBe(raw);
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(3);
   });
   it('makes cancellation explicit, does not pretend to roll back, and permits a new selection', async () => {
     const f = fixture(); await stage(f); f.ports.showConfirmDialog.mockResolvedValueOnce(false); await f.controller.cancel(); expect(f.ports.fetch).toHaveBeenCalledTimes(2);
-    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' })); await f.controller.cancel();
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' }))
+      .mockResolvedValueOnce(response(job({ status: 'aborted', mode: null, files_written_count: 0, live_writes_performed: false })));
+    await f.controller.cancel();
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
     expect(f.output.textContent).toContain('Already-restored files remain'); expect(f.controller.active()).toBe(false); expect(window.localStorage.length).toBe(0);
   });
   it('retains recovery on cancellation error and incomplete cancellation', async () => {

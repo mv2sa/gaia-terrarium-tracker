@@ -140,10 +140,18 @@ through a rebind of the same setup panel for the same Owner. Carry only the job 
 digest, mode and pending Finish marker. A late Cancel cannot retire an applied ordinary
 job or release its lock while Finish remains pending.
 
-A tab can miss both Apply and Cancel. If a previously observed reference disappears
-or becomes unreadable, keep checking the same job even if the tab never saw an Apply
-mode. An expired job then has an unknown outcome. A confirmed cancellation in setup
-can return to the picker with a reminder that earlier files may remain applied.
+A tab can miss both Apply and Cancel. A shared preview can look unchanged when the
+other tab uses the same mode or cannot save its dispatch. Check the same job after
+Cancel even when this tab declined to supply material. Only a matching cancellation
+status can settle it. Zero checkpoints alone cannot exclude writes. The server can
+identify an unused upload it has tracked continuously since creation. Otherwise
+Settings must reload the workspace. Setup can return to the picker with a reminder
+that earlier files may remain applied.
+
+Keep checking a shared preview across expiry, loss of storage and rebinding even
+when this tab never saw an Apply mode. Setup cannot verify a configured workspace:
+keep an uncertain missing job available for status checks. A genuinely unshared,
+unused preview can expire normally.
 
 ### Editing during recovery
 
@@ -163,9 +171,21 @@ Pause editing before checking a separate key-accounting warning. The notice outs
 forms directs the keeper to **Data & Support → Refresh restore status** when the job is available.
 When optional storage loses the pointer, the current page can still check the same job by its
 remembered ID and archive digest. **Check for same restore** rechecks access only. Never replace
-a different saved job. Without an intact reference, check the original authorized tab. An unused
-preview can expire normally. A missing job after a possible write leaves the outcome **unknown**:
+a different saved job. Without an intact reference, check the original authorized tab.
+A missing job after a possible write leaves the outcome **unknown**:
 the same 404 can follow either an unused preview or a completed write.
+
+If another archive replaces the review, **Check and reload workspace** verifies the
+previous workspace while leaving the new reference intact. Require the same reference
+throughout and matching idle evidence around hydration. The previous job must be
+absent or a matching settled ordinary cancellation. A pending Finish on either
+archive requires positive completion. In that case, replace the check with guidance
+to check the affected restore in its tab. Also withdraw the check if the saved
+reference becomes unreadable, disappears or points back to the original archive.
+Recheck on activation, including before the storage event arrives. When the action
+goes away, return its focus to the status unless the keeper has moved on.
+Reload the page to check the new archive. Restore, Markdown-only
+display and baseline or care profile writes each release only their own editor hold.
 
 **Refresh restore status** can restore editing after a lost Apply reply if no Finish is owed.
 The signed-in Owner must still have verified access to the same real workspace. This check also
@@ -175,7 +195,11 @@ same enclosure configuration, revision-checked baseline and dependent views. Wai
 applicable Settings reads or the active Overview, Timeline or Trends view to succeed.
 Wait for the sensor assignment editor’s advertised logical series read even after its
 ordinary display timeout, including on read-only installations. Skip that request when
-the map reports the series unavailable. Explicit sensor, camera, target or configuration read failures
+the map reports the series unavailable. Keep a pending move and its receipt while
+checking advertised details for that map generation. A legacy map returning 503
+`PI_OFFLINE` without fleet headers permits an empty editor only when the current
+registry explicitly disables sensors for the selected enclosure and no move is
+pending. A placeholder cannot establish that. Explicit sensor, camera, target or configuration read failures
 on any loaded Overview card keep editing paused. Empty or unconfigured sources are valid.
 A loader that displays a read error still leaves editing paused. Require fresh consent
 for dirty Settings and check the approved drafts again before replacing them. A changed account,

@@ -106,11 +106,14 @@ describe('first-run staged restore', () => {
   });
 
   it.each(['declined', 'aborted', 'interrupted', 'network'])('handles cancellation: %s', async outcome => {
+    let cancelled = false;
     const f = fixture(url => {
       if (url.endsWith('/abort')) {
         if (outcome === 'network') throw new Error('offline');
+        cancelled = outcome === 'aborted';
         return response({ status: outcome });
       }
+      if (cancelled) return response(job({ status: 'aborted', files_written_count: 0, live_writes_performed: false }));
       return response(job());
     });
     window.localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id, sha256: hash }));

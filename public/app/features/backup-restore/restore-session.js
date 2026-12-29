@@ -14,8 +14,14 @@ export function restoreWriteEvidence(job) {
 }
 
 export function confirmedNoWrites(job) {
-  return job.status === 'failed' && job.live_writes_performed === false && job.files_written_count === 0 &&
+  return ['failed', 'aborted'].includes(job.status) && job.live_writes_performed === false && job.files_written_count === 0 &&
     !job.recovery_required && !job.completion_pending && !job.persistence_warning;
+}
+
+export function confirmedCancellation(job, status) {
+  return isSameRestoreArchive(job, status) && status.status === 'aborted' &&
+    !status.protected_scope && !status.cleanup_warning && !status.recovery_required &&
+    !status.persistence_warning && (status.completion_pending === undefined || status.completion_pending === false);
 }
 
 export function validateRestoreApplyReceipt(result, job, mode, { allowContinuity = true } = {}) {
@@ -52,6 +58,29 @@ export function readRestorePointer(storage) {
   return readReference(storage) ?? null;
 }
 
+export function canReconnectRestore(saved, pause) {
+  return isSameRestoreArchive(saved, pause) ||
+    (!pause.workspaceStatus && (!saved || (!pause.completion_pending && !saved.completion_pending)));
+}
+
+export function sharedReview(reference, job) {
+  return job?.sharedPreview || (job?.status === 'previewed' && reference.shared(job));
+}
+
+export function rememberWorkspace(reference, job, mayHaveWritten, unverified) {
+  const sharedPreview = sharedReview(reference, job);
+  const hold = mayHaveWritten || job.workspacePending || job.completion_pending;
+  if (!hold && !sharedPreview) return null;
+  return {
+    ...restorePointer(job),
+    ...(sharedPreview ? { sharedPreview: true, reviewOnly: !hold } : {}),
+    ...(job.checkAbort ? { checkAbort: true } : {}),
+    ...(reference.lost(job) ? { lostReference: true } : {}),
+    ...(job.workspacePending && !job.completion_pending ? { workspaceStatus: job.status } : {}),
+    ...(unverified || job.status === 'interrupted' ? { unverified: true } : {})
+  };
+}
+
 // An observed Finish can revoke an earlier review, never authorize an action.
 // Compare the obligation the caller actually reviewed, including its bound mode.
 export function newerRestoreFinish(saved, reviewed) {
@@ -72,6 +101,7 @@ export function watchRestoreReference() {
       return observed;
     },
     lost(job) { return isSameRestoreArchive(lostArchive, job); },
+    shared(job) { return isSameRestoreArchive(observed, job) || isSameRestoreArchive(lostArchive, job); },
     read(storage) {
       const saved = readReference(storage);
       // Losing a previously observed reference revokes the review once.

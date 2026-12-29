@@ -4,7 +4,7 @@ import { syncExperimentalIdentity } from '../../public/app/features/experimental
 import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
 import { SELECTIVE_RESTORE_STORAGE_KEY as key } from '../../public/app/features/backup-restore/restore-session.js';
 import {
-  anySettingsFormDirty, init as initSettings, isSettingsFormDirty, markSettingsFormClean,
+  anySettingsFormDirty, init as initSettings, isSettingsFormDirty, lockBaselineForm, markSettingsFormClean,
   notifySettingsTabHidden, updateSettingsDirtyIndicator
 } from '../../public/app/features/settings/state.js';
 import { HASH, RESTORE_JOB, html, ownerContextState, response, stagedJob, stagedPreview } from './backup-owner-test-fixtures.js';
@@ -770,6 +770,141 @@ describe('editing after the original Apply reply was lost', () => {
       expect(ports.fetch).toHaveBeenCalledTimes(3);
     });
 
+  it.each(['stable', 'writer'])('requires matching idle evidence around hydration for an unchanged shared preview: %s', async outcome => {
+    const { controller, ports, bind } = fixture();
+    const preview = { id: pointer.id, sha256: HASH };
+    save(preview);
+    ports.fetch.mockResolvedValueOnce(response(stagedJob({ status: 'previewed', mode: null, files_written_count: 0 })));
+    await controller.recover();
+    expect(saved()).toEqual(preview);
+    held(false);
+    ports.fetch.mockResolvedValueOnce(response(absent, false, 404)).mockResolvedValueOnce(miss({}));
+    await controller.refresh();
+    expect(ports.onApplied).not.toHaveBeenCalled();
+    held();
+    expect(saved()).toEqual(preview);
+    dispose();
+    const next = bind();
+    const proofs = [];
+    ports.fetch.mockImplementation(async (_url, options) => {
+      if (!options.headers) return miss(options);
+      proofs.push(JSON.parse(decodeURIComponent(options.headers[header])));
+      return miss(options, proofs.length === 2 && outcome === 'writer' ? 'b'.repeat(64) : stamp);
+    });
+    await next.recover();
+    expect(proofs).toHaveLength(2);
+    expect(proofs[0][0]).not.toBe(proofs[1][0]);
+    for (const proof of proofs) expect(proof.slice(1)).toEqual(['synthetic-current-owner', 'fern', HASH, 'unknown']);
+    expect(ports.onApplied).toHaveBeenCalledOnce();
+    const order = ports.fetch.mock.invocationCallOrder;
+    expect(order.at(-2)).toBeLessThan(ports.onApplied.mock.invocationCallOrder[0]);
+    expect(ports.onApplied.mock.invocationCallOrder[0]).toBeLessThan(order.at(-1));
+    expect(ports.fetch.mock.calls.every(([url, options]) => url === path && !options.method)).toBe(true);
+    expect(ports.showToast).not.toHaveBeenCalledWith(expect.anything(), 'success');
+    held(outcome === 'writer');
+    expect(saved()).toEqual(outcome === 'writer' ? preview : null);
+    expect(output()).toMatch(/outcome.*unknown/i);
+  });
+
+  it.each(['cancelled', 'expired', 'rebind', 'writer', 'changed pointer', 'leave', 'dirty', 'Finish', 'intent', 'focus', 'before click'])(
+    'checks the old workspace without consuming a new preview: %s', async boundary => {
+      const { controller, ports, bind, state } = fixture(false);
+      const preview = { id: pointer.id, sha256: HASH };
+      save(preview);
+      ports.fetch.mockResolvedValueOnce(response(stagedJob({ status: 'previewed' })));
+      await controller.recover();
+      const newer = { id: 'newer', sha256: 'c'.repeat(64) };
+      const raw = JSON.stringify(newer, null, 2);
+      localStorage.setItem(key, raw);
+      window.dispatchEvent(new Event('storage'));
+      held();
+      if (boundary === 'rebind') {
+        dispose();
+        await bind().recover();
+      }
+      const retry = q('staged-restore-recovery').querySelector('button');
+      const recovery = retry.parentElement;
+      const other = document.body.appendChild(document.createElement('button'));
+      const finish = { ...newer, mode: 'overwrite', completion_pending: true };
+      blurOnDisable(retry);
+      retry.focus();
+      const before = boundary === 'before click';
+      if (before) save(finish);
+      expect(retry.textContent).toBe('Check and reload workspace');
+      expect(retry.disabled).toBe(false);
+      expect(ports.onApplied).not.toHaveBeenCalled();
+      expect(ports.fetch).toHaveBeenCalledOnce();
+      const proofs = [];
+      ports.anySettingsFormDirty.mockReturnValue(boundary === 'dirty');
+      ports.confirmDiscardSettingsChanges.mockResolvedValue(false);
+      ports.fetch.mockImplementation(async (_url, options) => {
+        proofs.push(JSON.parse(decodeURIComponent(options.headers[header])));
+        if (proofs.length === 2 && boundary === 'changed pointer') save({ ...newer, mode: 'overwrite' });
+        if (proofs.length === 2 && boundary === 'Finish') save(finish);
+        if (boundary === 'intent') document.dispatchEvent(new Event('wheel'));
+        if (boundary === 'focus') other.focus();
+        if (boundary === 'leave') notifySettingsTabHidden();
+        const receipt = miss(options, boundary === 'writer' && proofs.length === 2 ? 'd'.repeat(64) : stamp);
+        return boundary === 'expired' ? receipt : {
+          ...response(stagedJob({ status: 'aborted', mode: 'overwrite', files_written_count: 1 })), headers: receipt.headers
+        };
+      });
+      retry.click();
+      await vi.waitFor(() => expect(state.dataProtectionBusy).toBe(false));
+      const pending = before || boundary === 'Finish';
+      const early = before || ['dirty', 'leave'].includes(boundary);
+      const blocked = early || pending || ['changed pointer', 'writer'].includes(boundary);
+      expect(proofs).toHaveLength(before ? 0 : early ? 1 : 2);
+      expect(ports.fetch).toHaveBeenCalledTimes(1 + proofs.length);
+      expect(new Set(proofs.map(fields => fields[0])).size).toBe(proofs.length);
+      expect(ports.fetch.mock.calls.every(([url, options]) => url === path && !options.method)).toBe(true);
+      expect(ports.onApplied).toHaveBeenCalledTimes(Number(!early));
+      expect(ports.confirmDiscardSettingsChanges).toHaveBeenCalledTimes(Number(boundary === 'dirty'));
+      held(blocked);
+      const expected = pending ? JSON.stringify(finish) : raw;
+      expect(localStorage.getItem(key)).toBe(boundary === 'changed pointer' ? JSON.stringify({ ...newer, mode: 'overwrite' }) : expected);
+      expect(q('staged-restore-recovery').textContent.includes('Editing can resume')).toBe(!blocked);
+      expect(q('btn-restore-apply').disabled).toBe(true);
+      const canRetry = blocked && !pending;
+      expect(recovery.querySelector('button')).toBe(canRetry ? retry : null);
+      expect(recovery.textContent).toMatch(pending ? /new restore.*completion.*Reload the page.*Finish restore/i : /saved restore changed/i);
+      if (canRetry) expect(retry.isConnected).toBe(true);
+      else {
+        const focus = boundary === 'intent' ? document.body : boundary === 'focus' ? other : recovery;
+        expect(document.activeElement).toBe(focus);
+      }
+    });
+
+  it.each(['baseline', 'restore', 'preexisting'])('keeps independent editor locks until their owners release: %s first', async first => {
+    const { controller, ports } = fixture();
+    const form = q('baseline-form');
+    // jsdom's form proxy forwards inherited setters only. Reflect inert on this form alone.
+    Object.setPrototypeOf(form, Object.create(Object.getPrototypeOf(form), { inert: {
+      get: () => form.hasAttribute('inert'), set: value => form.toggleAttribute('inert', value)
+    } }));
+    form.inert = first === 'preexisting';
+    const unlock = lockBaselineForm(form);
+    save(pointer);
+    ports.fetch.mockResolvedValueOnce(response(stagedJob({ status: 'applied', mode: pointer.mode })));
+    const hydration = Promise.withResolvers();
+    ports.onApplied.mockReturnValueOnce(hydration.promise);
+    const work = controller.recover();
+    await vi.waitFor(() => expect(ports.onApplied).toHaveBeenCalledOnce());
+    held();
+    if (first !== 'restore') unlock();
+    const during = form.inert;
+    hydration.resolve(true);
+    await work;
+    const after = form.inert;
+    if (first === 'restore') unlock();
+    expect({ during, after, final: form.inert }).toEqual({
+      during: true, after: first !== 'baseline', final: first === 'preexisting'
+    });
+    expect(q('config-form').hasAttribute('inert')).toBe(true);
+    expect(saved()).toBeNull();
+    expect(document.querySelector('[data-restore-editor-hold]')).toBeNull();
+  });
+
   it.each(['off', 'on', 'storage', 'writer', 'replacement', 'finish'])(
     'verifies a disappeared preview without inventing an Apply mode: %s', async variant => {
       const { controller, ports } = fixture(variant !== 'off');
@@ -1001,4 +1136,58 @@ describe('editing after the original Apply reply was lost', () => {
     expect(saved()).toBeNull();
     held(false);
   });
+});
+
+it.each(['save', 'delete', 'late confirmation'])('blocks baseline %s during restore recovery', async action => {
+  const { loadApp } = await import('./helpers/load-app.js');
+  const app = await loadApp('?terrarium=synthetic-enclosure', { generated: true });
+  app.__setSettingsReadyForTest('synthetic-enclosure');
+  const { appState } = await import('../../public/app/app-state.js');
+  const state = await import('../../public/app/features/settings/state.js');
+  const { saveBaseline, populateBaselineForm } = await import('../../public/app/features/settings/baseline.js');
+  const { runCareProfileAction } = await import('../../public/app/features/residents/care-profile-actions.js');
+  const profiles = await import('../../public/app/features/residents/care-profiles.js');
+  const { createStagedRestoreController: mountRestore } = await import('../../public/app/features/backup-restore/staged-restore.js');
+  const escapes = await import('../../public/app/domain/html-escape.js');
+  const ctx = {
+    state: appState, deps: { document, ...escapes, fetch: vi.fn(), showConfirmDialog: vi.fn(async () => true),
+      apiPathForTerrarium: (url, id) => `${url}?terrarium=${encodeURIComponent(id)}` },
+    actions: { populateBaselineForm, showToast: vi.fn() }
+  };
+  profiles.init(ctx);
+  const original = {
+    context_epoch: '1'.repeat(64), enclosure: { door: 'Sliding' }, residents: [], primary_resident_id: null, resident: null,
+    care_profiles: [{ id: 'unused', common_name: 'Unused guidance', source: 'keeper', care_sheet: 'Synthetic draft' }]
+  };
+  ctx.state.currentBaseline = original;
+  populateBaselineForm(original, original.context_epoch);
+  state.markSettingsFormClean('enclosureBaseline');
+  const remove = () => runCareProfileAction(ctx, document.querySelector('[data-care-profile-id="unused"] [data-care-profile-action="delete"]'));
+  const decision = Promise.withResolvers();
+  const late = action === 'late confirmation';
+  if (late) ctx.deps.showConfirmDialog.mockReturnValueOnce(decision.promise);
+  const started = late ? remove() : null;
+  expect(ctx.deps.showConfirmDialog).toHaveBeenCalledTimes(Number(late));
+  const job = stagedJob({ mode: 'overwrite', status: 'interrupted', recovery_required: true });
+  const restore = mountRestore({ state: ownerContextState() }, {
+    document, window, fetch: vi.fn(async () => response(job)), currentRole: () => 'owner',
+    isExperimentalEnabled: () => true, isRecoveryAllowed: () => true, isProtectedActive: () => false,
+    showConfirmDialog: vi.fn(), showToast: vi.fn(), syncExport: vi.fn(), anySettingsFormDirty: () => false,
+    confirmDiscardSettingsChanges: vi.fn(), onApplied: vi.fn(), adoptProtectedJob: vi.fn(),
+    getManagedRestoreSelections: () => [], confirmRestoreMaterial: vi.fn(), cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn()
+  });
+  dispose = restore.bind();
+  save(pointer);
+  await restore.recover();
+  expect(document.querySelector('#baseline-form[data-restore-held][inert]')).not.toBeNull();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({}, false, 409)));
+  ctx.deps.fetch.mockResolvedValue(response({}, false, 409));
+  decision.resolve(true);
+  if (action === 'save') {
+    q('enc-door').value = 'Hinged';
+    await saveBaseline();
+  } else await (started ?? remove());
+  expect(window.fetch).not.toHaveBeenCalled();
+  expect(ctx.deps.fetch).not.toHaveBeenCalled();
+  expect(ctx.deps.showConfirmDialog).toHaveBeenCalledTimes(Number(late));
 });

@@ -1,5 +1,6 @@
 /* v8 ignore start -- Settings DOM/state orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
+import { holdEditor } from './editor-hold.js';
 import * as dirtyTracking from '../../domain/dirty-tracking.js';
 import { setupEnclosureSave, setEnclosureSaveLabel } from '../../../components.js';
 import * as tabUrlState from '../core/tab-url-state.js';
@@ -47,15 +48,15 @@ function baselineUpdatePending() {
 // Profile actions and the shared Settings save can both replace this editor. Lock the
 // subtree, including newly rendered controls, without changing any field's disabled state.
 export function lockBaselineForm(form) {
-  const lock = baselineLocks.get(form) || { count: 0, inert: form.inert };
-  lock.count += 1;
-  baselineLocks.set(form, lock);
-  form.inert = true;
+  const locks = baselineLocks.get(form) || new Set();
+  const release = holdEditor(form);
+  locks.add(release);
+  baselineLocks.set(form, locks);
   updateSettingsDirtyIndicator();
   return () => {
-    lock.count -= 1;
-    if (!lock.count) {
-      form.inert = lock.inert;
+    if (!locks.delete(release)) return;
+    release();
+    if (!locks.size) {
       baselineLocks.delete(form);
       updateSettingsDirtyIndicator();
     }

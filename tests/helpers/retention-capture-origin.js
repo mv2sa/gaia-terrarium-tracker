@@ -37,7 +37,10 @@ async function withLargeRetentionOrigin(subject, name, compare) {
         if (element.tagName === 'SUMMARY') pseudos.push('::marker');
         const styles = pseudos.map(pseudo => {
           const css = getComputedStyle(element, pseudo);
-          return [...css].sort().map(key => [key, css.getPropertyValue(key)]);
+          return [...css].sort((a, b) => {
+            if (a === b) return 0;
+            return a < b ? -1 : 1;
+          }).map(key => [key, css.getPropertyValue(key)]);
         });
         return [rects, styles];
       });
