@@ -23,10 +23,12 @@ const {
   PR_INTAKE_WORKFLOW_NAME,
   ISSUE_TRIAGE_WORKFLOW_NAME,
   PR_REVIEW_WORKFLOW_NAME,
+  COPILOT_WATCHER_WORKFLOW_NAME,
   checkPublicPrWorkflowStructure,
   checkPrIntakeWorkflowStructure,
   checkIssueTriageWorkflowStructure,
-  checkPrReviewWorkflowStructure
+  checkPrReviewWorkflowStructure,
+  checkCopilotWatcherWorkflowStructure
 } = require('./local-ci/public-pr-workflow-guard');
 
 const WORKFLOWS_DIR = path.resolve(__dirname, '../.github/workflows');
@@ -36,7 +38,8 @@ const ALLOWED_WORKFLOW_FILES = Object.freeze(new Set([
   PUBLIC_PR_WORKFLOW_NAME,
   PR_INTAKE_WORKFLOW_NAME,
   ISSUE_TRIAGE_WORKFLOW_NAME,
-  PR_REVIEW_WORKFLOW_NAME
+  PR_REVIEW_WORKFLOW_NAME,
+  COPILOT_WATCHER_WORKFLOW_NAME
 ]));
 const CHECKOUT_ACTION_PATTERN = /^actions\/checkout@[0-9a-f]{40}$/;
 const VERIFY_RUN_CMD = 'node scripts/local-ci/portable-receipt.js --verify';
@@ -379,6 +382,8 @@ function checkParity({
       errors.push(...checkIssueTriageWorkflowStructure(parsed, rawText, label));
     } else if (label === PR_REVIEW_WORKFLOW_NAME) {
       errors.push(...checkPrReviewWorkflowStructure(parsed, rawText, label));
+    } else if (label === COPILOT_WATCHER_WORKFLOW_NAME) {
+      errors.push(...checkCopilotWatcherWorkflowStructure(parsed, rawText, label));
     } else {
       errors.push(...checkWorkflowStructure(parsed, label));
     }
