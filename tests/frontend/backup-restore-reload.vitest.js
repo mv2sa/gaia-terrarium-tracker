@@ -880,7 +880,7 @@ describe('editing after the original Apply reply was lost', () => {
     const form = q('baseline-form');
     // jsdom's form proxy forwards inherited setters only. Reflect inert on this form alone.
     Object.setPrototypeOf(form, Object.create(Object.getPrototypeOf(form), { inert: {
-      get: () => form.hasAttribute('inert'), set: value => form.toggleAttribute('inert', value)
+      get: () => form.hasAttribute('inert'), set: value => { form.toggleAttribute('inert', value); }
     } }));
     form.inert = first === 'preexisting';
     const unlock = lockBaselineForm(form);
