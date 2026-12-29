@@ -227,6 +227,23 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
     expect(document.querySelectorAll('.legacy-profile-highlight-row')).toHaveLength(1);
   });
 
+  it('retains the distinct earlier-save notice when a newer draft is still unsaved', async () => {
+    await openLegacyProfileModal('fern');
+    const input = document.getElementById('legacy-profile-story');
+    const status = document.getElementById('legacy-profile-save-state');
+    status.setAttribute('role', 'status');
+    const edit = value => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+    const reply = Promise.withResolvers();
+    fetchMock.mockReturnValueOnce(reply.promise);
+    edit('Submitted');
+    document.getElementById('btn-save-legacy-profile').click();
+    edit('Keep this edit');
+    reply.resolve(await jsonResponse(200, { profile: profileFor({ story: 'Submitted' }) }));
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith('Earlier story saved. New edits are still unsaved.', 'success'));
+    expect(input.value).toBe('Keep this edit');
+    expect(status.textContent).toBe('Unsaved changes');
+  });
+
   it('saves the exact PUT body with context_epoch, expected_revision null, story, and highlights', async () => {
     document.querySelector('.resident-legacy-profile').click();
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();

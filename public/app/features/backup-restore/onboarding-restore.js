@@ -1,4 +1,7 @@
 import { requirePorts } from '../../core/ports.js';
+import { experimentalIdentityKey } from '../../core/experimental-access.js';
+import { showScopedToast } from '../../core/ui-primitives.js';
+import { captureRecordActor } from '../evidence/record-actor.js';
 import { validateStagedPreview } from './selective-view.js';
 import { DORMANT_NOTICE } from './sensor-authority-view.js';
 import { restoreKeyChoices, validateBackupKeyStatus } from './owner-workflow-contract.js';
@@ -7,9 +10,12 @@ import {
   isValidRestoreJob,
   isValidRestoreMode,
   isSameRestoreArchive,
+  newerRestoreFinish,
   isProtectedRestoreJob,
   readRestorePointer,
-  writeRestorePointer,
+  restorePointer,
+  restoreStorage,
+  watchRestoreReference,
   validateRestoreApplyReceipt,
   createRestoreJobClient
 } from './restore-session.js';
@@ -34,6 +40,13 @@ const KEY_ACCOUNTING_COPY = 'Managed key accounting is uncertain. The restored f
 const SELECTIVE_CONFLICT_COPY = 'This restore stopped because of a conflict in its saved additive mode. Cancel this staged restore before starting another restore. Cancelling does not undo files already restored.';
 const VERIFY_EVIDENCE_COPY = 'Gaia could not verify how this staged restore can continue. Refresh status to check the same restore.';
 
+const bindings = new WeakMap();
+const detached = new WeakMap();
+
+export function hasDetachedOnboardingRestore(ctx, mount) {
+  return !ctx.state?.experimentalFeatures?.scopeChanged && detached.get(mount)?.identity === experimentalIdentityKey(ctx);
+}
+
 function safeError(message, extra = {}) {
   return Object.assign(new Error(message), { safeCopy: true }, extra);
 }
@@ -56,23 +69,42 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     window: capabilities.window
   });
   const d = ports.document;
+  bindings.get(ports.mount)?.();
+  const identity = experimentalIdentityKey(ctx);
+  const remembered = hasDetachedOnboardingRestore(ctx, ports.mount) ? detached.get(ports.mount).pointer : null;
+  detached.delete(ports.mount);
   const ui = buildOnboardingRestoreDom(d, ports.mount);
   const client = createRestoreJobClient({ fetch: ports.fetch });
+  const reference = watchRestoreReference();
+  const storage = () => restoreStorage(ports.window);
+  const saved = remembered && readRestorePointer(storage());
+  const inherited = remembered && (!saved || isSameRestoreArchive(saved, remembered))
+    ? (saved?.completion_pending ? saved : remembered) : null;
   const listenerController = new AbortController();
   const state = {
     open: false, disposed: false, busy: false, generation: 0,
-    job: null, preview: null, appliedResult: null,
-    protectedRefused: false, continuityRefused: false, cancelConflict: false, evidenceUnverified: false,
+    job: inherited, preview: null, appliedResult: null,
+    protectedRefused: false, continuityRefused: false, cancelConflict: false, evidenceUnverified: Boolean(inherited),
     completionUnverified: false, managedChoices: [], keyStatusLoaded: false,
     pendingConfirm: null, verifiedJob: null, refreshOnReturn: false
   };
   let requestController = null;
 
-  const completionPending = () => state.job?.completion_pending === true;
+  const finishRequired = () => state.job?.completion_pending === true;
+  const completionPending = () => finishRequired() && state.job.status !== 'interrupted';
   const hasActiveJob = () => Boolean(state.job && (completionPending() || !['applied', 'aborted'].includes(state.job.status)));
   const isBusy = () => state.busy || Boolean(state.pendingConfirm);
   const isJobVerified = () => Boolean(state.verifiedJob && state.job && isSameRestoreArchive(state.verifiedJob, state.job));
   const selectedSource = () => Object.entries(ui.material.radios).find(([, r]) => r.checked)?.[0] || 'none';
+
+  function announce(message, tone) {
+    const { job, generation } = state;
+    showScopedToast(ports.showToast, message, tone, () => {
+      if (state.disposed || state.generation !== generation || state.job !== job) return false;
+      const saved = readRestorePointer(storage());
+      return !saved || (isSameRestoreArchive(saved, job) && !newerRestoreFinish(saved, job) && (!saved.mode || saved.mode === job.mode));
+    });
+  }
 
   function setBusy(value) {
     const prev = isBusy();
@@ -184,8 +216,46 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     }
   }
 
-  function persistPointer() {
-    writeRestorePointer(ports.window.localStorage, hasActiveJob() ? state.job : null);
+  function ownsPointer(expected, store = storage()) {
+    if (state.disposed) return false;
+    const current = reference.read(store);
+    if (!reference.changed(current, expected) && (!current || isSameRestoreArchive(current, expected))) return true;
+    // A replacement is only a reference. Drop all decisions made for the
+    // previous review, including any in-flight key grant or success panel.
+    state.job = current || expected;
+    state.appliedResult = null;
+    state.protectedRefused = state.continuityRefused = state.cancelConflict = false;
+    state.hadDormantAuthority = false;
+    state.evidenceUnverified = state.completionUnverified = true;
+    interruptPendingWork();
+    ui.fileInput.value = '';
+    if (!isSameRestoreArchive(state.job, expected)) ui.keyWarning.hidden = true;
+    renderOnboardingPreviewSummary(d, ui, null, null);
+    renderRestoreConflicts(d, ui.conflicts, null, null);
+    showError({ message: 'The saved restore changed. Refresh status before continuing.' });
+    return false;
+  }
+
+  function persistPointer(expected = state.job) {
+    const store = storage();
+    if (!ownsPointer(expected, store)) return false;
+    reference.written(store, hasActiveJob() ? state.job : null);
+    return true;
+  }
+
+  function beginRequest() {
+    requestController?.abort();
+    const controller = new AbortController();
+    requestController = controller;
+    const generation = ++state.generation;
+    const sameActor = captureRecordActor(ctx);
+    const current = () => {
+      if (controller.signal.aborted || generation !== state.generation || state.disposed) return false;
+      if (sameActor()) return ownsPointer(state.job);
+      interruptPendingWork();
+      return false;
+    };
+    return { controller, gen: generation, current };
   }
 
   function cancelPendingConfirm() {
@@ -215,14 +285,16 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     render();
   }
 
-  function requestOwnerConfirmation({ job, phase, material, signal }) {
+  function requestOwnerConfirmation({ job, phase, material, signal, current }) {
     return new Promise(resolve => {
-      state.pendingConfirm = { job, phase, material, signal, resolve };
+      state.pendingConfirm = { job, phase, material, signal, current, resolve };
       ui.ownerConfirm.title.textContent = `Confirm ${phase} with Owner password`;
       ui.ownerConfirm.copy.textContent = `${material.summary}. Bound to archive ${job.sha256.slice(0, 16)}… (${phase}).`;
       ui.ownerConfirm.password.value = '';
       ui.ownerConfirm.error.textContent = '';
       ui.ownerConfirm.error.hidden = true;
+      ui.ownerConfirm.submit.disabled = false;
+      ui.ownerConfirm.cancel.disabled = false;
       ui.ownerConfirm.form.hidden = false;
       ports.onBusyChange(true);
       render();
@@ -233,7 +305,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   async function handleOwnerConfirmSubmit(event) {
     event.preventDefault();
     const pending = state.pendingConfirm;
-    if (!pending) return;
+    if (!pending || !pending.current()) return;
     const password = ui.ownerConfirm.password.value;
     if (!password.length) {
       ui.ownerConfirm.error.textContent = 'Enter your Owner password to continue.';
@@ -258,20 +330,22 @@ export function createOnboardingRestoreController(ctx, capabilities) {
         password,
         signal: pending.signal
       });
-      if (state.pendingConfirm !== pending || pending.signal.aborted || state.disposed) return;
+      if (state.pendingConfirm !== pending || !pending.current()) return;
       state.pendingConfirm = null;
       ui.ownerConfirm.form.hidden = true;
       ports.onBusyChange(isBusy());
       pending.resolve({ request: confirmation.request, grant: confirmation.grant });
     } catch (error) {
-      if (state.pendingConfirm !== pending || pending.signal.aborted || state.disposed) return;
+      if (state.pendingConfirm !== pending || !pending.current()) return;
       ui.ownerConfirm.error.textContent = error?.safeCopy ? error.message : 'Owner password confirmation failed. Try again.';
       ui.ownerConfirm.error.hidden = false;
       ui.ownerConfirm.password.focus();
     } finally {
-      ui.ownerConfirm.submit.disabled = false;
-      ui.ownerConfirm.cancel.disabled = false;
-      render();
+      if (!pending.signal.aborted && !state.disposed && (!state.pendingConfirm || state.pendingConfirm === pending)) {
+        ui.ownerConfirm.submit.disabled = false;
+        ui.ownerConfirm.cancel.disabled = false;
+        render();
+      }
     }
   }
 
@@ -306,7 +380,7 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     renderSteps(applied, active);
 
     ui.backBtn.disabled = state.busy || confirmVisible || (active && !state.protectedRefused && !state.continuityRefused);
-    ui.selectPanel.hidden = applied || pending || state.protectedRefused;
+    ui.selectPanel.hidden = applied || pending || state.protectedRefused || state.job?.missing === true;
     ui.fileInput.disabled = state.busy || active || confirmVisible;
     ui.material.fields.disabled = state.busy || confirmVisible || state.cancelConflict || state.evidenceUnverified;
     ui.modeSelect.disabled = state.busy || confirmVisible || pending || state.job?.status === 'interrupted'
@@ -328,7 +402,8 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     ui.cancelBtn.hidden = !active || pending || applied || confirmVisible || state.protectedRefused || isProtectedRestoreJob(state.job);
     ui.cancelBtn.disabled = state.busy || !isJobVerified() || ['applying', 'aborting'].includes(state.job?.status);
 
-    const showRecovery = active && !applied && (pending || state.job?.status === 'interrupted' || !state.preview || state.cancelConflict || state.evidenceUnverified);
+    const showRecovery = active && !applied && !state.busy && !state.job?.missing &&
+      (pending || state.job?.status === 'interrupted' || !state.preview || state.cancelConflict || state.evidenceUnverified);
     ui.recoveryNote.hidden = !showRecovery;
     if (showRecovery) {
       ui.recoveryNote.textContent = pending ? (state.completionUnverified || !isJobVerified() ? COMPLETION_UNVERIFIED_COPY : COMPLETION_PENDING_COPY)
@@ -369,14 +444,11 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   }
 
   async function runPreview() {
-    if (state.busy || state.disposed) return;
+    if (state.busy || !ownsPointer(state.job) || completionPending() || state.evidenceUnverified) return;
     const existing = hasActiveJob();
     const file = existing ? null : ui.fileInput.files?.[0];
     if (!existing && !file) return;
-    const gen = ++state.generation;
-    requestController?.abort();
-    const controller = new AbortController();
-    requestController = controller;
+    const { gen, controller, current } = beginRequest();
     let material = null;
     clearError();
     renderRestoreConflicts(d, ui.conflicts, null, null);
@@ -388,12 +460,12 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       if (!existing) {
         state.continuityRefused = false;
         const uploaded = await client.upload(file, { signal: controller.signal });
-        if (gen !== state.generation || state.disposed || controller.signal.aborted) return;
+        if (!current()) return;
         if (!isValidRestoreJob(uploaded)) throw safeError('The staged archive confirmation could not be verified. Choose the ZIP and try again.');
         state.job = uploaded;
         state.verifiedJob = { id: uploaded.id, sha256: uploaded.sha256 };
         job = uploaded;
-        persistPointer();
+        if (!persistPointer()) return;
         if (isProtectedRestoreJob(job)) {
           state.protectedRefused = true;
           showError({ kind: 'unsupported-version', heading: PROTECTED_FIRST_RUN_HEADING, message: PROTECTED_FIRST_RUN_MESSAGE, nextStep: PROTECTED_FIRST_RUN_NEXT });
@@ -402,15 +474,15 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       }
       setProgress('validating', 60, 'Checking checksums and archive contents…');
       material = await captureCurrentMaterial();
-      if (gen !== state.generation || state.disposed || controller.signal.aborted) return;
+      if (!current()) return;
       let keyConfirmation = null;
       if (material.source === 'recovery-file' || material.source === 'managed-key') {
-        keyConfirmation = await requestOwnerConfirmation({ job, phase: 'preview', material, signal: controller.signal });
-        if (!keyConfirmation || gen !== state.generation || state.disposed || controller.signal.aborted) return;
+        keyConfirmation = await requestOwnerConfirmation({ job, phase: 'preview', material, signal: controller.signal, current });
+        if (!keyConfirmation || !current()) return;
       }
       setProgress('validating', 75, 'Reading backup preview…');
       const result = await client.preview(job, material.payload, { keyConfirmation, signal: controller.signal });
-      if (gen !== state.generation || state.disposed || controller.signal.aborted) return;
+      if (!current()) return;
       if (!isValidRestoreJob(result) || !isSameRestoreArchive(result, job) || !result.preview) {
         throw safeError('The preview does not match the uploaded archive. Nothing was applied.');
       }
@@ -419,9 +491,11 @@ export function createOnboardingRestoreController(ctx, capabilities) {
         adoptStatus(result, job);
         if (result.status === 'applied' || state.cancelConflict || state.evidenceUnverified) return;
       }
-      state.job = { ...job, ...result, ...(isValidRestoreMode(job.mode) ? { mode: job.mode } : {}) };
+      if (finishRequired() && result.status !== 'interrupted') throw safeError(COMPLETION_UNVERIFIED_COPY);
+      state.job = { ...job, ...result, ...(finishRequired() ? { completion_pending: true } : {}),
+        ...(isValidRestoreMode(job.mode) ? { mode: job.mode } : {}) };
       state.verifiedJob = { id: result.id, sha256: result.sha256 };
-      persistPointer();
+      if (!persistPointer(job)) return;
       if (isProtectedRestoreJob(state.job) || result.preview.archive_scope === 'protected_resident_profile') {
         state.protectedRefused = true;
         state.preview = null;
@@ -438,9 +512,9 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       state.hadDormantAuthority = Boolean(result.preview.sensor_authority);
       renderOnboardingPreviewSummary(d, ui, state.job, result.preview);
       renderRestoreConflicts(d, ui.conflicts, result.preview, null);
-      ports.showToast('Backup preview ready. Review before restoring.', 'success');
+      announce('Backup preview ready. Review before restoring.', 'success');
     } catch (error) {
-      if (gen !== state.generation || state.disposed) return;
+      if (!current()) return;
       const info = error?.kind ? error : describeRestoreError({ status: error?.status || 0 }, { code: error?.code || '' });
       showError({ ...info, message: error?.safeCopy ? error.message : info.message });
       if (error?.details) renderRestoreConflicts(d, ui.conflicts, null, error.details);
@@ -452,15 +526,17 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   }
 
   async function runApply() {
-    if (state.busy || state.disposed || !state.job) return;
+    if (state.busy || !state.job || !ownsPointer(state.job) || state.evidenceUnverified) return;
     const job = state.job;
     const pending = completionPending();
+    if (!pending && !state.preview) return;
     if (state.continuityRefused || (pending && (!isJobVerified() || state.completionUnverified || !isValidRestoreMode(job.mode)))) return;
     const mode = pending || job.status === 'interrupted' ? (job.mode || 'additive') : ui.modeSelect.value;
     const zones = (state.preview?.terrariums || []).map(t => t.name || t.id).join(', ');
     const dormant = state.preview?.sensor_authority ? `\n\nCanonical sensor history: ${DORMANT_NOTICE}` : '';
-    const confirmGen = state.generation;
+    const { gen, controller, current } = beginRequest();
     const confirmed = await ports.showConfirmDialog({
+      signal: controller.signal,
       title: pending ? 'Finish this restore?' : job.status === 'interrupted' ? 'Resume this restore?' : 'Restore this backup?',
       message: pending
         ? `Files are already applied. Finish records completion for this archive in ${mode} mode without re-uploading or reapplying.${dormant}\n\nArchive SHA-256: ${job.sha256}`
@@ -468,13 +544,14 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       confirmLabel: pending ? 'Finish restore' : job.status === 'interrupted' ? 'Resume restore' : 'Restore backup',
       cancelLabel: 'Cancel', variant: 'danger', icon: '⚠️', scrollable: true, reviewLabel: 'Restore confirmation details'
     });
-    if (!confirmed || state.disposed || state.job !== job || confirmGen !== state.generation) { clearMaterialInputs(); return; }
+    if (!current() || state.job !== job) return;
+    if (!confirmed || (!pending && job.status !== 'interrupted' && ui.modeSelect.value !== mode)) {
+      clearMaterialInputs();
+      requestController = null;
+      return;
+    }
     state.job = { ...job, mode };
-    persistPointer();
-    const gen = ++state.generation;
-    requestController?.abort();
-    const controller = new AbortController();
-    requestController = controller;
+    if (!persistPointer(job)) return;
     let material = null;
     clearError();
     setBusy(true);
@@ -482,20 +559,25 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       pending ? 'Recording restore completion…' : 'Writing reviewed backup files… Keep this window open.');
     try {
       material = pending ? { source: 'none', payload: Object.create(null) } : await captureCurrentMaterial();
-      if (gen !== state.generation || state.disposed || controller.signal.aborted) return;
+      if (!current()) return;
       let keyConfirmation = null;
       if (!pending && (material.source === 'recovery-file' || material.source === 'managed-key')) {
-        keyConfirmation = await requestOwnerConfirmation({ job, phase: 'apply', material, signal: controller.signal });
-        if (!keyConfirmation || gen !== state.generation || state.disposed || controller.signal.aborted) return;
+        keyConfirmation = await requestOwnerConfirmation({ job, phase: 'apply', material, signal: controller.signal, current });
+        if (!keyConfirmation || !current()) return;
       }
       const conflictJobId = !pending && mode === 'additive' && state.preview?.archive_scope === 'selective' ? job.id : null;
+      if (!current()) return;
       const result = await client.apply(job, mode, material.payload, { keyConfirmation, signal: controller.signal, conflictJobId, completionOnly: pending });
-      if (gen !== state.generation || state.disposed || controller.signal.aborted) return;
       const receipt = validateRestoreApplyReceipt(result, job, mode, { allowContinuity: false });
+      if (receipt.pending && gen === state.generation) state.job.completion_pending = true;
+      if (!current()) return;
       if (!receipt.valid) {
         state.verifiedJob = null;
         state.preview = null;
         state.completionUnverified = true;
+        if (result.completion_pending !== undefined || result.persistence_warning) {
+          state.job = { ...job, mode, status: 'applied', completion_pending: true };
+        }
         persistPointer();
         throw safeError('Restore completion could not be verified. Refresh status before continuing.', { unreadableSuccess: true });
       }
@@ -514,11 +596,11 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       state.job = { ...job, ...result, id: job.id, sha256: job.sha256, mode, status: 'applied', completion_pending: false };
       state.preview = null;
       state.appliedResult = result;
-      persistPointer();
+      if (!persistPointer(job)) return;
       renderRestoreConflicts(d, ui.conflicts, null, null);
-      ports.showToast('Backup restored successfully.', 'success');
+      announce('Backup restored successfully.', 'success');
     } catch (error) {
-      if (gen !== state.generation || state.disposed) return;
+      if (!current()) return;
       if (error?.restoreConflict !== true) { state.verifiedJob = null; state.preview = null; }
       if (completionPending()) state.completionUnverified = true;
       if (error?.unreadableSuccess) {
@@ -554,6 +636,13 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   }
 
   function adoptStatus(status, job) {
+    if (finishRequired() && (!['applied', 'interrupted'].includes(status.status) ||
+        !isValidRestoreMode(status.mode) || status.protected_scope !== undefined || status.cleanup_warning ||
+        (status.status === 'applied' && status.recovery_required) ||
+        (status.status === 'interrupted' && (status.persistence_warning ||
+          (status.completion_pending !== undefined && status.completion_pending !== false))))) {
+      throw safeError(COMPLETION_UNVERIFIED_COPY);
+    }
     if (isValidRestoreMode(job.mode) && status.mode && status.mode !== job.mode) {
       throw safeError('The restore mode changed. Refresh status before continuing.');
     }
@@ -563,10 +652,17 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       ((Object.hasOwn(status, 'recovery_guidance') && status.recovery_guidance !== 'review_to_resume') ||
        status.error?.code === 'RESTORE_JOB_RECOVERY_PROOF_REQUIRED');
     const invalidCompletion = status.status === 'applied' && !validCompletionEvidence(status);
-    const pending = status.status === 'applied' && (invalidCompletion || status.completion_pending === true || Boolean(status.persistence_warning));
+    const pending = status.status === 'applied' && (finishRequired() || invalidCompletion || status.completion_pending === true || Boolean(status.persistence_warning));
     state.job = { ...status, id: job.id, sha256: job.sha256, ...(isValidRestoreMode(status.mode || job.mode) ? { mode: status.mode || job.mode } : {}), ...(pending ? { completion_pending: true } : {}) };
-    if (status.status !== 'applied') delete state.job.completion_pending;
+    if (status.status !== 'applied') {
+      if (job.completion_pending) state.job.completion_pending = true;
+      else delete state.job.completion_pending;
+    }
     state.completionUnverified = invalidCompletion;
+    if (status.key_accounting_warning) {
+      ui.keyWarning.textContent = KEY_ACCOUNTING_COPY;
+      ui.keyWarning.hidden = false;
+    }
     state.preview = null;
     state.protectedRefused = isProtectedRestoreJob(state.job);
     state.continuityRefused = status.restore_scope === 'keeper_continuity';
@@ -574,39 +670,45 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       showError({ kind: 'unsupported-version', heading: PROTECTED_FIRST_RUN_HEADING, message: PROTECTED_FIRST_RUN_MESSAGE, nextStep: PROTECTED_FIRST_RUN_NEXT });
     } else if (state.continuityRefused) refuseContinuity();
     renderOnboardingPreviewSummary(d, ui, state.job, null);
-    persistPointer();
+    if (!persistPointer(job)) return;
     if (status.status === 'applied' && !pending && !state.protectedRefused && !state.continuityRefused) {
       state.appliedResult = status;
     }
   }
 
   async function runRefresh() {
-    if (state.busy || state.disposed || !state.job) return;
+    if (state.busy || !state.job || !ownsPointer(state.job)) return;
     const job = state.job;
-    const gen = ++state.generation;
-    requestController?.abort();
-    const controller = new AbortController();
-    requestController = controller;
+    const { gen, controller, current } = beginRequest();
     clearError();
     setBusy(true);
     setProgress('validating', null, 'Checking staged restore status…');
     try {
       const status = await client.status(job.id, { signal: controller.signal });
-      if (gen !== state.generation || state.disposed || controller.signal.aborted) return;
+      if (!current()) return;
       if (!isValidRestoreJob(status) || !isSameRestoreArchive(status, job)) {
         throw safeError('The staged archive no longer matches its confirmation.');
       }
       adoptStatus(status, job);
     } catch (error) {
-      if (gen !== state.generation || state.disposed) return;
+      if (!current()) return;
       state.verifiedJob = null;
       state.preview = null;
       if (error?.code === 'RESTORE_JOB_NOT_FOUND') {
+        if (finishRequired() || isValidRestoreMode(job.mode)) {
+          job.missing = true;
+          renderOnboardingPreviewSummary(d, ui, null, null);
+          state.completionUnverified = true;
+          state.evidenceUnverified = true;
+          showError({ message: finishRequired() ? 'Finish restore still needs completion evidence.' : 'Restore outcome unknown.',
+            nextStep: 'Refresh status if the original job becomes available. Do not reapply.' });
+          return;
+        }
         state.job = null; state.protectedRefused = false; state.continuityRefused = false;
         state.cancelConflict = false; state.evidenceUnverified = false; state.completionUnverified = false;
         ui.fileInput.value = '';
         renderOnboardingPreviewSummary(d, ui, null, null);
-        persistPointer();
+        if (!persistPointer(job)) return;
         showError({ message: 'The staged archive expired or is no longer available. Choose a ZIP and preview it again.' });
         return;
       }
@@ -622,22 +724,27 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   async function runCancel() {
     if (state.busy || state.disposed || !hasActiveJob() || !isJobVerified() || completionPending() || state.protectedRefused || isProtectedRestoreJob(state.job)) return;
     const job = state.job;
-    const confirmGen = state.generation;
+    if (!ownsPointer(job)) return;
+    const { gen, controller, current } = beginRequest();
     const confirmed = await ports.showConfirmDialog({
+      signal: controller.signal,
       title: 'Cancel this staged restore?',
       message: 'Cancelling removes the staged upload and releases the restore lock. It does not undo files already restored.',
       confirmLabel: 'Cancel restore', cancelLabel: 'Keep staged restore', variant: 'danger'
     });
-    if (!confirmed || state.disposed || state.job !== job || confirmGen !== state.generation || !isJobVerified()) return;
-    const gen = ++state.generation;
-    requestController?.abort();
-    const controller = new AbortController();
-    requestController = controller;
+    if (!current() || state.job !== job || !isJobVerified()) return;
+    if (!confirmed) { requestController = null; return; }
     setBusy(true);
     try {
       const result = await client.abort(job.id, { signal: controller.signal });
-      if (gen !== state.generation || state.disposed || controller.signal.aborted) return;
-      if (result.status !== 'aborted') throw safeError('Cancellation is not complete. Refresh status.');
+      if (!current()) return;
+      if (result.status !== 'aborted' || (result.id && result.id !== job.id)) throw safeError('Cancellation is not complete. Refresh status.');
+      if (finishRequired()) {
+        state.verifiedJob = null;
+        state.evidenceUnverified = true;
+        showError({ message: 'Cancellation cannot verify completion. Keep the original restore evidence.' });
+        return;
+      }
       state.job = null; state.preview = null; state.protectedRefused = false; state.continuityRefused = false;
       state.verifiedJob = null; state.completionUnverified = false;
       state.cancelConflict = false; state.evidenceUnverified = false;
@@ -645,10 +752,10 @@ export function createOnboardingRestoreController(ctx, capabilities) {
       clearError();
       renderOnboardingPreviewSummary(d, ui, null, null);
       renderRestoreConflicts(d, ui.conflicts, null, null);
-      persistPointer();
-      ports.showToast('Staged restore cancelled.', 'info');
+      if (!persistPointer(job)) return;
+      announce('Staged restore cancelled.', 'info');
     } catch (error) {
-      if (gen !== state.generation || state.disposed) return;
+      if (!current()) return;
       showError({ kind: 'interrupted', heading: 'Could not cancel restore', message: error?.safeCopy ? error.message : 'Refresh status before continuing.', nextStep: 'Refresh status.' });
     } finally {
       if (gen === state.generation) { clearMaterialInputs(); setBusy(false); }
@@ -657,12 +764,13 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   }
 
   async function recover() {
-    if (state.disposed || state.job) return;
-    const pointer = readRestorePointer(ports.window.localStorage);
+    if (state.disposed || state.busy) return;
+    if (state.job === inherited && inherited) return runRefresh();
+    if (state.job) return;
+    const pointer = readRestorePointer(storage());
     if (!isValidRestoreJob(pointer)) return;
     state.job = { id: pointer.id, sha256: pointer.sha256, ...(isValidRestoreMode(pointer.mode) ? { mode: pointer.mode } : {}),
       ...(pointer.completion_pending === true ? { status: 'applied', completion_pending: true } : {}) };
-    render();
     await runRefresh();
   }
 
@@ -690,12 +798,22 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   function dispose() {
     if (state.disposed) return;
     state.disposed = true;
+    // The same mount can be rebound while storage is denied. Retain only
+    // the unresolved reference, never the prior review or its authorization.
+    if (hasActiveJob() && identity === experimentalIdentityKey(ctx) && (finishRequired() || isValidRestoreMode(state.job.mode))) {
+      detached.set(ports.mount, { identity, pointer: restorePointer(state.job) });
+    }
+    bindings.delete(ports.mount);
     interruptPendingWork();
     listenerController.abort();
     ports.onBusyChange(false);
   }
 
   const opts = { signal: listenerController.signal };
+  bindings.set(ports.mount, dispose);
+  ports.window.addEventListener('storage', () => {
+    if (state.open && (state.job || state.busy)) ownsPointer(state.job);
+  }, opts);
   ui.backBtn.addEventListener('click', () => { if (!isBusy() && (!hasActiveJob() || state.protectedRefused || state.continuityRefused)) { close(); ports.onBack(); } }, opts);
   ui.fileInput.addEventListener('change', () => { if (!hasActiveJob()) state.continuityRefused = false; clearError(); render(); }, opts);
   Object.values(ui.material.radios).forEach(r => r.addEventListener('change', syncMaterialPanels, opts));
@@ -709,11 +827,13 @@ export function createOnboardingRestoreController(ctx, capabilities) {
   ui.refreshBtn.addEventListener('click', () => void runRefresh(), opts);
   ui.cancelBtn.addEventListener('click', () => void runCancel(), opts);
   ui.openDashBtn.addEventListener('click', () => {
+    if (!state.appliedResult || !ownsPointer(state.job)) return;
     const result = state.appliedResult;
     close();
     ports.onComplete({ result, jumpDate: null });
   }, opts);
   ui.jumpLatestBtn.addEventListener('click', () => {
+    if (!state.appliedResult || !ownsPointer(state.job)) return;
     const result = state.appliedResult;
     const jumpDate = result?.restore_audit?.view_latest_data_date || null;
     close();
@@ -737,7 +857,6 @@ export function createOnboardingRestoreController(ctx, capabilities) {
     ui.fileInput.value = '';
     clearError();
     renderOnboardingPreviewSummary(d, ui, null, null);
-    persistPointer();
     render();
   }
 

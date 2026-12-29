@@ -8,6 +8,7 @@ import { currentRole } from '../auth/role.js';
 import { invalidateAccountScope } from '../settings/account-workflow.js';
 import { clearCarePreview, requestRestoreArchive } from './care-preview.js';
 import { blockingReasons, registerUnloadGuard } from '../../core/unload-guard.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 import { recordEditorBlocksNavigation } from '../evidence/paging.js';
 import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
 import { changeDemoSession, holdWorkspaceForReload } from './demo-transition.js';
@@ -15,7 +16,8 @@ import { isOnboardingDirty, ONBOARDING_FIELD_IDS } from '../core/onboarding.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { createSelectiveExportController } from './selective-export.js';
 import { fetchVerifiedArchive } from './download-verification.js';
-import { createStagedRestoreController } from './staged-restore.js';
+import { awaitingInitialTerrarium, createStagedRestoreController, detachedRestoreHold, PAUSE_FALLBACK, releaseDetachedRestore } from './staged-restore.js';
+import { isSameRestoreArchive, readRestorePointer } from './restore-session.js';
 import { createBackupKeyOwnerWorkflow } from './owner-workflow.js';
 import { createBackupDestinationsController } from './destinations.js';
 import { experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey, experimentalRecoveryAuthorityVerified, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer } from '../../core/experimental-access.js';
@@ -154,10 +156,15 @@ function experimentalAllowed() {
   return experimentalRole() === 'owner' && experimentalFeatureEnabled(activeCtx, 'blue_whale');
 }
 
+function hasStagedRecovery(ctx) {
+  const pause = detachedRestoreHold(doc())?.pausedArchive || stagedRestore?.model.pausedArchive;
+  return hasSelectiveRestoreRecoveryPointer(ctx) || Boolean((pause && !pause.workspaceStatus) || stagedRestore?.active());
+}
+
 export function experimentalBackupWorkStatus() {
   const protectedRecoveryActive = Boolean(protectedRestoreFeature?.hasActiveProtectedRestoreJob?.())
     || hasProtectedRecoveryPointer(activeCtx);
-  const selectiveRecoveryActive = hasSelectiveRestoreRecoveryPointer(activeCtx);
+  const selectiveRecoveryActive = hasStagedRecovery(activeCtx);
   const selectiveModel = selectiveExport?.model;
   const stagedModel = stagedRestore?.model;
   const destinationModel = backupDestinations?.model;
@@ -178,9 +185,10 @@ export function experimentalBackupWorkStatus() {
 
 export function syncExperimentalBackupAvailability(enabled = experimentalAllowed()) {
   if (!activeCtx || !backupControlsBound) return;
+  if (reconcileDetachedHold(activeExperimentalSignal)) return;
   const owner = currentRole() === 'owner' && experimentalIdentityEligible(activeCtx);
   const recoveryOnly = owner && experimentalRecoveryAuthorityVerified(activeCtx) && !enabled
-    && (hasProtectedRecoveryPointer(activeCtx) || hasSelectiveRestoreRecoveryPointer(activeCtx));
+    && (hasProtectedRecoveryPointer(activeCtx) || hasStagedRecovery(activeCtx));
   if (owner && (enabled || recoveryOnly)) {
     setupDataProtectionControls({ signal: activeExperimentalSignal, recoveryOnly });
   }
@@ -201,6 +209,7 @@ function loadOnboardingChecklist(...args) { return call('loadOnboardingChecklist
 function syncStateToUrl(...args) { return call('syncStateToUrl', ...args); }
 function getActiveTabId(...args) { return call('getActiveTabId', ...args); }
 function showToast(...args) { return call('showToast', ...args); }
+function toastPort() { return dep('showToast') || action('showToast') || showToast; }
 function setOnboardingError(...args) { return call('setOnboardingError', ...args); }
 function populateSwitcher(...args) { return call('populateSwitcher', ...args); }
 function openOnboarding(...args) { return call('openOnboarding', ...args); }
@@ -267,7 +276,7 @@ function setDemoModeRibbon(active, availabilityKnown = true, generation = null) 
   if (ribbon) ribbon.hidden = !state().demoModeActive;
   setDemoGlobalSurfaceAvailability(state().demoModeActive);
   selectiveExport?.reset();
-  stagedRestore?.reset();
+  stagedRestore?.suspend();
   backupKeyWorkflow?.reset();
   backupDestinations?.reset();
   backupHealth?.reset();
@@ -279,7 +288,7 @@ function setDemoModeRibbon(active, availabilityKnown = true, generation = null) 
   backupKeyWorkflow?.sync();
   backupDestinations?.sync();
   backupHealth?.sync();
-  if (!active && availabilityKnown) void stagedRestore?.recover();
+  if (!active && availabilityKnown) recoverStagedRestore(activeExperimentalSignal);
   // Owner-only change-review validation (issue #388) must never fetch or display live replay
   // state in Demo Mode. Entering Demo: its own availability check hides/resets the card, stops
   // polling, and invalidates any outstanding request. Exiting Demo: this resyncs it for a real
@@ -604,9 +613,11 @@ async function exitWorkspace(current) {
   showToast('Demo workspace cleared.', 'info');
 }
 
-function setRestorePreviewOutput(value) {
+function setRestorePreviewOutput(value, message, type) {
   const output = doc().getElementById('restore-preview-output');
-  if (output) output.textContent = value;
+  const publish = () => { if (output) output.textContent = value; };
+  if (message) showStatusToast(toastPort(), output, message, type, publish);
+  else publish();
   const actions = doc().getElementById('restore-audit-actions');
   if (actions) {
     actions.hidden = true;
@@ -731,8 +742,7 @@ export async function downloadBackupArchive() {
     }
     if (btn) btn.textContent = 'Downloading…';
     await downloadReadyBackupExportJob(lastJob);
-    setRestorePreviewOutput(`${formatBackupExportJobSummary(lastJob)}\nDownload started.`);
-    showToast('Backup download started.', 'success');
+    setRestorePreviewOutput(`${formatBackupExportJobSummary(lastJob)}\nDownload started.`, 'Backup download started.', 'success');
   } catch (err) {
     const failureSummary = lastJob
       ? formatBackupExportJobSummary({
@@ -742,8 +752,7 @@ export async function downloadBackupArchive() {
           error: lastJob.error || { message: err.message }
         })
       : `Backup export failed\nStatus: Failed\nPhase: start\nError: ${err.message}\nAction: Try Download Backup again. If it fails again, download diagnostics or check server logs.`;
-    setRestorePreviewOutput(failureSummary);
-    showToast(err.message, 'error');
+    setRestorePreviewOutput(failureSummary, err.message, 'error');
   } finally {
     setDataProtectionBusy(false);
     if (btn) {
@@ -777,11 +786,10 @@ export async function dryRunRestoreArchive() {
   }
   try {
     const file = selectedRestoreArchiveFile();
-    setRestorePreviewOutput(`Restore dry-run progress\nStatus: Uploading backup ZIP\nArchive: ${file.name || 'selected backup.zip'} (${formatBackupBytes(file.size || 0)})\nAction: Keep this page open while the archive uploads and the server validates checksums.`);
-    showToast('Uploading backup ZIP for dry-run preview…', 'info');
+    setRestorePreviewOutput(`Restore dry-run progress\nStatus: Uploading backup ZIP\nArchive: ${file.name || 'selected backup.zip'} (${formatBackupBytes(file.size || 0)})\nAction: Keep this page open while the archive uploads and the server validates checksums.`,
+      'Uploading backup ZIP for dry-run preview…', 'info');
     const data = await restoreArchiveRequest(false);
-    setRestorePreviewOutput(formatRestorePreviewSummary(data));
-    showToast('Restore dry-run complete. Review the preview before applying.', 'success');
+    setRestorePreviewOutput(formatRestorePreviewSummary(data), 'Restore dry-run complete. Review the preview before applying.', 'success');
   } catch (err) {
     if (err.code === 'PROTECTED_RESTORE_JOB_REQUIRED') {
       setRestorePreviewOutput('Protected resident archive detected. Switching to the protected restore preview below…');
@@ -790,8 +798,7 @@ export async function dryRunRestoreArchive() {
       await feature.handleProtectedRestoreDetected(selectedRestoreArchiveFile());
       return;
     }
-    setRestorePreviewOutput(`Restore dry-run failed\nError: ${err.message}`);
-    showToast(err.message, 'error');
+    setRestorePreviewOutput(`Restore dry-run failed\nError: ${err.message}`, err.message, 'error');
   } finally {
     setDataProtectionBusy(false);
     if (btn) {
@@ -829,13 +836,13 @@ export async function applyRestoreArchive() {
   }
   try {
     const file = selectedRestoreArchiveFile();
-    setRestorePreviewOutput(`Restore apply progress\nStatus: Uploading backup ZIP\nArchive: ${file.name || 'selected backup.zip'} (${formatBackupBytes(file.size || 0)})\nAction: Keep this page open while the archive uploads, validates, and applies.`);
-    showToast('Uploading backup ZIP for restore apply…', 'info');
+    setRestorePreviewOutput(`Restore apply progress\nStatus: Uploading backup ZIP\nArchive: ${file.name || 'selected backup.zip'} (${formatBackupBytes(file.size || 0)})\nAction: Keep this page open while the archive uploads, validates, and applies.`,
+      'Uploading backup ZIP for restore apply…', 'info');
     const data = await restoreArchiveRequest(true);
     const previewWithAudit = { ...(data.preview || {}), restore_audit: data.restore_audit };
-    setRestorePreviewOutput(`${formatRestorePreviewSummary(previewWithAudit)}\n\nApplied restore: ${data.files_written?.length || 0} file(s) written.`);
+    setRestorePreviewOutput(`${formatRestorePreviewSummary(previewWithAudit)}\n\nApplied restore: ${data.files_written?.length || 0} file(s) written.`,
+      `Restore applied: ${data.files_written?.length || 0} file(s) written.`, 'success');
     showRestoreAuditActions(data.restore_audit);
-    showToast(`Restore applied: ${data.files_written?.length || 0} file(s) written.`, 'success');
     commitFile();
     commitMode();
     await fetchTerrariums();
@@ -854,8 +861,7 @@ export async function applyRestoreArchive() {
       await feature.handleProtectedRestoreDetected(selectedRestoreArchiveFile());
       return;
     }
-    setRestorePreviewOutput(err.message);
-    showToast(err.message, 'error');
+    setRestorePreviewOutput(err.message, err.message, 'error');
   } finally {
     setDataProtectionBusy(false);
     if (btn) {
@@ -865,28 +871,81 @@ export async function applyRestoreArchive() {
   }
 }
 
-async function refreshAfterStagedRestore(data) {
+async function refreshAfterStagedRestore(data, stillCurrent = () => true, replaceDrafts = () => true) {
   const ctx = activeCtx;
   const actor = experimentalIdentityKey(ctx);
-  const scope = state().activeTerrarium;
-  const current = () => ctx === activeCtx && actor === experimentalIdentityKey(ctx) &&
+  const initial = awaitingInitialTerrarium(state(), ctx.deps.window || window);
+  let scope = state().activeTerrarium;
+  const current = () => stillCurrent() && ctx === activeCtx && actor === experimentalIdentityKey(ctx) &&
     scope === state().activeTerrarium && !state().demoModeActive;
   retention?.reset();
   showRestoreAuditActions(data.restore_audit);
   selectiveExport?.reset();
   backupHealth?.reset();
-  const registry = await fetchTerrariums();
+  const registry = await fetchTerrariums({ verifyRestore: true });
+  if (initial && state().registryReadinessKnown && state().registryReadinessScope === 'real' &&
+      state().registryNeedsSetup === false) scope = state().defaultTerrarium;
   if (!current() || registry?.stale || registry?.needsSetup !== false || !scope ||
-      !state().terrariumsRegistry?.some(item => item.id === scope)) return false;
+      !state().terrariumsRegistry?.some(item => item.id === scope) || !replaceDrafts()) return false;
   setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
+  const tab = getActiveTabId();
   const ready = await refreshSettingsFormsForTerrarium(scope, { confirmDirty: false, verifyRestore: true });
-  if (!current() || ready !== true) return false;
-  await fetchData();
-  if (!current()) return false;
-  if (getActiveTabId() === 'tab-trends') loadTrends();
+  if (!current() || ready !== true || tab !== getActiveTabId()) return false;
+  const loaded = tab === 'tab-trends' ? await loadTrends() : await fetchData({ verifyRestore: true });
+  if (!current() || tab !== getActiveTabId() || (['tab-overview', 'tab-timeline', 'tab-trends'].includes(tab) && loaded !== true)) return false;
   selectiveExport?.sync();
   backupHealth?.sync();
   syncRetention();
+  return true;
+}
+
+function reconcileDetachedHold(signal) {
+  const d = doc(), hold = detachedRestoreHold(d);
+  if (!hold) return false;
+  const ctx = activeCtx;
+  const read = () => {
+    try { return readRestorePointer((ctx.deps.window || window).localStorage); } catch { return null; }
+  };
+  const saved = read();
+  const reconnect = isSameRestoreArchive(saved, hold.pausedArchive) || (!saved && !hold.pausedArchive.workspaceStatus);
+  if (reconnect && experimentalRecoveryAuthorityVerified(ctx) && experimentalRole() === 'owner') {
+    if (hold.holdNotice.querySelector('button')) hold.holdNotice.textContent = 'Settings editing is paused. Check the same restore in Data & Support.';
+    return false;
+  }
+  if (!hold.pausedArchive.workspaceStatus) {
+    const notice = hold.holdNotice;
+    if (!notice.querySelector('button')) {
+      notice.textContent = 'Editing is paused. Keep this page open. Check the original restore in its tab or try again when this browser can access the same job. ';
+      const retry = d.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn secondary small';
+      retry.textContent = 'Check for same restore';
+      retry.addEventListener('click', () => {
+        if (!backupControlsBound || detachedRestoreHold(d) !== hold) return;
+        activeCtx.actions?.syncExperimentalIdentity?.();
+        syncExperimentalBackupAvailability();
+        if (retry.isConnected) retry.textContent = 'Still unavailable. Check again';
+      });
+      notice.appendChild(retry);
+    }
+    return true;
+  }
+  if (hold.holdNotice.textContent !== PAUSE_FALLBACK) hold.holdNotice.textContent = PAUSE_FALLBACK;
+  if (hold.check && !hold.check.signal?.aborted) return true;
+  const check = { signal }, sameActor = captureRecordActor(ctx);
+  const current = () => ctx === activeCtx && sameActor() && !signal?.aborted && detachedRestoreHold(d) === hold &&
+    hold.check === check && experimentalRole() === 'owner' && experimentalRecoveryAuthorityVerified(ctx) &&
+    state().backupAvailabilityKnown && !state().demoModeActive && !hasProtectedRecoveryPointer(ctx) &&
+    !protectionBusy() && !anySettingsFormDirty() && (saved ? isSameRestoreArchive(saved, read()) : !read());
+  hold.check = check;
+  if (!current()) { delete hold.check; return true; }
+  void refreshAfterStagedRestore({}, current).then(ready => {
+    if (!ready || !current()) return;
+    releaseDetachedRestore(d, hold);
+    syncExperimentalBackupAvailability();
+  }).catch(() => { /* Keep the visible reload instruction and editor pause. */ }).finally(() => {
+    if (hold.check === check) delete hold.check;
+  });
   return true;
 }
 
@@ -896,23 +955,26 @@ function syncManagedKeyStatus() {
   backupHealth?.syncKeyStatus();
 }
 
+function bindOwnerWorkflow(ctx, signal) {
+  // A gate upgrade keeps the live confirmation and its original listener set.
+  if (backupKeyWorkflow) return backupKeyWorkflow.sync();
+  const workflow = createBackupKeyOwnerWorkflow(ctx, {
+    document: doc(), window: ctx.deps.window || window,
+    fetch: (...args) => fetch(...args), currentRole: experimentalRole,
+    isExperimentalEnabled: () => experimentalAllowed(),
+    isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
+    onStatusChange: syncManagedKeyStatus
+  });
+  backupKeyWorkflow = workflow;
+  workflow?.bind({ signal });
+  signal?.addEventListener('abort', () => {
+    if (backupKeyWorkflow === workflow) backupKeyWorkflow = null;
+  }, { once: true });
+}
+
 function setupSelectiveBackupControls(signal) {
   const ctx = activeCtx;
-  if (!backupKeyWorkflow) {
-    backupKeyWorkflow = createBackupKeyOwnerWorkflow(ctx, {
-      document: doc(), window: ctx.deps.window || window,
-      fetch: (...args) => fetch(...args), currentRole: experimentalRole,
-      isExperimentalEnabled: () => experimentalAllowed(),
-      isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
-      onStatusChange: syncManagedKeyStatus
-    });
-    backupKeyWorkflow?.bind({ signal });
-  } else {
-    // Recovery-only setup may have already bound the Owner confirmation workflow. Reuse that
-    // instance when the gate is deliberately turned back on so a pending grant, status model, and
-    // listeners are not disposed while the same staged job remains recoverable.
-    backupKeyWorkflow.sync();
-  }
+  bindOwnerWorkflow(ctx, signal);
   backupDestinations = createBackupDestinationsController(ctx, {
     document: doc(), window: ctx.deps.window || window,
     fetch: (...args) => fetch(...args), currentRole: experimentalRole,
@@ -923,7 +985,7 @@ function setupSelectiveBackupControls(signal) {
   backupDestinations?.bind({ signal });
   selectiveExport = createSelectiveExportController(ctx, {
     document: doc(), window: ctx.deps.window || window,
-    fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast,
+    fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast: toastPort(),
     isDestinationPreparationBlocked: () => backupDestinations?.isSourcePreparationBlocked() !== false,
     getDestinationPreparationState: () => backupDestinations?.getSourcePreparationState(),
     onSelectionChanged: change => backupDestinations?.selectionChanged(change),
@@ -938,34 +1000,7 @@ function setupSelectiveBackupControls(signal) {
     syncRestore: () => stagedRestore?.sync(),
     navigateProtectedProfile: () => ctx.deps.switchSettingsSubPage('residents-care', { focusPanel: true, syncUrl: true })
   });
-  if (!stagedRestore) {
-    stagedRestore = createStagedRestoreController(ctx, {
-      document: doc(), window: ctx.deps.window || window,
-      fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast, showConfirmDialog,
-      isExperimentalEnabled: () => experimentalAllowed(),
-      isRecoveryAllowed: () => hasSelectiveRestoreRecoveryPointer(ctx),
-      anySettingsFormDirty, confirmDiscardSettingsChanges,
-      onApplied: refreshAfterStagedRestore,
-      getManagedRestoreSelections: () => backupKeyWorkflow?.getManagedRestoreSelections() || [],
-      confirmRestoreMaterial: options => backupKeyWorkflow?.confirmRestoreMaterial(options),
-      cancelRestoreMaterial: () => backupKeyWorkflow?.cancelRestoreMaterial(),
-      refreshKeyStatus: () => backupKeyWorkflow?.refresh(),
-      isProtectedActive: () => Boolean(protectedRestoreFeature?.hasActiveProtectedRestoreJob()),
-      adoptProtectedJob: async (job, { current = () => true } = {}) => {
-        if (!current()) return false;
-        const feature = await loadProtectedRestoreFeature();
-        if (!current() || activeCtx !== ctx) return false;
-        feature.init(ctx);
-        return feature.adoptStagedProtectedRestoreJob(job, { current });
-      },
-      syncExport: () => selectiveExport?.sync()
-    });
-    stagedRestore.bind({ signal });
-  } else {
-    // The recovery controller owns the durable job model. A gate upgrade only changes which
-    // controls are admitted; it must not replace the controller or abort its active request.
-    stagedRestore.sync();
-  }
+  setupStagedRestore(ctx, signal);
   selectiveExport.bind({ signal });
   const healthRoot = doc()?.getElementById('backup-health');
   if (healthRoot) {
@@ -1000,38 +1035,26 @@ function setupSelectiveBackupControls(signal) {
   }
 }
 
-function recoverStagedRestore(signal) {
-  const controller = stagedRestore;
-  if (!controller || !hasSelectiveRestoreRecoveryPointer(activeCtx)) return;
-  void controller.recover().then(() => {
-    if (signal?.aborted || controller !== stagedRestore) return;
-    const job = controller.model.job;
-    if (!job || !(job.completion_pending === true || job.status === 'interrupted')) return;
-    const selected = doc()?.getElementById('settings-subpage-chip-data-support')?.getAttribute('aria-selected') === 'true';
-    if (getActiveTabId() !== 'tab-settings' || !selected) {
-      showToast('A staged restore is waiting to finish in Settings → Data & Support.', 'warning');
-    }
-  });
+function bindStagedRestore(controller, signal) {
+  controller.bind({ signal });
+  signal?.addEventListener('abort', () => {
+    if (controller === stagedRestore) stagedRestore = null;
+  }, { once: true });
 }
 
-function setupStagedRestoreRecoveryControls(signal) {
-  const ctx = activeCtx;
-  if (!backupKeyWorkflow) {
-    backupKeyWorkflow = createBackupKeyOwnerWorkflow(ctx, {
-      document: doc(), window: ctx.deps.window || window,
-      fetch: (...args) => fetch(...args), currentRole: experimentalRole,
-      isExperimentalEnabled: () => experimentalAllowed(),
-      isRecoveryAllowed: () => hasProtectedRecoveryPointer(ctx) || hasSelectiveRestoreRecoveryPointer(ctx),
-      onStatusChange: syncManagedKeyStatus
-    });
-    backupKeyWorkflow?.bind({ signal });
-  }
+function recoverStagedRestore(signal) {
+  const controller = stagedRestore, ctx = activeCtx;
+  if (!controller || !hasStagedRecovery(ctx)) return;
+  void controller.recover(() => !signal?.aborted && controller === stagedRestore && ctx === activeCtx);
+}
+
+function setupStagedRestore(ctx, signal) {
   if (!stagedRestore) {
     stagedRestore = createStagedRestoreController(ctx, {
       document: doc(), window: ctx.deps.window || window,
-      fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast, showConfirmDialog,
+      fetch: (...args) => fetch(...args), currentRole: experimentalRole, showToast: toastPort(), showConfirmDialog,
       isExperimentalEnabled: () => experimentalAllowed(),
-      isRecoveryAllowed: () => hasSelectiveRestoreRecoveryPointer(ctx),
+      isRecoveryAllowed: () => hasStagedRecovery(ctx),
       anySettingsFormDirty, confirmDiscardSettingsChanges,
       onApplied: refreshAfterStagedRestore,
       getManagedRestoreSelections: () => backupKeyWorkflow?.getManagedRestoreSelections() || [],
@@ -1048,11 +1071,10 @@ function setupStagedRestoreRecoveryControls(signal) {
       },
       syncExport: () => selectiveExport?.sync()
     });
-    stagedRestore.bind({ signal });
+    bindStagedRestore(stagedRestore, signal);
   } else {
     stagedRestore.sync();
   }
-  recoverStagedRestore(signal);
 }
 
 // An active protected-restore job (previewed, applying, interrupted, or aborting) has durable
@@ -1083,7 +1105,7 @@ export function setupDemoControls({ signal } = {}) {
 // of truth (`blockedByActiveProtectedRestoreJob()`), including when the keeper never changes the
 // file input at all and it still holds the original protected-archive selection.
 export function setupDataProtectionControls({ signal, recoveryOnly = false } = {}) {
-  if (signal?.aborted) return;
+  if (signal?.aborted || reconcileDetachedHold(signal)) return;
   if (!experimentalAllowed() && !(recoveryOnly && currentRole() === 'owner'
       && experimentalIdentityEligible(activeCtx) && experimentalRecoveryAuthorityVerified(activeCtx))) return;
   const bindingCtx = activeCtx;
@@ -1134,7 +1156,9 @@ export function setupDataProtectionControls({ signal, recoveryOnly = false } = {
     showToast(PROTECTED_RESTORE_JOB_ACTIVE_MESSAGE, 'error');
   }, options);
   if (recoveryOnly) {
-    setupStagedRestoreRecoveryControls(signal);
+    bindOwnerWorkflow(bindingCtx, signal);
+    setupStagedRestore(bindingCtx, signal);
+    recoverStagedRestore(signal);
     loadProtectedRestoreFeature().then(feature => {
       if (!current()) return;
       feature.init(bindingCtx);

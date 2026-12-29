@@ -28,6 +28,7 @@ const {
   RestoreLockedError
 } = require('../../lib/restore-jobs');
 const { registerRestoreJobRoutes } = require('../../lib/restore-job-routes');
+const { createRestoreReloadGuard } = require('../../lib/restore-job/reload');
 const { classifyRestoreManifest, buildProtectedRestorePreview } = require('../../lib/restore-protected-preview');
 const { sweepRestoreAttempts } = require('../../lib/restore-job-attempts');
 
@@ -166,7 +167,8 @@ function initializeRestoreJobsInfrastructure(deps, { notesDir }) {
   for (const job of rehydratedRestoreJobs) restoreJobs.set(job.id, job);
   if (rehydratedRestoreLock) restoreLockState.activeJobId = rehydratedRestoreLock.jobId;
 
-  return { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState };
+  const restoreReload = createRestoreReloadGuard(deps, restoreStagingDir, restoreJobs);
+  return { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState, restoreReload };
 }
 
 // Wire restore handlers and expose the same state to composition/tests.
@@ -174,6 +176,7 @@ function attachRestoreJobRoutes(router, deps, restoreState) {
   const { fs, crypto, notesDir, registryFile, buildRestorePreview, readBackupManifest, loadRegistry, saveRegistry, mutateRegistryDurably, getRegistryTerrariums, getTerrariumPathsStrict, cameraConfigurationValidation, RestorePreviewError, logger, env, setIntervalFn, nowFn, installationTimezone, evergreenCutover, protectedResidentProfileGroup, generateBaselineMarkdown, persistBaseline, protectedRestoreApply, protectedRestoreFault } = deps;
   const { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState } = restoreState;
   const { cleanupRestoreJobs, restoreJobCleanupTimer, restoreApplyInFlight, restoreOperationInFlight } = registerRestoreJobRoutes(router, {
+    restoreReload: restoreState.restoreReload,
     runtimeLifecycle: deps.runtimeLifecycle,
     clearIntervalFn: deps.clearIntervalFn,
     beforeMutation: () => router.onRestoreMutation?.(),

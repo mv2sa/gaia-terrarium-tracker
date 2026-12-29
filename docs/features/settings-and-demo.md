@@ -7,6 +7,11 @@ accent semantics, components, and the generic forms/validation contract that Set
 
 ## Resident roster
 
+Each resident's editable fields have distinct labels. A single status reports the roster count
+or a load failure. Leave the editable cards outside live regions. Keep the fault and **Retry**
+visible in the card. If retry or an enclosure change replaces the failed card before the page
+is ready, discard its pending announcement. A successful reload restores the count.
+
 EX-01 retires the active recognition-photo, AI generation and target-reconciliation workflows
 described in historical paragraphs below. Manual resident details, lifecycle and care profiles
 remain; omitted historical fields must survive unrelated saves. The current archive, Data Report,
@@ -103,8 +108,12 @@ target hashes, preimages, host paths, or raw JSON, and never claims data is "ver
 **Apply protected restore** is destructive and shows the job's own immutable archive confirmation
 code directly inside the confirmation dialog (never a manually typed field) with `.danger` styling;
 protected restore always sends additive mode. A successful apply reports the restored profile/media
-counts and refreshes the affected terrarium's Settings state. An interrupted apply fetches the
-job's current `checkpoint_phase` and renders it through a fixed translation table into stable
+counts and refreshes the affected terrarium's Settings state. Apply and Resume publish one
+polite receipt after the registry refresh starts, even if that refresh later fails. A separate
+refresh error does not undo the confirmed result or authorize a retry of the write. Pending
+receipts, including rollback, retire if the job, account or enclosure context changes.
+An interrupted apply fetches the job's current `checkpoint_phase` and renders it through
+a fixed translation table into stable
 keeper wording (never the raw phase token); the panel then offers **Resume** (continues the same
 job, `.danger` styling) and a destructive, separately confirmed **Abort & roll back** (also
 `.danger` styling, since rolling back is just as irreversible as applying), with warning copy that
@@ -217,7 +226,9 @@ date is the last full day of occupancy in the installation timezone.
 
 ## Settings information architecture
 
-Keep a collapsed disclosure compact by making its padding clickable. The expanded control,
+Keep the collapsed row compact and its padding clickable from the first frame, even
+when reversing direction. Only the heading color may transition. With reduced motion
+it changes immediately too. The expanded control,
 shared form fields, compact selects and check-row labels have a minimum height of 44px with a
 coarse pointer, a viewport up to 768px wide or a viewport up to 540px tall. Preserve fine-pointer
 desktop density. Check the actual row edges, adjacent fields and keyboard focus after wrapping.
@@ -372,6 +383,11 @@ field groups with visible label/value and card spacing, keeps controls 44px+, an
 boundary between an open tray and the next series.
 
 ## Banner and notification surfaces
+
+Follow the [transient result rules](ui-feedback-refinements.md#transient-results) for paired
+Settings notices. Keep validation feedback with the form and focus the affected field. A
+rejected save leaves the draft available for correction. A transport failure without a local
+result still needs an audible notification.
 
 The retired page-level issue-banner slot (`#agy-issue-banner`) and its `showIssueBanner`/`hideIssueBanner`/`dismissActiveIssueBanner` controller were removed with the AI/provider runtime. Page-level conditions now use the retained shared surfaces instead of a dedicated banner slot:
 

@@ -366,6 +366,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
     event.preventDefault();
     const action = pending;
     if (!action || busy || !allowed()) return;
+    if (action.kind === 'restore' && !action.stillCurrent()) { cancelRestoreMaterial(); return; }
     if (!canConfirm(action)) {
       el.error.textContent = 'Backup & Restore access is off or unverified. No confirmation was sent.';
       el.error.hidden = false;
@@ -411,6 +412,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
       }
       grant = confirmation.grant;
       if (!current(requestGeneration) || pending !== action) return;
+      if (action.kind === 'restore' && !action.stillCurrent()) { cancelRestoreMaterial(); return; }
       if (!canConfirm(action)) {
         // The confirmation may have reached the server; do not start its separate operation.
         el.error.textContent = 'Backup & Restore visibility changed during confirmation. No key operation or download was started.';
@@ -421,6 +423,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
       grant = null;
     } catch (error) {
       if (actionSignal.aborted || pending !== action || !current(requestGeneration)) return;
+      if (action.kind === 'restore' && !action.stillCurrent()) { cancelRestoreMaterial(); return; }
       const message = error?.safeCopy === true
         ? error.message
         : error?.code && ERROR_COPY[error.code]
@@ -686,7 +689,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
     if (pending?.kind === 'restore') closeConfirmation({ restoreFocus: false });
   }
 
-  function confirmRestoreMaterial({ expectedRevision, jobId, sha256, phase, sourceSha256, summary, run }) {
+  function confirmRestoreMaterial({ expectedRevision, jobId, sha256, phase, sourceSha256, summary, run, stillCurrent = () => true }) {
     if (ctx.state.retentionWriteBusy || !restoreAllowed() || !authorityVerified() || !restoreStateAllowed(expectedRevision)
         || typeof run !== 'function' || !UUID.test(jobId || '') || !DIGEST.test(sha256 || '')
         || !DIGEST.test(sourceSha256 || '') || !['preview', 'apply'].includes(phase)
@@ -700,7 +703,7 @@ export function createBackupKeyOwnerWorkflow(ctx, capabilities) {
     return new Promise((resolve, reject) => {
       showConfirmation({ kind: 'restore', request, label: `Confirm ${phase} with Owner password`,
         copy: `${summary || 'Confirm this restore material'} This confirmation is bound to this staged archive, its exact SHA-256, the ${phase} phase, and the selected source. Re-enter material for every preview, apply, or resume.`,
-        resolve, reject, run, variant: 'primary', trigger: d.activeElement });
+        resolve, reject, run, stillCurrent, variant: 'primary', trigger: d.activeElement });
     });
   }
 

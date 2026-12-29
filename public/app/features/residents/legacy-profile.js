@@ -4,6 +4,7 @@
 // confirm/submit surface, while this one hosts a persistent editor, a media picker, and a
 // multi-step protected export flow that all need to coexist without a submit-and-close pattern.
 import { appState } from '../../app-state.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
 import * as modalFocus from '../core/modal-focus.js';
 import { bindLiveValidityClearing, validateFieldGroup } from '../../core/form-validation.js';
 import { normalizedResidentRosterForClient } from './model.js';
@@ -493,8 +494,9 @@ async function saveLegacyProfile() {
     setDirty(!legacyProfileDraftsEqual(state.draft, state.savedDraft));
     document.getElementById('legacy-profile-saved-copy')?.remove();
     if (!newer) renderEditor();
-    if (!state.dirty) setSaveState('Saved.');
-    showToast(state.dirty ? 'Earlier story saved. New edits are still unsaved.' : 'Legacy profile saved.', 'success');
+    if (state.dirty) showToast('Earlier story saved. New edits are still unsaved.', 'success');
+    else showStatusToast(dep('showToast') || action('showToast'), document.getElementById('legacy-profile-save-state'),
+      'Legacy profile saved.', 'success', () => setSaveState('Saved.'));
   } catch (err) {
     if (!stillCurrent()) return;
     if (unconfirmed) state.uncertain = true;

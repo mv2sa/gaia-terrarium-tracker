@@ -8,6 +8,10 @@ export const isProtectedRestoreJob = job => job?.protected_scope === 'protected_
 
 export function validateRestoreApplyReceipt(result, job, mode, { allowContinuity = true } = {}) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return { valid: false };
+  if ((result.success !== undefined && result.success !== true) ||
+      (result.status !== undefined && result.status !== 'applied') ||
+      (result.sha256 !== undefined && result.sha256 !== job.sha256) ||
+      result.recovery_required || result.cleanup_warning) return { valid: false };
   if (result.completion_pending !== undefined && typeof result.completion_pending !== 'boolean') return { valid: false };
   if (result.persistence_warning && result.completion_pending === false) return { valid: false };
   if ((result.job_id !== job.id && result.id !== job.id)
@@ -21,19 +25,63 @@ export function validateRestoreApplyReceipt(result, job, mode, { allowContinuity
   return { valid: true, pending };
 }
 
-function pointer(job) {
+export function restorePointer(job) {
   if (!isValidRestoreJob(job)) return null;
   return { id: job.id, sha256: job.sha256, ...(isValidRestoreMode(job.mode) ? { mode: job.mode } : {}),
     ...(job.completion_pending === true ? { completion_pending: true } : {}) };
 }
+export function restoreStorage(win) {
+  try { return win.localStorage; } catch { return null; }
+}
+function readReference(storage) {
+  try { return restorePointer(JSON.parse(storage.getItem(SELECTIVE_RESTORE_STORAGE_KEY) || 'null')); } catch { return undefined; }
+}
 export function readRestorePointer(storage) {
-  try { return pointer(JSON.parse(storage.getItem(SELECTIVE_RESTORE_STORAGE_KEY) || 'null')); } catch { return null; }
+  return readReference(storage) ?? null;
+}
+
+// An observed Finish can revoke an earlier review, never authorize an action.
+// Compare the obligation the caller actually reviewed, including its bound mode.
+export function newerRestoreFinish(saved, reviewed) {
+  return isSameRestoreArchive(saved, reviewed) && saved.completion_pending === true &&
+    (reviewed.completion_pending !== true || (saved.mode && saved.mode !== reviewed.mode));
+}
+
+// Compare against the last observation, including this tab's own dispatch.
+// A caller may still hold its pre-dispatch review when the reply arrives.
+export function watchRestoreReference() {
+  let observed;
+  let readable = false;
+  return {
+    read(storage) {
+      const saved = readReference(storage);
+      // Losing a previously observed reference revokes the review once.
+      // Never overwrite an unreadable peer's pointer, even if setItem works.
+      readable = saved !== undefined;
+      return saved ?? null;
+    },
+    changed(saved, job) {
+      const previous = isSameRestoreArchive(observed, job) ? observed : null;
+      const lost = !saved && previous !== null;
+      const dispatch = isSameRestoreArchive(saved, job) && !saved.completion_pending && !job.completion_pending &&
+        saved.mode && saved.mode !== (previous ? previous.mode : job.mode);
+      observed = saved;
+      return lost || dispatch || newerRestoreFinish(saved, job);
+    },
+    written(storage, job) {
+      if (!storage || !readable) return;
+      // A read-back could already be a different tab's dispatch.
+      const value = writeRestorePointer(storage, job);
+      if (value !== undefined) observed = value;
+    }
+  };
 }
 export function writeRestorePointer(storage, job) {
   try {
-    const value = pointer(job);
+    const value = restorePointer(job);
     if (value) storage.setItem(SELECTIVE_RESTORE_STORAGE_KEY, JSON.stringify(value));
     else storage.removeItem(SELECTIVE_RESTORE_STORAGE_KEY);
+    return value;
   } catch { /* Storage is optional; the server remains authoritative. */ }
 }
 
@@ -107,7 +155,7 @@ export function createRestoreJobClient({ fetch }) {
     },
     preview: (job, materialPayload, options) => postJobAction(job, '/preview', null, materialPayload, options),
     apply: (job, mode, materialPayload, options) => postJobAction(job, '/apply', mode, materialPayload, options),
-    status: (jobId, { signal } = {}) => request(url(jobId), { signal }),
+    status: (jobId, { signal } = {}) => request(url(jobId), { signal, cache: 'no-store', redirect: 'error' }),
     abort: (jobId, { signal } = {}) => request(url(jobId, '/abort'), { method: 'POST', signal })
   });
 }

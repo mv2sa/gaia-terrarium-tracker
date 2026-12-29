@@ -2,11 +2,11 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 4: Offline recovery merged in #115 and #112 closed unmerged. Shared controls, four themes and resident dialogs are under review."
-next: "Obtain independent technical review and exact CI for MS-20 through MS-23 and MS-31. Keep rollout on hold."
-updated: "2026-12-24"
+current: "Wave 5 A: focused restore checks passed for keyboard retry and Owner confirmation. The original combined PR #119 remains in Draft."
+next: "Verify recovery and consent with Backup off on the final A revision. Assess B separately. Keep rollout on hold."
+updated: "2026-12-27"
 availability: "partial"
-availability_note: "68 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
+availability_note: "73 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
 
 # Mirror Stone — keeper experience and data integrity
@@ -1568,6 +1568,139 @@ The candidate starts from `d97c8999`. These five findings would bring the merged
   test all four edges as well as the first expanded control. A Length assertion compared empty
   metadata arrays. Require actual record IDs and contents from Total Length and the sibling series.
   Independent review of this batch and exact native acceptance remain outstanding.
+
+### W4 · Shared controls, themes and resident dialogs merged
+
+[PR #117](https://github.com/mv2sa/gaia-terrarium-tracker/pull/117) merged as `cede357f`,
+bringing the count to **73 of 88** (MS-20 through MS-23 and MS-31). The preceding entries
+record what was known at each review step.
+
+### W5 · K · Restore protection and reliable feedback in progress · 2026-12-26
+
+[PR #119](https://github.com/mv2sa/gaia-terrarium-tracker/pull/119) remains in Draft.
+The response to its first review grew to include how the browser protects editors after
+a restore may have written files. The work was split once. Keep the original `0cf8089d`
+review history and the recovery decisions together. This first milestone adds no merged findings.
+
+- **Restore.** Replacing the archive in another tab must retire both the open review and any
+  question about discarding edits. Preserve the newer archive and the unsaved draft. Exercise
+  acceptance, refusal, interrupted writes, pending completion and a controller replacement while
+  the workspace reload is incomplete. If a job cannot be found after an uncertain write,
+  the outcome is unknown. How to resolve a permanently missing job remains undecided.
+- **MS-25 and MS-75.** Keep the Experimental markers on both backup actions through retry and
+  reset. Check that preparing an archive never starts a copy. Verify one announcement per result,
+  including at startup, and that a notice leaves the current keyboard target readable.
+- **MS-74 and MS-76.** Check distinct resident field labels, roster failure and Retry, and
+  the separate feedback for video playback and generation. The broader controls and accessibility
+  work remains open.
+
+The [restore contract](../features/blue-whale-selective-backup.md#restore-and-lifecycle) and
+[feedback contract](../features/ui-feedback-refinements.md#transient-results) describe these
+behaviors. Independent assessment, visual acceptance and exact CI remain outstanding.
+
+### W5 · K · A: verified reload and feedback in progress · 2026-12-26
+
+**Lineage.** The earlier #117 decision and merge are unchanged. The signed
+[review record](https://github.com/mv2sa/gaia-terrarium-tracker/pull/117#issuecomment-8039909365)
+on `9eafe377` accompanies run `51626931692`, status `62496362577` and native receipt
+`15d72d68-8097-4e33-ae37-7b3609fd322c` (44 commands, 3,895 entries, 52 artifacts).
+Squash `cede357f` preserved tree `64e86a82` on `d97c8999`. A builds on that squash and
+revises the first proposed successor tree `d91da57e`. Preserve #119's original review history.
+
+**Owner decision and §6 checkpoint.** The open question above was answered: allow editing
+after verification, except for pending Finish. The same default expiry and 404 occurred after
+both preview and completed Apply with different synthetic file contents. A fresh read alone
+could succeed while a repair or corrupt lock remained. Compare affirmative server evidence
+across the actual workspace reload. A completed intervening writer or restart invalidates it.
+The original result stays unknown. Never turn loss of Finish evidence into success. Permanent
+loss leaves affected editing unresolved; this known limitation was acknowledged. No change
+to authority, retention or recovery storage.
+
+**Checks and holds.** Exercise mounted routes and real files in `tests/restore-reload.test.js`
+and interrupted selective persistence in `tests/restore-selective-terminal-state.test.js`.
+Check the same archive after a lost reply, preserve newer edits through a second restart and
+compare untouched siblings. In `backup-restore-reload.vitest.js` exercise fresh reads, changed
+drafts, failed hydration, delayed replies and recovery with Backup off. Keep the two consent
+steps, navigation and preview retirement, first-run handoff, independent key warning,
+same-job Finish and pending cancellation controls under regression. A's nested Experimental
+markers and status announcements still need native review. A measures 5,729 counted lines,
+1,730 above 3,999. Keep the recovery protocol, both consumers and failure tests together:
+separating them would leave different recovery guarantees for the same pointer.
+
+No new findings counted. Independent review, exact native and visual evidence and CI remain
+open. MS-11 and MS-62 stay separate later work. Rollout remains on hold.
+
+**A3 notice checkpoint.** On A2 and B2, the authenticated Owner could see an unavailable
+archive advertised after editing resumed or while Finish proof was missing. The actual result
+followed the camera card. A later feature repaint could hide the released result altogether.
+Use the original live output above the regular controls, preserve the current result separately
+from job admission and retire it on exit or replacement. Keep the missing Finish pause.
+Recheck first-run, permission changes, genuine protected work, repeated paints and the
+read-only retry in the mounted controller tests and on both native revisions. The cumulative
+A exception is 6,143 counted lines, 2,144 above 3,999. Counts and rollout remain unchanged.
+
+**A4 protected result checkpoint (MS-75).** The signed interrupted Resume returned success,
+but its own registry refresh retired the empty toast before publication. Start that refresh
+before queuing the confirmed receipt. Keep rollback, stale results and independent errors
+under the same account, enclosure and job checks. Repeat the unchanged serial Evergreen
+workflow on both successors. The shared publisher, protected controller and regression
+evidence stay together. A now counts 6,463 lines, 2,464 above 3,999 under the existing
+exception. No additional split, acceptance or change to the merged count.
+
+**A5 same-job recovery checkpoint (MS-74/75).** The author check found stale
+Apply and Cancel decisions and an idle comparison during protected abort cleanup.
+Recheck both controllers before dispatch and settlement, including a peer's
+same-archive Finish, original mode and delayed replies. Withhold proof while
+cleanup is outstanding, even if recording that failure also failed. Keep the
+mounted retry, restart and sibling checks with both consumers. Under the existing
+one-split exception A counts 7,224 lines, 3,225 above 3,999. Recheck both native
+journeys on the exact revisions. Rollout and merged progress remain unchanged.
+
+### W5 · K · A: focused restore checks completed · 2026-12-27
+
+Retry used to return focus offscreen, and expanding recovery could push the focused
+Owner password field out of view. In isolated browser checks, Refresh restore status
+returned to view after Enter at 320 × 760 with 200% text. At the original size it kept
+its position. Moving away with Tab prevented focus return. At 390 × 844 the password
+field was visible after expansion. A late confirmation for a replaced job opened no
+preview. A separate tab’s newer restore job was preserved and focus moved to guidance.
+
+All five keyboard cases in `tests/smoke/restore-keyboard.spec.js` passed with automatic
+failure attachments disabled. The 12 focused frontend files passed 597 tests. These
+checks establish settled focus in the tested layouts. They do not establish continuous
+visibility, touch target size or visual acceptance.
+
+**Recovery review follow-up · 2026-12-27.** The next revision addresses four review
+findings: a delayed decision could lose a peer’s Apply mode, Cancel could remove a
+published job before Finish, dependent reads could fail during verified reload, and
+denied browser storage could interrupt first-run recovery. Check the saved pointer
+after expiry and remount, the lock and files after a failed completion write, and
+the editor pause through a read-only retry. Earlier checks apply to their original
+revisions. The corrected revision still needs independent review and verification.
+
+**Recovery continuity follow-up · 2026-12-27.** A peer dispatch must retire the old
+review without inventing a server restriction. Losing access to a saved reference
+retires outstanding decisions on both surfaces. Preserve unresolved Finish evidence
+when setup rebinds for the same Owner. Verify the current sensor assignment projection
+and reject explicit read failures on any loaded fleet card before releasing the pause.
+The parent reproduced all five failures in isolated tests. The new revisions still
+need independent coverage; earlier clearance applies only to the reviewed revision.
+
+**Feedback follow-up · 2026-12-28.** Keep one playback recovery beside the current
+player, clear the quality cache controls on publication and separate Retry from the
+roster warning. Check empty and populated retries separately. Recheck both layouts,
+startup, saved clips, repeated failures and reflow on each successor. A cropped
+capacity label does not establish the settled roster count.
+
+**Roster Retry · 2026-12-28.** Trusted input established a hidden result below the fold on
+phone and short landscape, plus an incomplete focus outline at doubled text size. Return
+owned inline Retry focus to the roster result. Recheck actual input, announcement count,
+sticky navigation and the complete outline on both successors before visual clearance.
+
+Verified reload can restore editing while the Apply outcome remains unknown. Pending
+Finish still blocks editing if its evidence is lost. Final recovery and consent checks,
+independent review, visual and owner acceptance, and exact CI remain open. The merged
+count stays at **73 of 88**. Rollout remains on hold.
 
 ## Original audit
 

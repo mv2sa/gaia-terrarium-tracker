@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect, getSmokeNotesDir } = require('./smoke-server-fixture');
 const { seedDownloadWorkspace } = require('./trends-loading-helpers');
+const { holdProfileSave } = require('./helpers/legacy-profile-save');
 const { contextEpoch } = require('../../lib/occupancy-authority');
 
 const first = 'smoke-enclosure';
@@ -15,6 +16,44 @@ const chip = (page, id) => page.locator(`#settings-subpage-chip-${id}`);
 const go = async (page, url) => page.goto(url, { waitUntil: 'networkidle' });
 const unload = page => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 const change = (page, id) => page.locator('#terrarium-switcher').selectOption(id, { force: true });
+
+test('legacy export announces each result once and keeps the unsaved draft', async ({ page, request }) => {
+  expect((await request.put('/api/experimental-features', { data: { feature: 'blue_whale', enabled: true } })).ok()).toBe(true);
+  await go(page, settings + 'residents-care');
+  await page.locator('.resident-archive').click();
+  await page.locator('#lifecycle-archive-reason').selectOption({ index: 1 });
+  await page.locator('#resident-lifecycle-modal-submit').click();
+  await page.locator('.resident-legacy-profile').click();
+  const story = page.locator('#legacy-profile-story');
+  const create = page.locator('#btn-create-protected-export');
+  const local = page.locator('#legacy-profile-export-status');
+  const posts = [];
+  await page.route('**/api/backup/export/jobs/protected-resident-profile*', route => {
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ status: 503, json: { error: 'Synthetic queue unavailable' } });
+  });
+  const oneOwner = async text => {
+    await expect(local).toContainText(text);
+    await expect(page.locator('.toast.error').filter({ hasText: text })).toBeVisible();
+    const owners = page.locator('[role="status"]:visible, [role="alert"]:visible, [aria-live="polite"]:visible, [aria-live="assertive"]:visible');
+    expect.soft(await owners.filter({ hasText: text }).count()).toBe(1);
+  };
+  await story.fill('Keep this draft');
+  await create.click();
+  await oneOwner('Save your legacy profile before creating a protected export.');
+  await expect(story).toHaveValue('Keep this draft');
+  expect(posts).toEqual([]);
+  await page.locator('#btn-save-legacy-profile').click();
+  await expect(page.locator('#legacy-profile-save-state')).toHaveText('Saved.');
+  await expect(page.locator('.toast.success').filter({ hasText: 'Legacy profile saved.' })).toBeVisible();
+  expect.soft(await page.locator('.toast[role]').filter({ hasText: 'Legacy profile saved.' }).count()).toBe(0);
+  await create.click();
+  await page.locator('#protected-export-acknowledge').check();
+  await page.locator('#system-dialog-confirm').click();
+  await oneOwner('Synthetic queue unavailable');
+  await expect(create).toBeEnabled();
+  expect(posts).toHaveLength(1);
+});
 
 test('Owner can retry missing configuration from care while the browser clock stays usable', async ({ page }) => {
   let failed = true;
@@ -118,36 +157,36 @@ test('Escape, refreshed profile versions, late typing and authorization loss pro
   await expect(page.locator('#system-dialog-modal')).toBeVisible();
   await page.locator('#system-dialog-cancel').click();
   const epoch = saved(first).context_epoch;
+  const sibling = fs.readFileSync(file('second'));
   const other = await request.post(`/api/baseline?terrarium=${first}`, { headers: { 'X-Baseline-Revision': epoch }, data: { enclosure: { door: 'Other' } } });
   expect(other.ok()).toBe(true);
+  const current = saved(first);
+  expect(current.context_epoch).not.toBe(epoch);
+  const profile = `/api/residents/${current.residents[0].id}/profile?terrarium=${first}`;
+  const writes = await holdProfileSave(page, profile, epoch, current.context_epoch);
   await save.click();
+  await expect(page.locator('#legacy-profile-conflict')).toBeVisible();
+  // Loading hides the whole editor while the old draft is still in the DOM.
+  const refreshed = page.waitForResponse(r => r.request().method() === 'GET' && r.url().endsWith(profile));
   await page.locator('#btn-legacy-profile-refresh').click();
+  expect((await refreshed).ok()).toBe(true);
+  await expect(story).toBeVisible();
   await expect(page.locator('#legacy-profile-conflict')).toBeHidden();
   await expect(story).toHaveValue('Draft');
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
-  let denied = false;
-  await page.route('**/api/residents/*/profile?*', async route => {
-    if (denied) return route.fulfill({ status: 403, json: {} });
-    expect(route.request().postDataJSON().context_epoch).toBe(saved(first).context_epoch);
-    const response = await route.fetch();
-    expect(response.ok()).toBe(true);
-    await gate;
-    await route.fulfill({ response });
-  });
-  await save.click();
-  await story.fill('Late edit');
-  release();
+  await writes.saveWithReplyHeld(save, () => story.fill('Late edit'));
   await expect(save).toBeEnabled();
   await expect(story).toHaveValue('Late edit');
   await expect(page.locator('#legacy-profile-save-state')).toContainText('Unsaved');
   await story.fill('Draft');
   await expect(page.locator('#legacy-profile-save-state')).not.toContainText('Unsaved');
-  denied = true;
+  writes.denyNextSave();
   await story.fill('Private');
   await save.click();
   await expect(page.locator('#legacy-profile-modal')).toBeHidden();
   await expect(story).toHaveValue('');
+  await writes.expectPersisted(request);
+  expect(saved(first)).toEqual(current);
+  expect(fs.readFileSync(file('second'))).toEqual(sibling);
 });
 
 test.beforeEach(async ({ page }) => {

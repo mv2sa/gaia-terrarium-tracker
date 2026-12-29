@@ -3,6 +3,7 @@ import { createInitialAppState } from '../../public/app/app-state.js';
 import {
   init,
   showToast,
+  showStatusToast,
   lockBodyScroll,
   unlockBodyScroll,
   readThemeColor,
@@ -79,6 +80,10 @@ describe('core/ui-primitives', () => {
     expect(toasts).toHaveLength(3);
     expect(toasts[0].className).toBe('toast success');
     expect(toasts[0].querySelector('.ph-check-circle')).not.toBeNull();
+    expect(toasts[0].textContent).toBe('');
+    vi.advanceTimersToNextFrame();
+    expect(toasts[0].textContent).toBe('');
+    vi.advanceTimersToNextFrame();
     expect(toasts[0].textContent).toContain('Saved');
     expect(toasts[1].querySelector('.ph-x-circle')).not.toBeNull();
     expect(toasts[1].textContent).toContain('Problem');
@@ -90,13 +95,78 @@ describe('core/ui-primitives', () => {
     expect(document.querySelectorAll('.toast')).toHaveLength(0);
   });
 
+  it('starts the full lifetime at publication even when both frames are suspended', () => {
+    vi.useFakeTimers();
+    const frames = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+    showToast('Download started.', 'success');
+    const toast = document.querySelector('.toast[role=status]');
+    for (let i = 0; i < 2; i++) {
+      vi.advanceTimersByTime(6000);
+      expect(toast.isConnected).toBe(true);
+      expect(toast.textContent).toBe('');
+      frames.shift()();
+    }
+    expect(toast.textContent).toBe('Download started.');
+    vi.advanceTimersByTime(3999);
+    expect(toast.style.animation).toBe('');
+    vi.advanceTimersByTime(1);
+    expect(toast.style.animation).toContain('reverse');
+    vi.advanceTimersByTime(300);
+    expect(toast.isConnected).toBe(false);
+  });
+
+  it('bounds stalled polite notices without evicting an active alert or replaying a prior enclosure', () => {
+    vi.useFakeTimers();
+    const ctx = setupUiContext();
+    showToast('Failure', 'error');
+    for (let i = 0; i < 40; i++) showToast(`Reload ${i}`);
+    const hub = document.getElementById('toast-container');
+    expect(hub.querySelectorAll('[role=status]')).toHaveLength(8);
+    expect(hub.querySelector('[role=alert]').textContent).toBe('Failure');
+    vi.advanceTimersToNextFrame();
+    ctx.state.evidenceEpoch++;
+    showToast('Current');
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
+    expect(hub.querySelectorAll('[role=status]')).toHaveLength(1);
+    expect(hub.querySelector('[role=status]').textContent).toBe('Current');
+  });
+
+  it.each(['expired', 'rebound', 'detached', 'account', 'epoch', 'enclosure'])(
+    'retires a scheduled stack adjustment on %s', cause => {
+      vi.useFakeTimers();
+      const ctx = setupUiContext();
+      const hub = document.getElementById('toast-container');
+      const off = vi.spyOn(document, 'removeEventListener');
+      const field = document.createElement('input');
+      field.type = 'date';
+      document.body.append(field);
+      showToast('Failed', 'error');
+      const measure = vi.spyOn(field, 'getBoundingClientRect');
+      if (cause === 'expired') vi.advanceTimersByTime(4300);
+      field.focus();
+      if (cause === 'rebound') init(ctx);
+      if (cause === 'detached') hub.remove();
+      if (cause === 'account') ctx.state.auth = { role: 'keeper', userId: 'different' };
+      if (cause === 'epoch') ctx.state.evidenceEpoch++;
+      if (cause === 'enclosure') ctx.state.activeTerrarium = 'different';
+      vi.advanceTimersToNextFrame();
+      expect(measure).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(field);
+      expect(off).toHaveBeenCalledWith('focusin', expect.any(Function));
+    });
+
   it('delegates toast calls to an external window override without recursing through the registered action', () => {
+    vi.useFakeTimers();
     const ctx = setupUiContext();
     const registeredAction = vi.fn();
     ctx.actions.showToast = registeredAction;
     window.showToast = registeredAction;
 
     showToast('Local', 'info');
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
     expect(registeredAction).not.toHaveBeenCalled();
     expect(document.querySelector('.toast')?.textContent).toContain('Local');
 
@@ -104,6 +174,131 @@ describe('core/ui-primitives', () => {
     window.showToast = override;
     showToast('Override', 'error');
     expect(override).toHaveBeenCalledWith('Override', 'error');
+  });
+
+  it('keeps independent identical events audible and only mirrors this publication visually', () => {
+    vi.useFakeTimers();
+    const local = document.createElement('p');
+    local.setAttribute('role', 'status');
+    document.body.append(local);
+    const message = 'Retry the current request.';
+    showToast(message);
+    showStatusToast(showToast, local, message, 'warning', () => { local.textContent = message; });
+    const mirror = document.querySelector('.toast.warning');
+    expect(mirror.querySelector('.ph-warning')).not.toBeNull();
+    expect(mirror.getAttribute('aria-hidden')).toBe('true');
+    expect(mirror.hasAttribute('role')).toBe(false);
+    expect(mirror.textContent).toBe(message);
+    expect(document.querySelector('.toast.info').role).toBe('status');
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
+    expect([...document.querySelectorAll('[role=status]')].map(el => el.textContent)).toEqual([message, message]);
+    vi.advanceTimersByTime(4300);
+    expect(document.querySelector('.toast')).toBeNull();
+    expect(local.textContent).toBe(message);
+  });
+
+  it('keeps separate ordered publications for repeated identical outcomes', () => {
+    vi.useFakeTimers();
+    for (const text of ['First', 'Repeated', 'Repeated']) showToast(text);
+    const notices = [...document.querySelectorAll('.toast[role="status"]')];
+    const updates = new MutationObserver(() => {});
+    updates.observe(document.getElementById('toast-container'), { subtree: true, childList: true });
+    vi.advanceTimersToNextFrame();
+    expect(notices.map(el => el.textContent)).toEqual(['', '', '']);
+    vi.advanceTimersToNextFrame();
+    expect(updates.takeRecords().map(change => change.target.textContent)).toEqual(['First', 'Repeated', 'Repeated']);
+    updates.disconnect();
+    vi.advanceTimersByTime(4300);
+    expect(document.querySelector('.toast')).toBeNull();
+  });
+
+  it.each(['removed', 'replaced', 'inert', 'rebound', 'identity', 'scope', 'enclosure', 'hidden'])('does not announce a retired message: %s', cause => {
+    vi.useFakeTimers();
+    const ctx = setupUiContext();
+    showToast('Earlier result');
+    vi.advanceTimersToNextFrame();
+    const toast = document.querySelector('.toast');
+    if (cause === 'removed') toast.remove();
+    if (cause === 'replaced') toast.replaceWith(document.createElement('span'));
+    if (cause === 'inert') toast.parentElement.setAttribute('inert', '');
+    if (cause === 'hidden') toast.parentElement.hidden = true;
+    if (cause === 'enclosure') ctx.state.activeTerrarium = 'different';
+    if (cause === 'rebound') init(ctx);
+    if (cause === 'identity') ctx.state.auth = { role: 'keeper', userId: 'different' };
+    if (cause === 'scope') ctx.state.evidenceEpoch = 11;
+    vi.advanceTimersToNextFrame();
+    expect(toast.textContent).toBe('');
+    expect(document.body.textContent).not.toContain('Earlier result');
+  });
+
+  it('does not replay a notice when its first empty frame was hidden', () => {
+    vi.useFakeTimers();
+    const hub = document.getElementById('toast-container');
+    hub.hidden = true;
+    showToast('Superseded');
+    vi.advanceTimersToNextFrame();
+    hub.hidden = false;
+    showToast('Current');
+    vi.advanceTimersToNextFrame();
+    expect(hub.textContent).toBe('');
+    vi.advanceTimersToNextFrame();
+    expect(hub.textContent).toBe('Current');
+  });
+
+  it.each(['missing', 'hidden', 'css', 'inert', 'aria-hidden', 'silent', 'off', 'empty', 'stale', 'replaced'])(
+    'announces through the toast when the paired output is %s', mode => {
+      const parent = document.createElement('section');
+      const local = document.createElement('p');
+      local.textContent = 'Earlier status';
+      parent.append(local);
+      document.body.append(parent);
+      if (mode !== 'silent') local.setAttribute('role', 'status');
+      if (mode === 'off') local.setAttribute('aria-live', 'off');
+      if (['inert', 'aria-hidden', 'hidden'].includes(mode)) parent.setAttribute(mode, 'true');
+      if (mode === 'css') parent.style.display = 'none';
+      showStatusToast(showToast, mode === 'missing' ? null : local, 'Try again.', 'error', () => {
+        if (mode === 'replaced') local.replaceWith(local.cloneNode(true));
+        if (!['missing', 'stale'].includes(mode)) local.textContent = mode === 'empty' ? '' : 'Try again.';
+      });
+      expect(document.querySelectorAll('.toast.error[role=alert]')).toHaveLength(1);
+      expect(document.querySelector('.toast').hasAttribute('aria-hidden')).toBe(false);
+    });
+
+  it('honors an injected port even when it is both the registered action and the window callback', () => {
+    const injected = vi.fn();
+    setupUiContext({ actions: { showToast: injected } });
+    window.showToast = injected;
+    const local = document.createElement('p');
+    local.setAttribute('aria-live', 'polite');
+    document.body.append(local);
+    const publish = () => { local.textContent = 'Saved.'; };
+    showStatusToast(injected, local, 'Saved.', 'success', publish);
+    expect(injected).toHaveBeenCalledExactlyOnceWith('Saved.', 'success');
+    const external = window.showToast = vi.fn();
+    showStatusToast(showToast, local, 'Saved.', 'success', publish);
+    expect(external).toHaveBeenCalledExactlyOnceWith('Saved.', 'success');
+    expect(document.querySelector('.toast')).toBeNull();
+  });
+
+  it('gives each message one live role, even if the hub was absent at startup', () => {
+    vi.useFakeTimers();
+    document.getElementById('toast-container').remove();
+    init({ state: {}, deps: { document, window } });
+    showToast('Connection cancelled. Monitoring remains interrupted until you reconnect the probe.', 'warning');
+    showToast('<failed>', 'danger');
+    showToast('Ready', 'success');
+    const hub = document.getElementById('toast-container');
+    expect(hub.matches('[aria-live], [role]')).toBe(false);
+    expect([...hub.querySelectorAll('[role], [aria-live]')].map(el => el.role)).toEqual(['status', 'alert', 'status']);
+    expect(hub.querySelector('.warning .ph-warning')).not.toBeNull();
+    expect(hub.querySelector('.error .ph-x-circle')).not.toBeNull();
+    expect(hub.querySelector('.error').textContent).toBe('<failed>');
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
+    expect(hub.querySelector('.success').textContent).toBe('Ready');
+    vi.advanceTimersByTime(4300);
+    expect(hub.childElementCount).toBe(0);
   });
 
   it('locks body scroll until the last modal lock is released', () => {

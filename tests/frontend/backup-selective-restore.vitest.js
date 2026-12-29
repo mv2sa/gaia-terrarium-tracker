@@ -43,6 +43,65 @@ async function stage(f, stagedPreview = preview) {
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('upload-once staged restore', () => {
+  it.each(['before status', 'during consent'])('requires fresh permission to reload a dirty workspace after leaving %s', async boundary => {
+    const f = fixture();
+    await stage(f);
+    document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
+    const status = response(job({ status: 'applied', mode: 'additive', files_written_count: 1 }));
+    const result = Promise.withResolvers();
+    const consent = Promise.withResolvers();
+    f.ports.fetch.mockClear().mockReturnValueOnce(result.promise);
+    f.ports.anySettingsFormDirty.mockReturnValue(true);
+    f.ports.confirmDiscardSettingsChanges.mockReturnValueOnce(consent.promise);
+    const read = f.controller.refresh();
+    if (boundary === 'before status') {
+      settings.notifySettingsTabHidden();
+      expect(f.ports.fetch).toHaveBeenCalledOnce();
+      result.resolve(status);
+    } else {
+      result.resolve(status);
+      await vi.waitFor(() => expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenCalledOnce());
+      settings.notifySettingsTabHidden();
+      expect(f.ports.confirmDiscardSettingsChanges.mock.calls[0][0].signal.aborted).toBe(true);
+    }
+    consent.resolve(true);
+    await read;
+    expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenCalledTimes(Number(boundary === 'during consent'));
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(document.getElementById('baseline-form').hasAttribute('inert')).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(status);
+    f.ports.confirmDiscardSettingsChanges.mockResolvedValueOnce(true);
+    await f.controller.refresh();
+    expect(f.ports.onApplied).toHaveBeenCalledOnce();
+    expect(f.ports.fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['GET', 'GET']);
+  });
+
+  it.each(['tab exit', 'pagehide'])('keeps a dispatched write paused after %s until status verifies it', async exit => {
+    const f = fixture();
+    await stage(f);
+    const form = document.createElement('form');
+    form.id = 'baseline-form';
+    document.body.append(form);
+    const reply = Promise.withResolvers();
+    f.ports.fetch.mockClear().mockReturnValueOnce(reply.promise);
+    const work = f.controller.apply();
+    await vi.waitFor(() => expect(f.ports.fetch).toHaveBeenCalledOnce());
+    expect(f.ports.fetch.mock.calls[0][0]).toMatch(/\/apply$/);
+    if (exit === 'pagehide') window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    else settings.notifySettingsTabHidden();
+    reply.resolve(response({ success: true, job_id: job().id, mode: 'additive', files_written: ['notes/fern/config.json'] }));
+    await work;
+    expect(form.hasAttribute('inert')).toBe(true);
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'applied', mode: 'additive', files_written_count: 1 })));
+    if (exit === 'pagehide') window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    else await f.controller.refresh();
+    await vi.waitFor(() => expect(form.hasAttribute('inert')).toBe(false));
+    expect(f.ports.fetch.mock.calls.map(([url]) => url)).toEqual([
+      `/api/backup/restore/jobs/${job().id}/apply`, `/api/backup/restore/jobs/${job().id}`
+    ]);
+  });
+
   it('releases the original editors on a settled, same-job failure with explicit proof of no writes', async () => {
     const f = fixture(); await stage(f);
     document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
@@ -137,7 +196,7 @@ describe('upload-once staged restore', () => {
     expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/abort'))).toHaveLength(1);
   });
 
-  it('warns about storage compatibility after dispatch and reloads before releasing an expired job', async () => {
+  it('keeps an uncertain dispatch paused across a missing job until a matching terminal result and reload', async () => {
     const f = fixture(); await stage(f);
     document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
     const editor = document.getElementById('baseline-form');
@@ -147,8 +206,16 @@ describe('upload-once staged restore', () => {
     expect(editor.hasAttribute('inert')).toBe(true);
     expect(f.output.textContent).toMatch(/hard link support.*earlier files/i);
     await f.controller.refresh();
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(f.output.textContent).toContain('Refresh restore status');
+    expect(f.controller.active()).toBe(true);
+    expect(editor.hasAttribute('inert')).toBe(true);
+    expect(JSON.parse(localStorage.getItem(pointerKey)).id).toBe(job().id);
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'aborted', mode: 'additive' })));
+    await f.controller.refresh();
     expect(f.ports.onApplied).toHaveBeenCalledOnce();
-    expect(f.output.textContent).toContain('outcome could not be verified');
+    expect(f.output.textContent).toContain('Already-restored files remain');
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(1);
     expect(editor.hasAttribute('inert')).toBe(false);
     expect(f.controller.active()).toBe(false);
   });
@@ -765,7 +832,9 @@ describe('restore recovery and failure', () => {
     expect(document.body.textContent).not.toContain(privateMessage);
     expect(JSON.parse(window.localStorage.getItem(pointerKey))).toEqual(savedPointer());
     await f.controller.preview(); await f.controller.apply();
-    expect(f.ports.fetch.mock.calls).toEqual([['/api/backup/restore/jobs/restore-2', { signal: expect.any(AbortSignal) }]]);
+    expect(f.ports.fetch.mock.calls).toEqual([['/api/backup/restore/jobs/restore-2', {
+      signal: expect.any(AbortSignal), cache: 'no-store', redirect: 'error'
+    }]]);
   });
 
   it('does not rebind the saved mode or infer Resume from a contradictory descriptor', async () => {

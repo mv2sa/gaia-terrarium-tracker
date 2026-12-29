@@ -9,7 +9,7 @@
 // It covers:
 //   - selective apply decorates the result with archive_scope/selection/categories/omissions/
 //     exclusions_summary/unclassified_counts/preview at the pipeline's terminal persist;
-//   - a terminal persist failure keeps the job `applied`, releases the lock, and returns the applied
+//   - a terminal persist failure keeps the job `applied`, retains the lock, and returns the applied
 //     result with an explicit RESTORE_APPLY_PERSIST_FAILED recovery marker;
 //   - an idempotent re-POST of the same hash/mode replays the cached result (no recomputation, no
 //     duplicate publication);
@@ -203,6 +203,54 @@ function failTerminalAppliedPersist(recordPath) {
 }
 
 describe('selective apply terminal-state integrity (M1)', () => {
+  test('a delayed Cancel cannot retire a published restore awaiting Finish', async () => {
+    // Startup checks unlocked records against wall time, even with an injected route clock.
+    const mount = () => mountedBackup({ nowFn: Date.now });
+    const { client, router } = mount();
+    const { id, sha256 } = await uploadPreviewedSelective(client);
+    const url = `/api/backup/restore/jobs/${id}`;
+    const { recordPath, uploadPath } = restoreJobPaths(router.restoreStagingDir, id);
+    const lock = restoreLockPath(router.restoreStagingDir);
+    const unrelated = path.join(notesDir, 'primary', 'unrelated.jsonl');
+    fs.writeFileSync(unrelated, 'untouched\r\n\n');
+    const file = path.join(notesDir, 'primary', 'observations', '2026-10-01-observations.jsonl');
+    const cancel = client.post(`${url}/abort`).send({});
+    const spy = failTerminalAppliedPersist(recordPath);
+    try {
+      const apply = await client.post(`${url}/apply`).send({ sha256, mode: 'overwrite' });
+      expect(apply.body.persistence_warning?.code).toBe('RESTORE_APPLY_PERSIST_FAILED');
+    } finally {
+      spy.mockRestore();
+    }
+    const job = router.restoreJobs.get(id);
+    const snapshot = paths => paths.map(p => [fs.statSync(p).ino, sha256Hex(fs.readFileSync(p))]);
+    const evidence = [file, unrelated, recordPath, uploadPath, lock];
+    const before = snapshot(evidence);
+    const refusal = await cancel;
+    expect(refusal.status).toBe(409);
+    expect(refusal.body.code).toBe('RESTORE_JOB_ALREADY_APPLIED');
+    expect(router.restoreJobs.get(id)).toBe(job);
+    expect(job.status).toBe('applied');
+    expect(job.completionPersistPending).toBe(true);
+    expect(router.restoreLockState.activeJobId).toBe(id);
+    expect(snapshot(evidence)).toEqual(before);
+    const finish = async api => {
+      const result = await api.post(`${url}/apply`).send({ sha256, mode: 'overwrite', completion_only: true });
+      expect(result.status).toBe(200);
+      expect(result.body.idempotent_replay).toBe(true);
+      expect(result.body.persistence_warning).toBeUndefined();
+      expect(snapshot([file, unrelated])).toEqual(before.slice(0, 2));
+      expect(fs.readFileSync(unrelated, 'utf8')).toBe('untouched\r\n\n');
+    };
+    await finish(client);
+    expect(fs.existsSync(lock)).toBe(false);
+    expect(JSON.parse(fs.readFileSync(recordPath, 'utf8')).status).toBe('applied');
+    await finish(client);
+    const restarted = mount();
+    expect(restarted.router.restoreJobs.get(id)).toMatchObject({ status: 'applied', sha256 });
+    await finish(restarted.client);
+  });
+
   test('rebuilding an interrupted selective preview preserves the original authorization preimages', async () => {
     const { client, router } = mountedBackup();
     const { id } = await uploadPreviewedSelective(client);

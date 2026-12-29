@@ -228,6 +228,152 @@ it('preserves an in-flight write across a focus probe without exposing an unveri
   expect(h.controller.active()).toBe(false);
 });
 
+async function openRetentionReview(reconcile = false) {
+  const h = mount();
+  h.showConfirmDialog.mockImplementation(showConfirmDialog);
+  if (reconcile) {
+    el('#retention-backup > details').open = true;
+    el('[name=allInterrupted]').click();
+  } else {
+    submit();
+    await vi.waitFor(() => expect(el('.danger').disabled).toBe(false));
+  }
+  h.fetch.mockClear();
+  const trigger = el(reconcile ? '#retention-backup > details button' : '.danger');
+  trigger.focus();
+  trigger.click();
+  const review = el('#system-dialog-message');
+  await vi.waitFor(() => expect(document.activeElement).toBe(review));
+  expect(trigger.disabled).toBe(true);
+  return { ...h, trigger };
+}
+
+it.each(['Escape', 'Cancel', 'checked Escape', 'checked Cancel', 'Reconcile Cancel'])(
+  'returns focus to the re-enabled retention action on %s', async exit => {
+    const { trigger, fetch, controller } = await openRetentionReview(exit.startsWith('Reconcile'));
+    if (exit.startsWith('checked')) {
+      el('#system-dialog-acknowledge-input').click();
+      el('#system-dialog-confirm').focus();
+    }
+    if (exit.endsWith('Cancel')) {
+      el('#system-dialog-cancel').focus();
+      el('#system-dialog-cancel').click();
+    } else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(controller.active()).toBe(false);
+    expect(el('#system-dialog-modal').hidden).toBe(true);
+    expect(trigger.disabled).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+it.each([
+  ['bottom', [4]], ['visible', []], ['sticky header', [-1]], ['status in pane', []], ['focus moved', []],
+  ['transition bottom', [5]], ['transition top', [-1]], ['transition visible', []], ['settled bottom', [5]]
+])(
+  'reveals only a clipped retention focus ring on Cancel: %s', async (edge, expected) => {
+    const { trigger, fetch } = await openRetentionReview(edge === 'sticky header' || edge === 'transition top');
+    const card = el('#retention-backup');
+    const target = edge === 'status in pane' ? card.querySelector('.retention-status') : trigger;
+    const pageScroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    const paneScroll = vi.fn();
+    card.scrollBy = paneScroll;
+    const header = document.createElement('header');
+    header.className = 'app-header';
+    header.style.position = 'sticky';
+    header.getBoundingClientRect = () => new DOMRect(0, 0, 320, 275.25);
+    document.body.prepend(header);
+    // Model the observed 0.328125px overflow plus a 3px ring. The browser
+    // journey checks actual painting and the next Tab without moving the page.
+    target.style.outlineWidth = '2px';
+    target.style.outlineOffset = '1px';
+    let top = window.innerHeight - 79.078125;
+    const unrelated = vi.fn();
+    if (edge.startsWith('transition')) {
+      // Model the button's 3px initial extent and the 2px + 2px :focus-visible rule.
+      target.style.outlineWidth = '3px';
+      target.style.outlineOffset = '0px';
+      target.getAnimations = () => [
+        { transitionProperty: 'outline-width', finish() { target.style.outlineWidth = '2px'; } },
+        { transitionProperty: 'outline-offset', finish() { target.style.outlineOffset = '2px'; } },
+        { transitionProperty: 'background-color', finish: unrelated }
+      ];
+    }
+    if (edge === 'settled bottom') target.style.outlineOffset = '2px';
+    if (edge === 'transition top') top = 279;
+    if (edge === 'transition visible') top = window.innerHeight - 83.40625;
+    if (edge === 'visible') top = window.innerHeight - 83;
+    if (edge === 'sticky header') top = 277.75;
+    if (edge === 'status in pane') {
+      trigger.hidden = true;
+      card.style.overflowY = 'auto';
+      Object.defineProperties(card, { clientHeight: { value: 200 }, scrollHeight: { value: 500 } });
+      card.getBoundingClientRect = () => new DOMRect(0, 300, 320, 200);
+      top = 419;
+    }
+    target.getBoundingClientRect = () => new DOMRect(57, top, 206, 79.40625);
+    const other = el('#retention-backup-value');
+    if (edge === 'focus moved') target.addEventListener('focus', () => other.focus(), { once: true });
+    el('#system-dialog-cancel').focus();
+    el('#system-dialog-cancel').click();
+    await flush();
+    expect(document.activeElement).toBe(edge === 'focus moved' ? other : target);
+    expect(pageScroll.mock.calls.map(([options]) => options.top)).toEqual(expected);
+    expect(unrelated).not.toHaveBeenCalled();
+    expect(paneScroll.mock.calls.map(([options]) => options.top)).toEqual(edge === 'status in pane' ? [2] : []);
+    expect(fetch).not.toHaveBeenCalled();
+    pageScroll.mockRestore();
+  });
+
+it.each(['replacement', 'other control', 'leave', 'rebind', 'revoke', 'collapse', 'other dialog'])(
+  'does not reclaim retention focus after %s', async change => {
+    const h = await openRetentionReview();
+    const peer = document.createElement('button');
+    document.body.append(peer);
+    const focus = vi.spyOn(h.trigger, 'focus');
+    const newer = change === 'replacement' && showConfirmDialog({ title: 'Another action' });
+    if (!newer) el('#system-dialog-cancel').click();
+    if (change === 'other control') peer.focus();
+    if (change === 'leave') h.state.activeSettingsSubPage = 'elsewhere';
+    if (change === 'rebind') h.state.terrariumsRegistry = [];
+    if (change === 'revoke') h.state.experimentalFeatures.authorityVerified = false;
+    if (change === 'collapse') el('#data-protection-section').hidden = true;
+    if (change === 'other dialog') document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true"></div>');
+    await flush();
+    expect(focus).not.toHaveBeenCalled();
+    expect(document.activeElement === peer).toBe(change === 'other control');
+    expect(el('#system-dialog-modal').hidden).toBe(!newer);
+    expect(h.fetch).not.toHaveBeenCalled();
+    if (newer) { el('#system-dialog-cancel').click(); await newer; }
+  });
+
+it('uses the current status if Apply becomes unavailable during review', async () => {
+  const h = await openRetentionReview();
+  h.trigger.hidden = true;
+  el('#system-dialog-cancel').click();
+  await flush();
+  expect(document.activeElement).toBe(el('#retention-backup .retention-status'));
+  expect(h.fetch).not.toHaveBeenCalled();
+});
+
+it.each(['apply', 'reconcile', 'denied'])('settles retention focus after %s', async outcome => {
+  const h = await openRetentionReview(outcome === 'reconcile');
+  if (outcome === 'denied') h.fetch.mockResolvedValueOnce(response({ ...owner, user: { id: 'other', role: 'owner' } }));
+  el('#system-dialog-acknowledge-input')?.click();
+  const confirm = el('#system-dialog-confirm');
+  confirm.focus();
+  confirm.click();
+  await vi.waitFor(() => expect(h.controller.active()).toBe(false));
+  expect(h.fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(Number(outcome !== 'denied'));
+  if (outcome === 'denied') {
+    expect(h.root.textContent).toContain('Owner access');
+    expect(h.trigger.isConnected).toBe(false);
+  } else {
+    expect(document.activeElement).toBe(el('#retention-backup .retention-status'));
+    expect(document.activeElement.textContent).toContain('complete');
+  }
+});
+
 it('settles a replaced dialog without carrying a previous acknowledgement forward', async () => {
   const first = new AbortController();
   const opts = { acknowledge: { label: 'Confirm removal' } };

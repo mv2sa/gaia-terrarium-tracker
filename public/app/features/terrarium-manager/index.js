@@ -166,7 +166,7 @@ export function apiPathForTerrarium(input, terrariumId = appState.activeTerrariu
   return `${input}${separator}terrarium=${encodeURIComponent(terrariumId)}`;
 }
 
-export async function fetchTerrariums({ selectDefault = false } = {}) {
+export async function fetchTerrariums({ selectDefault = false, verifyRestore = false } = {}) {
   invalidateEvidenceViews(activeCtx, { keepDrafts: true });
   const sequence = appState.registryRequestSequence = (appState.registryRequestSequence || 0) + 1;
   const readinessGeneration = appState.registryReadinessGeneration = (appState.registryReadinessGeneration || 0) + 1;
@@ -185,7 +185,7 @@ export async function fetchTerrariums({ selectDefault = false } = {}) {
     ? appState.demoTerrariumId
     : selectDefault ? null : getTerrariumIdFromUrl() || appState.activeTerrarium || appState.defaultTerrarium;
   try {
-    const resp = await fetch('/api/terrariums');
+    const resp = verifyRestore ? await fetch('/api/terrariums', { cache: 'no-store', redirect: 'error' }) : await fetch('/api/terrariums');
     if (!resp.ok) {
       let message = 'Failed to load terrarium registry';
       try {
@@ -832,7 +832,7 @@ export async function removeActiveTerrarium() {
   }
 }
 
-export async function fetchConfig({ allowCached = false, now = Date.now } = {}) {
+export async function fetchConfig({ allowCached = false, now = Date.now, verifyRestore = false } = {}) {
   const ctx = captureSettingsContext(['terrarium']);
   const terrariumId = ctx.terrarium;
   if (hasPendingSettingsWrite(terrariumId)) return;
@@ -864,9 +864,10 @@ export async function fetchConfig({ allowCached = false, now = Date.now } = {}) 
   const runFetch = async () => {
     try {
       const nowMs = Number(now());
-      let config = allowCached ? cachedConfigForTerrarium(terrariumId, nowMs) : null;
+      let config = allowCached && !verifyRestore ? cachedConfigForTerrarium(terrariumId, nowMs) : null;
       if (!config) {
-        const resp = await fetch(apiPathForTerrarium('/api/config', terrariumId));
+        const url = apiPathForTerrarium('/api/config', terrariumId);
+        const resp = verifyRestore ? await fetch(url, { cache: 'no-store', redirect: 'error' }) : await fetch(url);
         if (!resp.ok) {
           throw new Error('Failed to fetch configuration settings');
         }

@@ -414,6 +414,53 @@ describe('first-run staged restore', () => {
     expect(f.q('#ob-restore-error').textContent).toContain('expired');
   });
 
+  it.each([undefined, false])('keeps first-run Finish through a miss and a later applied status with marker %s', async flag => {
+    const key = 'terrarium_selective_restore_job_v2';
+    const pending = { id, sha256: hash, mode: 'overwrite', completion_pending: true };
+    localStorage.setItem(key, JSON.stringify(pending));
+    let found = false;
+    const f = fixture(url => {
+      if (url.endsWith('/apply')) return response({ success: true, job_id: id, mode: 'overwrite', files_written: [] });
+      return found ? response(job({ status: 'applied', mode: 'overwrite', completion_pending: flag }))
+        : response({ code: 'RESTORE_JOB_NOT_FOUND' }, 404);
+    });
+    await controller.recover();
+    expect(f.q('#ob-restore-error').textContent).toContain('needs completion evidence');
+    expect(f.q('#ob-restore-primary').disabled).toBe(true);
+    expect(JSON.parse(localStorage.getItem(key))).toEqual(pending);
+    found = true;
+    f.q('#ob-restore-refresh').click();
+    await vi.waitFor(() => expect(f.q('#ob-restore-primary').disabled).toBe(false));
+    expect(f.q('#ob-restore-primary').textContent).toBe('Finish restore');
+    expect(f.q('.onboarding-restore-complete').hidden).toBe(true);
+    expect(calls(f, '/apply')).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem(key))).toEqual(pending);
+    f.primary();
+    await vi.waitFor(() => expect(f.q('.onboarding-restore-complete').hidden).toBe(false));
+    expect(JSON.parse(calls(f, '/apply')[0][1].body)).toEqual({ sha256: hash, mode: 'overwrite', completion_only: true });
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it.each([false, true])('shows one first-run missing result and only Refresh status, pending: %s', async pending => {
+    const record = { id, sha256: hash, mode: 'overwrite', ...(pending ? { completion_pending: true } : {}) };
+    localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify(record));
+    const next = Promise.withResolvers();
+    const f = fixture(() => next.promise);
+    const check = controller.recover();
+    expect(f.q('.onboarding-restore-recovery-note').hidden).toBe(true);
+    expect(f.q('#ob-restore-refresh').disabled).toBe(true);
+    next.resolve(response({ code: 'RESTORE_JOB_NOT_FOUND' }, 404));
+    await check;
+    expect(f.q('.onboarding-restore-recovery-note').hidden).toBe(true);
+    expect(f.q('#ob-restore-error').hidden).toBe(false);
+    expect(f.q('#ob-restore-error').textContent).toBe('Restore needs attention' +
+      (pending ? 'Finish restore still needs completion evidence.' : 'Restore outcome unknown.') +
+      'Refresh status if the original job becomes available. Do not reapply.');
+    const enabled = [...f.mount.querySelectorAll('button')].filter(b => !b.disabled && !b.closest('[hidden]'));
+    expect(enabled.map(b => b.textContent)).toEqual(['Refresh status']);
+    expect(JSON.parse(localStorage.getItem('terrarium_selective_restore_job_v2'))).toEqual(record);
+  });
+
   it.each([{ success: true, files_written: [] }, { files_written: [] }, { completion_pending: true }])('rejects an unbound receipt %#', async receipt => {
     const f = fixture(url => response(url.endsWith('/preview') ? job({ status: 'previewed', preview })
       : url.endsWith('/apply') ? receipt : job()));

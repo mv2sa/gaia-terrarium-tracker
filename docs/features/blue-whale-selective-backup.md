@@ -12,12 +12,22 @@ and available selected category IDs to `POST /api/backup/export/jobs`. No-body/e
 categories; held authority is never implicitly selected. An empty registry fails explicitly.
 The buffered API uses the same file-backed engine. Choices come only from the Owner-only, no-store
 `GET /api/backup/export/options`; failed or malformed metadata disables export and offers Retry.
+Until verification succeeds, show one options status and keep empty fieldsets, limits and
+selection summary hidden. On Retry, keep focus with the status until the choices return, unless
+the keeper moves away. An empty registry keeps verified categories visible and explains why
+there are no zones. Both export actions stay disabled until the selection is valid.
 All registered IDs, including Room Reference, initially appear selected. Core is locked on.
 
 Native checkbox cards retain visible focus, generous touch targets and associated labels. The
 desktop two-column scope/category layout stacks at mobile widths. One primary action creates and
 downloads the archive. Empty selection, metadata failure and active operations disable it.
 Unavailable categories stay visible, distinct from categories the keeper chose to exclude.
+
+Keep the **Experimental** marker and accessible description attached to each action while
+its label changes, including after a refusal, retry or reset. **Prepare for a registered
+destination** attaches the verified archive to the current selection. Export progress announces
+that result once. The destination summary remains readable. Preparing a source starts neither
+a browser download nor a copy. Copying requires a separate action and acknowledgement.
 
 ## Coverage and omissions
 
@@ -96,6 +106,42 @@ ordinary staged job does not undo files already restored. Recovery stores only
 job ID, archive hash and minimal completion metadata in optional browser storage, never care
 content or paths.
 
+### Review and replacement
+
+The restore confirmation opens with focus on the review text. Use the arrow keys or Home and
+End to read through the archive confirmation, then Tab to reach Cancel and the restore action.
+On short screens or with enlarged text the card can also scroll. Each focused control must
+remain fully visible. Escape dismisses the review without sending the restore request.
+
+Leaving Data & Support or collapsing Backup & Restore dismisses an open staged restore
+confirmation. Return to the archive and confirm again to proceed. If navigation is refused,
+the current decision stays with its review. Leaving cannot undo a request already sent;
+check the same job before relying on its outcome.
+
+The browser checks the current Owner, workspace and archive before acting on a review.
+If another tab replaces the saved job ID or SHA-256, dismiss the old restore and discard
+prompts. Clear the old preview and key material, preserve the newer job and leave unrelated
+edits intact. A late response from the old job cannot replace the newer pointer. When a
+review control loses focus because it was removed or disabled, direct focus to the recovery
+guidance. Leave unrelated keyboard focus alone.
+
+In Settings and first-run setup, a second tab can dispatch Apply or record **Finish restore**
+for the same archive while the first tab is reviewing it. A new or changed dispatch mode
+retires outstanding status, preview and Cancel decisions. Keep the saved mode and
+completion requirement. Retire the old decision, including any pending material
+confirmation, and check status again. A reply to an earlier request cannot clear
+that requirement. If the saved reference disappears during review, check the
+remembered job before making a new decision. Storage alone cannot authorize a write.
+Losing access to a saved reference also retires the decision. Do not write over an
+unreadable reference. A peer dispatch requires a fresh status check; only the server
+can require additional recovery evidence. A matching ordinary interruption allows a
+new review before Resume. If storage fails, keep the current tab’s recovery reference
+through a rebind of the same setup panel for the same Owner. Carry only the job ID,
+digest, mode and pending Finish marker. A late Cancel cannot retire an applied ordinary
+job or release its lock while Finish remains pending.
+
+### Editing during recovery
+
 An unconfirmed Apply is resolved by checking the same job, never by silently applying again. A
 repeat preview that finds the archive already applied follows the same completion path as a status
 check, direct success and **Finish restore**. If the server requires cancellation, neither status
@@ -107,13 +153,72 @@ is cleared and the archive picker is released. If a read fails, keep the pointer
 every written file; changed or missing checkpoints stop recovery rather than replaying the write.
 
 After dispatch, an unreadable reply or interruption keeps the affected Settings forms unavailable.
-The notice outside the forms directs the keeper to **Data & Support → Refresh restore status**.
+Keep those forms paused while Settings reconnects to the restore and checks its status.
+Pause editing before checking a separate key-accounting warning. The notice outside the
+forms directs the keeper to **Data & Support → Refresh restore status** when the job is available.
+When optional storage loses the pointer, the current page can still check the same job by its
+remembered ID and archive digest. **Check for same restore** rechecks access only. Never replace
+a different saved job. Without an intact reference, check the original authorized tab. An unused
+preview can expire normally. A missing job after a possible write leaves the outcome **unknown**:
+the same 404 can follow either an unused preview or a completed write.
+
+**Refresh restore status** can restore editing after a lost Apply reply if no Finish is owed.
+The signed-in Owner must still have verified access to the same real workspace. This check also
+works with Backup off. Keep the original job ID, digest and mode through recovery. A fresh status
+read must confirm absence and an idle restore system both before and after reloading the registry,
+same enclosure configuration, revision-checked baseline and dependent views. Wait for the
+applicable Settings reads or the active Overview, Timeline or Trends view to succeed.
+Wait for the sensor assignment editor’s applicable logical series read even after its
+ordinary display timeout. Explicit sensor, camera, target or configuration read failures
+on any loaded Overview card keep editing paused. Empty or unconfigured sources are valid.
+A loader that displays a read error still leaves editing paused. Require fresh consent
+for dirty Settings and check the approved drafts again before replacing them. A changed account,
+scope, generation, job or draft, a failed read or an interrupted check keeps the pause. Retry
+the reads. Never retry a write automatically. After verification release only this restore's
+controls and explain that the original outcome is still unknown. Check records before editing.
+
+In **Backup & Restore**, show the check and its result above the camera review. A saved
+reference alone cannot establish that the archive or any action is available. For a missing
+job, state whether editing is paused and offer **Refresh restore status** only while usable.
+Omit the general Settings reminder only while the detailed pause is readable in full.
+Keep the reminder if the result is clipped or obscured, when the disclosure is collapsed,
+on other Settings pages and during detached recovery. Keep the layout stable while scrolling.
+While checking a missing job again, reserve the warning's height. If the same retry remains
+available, return focus lost to disabling Refresh without scrolling on focus or overriding
+later input. After an Enter retry or recovery expansion, the page may scroll once after
+layout settles to reveal a displaced control that fits. This requires the same focused
+keyboard target in the foreground, continued Owner access to the same workspace and
+restore job, and no intervening intent to move away.
+With Backup off, retain the selection card only for export progress or destination work.
+Keep the key warning separate. In first-run setup, give the missing-job instruction once.
+With Backup off, omit download and new preview instructions. Keep the released result visible
+for this visit without counting it as work or opening access. Clear it on exit, replacement or
+change of account or enclosure. Repainting the same result must not repeat the announcement,
+move focus or scroll the page.
+
+The existing Owner status GET accepts an optional `X-Restore-Reload` challenge. A qualifying
+404 echoes the fresh challenge and a comparison value in that header with `private, no-store`.
+The value binds the server process, restore writer generation and mutation epoch, session, Owner,
+enclosure, registry snapshot, job, archive and mode. Both values must match apart from the new
+challenge. An active or interrupted restore, lock, outstanding cleanup, pending publication or
+repair, missing verifier, malformed evidence or an older server cannot supply proof. A restart
+or even a restore that starts and finishes during the reload invalidates the pair. The header
+confers no authority and is never saved. First-run setup keeps the reference through an uncertain
+miss; setup alone cannot verify a configured workspace.
+
 Apply status covers archive validation before the first checkpoint. Zero recorded files alone
-cannot release the hold. A settled failure with explicit no-write evidence can. Cancelling a partial restore requires a
-workspace reload because cancellation leaves earlier files in place. When only a legacy text
+cannot release the hold. A confirmed failure can release it if the server explicitly reports
+no writes, zero recorded files and no recovery requirement, and no Finish is pending. Cancelling a partial restore
+requires a workspace reload because cancellation leaves earlier files in place. When only a legacy text
 baseline exists, the server signals `X-Baseline-State: markdown-only` on the unavailable response.
 Other forms can finish reloading. Enclosure settings remain unavailable until a valid JSON baseline
 loads. An unreadable file, a dangling link or a pending regeneration cannot establish that state.
+
+If the terminal result was already verified and only the workspace reload remains, retry the
+reads even if the staged archive has since expired. Release only the controls paused by this
+restore. At startup, protect editors immediately. Announce the current result in the exposed
+preview or through a [toast](ui-feedback-refinements.md#transient-results) when the preview
+is hidden. Do not repeat a result already announced while the loading screen was fading.
 
 For sensor logs, linking a new file into its final name is publication. A later directory-sync or
 cleanup failure still records the write. Recovery can recognize an interrupted link before its
@@ -128,11 +233,22 @@ API clients restoring newly exported v2 ZIPs must use this upload/preview/apply 
 direct dry-run/apply endpoints return `409 SELECTIVE_RESTORE_JOB_REQUIRED` for selective archives;
 exports never downgrade to v1 for those clients. Existing v1 archives remain readable/recoverable.
 
+### Pending completion and interrupted jobs
+
 If files were restored but the terminal record could not be persisted, the interface says that
 completion is still pending and care entries remain paused. **Finish restore** confirms the same
 staged archive SHA-256 and original mode; it retries completion without another upload or new preview.
-Repeated persistence warnings retain that action, source preview and recovery pointer. Only a
-clean completion response clears them and refreshes care data. Mode and file changes stay disabled;
+Repeated persistence warnings retain the action, the current preview when available and the
+recovery pointer. A later applied status with an absent or false pending flag does not establish
+that Finish succeeded. Keep key accounting warnings separate. Require explicit Owner confirmation
+and a clean response to the `completion_only: true` request for the same job before reloading the workspace.
+Finish does not decrypt or apply the files again. A surviving finalized job can return the same
+clean receipt after a lost Finish reply or completion in another tab. Keep the obligation in
+Settings and first-run setup across a restart, warning or missing job. If the server reports an
+interruption, follow its verified review and recovery instructions. Cancellation cannot establish
+completion. If the original evidence is permanently lost, the restore remains unresolved and
+affected editing stays paused. Neither expiry nor a verified workspace reload can replace that
+evidence. There is no override. Mode and file changes stay disabled;
 Cancel is unavailable once files are applied and only terminal-record completion remains; it cannot
 roll back restored files. Refresh/reload checks the same job. Ordinary interrupted jobs offer
 **Resume restore** after review, in their original mode. For an interrupted selective restore with

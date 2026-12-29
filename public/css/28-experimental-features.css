@@ -40,6 +40,34 @@
 #keeper-ai-settings-section .settings-section-toggle { gap: var(--space-2); }
 #keeper-ai-settings-section .settings-section-title { gap: var(--space-1); }
 
+/* At enlarged text sizes give the marker a row of its own. Keep the icon
+   beside the title and leave the caret in the original button layout. */
+:is(#data-protection-section, #settings-environmental-hardware-section, #keeper-ai-settings-section) > h3 {
+  container: experimental-disclosure / inline-size;
+}
+
+@container experimental-disclosure (max-width: 13.5em) {
+  .settings-section-title {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .settings-section-title > .experimental-badge {
+    grid-column: 1 / -1;
+    justify-self: start;
+    white-space: normal;
+  }
+}
+
+/* Reserve the reminder's line box while scrolling. Removing it would move
+   the detail across the same visibility boundary that triggered the change. */
+[data-restore-editor-hold][aria-hidden="true"] { visibility: hidden; }
+
+/* A change of input tier or text size must take effect immediately. */
+#data-protection-section .restore-audit-actions .btn {
+  transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+}
+
 .keeper-actions .btn { min-width: 0; white-space: normal; }
 
 #keeper-ai-settings-section .keeper-actions .btn:has(.experimental-badge-action) {
@@ -107,6 +135,25 @@
   color: var(--text-primary);
   font-size: var(--text-sm);
   line-height: 1.55;
+}
+
+/* Short recovery results must reflow in full, including at enlarged text sizes. */
+.restore-preview-output.experimental-recovery-notice {
+  max-height: none;
+  font-family: var(--font-family);
+  overflow-wrap: anywhere;
+}
+
+/* The two independent work panels own their visibility. Remove only the
+   empty card, never its siblings or the controls for an existing job. */
+#data-protection-section[data-experimental-state="recovery-only"] #backup-selective:has(> #backup-export-progress[hidden]):has(> #backup-destinations[hidden]) {
+  display: none;
+}
+
+@supports not selector(:has(*)) {
+  #data-protection-section[data-experimental-state="recovery-only"] #backup-selective {
+    display: contents;
+  }
 }
 
 #data-protection-section[data-experimental-state="recovery-only"] #backup-selective > .backup-selection-heading,

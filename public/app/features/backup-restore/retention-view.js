@@ -303,6 +303,59 @@ export function createRetentionController(ctx, capabilities) {
     showAudit(message === unknown ? [unknown] : [message, unknown]);
   }
 
+  function revealReviewFocus(target) {
+    // Buttons transition all properties. Measure the final focus ring immediately,
+    // leaving color and other transitions alone so no later scroll is needed.
+    for (const animation of target.getAnimations?.() ?? []) {
+      if (['outline-width', 'outline-offset'].includes(animation.transitionProperty)) animation.finish();
+    }
+    const style = window.getComputedStyle(target);
+    const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset) || 0);
+    const reveal = (scroller, top, bottom) => {
+      const box = target.getBoundingClientRect();
+      if (!box.height || document.activeElement !== target) return;
+      // Round outward: native scrolling can leave a fractional edge and the outline clipped.
+      const start = box.top - ring - top;
+      const end = box.bottom + ring - bottom;
+      const tooTall = box.height + 2 * ring > bottom - top;
+      const delta = start < 0 || tooTall ? Math.floor(start) : Math.max(0, Math.ceil(end));
+      if (delta) scroller.scrollBy({ top: delta, behavior: 'instant' });
+    };
+
+    // Reveal within each scrollport before measuring the remaining page overlap.
+    for (let pane = target.parentElement; pane && pane !== document.scrollingElement; pane = pane.parentElement) {
+      if (pane.scrollHeight <= pane.clientHeight || !['auto', 'scroll'].includes(window.getComputedStyle(pane).overflowY)) continue;
+      const top = pane.getBoundingClientRect().top + pane.clientTop;
+      reveal(pane, top, top + pane.clientHeight);
+    }
+    let top = 0;
+    const box = target.getBoundingClientRect();
+    for (const bar of document.querySelectorAll('.app-header, .control-panel')) {
+      if (!['sticky', 'fixed'].includes(window.getComputedStyle(bar).position)) continue;
+      const rect = bar.getBoundingClientRect();
+      if (rect.left < box.right && rect.right > box.left && rect.top < window.innerHeight) top = Math.max(top, rect.bottom);
+    }
+    reveal(window, top, window.innerHeight);
+  }
+
+  function restoreReviewFocus(op, reconcile) {
+    if (!archive || archive !== op.ui || work || !allowed()) return;
+    // The dialog closes while the trigger is disabled. Until layout runs,
+    // activeElement can still be inside the dismissed dialog instead of body.
+    const active = document.activeElement;
+    if (active !== document.body && !active?.closest('#system-dialog-modal[hidden]')) return;
+    if ([...document.querySelectorAll('[aria-modal="true"], dialog[open]')]
+      .some(el => !el.closest('[hidden]') && window.getComputedStyle(el).display !== 'none')) return;
+
+    const action = reconcile ? archive.reconcile : archive.apply;
+    const eligible = el => el.isConnected && !el.closest('[hidden], [inert], [aria-hidden="true"], :disabled, details:not([open])') &&
+      el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false;
+    const target = op.sent || !eligible(action) ? archive.status : action;
+    if (!eligible(target) || !target.textContent.trim()) return;
+    target.focus({ preventScroll: true });
+    if (document.activeElement === target) revealReviewFocus(target);
+  }
+
   async function mutate(reconcile) {
     if (!archive || work) return;
     if (ports.conflictingWork()) {
@@ -373,13 +426,10 @@ export function createRetentionController(ctx, capabilities) {
         else showWriteFailure();
       }
     } finally {
-      const refresh = op.sent && current(op);
+      const owned = current(op);
       finish(op);
-      if (!op.detached && archive && !work && document.activeElement === document.body) {
-        const action = reconcile ? archive.reconcile : archive.apply;
-        (op.sent || action.disabled ? archive.status : action).focus();
-      }
-      if (refresh) ports.refreshHealth();
+      if (owned) restoreReviewFocus(op, reconcile);
+      if (op.sent && owned) ports.refreshHealth();
     }
   }
 

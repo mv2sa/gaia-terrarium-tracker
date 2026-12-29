@@ -15,7 +15,7 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 it('uses sensor authority and forwards its anchor to timing without inference requests', async () => {
-  await loadTrends(ctx);
+  expect(await loadTrends(ctx)).toBe(true);
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     expect.stringMatching(/^\/api\/sensor-trends\?format=v2&terrarium=custom&range=1d&date=2026-09-06&as_of=/),
     '/api/environment-events?format=v2&terrarium=custom&as_of=2026-09-06T12%3A00%3A00Z&range=1d&date=2026-09-06', '/api/baseline?terrarium=custom'
@@ -86,7 +86,7 @@ it.each([{ contract_version: 'old', window: windowData }, { contract_version: 's
 });
 it('shows retryable sensor errors for HTTP and network failures', async () => {
   fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Sensor unavailable' }) });
-  await loadTrends(ctx);
+  expect(await loadTrends(ctx)).not.toBe(true);
   const recovery = document.getElementById('sensor-trends-state');
   expect(recovery.textContent).toContain('Check your connection and retry');
   expect(document.body.textContent).not.toContain('Sensor unavailable');
@@ -116,7 +116,7 @@ it('keeps telemetry available when timing has a mismatched window', async () => 
     if (url.startsWith('/api/environment-events')) return { ok: true, json: async () => ({ window: { ...windowData, id: 'wrong' } }) };
     return { ok: true, json: async () => url.startsWith('/api/sensor-trends') ? payload() : {} };
   });
-  await loadTrends(ctx);
+  expect(await loadTrends(ctx)).toBe(false);
   expect(render).toHaveBeenCalled();
   expect(ctx.state.currentEnvironmentEvents.unavailable).toBe(true);
 });

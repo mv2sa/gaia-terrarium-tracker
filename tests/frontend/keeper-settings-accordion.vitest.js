@@ -5,6 +5,44 @@ import { setupSettingsCollapsibles } from '../../public/app/features/settings/st
 afterEach(() => { document.body.replaceChildren(); });
 
 describe('Keeper Settings accordion sizing preserves the shared disclosure contract', () => {
+  it.each([
+    ['no-preference', 'color var(--duration-base) var(--ease-standard)'],
+    ['reduce', 'none']
+  ])('keeps Data Protection spacing immediate through rapid reversals with %s motion', (motion, transition) => {
+    document.body.innerHTML = `<style>${readFileSync('public/css/10-settings-layout-forms.css', 'utf8')}</style>
+      ${readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8')}`;
+    // jsdom does not evaluate motion preferences. Apply the matching production rules.
+    const style = document.querySelector('style');
+    const preference = [...style.sheet.cssRules].filter(rule =>
+      rule.media?.mediaText === `(prefers-reduced-motion: ${motion})`);
+    for (const group of preference) {
+      style.append([...group.cssRules].map(rule => rule.cssText).join('\n'));
+    }
+    const section = document.getElementById('data-protection-section');
+    section.hidden = false;
+    section.dataset.defaultExpanded = 'true';
+    setupSettingsCollapsibles();
+    const toggle = section.querySelector(':scope > h3 > .settings-section-toggle');
+    const content = document.getElementById(toggle.getAttribute('aria-controls'));
+    const marker = toggle.querySelector('.experimental-badge');
+    const summary = content.querySelector('.backup-coverage-details > summary');
+    expect(marker.textContent).toBe('Experimental');
+    toggle.focus();
+    for (const expanded of [false, true, false, true]) {
+      toggle.click();
+      expect(toggle.getAttribute('aria-expanded')).toBe(String(expanded));
+      expect(content.hidden).toBe(!expanded);
+      expect(document.activeElement).toBe(toggle);
+      expect(toggle.querySelector('.experimental-badge')).toBe(marker);
+      expect(getComputedStyle(toggle).transition).toBe(transition);
+    }
+    summary.focus();
+    summary.click();
+    expect(document.activeElement).toBe(summary);
+    expect(summary.parentElement.open).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('keeps its name, decorative sprout, caret and controlled content when collapsed', () => {
     document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
     const section = document.getElementById('keeper-ai-settings-section');

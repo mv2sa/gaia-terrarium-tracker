@@ -86,13 +86,16 @@ function renderTimelapsePosterUnavailableNotice(show) {
   const existing = shell.parentElement?.querySelector('.timelapse-poster-unavailable');
   if (existing) existing.remove();
   if (show) {
-    shell.insertAdjacentHTML('afterend', '<p class="section-desc timelapse-poster-unavailable">Camera preview unavailable.</p>');
+    shell.insertAdjacentHTML('afterend', '<p class="section-desc timelapse-poster-unavailable">No preview image for this video.</p>');
   }
 }
 
-function updateTimelapsePlayer(videoUrl, videoStats, downscaleHd = false, posterUrl = null, coverage = null, quality = null) {
+function updateTimelapsePlayer(videoUrl, videoStats, downscaleHd = false, posterUrl = null, coverage = null, quality = null, refresh = false) {
   if (!timelapsePlayerCard || !timelapsePlayer || !videoUrl) return;
-  const playerUrl = timelapse.timelapseUrlWithCacheBust(videoUrl, videoStats);
+  // Without version metadata a fresh cache key would restart the same clip
+  // on every poll, retiring its pending media error during the splash.
+  const retained = refresh && !videoStats?.mtime && !videoStats?.size && timelapsePlayer.getAttribute('src');
+  const playerUrl = retained || timelapse.timelapseUrlWithCacheBust(videoUrl, videoStats);
   const posterCacheKey = videoStats?.mtime || videoStats?.size || Date.now();
   const posterUnavailable = !posterUrl;
   setTimelapsePlayerVisible(true);

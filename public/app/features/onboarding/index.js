@@ -23,7 +23,7 @@ let sheetReader = null;
 let onboardingRestoreBusy = false;
 let onboardingRestoreMode = false;
 let onboardingRestoreController = null;
-let onboardingRestoreModulePromise = null;
+let onboardingRestoreModule = null;
 const checklistControlContexts = new WeakMap();
 
 export function init(ctx) {
@@ -171,8 +171,8 @@ async function openOnboardingRestore({ recoverExisting = false } = {}) {
   if (!mount) return;
   setOnboardingRestoreMode(true);
   try {
-    onboardingRestoreModulePromise ||= import('../backup-restore/onboarding-restore.js');
-    const mod = await onboardingRestoreModulePromise;
+    const mod = await import('../backup-restore/onboarding-restore.js');
+    onboardingRestoreModule = mod;
     if (!onboardingRestoreMode || !canUseFirstRunRestore(appState.onboardingInitial)) return;
     if (!onboardingRestoreController) {
       onboardingRestoreController = mod.createOnboardingRestoreController(activeCtx || { state: appState, deps: {}, actions: {} }, {
@@ -180,7 +180,7 @@ async function openOnboardingRestore({ recoverExisting = false } = {}) {
         document: dep('document') || document,
         window: dep('window') || window,
         fetch: (...args) => (dep('fetch') || fetch)(...args),
-        showToast,
+        showToast: dep('showToast') || action('showToast') || showToast,
         showConfirmDialog,
         onBack: () => {
           setOnboardingRestoreMode(false);
@@ -256,7 +256,9 @@ function openOnboarding(initial = false) {
   lockBodyScroll('onboarding');
   clearOnboardingError();
   goToOnboardingStep(1);
-  if (restoreEligible && hasSelectiveRestoreRecoveryPointer(activeCtx || { deps: { window } })) {
+  const restoreCtx = activeCtx || { state: appState, deps: { window } };
+  if (restoreEligible && (hasSelectiveRestoreRecoveryPointer(restoreCtx) || onboardingRestoreController?.hasActiveJob() ||
+      onboardingRestoreModule?.hasDetachedOnboardingRestore(restoreCtx, document.getElementById('onboarding-restore-mount')))) {
     void openOnboardingRestore({ recoverExisting: true });
   }
 }
@@ -826,10 +828,14 @@ async function loadSetupValidation(options = {}) {
   const current = () => generation === state.setupValidationGeneration && call('requestContextIsCurrent', request) !== false;
   try {
     const resp = await fetch('/api/setup-checks');
-    const data = await resp.json().catch(() => ({}));
+    const data = options.verifyRestore ? await resp.json() : await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || 'Failed to load setup validation');
+    if (options.verifyRestore && (!Array.isArray(data?.global_checks) || !Array.isArray(data?.terrariums))) {
+      throw new Error('Incomplete setup checks');
+    }
     if (!current()) return;
     renderSetupValidation(data, focusKey);
+    return true;
   } catch (err) {
     if (!current()) return;
     body.innerHTML = `<p class="section-desc">Could not load setup validation: ${escapeHtml(err.message)}</p>`;

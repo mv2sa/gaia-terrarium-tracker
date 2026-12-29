@@ -108,6 +108,7 @@ export function createOverviewReadingSettings(ctx) {
     status.textContent = failed ? 'Some reading settings could not be loaded. Saved selections and your edits are kept. Retry to check again.' : !hasSensors() ? 'Sensors are not configured for this enclosure. Saved selections are retained.' : 'Shared enclosure setting. Changes apply only when you save.';
     if (!failed && doc.activeElement === retry) form.querySelector('[data-reading-mode]').focus({ preventScroll: true });
     retry.hidden = !failed;
+    return !failed;
   }
   const discoverOnEdit = () => { if (!discoveryRequested && hasSensors() && !form.closest('[hidden]')) load({ discover: true }); };
   form.addEventListener('focusin', discoverOnEdit);

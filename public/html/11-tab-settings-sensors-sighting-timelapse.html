@@ -111,7 +111,7 @@
                   </details>
                   <div class="timelapse-actions-stack">
                     <button type="button" id="btn-generate-timelapse" class="btn primary full-width"><span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video</button>
-                    <span id="timelapse-render-status" class="timelapse-render-status" role="status" hidden></span>
+                    <span id="timelapse-render-status" class="timelapse-render-status" role="status" data-toast-warning hidden></span>
                     <div id="timelapse-storage-recovery" class="timelapse-storage-recovery" role="region" aria-label="Timelapse storage recovery" hidden></div>
                     <div id="timelapse-progress-container" class="data-report-progress-container" hidden>
                       <div class="data-report-progress-status">
@@ -132,7 +132,7 @@
                           Your browser does not support the video tag.
                         </video>
                       </div>
-                      <div class="timelapse-player-details">
+                      <div class="timelapse-player-details" data-toast-avoid>
                         <div>
                           <strong id="timelapse-player-title">Latest Timelapse</strong>
                           <span id="timelapse-player-meta">Ready to watch after generation.</span>
@@ -146,8 +146,8 @@
                         </div>
                       </div>
                       <p id="timelapse-playback-buffer-status" class="timelapse-playback-buffer-status visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>
-                      <div id="timelapse-source-coverage" class="timelapse-source-coverage" role="region" aria-label="Video source coverage"></div>
-                      <div class="timelapse-saved-videos-row" id="timelapse-saved-videos-row">
+                      <div id="timelapse-source-coverage" class="timelapse-source-coverage" role="region" aria-label="Video source coverage" data-toast-avoid></div>
+                      <div class="timelapse-saved-videos-row" id="timelapse-saved-videos-row" data-toast-avoid>
                         <label for="timelapse-video-select" class="form-label">Saved Videos:</label>
                         <div class="timelapse-video-select-group">
                           <select id="timelapse-video-select" class="custom-select form-full-width" data-dirty-ignore="true" data-draft-policy="ignore">
@@ -156,22 +156,23 @@
                           <button type="button" id="btn-delete-timelapse" class="btn danger"><span class="icon ph ph-trash" aria-hidden="true"></span> Delete<span class="visually-hidden"> selected video</span></button>
                         </div>
                       </div>
-                      <div class="timelapse-player-actions">
+                      <div class="timelapse-player-actions" data-toast-avoid>
                         <a id="link-watch-timelapse" href="/timelapse.mp4" target="_blank" rel="noopener" class="btn secondary"><span class="icon ph ph-arrow-square-out" aria-hidden="true"></span> Open</a>
                         <a id="link-download-timelapse" href="/timelapse.mp4" download class="btn secondary"><span class="icon ph ph-download-simple" aria-hidden="true"></span> Download</a>
                         <button id="btn-reload-timelapse" type="button" class="btn secondary"><span class="icon ph ph-arrow-clockwise" aria-hidden="true"></span> Reload</button>
                       </div>
                     </div>
-                    <a id="link-ffmpeg-list" href="/api/timelapse-candidates/ffmpeg-list" class="btn secondary timelapse-ffmpeg-link" aria-describedby="timelapse-ffmpeg-note"><span class="icon ph ph-file-text" aria-hidden="true"></span> Download FFmpeg File List</a>
-                    <small id="timelapse-ffmpeg-note" class="section-desc">Only videos are stabilized. File lists use original photos.</small>
+                    <span id="timelapse-playback-status" class="timelapse-render-status" role="status" aria-atomic="true" data-toast-warning></span>
+                    <a id="link-ffmpeg-list" href="/api/timelapse-candidates/ffmpeg-list" class="btn secondary timelapse-ffmpeg-link" aria-describedby="timelapse-ffmpeg-note" data-toast-avoid><span class="icon ph ph-file-text" aria-hidden="true"></span> Download FFmpeg File List</a>
+                    <small id="timelapse-ffmpeg-note" class="section-desc" data-toast-before>Only videos are stabilized. File lists use original photos.</small>
                   </div>
-                  <div id="timelapse-troubleshoot-action" class="troubleshooter-launch-row" hidden>
+                  <div id="timelapse-troubleshoot-action" class="troubleshooter-launch-row" data-toast-before hidden>
                     <button type="button" id="btn-timelapse-troubleshoot" class="btn tertiary small">Troubleshoot in Reports</button>
                   </div>
                 </div>
               </div>
               <div id="timelapse-quality-cache" class="timelapse-quality-cache" role="group" aria-labelledby="timelapse-quality-cache-title" hidden>
-                <div class="timelapse-quality-cache-row">
+                <div class="timelapse-quality-cache-row" data-toast-clearance>
                   <div class="timelapse-quality-cache-copy">
                     <strong id="timelapse-quality-cache-title">Photo quality cache</strong>
                     <p id="timelapse-quality-cache-help">Photos and videos stay intact. The next filtered request rechecks quality.</p>

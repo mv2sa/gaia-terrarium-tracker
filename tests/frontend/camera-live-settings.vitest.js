@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { showToast } from '../../public/app/core/ui-primitives.js';
 import { showConfirmDialog } from '../../public/components.js';
 import { bindIdleReturn, hasUnsavedDrafts } from '../../public/app/core/idle-return.js';
 import { blockingReasons, installUnloadGuard, registerUnloadGuard } from '../../public/app/core/unload-guard.js';
@@ -98,6 +99,29 @@ afterEach(() => {
 });
 
 describe('live camera settings card — load and role gating', () => {
+  it('keeps a single live owner for a rejected test, a retry and a successful save', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(CONFIGURED))
+      .mockResolvedValueOnce(jsonResponse({ code: 'CAMERA_LOCKED' }, { ok: false, status: 502 }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true })).mockResolvedValueOnce(jsonResponse(CONFIGURED));
+    boot({ fetchImpl });
+    ctx.deps.showToast = showToast;
+    await loadCameraLiveConfig();
+    const status = $('live-camera-status');
+    for (const [action, tone, outcome] of [
+      ['test', 'error', 'locked'], ['test', 'success', 'Connection verified'], ['save', 'success', 'Live camera settings saved']
+    ]) {
+      $(`btn-live-camera-${action}`).click();
+      await vi.waitFor(() => expect(status.textContent).toContain(outcome));
+      expect(status.closest('[hidden]')).toBeNull();
+      expect(status.role).toBe('status');
+      const toast = document.querySelector(`.toast.${tone}`);
+      expect(toast.matches('[aria-hidden="true"]:not([role])')).toBe(true);
+      toast.remove();
+    }
+    expect(postCalls(fetchImpl)).toHaveLength(2);
+    expect(putCalls(fetchImpl)).toHaveLength(1);
+  });
+
   it('recovers an interrupted page only for its enclosure and rejects an unfenced snapshot', async () => {
     sessionStorage.setItem('camera.pending.custom-enclosure', 'uncertain');
     const fetchMock = vi.fn()

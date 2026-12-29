@@ -196,7 +196,7 @@ async function loadTrendContext({ ctx, token, trendPayload, trendWindow, signal,
 }
 
 async function runSensorDomain({ ctx, token, trendWindow, trendPayload, config, canLoadSensors, contextPromise, isCurrent }) {
-  if (!canLoadSensors) return;
+  if (!canLoadSensors) return true;
 
   if (!isCurrent()) return;
 
@@ -233,6 +233,7 @@ async function runSensorDomain({ ctx, token, trendWindow, trendPayload, config, 
       token: sensorToken,
       config
     });
+    return isCurrent();
   } catch {
     if (!isCurrent()) return;
     setDomainError(ctx, sensorToken, 'sensor', {
@@ -292,7 +293,10 @@ async function loadTrends(ctx, options = {}) {
   });
 
   try {
-    await Promise.all([sensorTask, contextPromise]);
+    const [rendered, context] = await Promise.all([sensorTask, contextPromise]);
+    return rendered === true && isCurrent() && ctx.state.currentTrendWindow === trendWindow &&
+      Array.isArray(trendPayload.buckets) && context?.baselineAvailable === true &&
+      Array.isArray(context.envPayload?.events) && !context.envPayload.unavailable && !context.envPayload.error;
   } catch {
     renderSensorError(ctx, null, token);
   }

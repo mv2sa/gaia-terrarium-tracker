@@ -2,6 +2,65 @@ const { test, expect } = require('@playwright/test');
 const { withOwner, fillCard } = require('./helpers/retention');
 const { evaluateRetentionPreview } = require('../../lib/backup-retention-preview');
 
+for (const checked of [true, false]) {
+  for (const dismiss of checked ? ['Escape', 'Cancel'] : ['Escape', 'Cancel', 'Cancel then immediate Tab']) {
+    test(`retention returns keyboard focus after ${dismiss}, acknowledged: ${checked}`, async ({ browser }) => {
+      await withOwner(browser, async (page, state) => {
+        await page.setViewportSize({ width: 320, height: 760 });
+        await fillCard(page);
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        const trigger = page.locator('#retention-backup .danger');
+        await trigger.click();
+        const review = page.locator('#system-dialog-message');
+        await expect(review).toBeFocused();
+        await page.keyboard.press('End');
+        await page.keyboard.press('Tab');
+        const gate = page.locator('#system-dialog-acknowledge-input');
+        await expect(gate).toBeFocused();
+        if (checked) await page.keyboard.press('Space');
+        await expect(page.locator('#system-dialog-confirm')).toBeEnabled({ enabled: checked });
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#system-dialog-cancel')).toBeFocused();
+        if (checked && dismiss === 'Escape') await page.keyboard.press('Tab');
+        await expect(page.locator(checked && dismiss === 'Escape' ? '#system-dialog-confirm' : '#system-dialog-cancel')).toBeFocused();
+        await page.keyboard.press(dismiss === 'Escape' ? 'Escape' : 'Enter');
+        // Observe before any locator action can scroll or refocus the trigger.
+        const visible = () => trigger.evaluate(button => {
+          const b = button.getBoundingClientRect();
+          const style = getComputedStyle(button);
+          const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+          const header = document.querySelector('.app-header');
+          const top = getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0;
+          return document.activeElement === button && !button.disabled && button.matches(':focus-visible') &&
+            style.outlineStyle === 'solid' && ring > 0 && b.top - ring >= top && b.bottom + ring <= innerHeight &&
+            b.left - ring >= 0 && b.right + ring <= innerWidth &&
+            [b.top + 1, b.top + b.height / 2, b.bottom - 1].every(y => button.contains(document.elementFromPoint(b.left + b.width / 2, y)));
+        });
+        const settle = () => trigger.evaluate(async button => {
+          await Promise.all(button.getAnimations().filter(animation => animation instanceof CSSTransition)
+            .map(animation => animation.finished));
+        });
+        const samples = { immediate: await visible() };
+        expect(samples.immediate).toBe(true);
+        const immediateTab = dismiss === 'Cancel then immediate Tab';
+        if (!immediateTab) {
+          await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+          samples.twoFrames = await visible();
+          await settle();
+          samples.settled = await visible();
+        }
+        expect(samples).toEqual(immediateTab ? { immediate: true } : { immediate: true, twoFrames: true, settled: true });
+        await page.keyboard.press('Tab');
+        const next = page.locator('#retention-backup > details > summary');
+        expect(await next.evaluate(summary => document.activeElement === summary)).toBe(true);
+        await settle();
+        await expect(next).toBeFocused();
+        expect(state.calls.map(call => call.endpoint)).toEqual(['preview']);
+      });
+    });
+  }
+}
+
 test('mixed enclosure coverage and rules survive review; focus requires a fresh preview', async ({ browser }) => {
   await withOwner(browser, async (page, state) => {
     const category = 'application_archives';

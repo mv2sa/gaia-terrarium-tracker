@@ -59,7 +59,7 @@ export function bindTimeline(ctx) {
   });
 }
 
-export async function loadTimeline(ctx, { append = false, attempt = 0, refresh = false, editor = true, expectedScope = null, startedAt = Date.now() } = {}) {
+export async function loadTimeline(ctx, { append = false, attempt = 0, refresh = false, editor = true, expectedScope = null, startedAt = Date.now(), verifyRestore = false } = {}) {
   const doc = ctx.deps.document;
   const root = doc.getElementById('timeline-list');
   if (!root) return;
@@ -88,7 +88,7 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
   }
   const dateValid = isValidCivilDate(ctx.state.selectedDate);
   const editorBusy = Boolean(ctx.state.caretakerNoteSaving || ctx.state.caretakerResidentEditor?.view?.busy);
-  if (editor && dateValid && !editorBusy && !append && !attempt) loadCaretakerNote(ctx);
+  const note = editor && dateValid && !editorBusy && !append && !attempt ? loadCaretakerNote(ctx) : null;
   const name = ctx.deps.getTerrariumName();
   doc.getElementById('timeline-context').textContent = dateValid ? `${name} · ${ctx.state.selectedDate}` : name;
   if (!types.length || !ctx.state.activeTerrarium || !dateValid) {
@@ -160,6 +160,12 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
     more.hidden = !view.cursor && doc.activeElement !== more;
     more.textContent = view.cursor ? 'Load more entries' : 'All entries loaded';
     evidenceStatus(doc, 'timeline', incomplete ? `${failedSources.map(type => SOURCE_NAMES[type]).join(', ')} could not be fully loaded. Other records remain available.` : 'Timeline loaded.', incomplete);
+    if (verifyRestore && editor) {
+      if (!note) return false;
+      await deadline.wait(note);
+      if (!ctx.state.caretakerNoteReady || deadline.expired() || !current()) return false;
+    }
+    return !incomplete;
   } catch (error) {
     if (!current()) return;
     evidenceStatus(doc, 'timeline', error.message, true);

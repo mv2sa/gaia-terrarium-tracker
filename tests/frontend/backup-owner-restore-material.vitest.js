@@ -153,6 +153,25 @@ describe('explicit managed export and staged restore material', () => {
     expect(flow.fetch.mock.calls.some(([path]) => path.endsWith('/api/backup/keys/confirm'))).toBe(false);
   });
 
+  it.each(['managed-key', 'recovery-file'])('retires a pending %s grant when leaving Data & Support', async source => {
+    const { notifySettingsTabHidden } = await import('../../public/app/features/settings/state.js');
+    const flow = await startMaterialRestoreConfirmation(source, 'apply');
+    const grant = Promise.withResolvers();
+    flow.fetch.mockReturnValueOnce(grant.promise);
+    document.getElementById('backup-key-password').value = 'synthetic test input';
+    const form = document.getElementById('backup-key-confirmation');
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(flow.fetch.mock.calls.at(-1)[0]).toBe('/api/backup/keys/confirm'));
+    notifySettingsTabHidden();
+    grant.resolve(response({ grant: 'synthetic', expiresAt: new Date(Date.now() + 60000).toISOString() }));
+    await flow.actionPromise;
+    expect(form.hidden).toBe(true);
+    expect(document.getElementById('backup-key-password').value).toBe('');
+    expect(document.getElementById('restore-managed-key').value).toBe('');
+    expect(flow.recoveryInput?.value || '').toBe('');
+    expect(flow.fetch.mock.calls.some(([path]) => path.endsWith('/apply'))).toBe(false);
+  });
+
   it('does not move focus back to a stale review control after the view changes and the controller is disposed', async () => {
     const flow = await startMaterialRestoreConfirmation('managed-key');
     document.getElementById('backup-key-confirm-cancel').click();

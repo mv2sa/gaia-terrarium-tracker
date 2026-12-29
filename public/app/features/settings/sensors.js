@@ -86,11 +86,11 @@ export function init(ctx) {
   return initSensorsState(ctx);
 }
 
-export async function loadSensorAssignment({ admit = false } = {}) {
+export async function loadSensorAssignment({ admit = false, verifyRestore = false } = {}) {
   const expectedEpoch = sensorsState.assignmentLoadEpoch + 1;
   const ctx = sensorsState.activeCtx;
   try {
-    return await loadSensorAssignmentCurrent({ admit });
+    return await loadSensorAssignmentCurrent({ admit, verifyRestore });
   } finally {
     if (sensorsState.activeCtx === ctx && sensorsState.assignmentLoadEpoch === expectedEpoch) sensorsState.assignmentLoading = false;
   }
@@ -104,9 +104,10 @@ async function resumePendingMove(receipt, current, maps) {
   sensorsState.assignmentLoading = false;
   sensorsState.assignmentV8Active = true;
   controller.resume(receipt, maps, maps ? null : 'Could not check the move. Try again.');
+  return Boolean(maps);
 }
 
-async function loadSensorAssignmentCurrent({ admit }) {
+async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
   const section = document.getElementById('sensor-assignment-section');
   const body = document.getElementById('sensor-assignment-body');
   const actions = document.getElementById('sensor-assignment-actions');
@@ -175,12 +176,16 @@ async function loadSensorAssignmentCurrent({ admit }) {
     sensorsState.assignmentLoading = false;
     loadAssignmentEditor(mapPayload);
     if (sensorsState.assignmentLogicalSeriesAvailable) {
+      const projection = enrichAssignmentLogicalSeries(mapPayload, epoch);
+      // The annotation timeout bounds ordinary rendering only. The restored
+      // editor must have a current, valid projection before editing resumes.
+      if (verifyRestore) return (await projection) === true && current();
       await Promise.race([
-        enrichAssignmentLogicalSeries(mapPayload, epoch),
+        projection,
         new Promise(resolve => setTimeout(resolve, LOGICAL_SERIES_ANNOTATION_WAIT_MS))
       ]);
     }
-    return;
+    return current();
   }
 
   sensorsState.assignmentV8Active = false;
@@ -193,7 +198,7 @@ async function loadSensorAssignmentCurrent({ admit }) {
     body.innerHTML = '';
     if (actions) actions.hidden = true;
     resetSettingsDirtyTrackers(['sensorAssignment']);
-    return;
+    return true;
   }
 
   try {
@@ -215,6 +220,7 @@ async function loadSensorAssignmentCurrent({ admit }) {
     }
     sensorsState.assignmentLoading = false;
     await renderSensorAssignment(scan, context);
+    return current();
   } catch (err) {
     if (!current()) return;
     sensorsState.assignmentLoading = false;
@@ -263,6 +269,7 @@ async function enrichAssignmentLogicalSeries(mapPayload, epoch) {
       contract_version: 'sensor-logical-series-browser-v2', series: parsed.series
     } : logicalSeriesPayload);
     renderAssignmentFull();
+    return parsed.valid && sensorContextIsCurrent(context);
   } catch (_) {
     if (epoch !== sensorsState.assignmentLoadEpoch || !sensorContextIsCurrent(context)) return;
     if (sensorsState.assignmentCapabilities?.requestedFormat !== 'v2') return;
