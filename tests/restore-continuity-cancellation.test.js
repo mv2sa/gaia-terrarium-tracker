@@ -160,7 +160,7 @@ async function fault(t, action, { writes = [], sync, lookup, duringRead } = {}) 
     throw Object.assign(new Error('synthetic storage interruption'), { code: 'EIO' });
   };
   const write = jest.spyOn(f.fs, 'writeFileSync').mockImplementation((path, data, ...args) => {
-    if (String(path).startsWith(`${t.recordPath}.`)) {
+    if (require('./helpers/restore-write-target')(path).startsWith(`${t.recordPath}.`)) {
       const { status } = JSON.parse(data);
       seen.attempted.push(status);
       if (writes.includes(status)) fail(status);

@@ -4,7 +4,7 @@ import { whenShellVisible } from '../../core/loading-splash.js';
 import { captureRecordActor } from '../evidence/record-actor.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { experimentalIdentityKey, experimentalRecoveryAuthorityVerified } from '../../core/experimental-access.js';
-import { onSettingsSectionExit } from '../settings/state.js';
+import { deferredDiscard, onSettingsSectionExit } from '../settings/state.js';
 import { queryElements, createEditorHold, releaseHold, retireReplacedReview } from './restore-editors.js';
 import { stagedRestoreSummary, validateStagedPreview } from './selective-view.js';
 import { DORMANT_NOTICE } from './sensor-authority-view.js';
@@ -632,22 +632,21 @@ export function createStagedRestoreController(ctx, capabilities) {
     });
   }
 
-  async function completeRestore(result, { pending, commitFile, commitMode, currentRequest, recovered = false, reviewed, cancellationCurrent }) {
+  async function completeRestore(result, { pending, commitFile, commitMode, currentRequest, recovered = false, reviewed, cancellationCurrent,
+    unchanged = deferredDiscard(ctx.state) }) {
     completionStatusUnverified = false;
     model.preview = null;
     model.job.workspacePending = true;
-    // Keep the draft intact if the keeper defers reloading, but don't allow
-    // the pre-restore form to be saved over the newly confirmed records.
+    // Keep deferred drafts intact and prevent saving over restored records.
     holdEditors();
-    // Only the validated receipt for this very Finish or interrupted Resume
-    // may consume its marker. Future markers during hydration revoke release.
+    // Only this receipt consumes the marker. Later markers revoke release.
     if (!persist(reviewed)) return;
     renderRestoreConflicts(d, el.conflicts, null, null);
     if (recovered && ports.anySettingsFormDirty()) {
       if (statusRequest?.controller === requestController && statusRequest.left) return;
       statusRequest = null; // The reload now depends on an interactive decision.
       const discard = await ports.confirmDiscardSettingsChanges({ reason: 'reload restored data', resetOnConfirm: false, signal: requestController?.signal });
-      if (!currentRequest() || !discard) return;
+      if (!currentRequest() || !discard || !unchanged()) return;
     }
     const count = result.files_written?.length ?? result.files_written_count;
     const written = Number.isSafeInteger(count) && count >= 0 ? `: ${count} file(s) written` : '';
@@ -669,7 +668,7 @@ export function createStagedRestoreController(ctx, capabilities) {
     el.output.textContent = `${cancelled ? outcome : 'Changes applied.'} Reloading the workspace before editing…`;
     el.recovery.hidden = true;
     try {
-      if (await ports.onApplied(result, sameWorkspace) !== true) throw new Error('Workspace reload incomplete');
+      if (!unchanged() || await ports.onApplied(result, sameWorkspace, unchanged) !== true) throw new Error('Workspace reload incomplete');
       if (keyWarning && !recovered && sameWorkspace()) {
         try { await ports.refreshKeyStatus(); } catch { /* Keep warning visible. */ }
       }
@@ -957,8 +956,9 @@ export function createStagedRestoreController(ctx, capabilities) {
     });
     const stillConfirmed = () => !controller.signal.aborted && sameActor() && canStart() && current(generation) && model.job === job && el.mode.value === mode;
     if (!stillConfirmed() || !confirmed) return finishRequest(controller);
+    const unchanged = deferredDiscard(ctx.state);
     const accepted = !ports.anySettingsFormDirty() || await ports.confirmDiscardSettingsChanges({ reason: 'apply this staged restore', resetOnConfirm: false, signal: controller.signal });
-    if (!stillConfirmed() || !accepted || ctx.state.dataProtectionBusy) return finishRequest(controller);
+    if (!stillConfirmed() || !accepted || !unchanged() || ctx.state.dataProtectionBusy) return finishRequest(controller);
     // A requested additive Resume does not establish a checkpoint. Keep the
     // server's explicit null through material refusal, lost replies and rebind.
     model.job = unboundContinuityResume(job) ? { ...job } : { ...job, mode };
@@ -1015,7 +1015,7 @@ export function createStagedRestoreController(ctx, capabilities) {
       model.job = { ...appliedJob, completion_pending: false };
       if (restoreFocus) restoreFocus.job = model.job;
       delete model.job.persistence_warning;
-      await completeRestore(result, { pending, commitFile, commitMode, reviewed: job,
+      await completeRestore(result, { pending, commitFile, commitMode, reviewed: job, unchanged,
         currentRequest: () => current(requestGeneration) && isSameRestoreArchive(model.job, job) });
     } catch (error) {
       if (!current(requestGeneration) || !sameActor()) return;

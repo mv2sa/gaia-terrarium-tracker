@@ -255,11 +255,12 @@ export function settingsBlockDetails(keys = Object.keys(SETTINGS_DIRTY_CONTAINER
 
 // A notification may finish its account check after the keeper answers the
 // prompt. Compare the actual drafts, including row operations without input events.
-function deferredDiscard(keys) {
-  const generation = appState.settingsFormGeneration;
-  const drafts = () => keys.filter(isSettingsFormDirty).map(key => [key, currentDirtySnapshot(key)]);
+export function deferredDiscard(state = appState, keys = Object.keys(SETTINGS_DIRTY_CONTAINER_IDS)) {
+  const generation = state.settingsFormGeneration;
+  const drafts = () => [state.timelapseInputRevision ?? 0, timelapseDraft(),
+    keys.filter(isSettingsFormDirty).map(key => [key, currentDirtySnapshot(key)])];
   const shown = dirtyTracking.canonicalize(drafts());
-  return () => generation === appState.settingsFormGeneration && !hasPendingSettingsWrite()
+  return () => generation === state.settingsFormGeneration && !hasPendingSettingsWrite()
     && !settingsDirtyContainer('dashboardConfig')?.dataset.saving && dirtyTracking.snapshotsEqual(shown, drafts());
 }
 
@@ -283,7 +284,7 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
   // Same-enclosure tab navigation keeps the mounted render controls. A scope
   // change retires them, including an unsaved choice to keep a dated copy.
   const discardRender = !explicit && !keepTimelapse && timelapseDraft();
-  const valid = deferReset && deferredDiscard(explicit ? keys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS));
+  const valid = (deferReset || (!resetOnConfirm && !explicit && !keepTimelapse)) && deferredDiscard(appState, explicit ? keys : undefined);
   if (!activeDirtyKeys.length && !discardRender) {
     if (deferReset) deferReset(valid);
     return true;
@@ -326,6 +327,7 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
       }
       return true;
     };
+    if (discard && !resetOnConfirm && valid && !valid()) return false;
     if (discard && resetOnConfirm) {
       if (deferReset) deferReset(reset);
       else reset();

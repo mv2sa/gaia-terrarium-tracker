@@ -225,13 +225,14 @@ async function rejectUnavailableVideoScope(res, binding, request, terrarium, rev
   if ((refused || registryLost) && statusScopeIsCurrent(binding, request, terrarium, revision)) resetVideoSelection();
 }
 
-async function fetchSavedVideos(renderStatusTerrarium, binding, request, revision) {
+async function fetchSavedVideos(renderStatusTerrarium, binding, request, revision, verifyRestore) {
   const select = document.getElementById('timelapse-video-select');
   if (!select) return true;
   try {
     const res = await fetch(binding.services.apiPathForTerrarium('/api/timelapse/videos', renderStatusTerrarium));
     if (!res.ok) return await rejectUnavailableVideoScope(res, binding, request, renderStatusTerrarium, revision);
     const data = await res.json();
+    if (verifyRestore && (res.redirected || !Array.isArray(data?.videos) || !data.videos.every(v => typeof v?.filename === 'string' && v.filename))) return false;
     if (!statusScopeIsCurrent(binding, request, renderStatusTerrarium, revision)) return;
     const previous = select.selectedOptions[0];
     const currentVal = select.value;
@@ -341,7 +342,7 @@ function isUnpublishedResult(statusData) {
     || statusData.action === 'Generation cancelled.';
 }
 
-function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, binding, request, revision) {
+function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, binding, request, revision, verifyRestore) {
   clearTimelapseRenderBlock(appState);
   setTimelapseControlsLocked(false, appState);
   if (timelapseProgressContainer) {
@@ -403,7 +404,7 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
         timelapseRenderStatus.textContent = `Last generated: ${mtime} (${sizeMB} MB)`;
       }
     }
-    return fetchSavedVideos(renderStatusTerrarium, binding, request, revision);
+    return fetchSavedVideos(renderStatusTerrarium, binding, request, revision, verifyRestore);
   } else {
     resetVideoSelection();
   }
@@ -504,6 +505,8 @@ export async function checkRenderStatus(options = {}) {
       throw new Error('Render status could not be loaded.');
     }
     const statusData = await res.json();
+    if (options?.verifyRestore && (res.redirected || !['idle', 'rendering', 'error'].includes(statusData?.status) ||
+        typeof statusData.videoExists !== 'boolean')) return false;
     if (!statusScopeIsCurrent(binding, request, renderStatusTerrarium, revision)) return;
     if (statusData.status === 'error' && statusData.storage && statusData.storage.reason !== 'cleanup_pending' && inputRevision !== appState.timelapseInputRevision
       && !appState.timelapseRendering) return;
@@ -541,7 +544,7 @@ export async function checkRenderStatus(options = {}) {
       updateRenderingProgressUI(statusData, appState);
     } else {
       setTimelapseControlsLocked(false, appState);
-      savedVideos = updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, binding, request, revision);
+      savedVideos = updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, binding, request, revision, options?.verifyRestore);
     }
     const showingSavedVideo = Boolean(timelapseVideoSelect?.value);
     const coverageInPlayer = statusData.videoExists && statusData.coverage && document.getElementById('timelapse-source-coverage');

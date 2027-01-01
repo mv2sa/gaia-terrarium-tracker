@@ -43,6 +43,24 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it.each(['missing status', 'unknown state', 'missing existence', 'redirect', 'missing list', 'invalid entry', 'list redirect'])(
+  'keeps restore verification pending on %s', async fault => {
+    expect(await checkRenderStatus({ verifyRestore: true })).toBe(true);
+    const select = document.getElementById('timelapse-video-select');
+    expect(select.options).toHaveLength(2);
+    const before = select.innerHTML;
+    if (fault === 'missing status') status = {};
+    if (fault === 'missing existence') delete status.videoExists;
+    if (fault === 'unknown state') status.status = 'unknown';
+    fetch.mockImplementation(async url => {
+      const list = url.includes('/videos');
+      return { ok: true, redirected: fault === (list ? 'list redirect' : 'redirect'),
+        json: async () => list ? fault === 'missing list' ? {} : { videos: [{}] } : status };
+    });
+    expect(await checkRenderStatus({ verifyRestore: true })).toBe(false);
+    expect(select.innerHTML).toBe(before);
+  });
+
 it('keeps poster availability independent of coverage and the two download destinations', async () => {
   const notice = () => document.querySelector('.timelapse-poster-unavailable');
   const video = document.getElementById('timelapse-player');

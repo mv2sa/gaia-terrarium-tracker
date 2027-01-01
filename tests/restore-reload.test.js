@@ -90,6 +90,57 @@ function liveFiles() {
   });
 }
 
+it.each(['before rename', 'after rename', 'before unlink', 'final sync', 'lost unlink acknowledgement'])(
+  'ordinary Finish settles only the verified original owner after %s', async fault => {
+    const actor = server();
+    const job = await prepare(actor.client, 96);
+    const url = `${base}/${job.id}`;
+    const renamed = `${lock}.releasing-${job.id}-${process.pid}`;
+    const { renameSync, unlinkSync, fsyncSync } = fs;
+    let removed = false, failed = false;
+    const fail = () => { failed = true; throw new Error('synthetic release failure'); };
+    const rename = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (from === lock && fault === 'before rename') fail();
+      renameSync(from, to);
+      if (from === lock && fault === 'after rename') fail();
+    });
+    const unlink = jest.spyOn(fs, 'unlinkSync').mockImplementation(name => {
+      if (name === renamed && fault === 'before unlink') fail();
+      unlinkSync(name);
+      if (name === renamed) {
+        removed = true;
+        if (fault === 'lost unlink acknowledgement') fail();
+      }
+    });
+    const sync = jest.spyOn(fs, 'fsyncSync').mockImplementation(fd => {
+      if (removed && fault === 'final sync' && !failed && fs.fstatSync(fd).ino === fs.statSync(stagingDir).ino) fail();
+      fsyncSync(fd);
+    });
+    let reply;
+    try { reply = await apply(actor.client, job); }
+    finally { rename.mockRestore(); unlink.mockRestore(); sync.mockRestore(); }
+    expect(failed).toBe(true);
+    expect(reply.body.persistence_warning.code).toBe('RESTORE_APPLY_PERSIST_FAILED');
+    const { recordPath } = restoreJobPaths(stagingDir, job.id);
+    const evidence = () => [liveFiles(), fs.readFileSync(recordPath), fs.statSync(recordPath).ino];
+    const before = evidence();
+    expect((await actor.client.get(url).expect(200)).body).toMatchObject({ status: 'applied', completion_pending: true });
+    const peer = server();
+    const finish = { sha256: job.sha256, mode: 'overwrite', completion_only: true };
+    await peer.client.post(`${url}/apply`).send(finish).expect(409);
+    await actor.client.post(`${url}/apply`).send({ ...finish, mode: 'additive' }).expect(409);
+    await actor.client.post(`${url}/apply`).send({ ...finish, sha256: missing.sha256 }).expect(409);
+    expect([actor.router.restoreBlocked(), peer.router.restoreBlocked()]).toEqual([true, true]);
+    expect(evidence()).toEqual(before);
+    const refused = fault === 'lost unlink acknowledgement';
+    const replay = await actor.client.post(`${url}/apply`).send({ ...finish, completion_only: fault !== 'before rename' }).expect(refused ? 409 : 200);
+    expect(replay.body).toMatchObject(refused ? { code: 'RESTORE_JOB_ABORT_CONFLICT' } : { success: true, idempotent_replay: true });
+    expect([actor.router.restoreBlocked(), peer.router.restoreBlocked()]).toEqual([refused, refused]);
+    expect(peer.router.restoreJobs.get(job.id).status).toBe(refused ? 'interrupted' : 'applied');
+    expect(Boolean((await actor.client.get(url)).body.completion_pending)).toBe(refused);
+    expect([fs.existsSync(lock), fs.existsSync(renamed), evidence()]).toEqual([false, false, before]);
+  });
+
 it('recovers a lock taken after review but before persisting the first mode, then accepts explicit Abort', async () => {
   const { client } = server();
   const { id, sha256 } = await prepare(client, 4);

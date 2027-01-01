@@ -1,5 +1,6 @@
 import { experimentalLocalOwner, experimentalRecoveryAuthorityVerified, hasProtectedRecoveryPointer } from '../../core/experimental-access.js';
 import { captureRecordActor } from '../evidence/record-actor.js';
+import { deferredDiscard } from '../settings/state.js';
 import { awaitingLockCancellation, boundRestoreMode, CANCELLED_WORKSPACE, confirmedCancellation, isSameRestoreArchive, isValidRestoreMode, readRestorePointer, restoreStorage, SELECTIVE_RESTORE_STORAGE_KEY } from './restore-session.js';
 
 export const UNKNOWN_RESULT = 'Workspace reloaded. Editing can resume. The original restore outcome is still unknown. Check your records before making changes.';
@@ -142,6 +143,7 @@ export function captureReload(ctx, ports, job, allowUnknown, replacement) {
     try {
       const first = await read();
       if (!first || !before()) return;
+      const unchanged = deferredDiscard(state);
       let discard = () => !ports.anySettingsFormDirty();
       if (ports.anySettingsFormDirty()) {
         const accepted = await ports.confirmDiscardSettingsChanges({
@@ -156,7 +158,7 @@ export function captureReload(ctx, ports, job, allowUnknown, replacement) {
         state.registryReadinessGeneration === readiness + 1 && state.evidenceEpoch === epoch + 1;
       let checked = false;
       const replace = () => {
-        checked = registered() && state.settingsFormGeneration === forms && discard() === true;
+        checked = registered() && state.settingsFormGeneration === forms && unchanged() && discard() === true;
         return checked;
       };
       const hydrated = await ports.onApplied({}, valid, replace);

@@ -371,7 +371,7 @@ test('failed boundary persistence leaves no false irreversible checkpoint', asyn
   const mounted = fixtures.mountedBackup({ continuityService: target }); const staged = await uploadAndPreview(mounted.client, archive);
   const realWrite = fixtures.fs.writeFileSync;
   const spy = jest.spyOn(fixtures.fs, 'writeFileSync').mockImplementation((file, ...args) => {
-    if (String(file).includes(`restore-job-${staged.id}.json.`)) throw new Error('boundary record disk failure');
+    if (require('./helpers/restore-write-target')(file).includes(`restore-job-${staged.id}.json.`)) throw new Error('boundary record disk failure');
     return realWrite.call(fixtures.fs, file, ...args);
   });
   try {
@@ -448,12 +448,70 @@ async function stagedPair(overrides = {}) {
 function failRecords(recordPath, ...statuses) {
   const write = fixtures.fs.writeFileSync;
   return jest.spyOn(fixtures.fs, 'writeFileSync').mockImplementation((path, data, ...args) => {
-    if (String(path).startsWith(`${recordPath}.`) && statuses.includes(JSON.parse(data).status)) {
+    if (require('./helpers/restore-write-target')(path).startsWith(`${recordPath}.`) && statuses.includes(JSON.parse(data).status)) {
       throw Object.assign(new Error('synthetic record write failure'), { code: 'EIO' });
     }
     return write.call(fixtures.fs, path, data, ...args);
   });
 }
+
+test('a failed first review write can persist a diagnostic without acquiring the Apply lock', async () => {
+  const source = createKeeperContinuityService({ notesDir: fixtures.path.join(fixtures.testDir, 'failed-preview') });
+  const archive = await archiveFor(source);
+  const target = createKeeperContinuityService({ notesDir: fixtures.notesDir });
+  const { client, router } = fixtures.mountedBackup({ continuityService: target });
+  const base = '/api/backup/restore/jobs';
+  const { body: { id } } = await client.post(base).attach('archive', archive.buffer, 'history.zip').expect(201);
+  const { recordPath } = restoreJobPaths(router.restoreStagingDir, id);
+  const fault = failRecords(recordPath, 'previewed');
+  try { await client.post(`${base}/${id}/preview`).send({}).expect(500); }
+  finally { fault.mockRestore(); }
+  expect(readRestoreJobRecord(recordPath)).toMatchObject({ status: 'failed', error: { code: 'RESTORE_PREVIEW_FAILED' } });
+  expect(router.restoreBlocked()).toBe(false);
+  await client.post(`${base}/${id}/preview`).send({}).expect(200);
+  expect((await target.snapshot()).events).toEqual([]);
+});
+
+test.each(['peer', 'registration', 'bytes', 'lock'])('a fresh Apply rechecks %s after asynchronous staging inspection', async change => {
+  const current = new Map();
+  const t = await stagedPair({ restoreJobs: current });
+  const before = readRestoreJobRecord(t.recordPath);
+  const { readFile } = fixtures.fs.promises;
+  let touched = false;
+  const spy = jest.spyOn(fixtures.fs.promises, 'readFile').mockImplementation(async (name, ...args) => {
+    const bytes = await readFile(name, ...args);
+    if (!touched && name === t.recordPath) {
+      touched = true;
+      if (change === 'registration') current.set(t.id, { ...current.get(t.id) });
+      if (change === 'bytes') fixtures.fs.appendFileSync(name, '\n');
+      if (change === 'lock') acquireRestoreLock(t.lock, t.id);
+      if (change === 'peer') await t.reopen().router.cleanupRestoreJobs();
+    }
+    return bytes;
+  });
+  let result;
+  try { result = await t.apply(); } finally { spy.mockRestore(); }
+  expect(touched).toBe(true);
+  expect(result.status).toBe(409);
+  expect(readRestoreJobRecord(t.recordPath)).toEqual(before);
+  expect(fixtures.fs.existsSync(t.lock)).toBe(change === 'lock');
+  expect((await t.target.snapshot()).events).toEqual([]);
+  t.checkSibling();
+});
+
+test('continuity replay with a mismatched event count or a missing publication cannot merge', async () => {
+  const { applyContinuityJob } = require('../lib/restore-job/continuity');
+  const t = await stagedPair();
+  const predecessor = readRestoreJobRecord(t.recordPath);
+  const persistJob = jest.fn();
+  const run = job => applyContinuityJob(job, t.uploadPath, { continuityService: t.target, nowFn: Date.now, persistJob });
+  await expect(run({ ...predecessor, continuityPlan: { ...predecessor.continuityPlan, event_count: 2 } })).rejects.toThrow();
+  await expect(run({ ...predecessor, status: 'interrupted', mode: 'additive', appliedAt: 1,
+    continuityCheckpoint: { phase: 'publication', at: 1 }, result: { success: true, job_id: t.id, archive_scope: 'keeper_continuity',
+      event_count: 1, additions: 1, no_ops: 0, result_count: 1 } })).rejects.toThrow('Published keeper continuity events are missing.');
+  expect(persistJob).not.toHaveBeenCalled();
+  expect((await t.target.snapshot()).events).toEqual([]);
+});
 
 test.each(['KEEPER_CONTINUITY_APPLY_FAILED', 'EIO'])('a persisted pre-boundary %s stays cancellable after remount', async code => {
   const t = await stagedPair();

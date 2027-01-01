@@ -15,7 +15,7 @@ export function recordEditorBlocksNavigation(ctx) {
 
 // Each request has an identity, not just an enclosure name: A → B → A and resets
 // cannot revive an old page or its retry timer. State remains on appContext.
-export function invalidateEvidenceViews(ctx, { scopeChanged = true, accessLost = false, keepDrafts = false } = {}) {
+export function invalidateEvidenceViews(ctx, { scopeChanged = true, accessLost = false, keepDrafts = false, preserveOverviewReading = false } = {}) {
   if (!ctx) return;
   if (scopeChanged) {
     clearCarePreview(ctx.state);
@@ -25,7 +25,7 @@ export function invalidateEvidenceViews(ctx, { scopeChanged = true, accessLost =
       ctx.actions.invalidateSettingsForms?.({ resetOverviewReading: true });
       ctx.deps.document?.getElementById('timeline-context')?.replaceChildren();
     } else invalidateCaretakerNote(ctx, { keepDrafts });
-    ctx.actions.resetOverviewReading?.({ scopeChanged: true });
+    if (accessLost || !preserveOverviewReading) ctx.actions.resetOverviewReading?.({ scopeChanged: true });
     ctx.state.checklistGeneration = (ctx.state.checklistGeneration || 0) + 1;
     ctx.state.checklistRenderedContext = null;
     ctx.deps.document?.getElementById('onboarding-checklist-items')?.replaceChildren();

@@ -34,9 +34,19 @@ export function logicalMode(capabilities) {
 export async function readFleetMaps(response) {
   if (!response.ok || response.redirected) throw new Error('Could not check the sensor nodes. Try again.');
   const maps = await response.json();
-  if (!Array.isArray(maps) || !maps.every(map => isValidCanaryNodeMap(map) && map.probes.every(p => p && typeof p === 'object')) ||
-      new Set(maps.map(m => m.node_id)).size !== maps.length) throw new Error('Could not verify the sensor maps. Try again.');
+  if (!validFleet(maps)) throw new Error('Could not verify the sensor maps. Try again.');
   return maps;
+}
+
+function validFleet(maps) {
+  return Array.isArray(maps) && maps.every(map => isValidCanaryNodeMap(map) && map.node_id.trim() && map.node_version.trim() &&
+    map.probes.every(p => p && typeof p === 'object' && !Array.isArray(p))) && new Set(maps.map(m => m.node_id)).size === maps.length;
+}
+
+export function verifiedMap(body, { logicalHeader, controlsHeader, purposeHeader, malformed }) {
+  if (!Array.isArray(body) && [logicalHeader, controlsHeader, purposeHeader].every(value => value === null)) return Array.isArray(body?.probes);
+  return !malformed && [null, 'enabled', 'disabled'].includes(controlsHeader) &&
+    [null, 'enabled', 'disabled', 'unavailable'].includes(purposeHeader) && validFleet(body);
 }
 
 // Nothing is published until the caller rechecks the editor generation. Each
@@ -50,7 +60,7 @@ export async function readProjection(response, mapPayload) {
   if (!mapCapabilities.logicalSeriesAvailable) return { maps, mapCapabilities, projection: null };
   const format = mapCapabilities.requestedFormat;
   const resp = await assignmentApi().fetchLogicalSeries(format);
-  if (!resp.ok) throw new Error('Sensor details unavailable');
+  if (!resp.ok || resp.redirected) throw new Error('Sensor details unavailable');
   const payload = await resp.json();
   const projection = sensorsState.sensorV10.parseLogicalSeriesProjection(payload, {
     format, mapCapabilities, responseHeaders: resp.headers

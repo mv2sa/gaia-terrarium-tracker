@@ -612,7 +612,7 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
       const directory = fs.statSync(dir);
       let unlinked = false;
       const write = jest.spyOn(fs, 'writeFileSync').mockImplementation((file, data, ...args) => {
-        if (String(file).startsWith(`${intent}.`) && JSON.parse(data).status === 'applying') throw new Error('checkpoint');
+        if (require('./helpers/restore-write-target')(file).startsWith(`${intent}.`) && JSON.parse(data).status === 'applying') throw new Error('checkpoint');
         return writeFileSync(file, data, ...args);
       });
       const unlink = jest.spyOn(fs, 'unlinkSync').mockImplementation(file => {

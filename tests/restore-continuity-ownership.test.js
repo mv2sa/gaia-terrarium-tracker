@@ -1,5 +1,5 @@
 'use strict';
-
+const writeTarget = require('./helpers/restore-write-target');
 const { createRoutesBackupFixtures } = require('./routes-backup-demo-fixtures');
 const { BACKUP_WIRE_FORMAT } = require('../lib/backup-manifest-v2');
 const { createKeeperContinuityService } = require('../lib/services/keeper-continuity');
@@ -174,7 +174,7 @@ test.each(['live', 'remount'])('installed first review after readback loss: %s',
 function failWrites(t, shouldFail) {
   const { writeFileSync } = fs;
   return jest.spyOn(fs, 'writeFileSync').mockImplementation((file, data, ...args) => {
-    if (String(file).startsWith(`${t.recordPath}.`) && shouldFail(JSON.parse(data))) throw fault();
+    if (writeTarget(file).startsWith(`${t.recordPath}.`) && shouldFail(JSON.parse(data))) throw fault();
     return writeFileSync(file, data, ...args);
   });
 }
@@ -365,8 +365,8 @@ test.each(['write', 'sync'])('fresh storage check fails at %s without replacing 
   const { writeFileSync, fsyncSync } = fs;
   let probe;
   const write = jest.spyOn(fs, 'writeFileSync').mockImplementation((file, data, ...args) => {
-    if (String(file).includes(`${path.basename(t.recordPath)}.`)) {
-      probe = file;
+    if (writeTarget(file).includes(`${path.basename(t.recordPath)}.`)) {
+      probe = writeTarget(file);
       if (phase === 'write') throw fault();
     }
     return writeFileSync(file, data, ...args);
@@ -457,8 +457,8 @@ test('a peer advancing during the storage check retains the stronger record and 
   let probe;
   const write = jest.spyOn(fs, 'writeFileSync').mockImplementation((file, data, ...args) => {
     const result = writeFileSync(file, data, ...args);
-    if (!probe && String(file).includes(`${path.basename(t.recordPath)}.`)) {
-      probe = file;
+    if (!probe && writeTarget(file).includes(`${path.basename(t.recordPath)}.`)) {
+      probe = writeTarget(file);
       writeRestoreJobRecord(t.recordPath, stronger);
     }
     return result;

@@ -182,6 +182,23 @@ test('ordinary removal must verify both artifacts are absent after unlink', () =
   expect(fence.blocker()).toBe(job.id);
 });
 
+test.each(['live', 'disk', 'lock', 'unacknowledged', 'removal'])(
+  'ordinary terminal settlement refuses contrary %s evidence', change => {
+    const lock = interrupted();
+    Object.assign(job, { status: 'applied', result: { success: true } });
+    if (change === 'unacknowledged') {
+      expect(() => reviews.write(job, () => { save(); throw new Error('unacknowledged'); })).toThrow('unacknowledged');
+    } else expect(() => reviews.write(job, save)).not.toThrow();
+    if (change === 'live') job.result.success = false;
+    if (change === 'disk') save({ ...job, appliedAt: 40 });
+    if (change === 'lock') { fs.renameSync(file, `${file}.original`); fs.copyFileSync(`${file}.original`, file); }
+    const prior = read();
+    expect(() => ordinary.release(job, jest.fn(), change === 'removal' ? jest.fn() : undefined)).toThrow(conflict);
+    expect(readRestoreLock(file)).toEqual(lock);
+    expect(read()).toEqual(prior);
+    expect(fence.blocker()).toBe(job.id);
+  });
+
 test('a legacy swept job without target review provides only an abort diagnostic', () => {
   Object.assign(job, { status: 'interrupted', mode: 'overwrite' });
   save();
@@ -342,6 +359,105 @@ function boundary() {
     continuityPlan: { archive_scope: 'keeper_continuity', archive_sha256: job.sha256, event_count: 1 } };
 }
 
+test('continuity recovery cannot clear a hold on failed inspection, lost registration or contradictory publication', async () => {
+  const { createContinuityRecovery } = require('../lib/restore-job/continuity');
+  const published = { ...boundary(), status: 'applied', appliedAt: 30, continuityCheckpoint: { phase: 'publication', at: 28 },
+    result: { success: true, job_id: job.id, archive_scope: 'keeper_continuity', event_count: 1, additions: 1, no_ops: 0, result_count: 1 } };
+  const jobs = new Map([[job.id, job]]);
+  const actor = release();
+  const session = createContinuityRecovery({ jobs, release: actor, read, current: value => jobs.get(job.id) === value,
+    active: () => false, readLock: () => readRestoreLock(file) });
+  save(published);
+  const pending = jest.spyOn(actor, 'pending').mockImplementation(() => { throw new Error('storage unavailable'); });
+  expect(session.completionPending(published)).toBe(true);
+  expect(session.expirable(published)).toBe(false);
+  pending.mockRestore();
+  Object.assign(job, { ...boundary(), createdAt: 25 });
+  expect(() => session.projection(job)).toThrow(conflict);
+  Object.assign(job, published);
+  expect(session.completionPending(job)).toBe(false);
+  jobs.clear();
+  expect(session.completionPending(job)).toBe(true);
+  expect(session.terminal(job)).toBe(false);
+  expect(read()).toEqual(published);
+});
+
+test('a terminal continuity lock cannot discharge when sync or settlement changes the predecessor', () => {
+  const { createContinuityRecovery } = require('../lib/restore-job/continuity');
+  Object.assign(job, boundary(), { status: 'applied', appliedAt: 30, continuityCheckpoint: { phase: 'publication', at: 28 },
+    result: { success: true, job_id: job.id, archive_scope: 'keeper_continuity', event_count: 1, additions: 1, no_ops: 0, result_count: 1 } });
+  const actor = release();
+  const session = createContinuityRecovery({ jobs: new Map([[job.id, job]]), release: actor, read, current: () => true,
+    readLock: () => readRestoreLock(file) });
+  const changed = { ...job, createdAt: 99 };
+  save();
+  const lock = acquireRestoreLock(file, job.id);
+  const sync = jest.spyOn(actor, 'sync').mockImplementationOnce(() => save(changed));
+  expect(session.terminal(job)).toBe(false);
+  expect(readRestoreLock(file)).toEqual(lock);
+  sync.mockRestore();
+  save();
+  const settle = jest.spyOn(actor, 'settle').mockImplementationOnce(() => save(changed));
+  expect(session.terminal(job)).toBe(false);
+  expect(read()).toEqual(changed);
+  expect(readRestoreLock(file)).toEqual(lock);
+  settle.mockRestore();
+});
+
+test.each(['replacement', 'hard link'])('temporary write cannot redirect bytes through a %s', fault => {
+  save();
+  const prior = read();
+  const unrelated = path.join(dir, 'unrelated');
+  fs.writeFileSync(unrelated, 'untouched', { mode: 0o600 });
+  let tmp;
+  const io = { ...fs, writeFileSync(fd, bytes) {
+    tmp = require('./helpers/restore-write-target')(fd);
+    fs.renameSync(tmp, `${tmp}.original`);
+    if (fault === 'replacement') fs.writeFileSync(tmp, 'untouched', { mode: 0o600 });
+    else fs.linkSync(unrelated, tmp);
+    fs.writeFileSync(fd, bytes);
+  } };
+  const actor = continuityFence(io, dir);
+  expect(() => actor.temporary(true).persist({ ...job, status: 'failed' })).toThrow(conflict);
+  actor.temporary().retry();
+  expect([tmp, unrelated].map(name => fs.readFileSync(name, 'utf8'))).toEqual(['untouched', 'untouched']);
+  expect(read()).toEqual(prior);
+  actor.temporary().shutdown();
+});
+
+test.each(['stable', 'writer', 'release', 'invalid plan', 'claim', 'same job', 'placement'])(
+  'continuity preflight yields while scanning a large inventory and rechecks %s', async fault => {
+    save();
+    for (let i = 0; i < 96; i++) {
+      const id = randomUUID();
+      fs.writeFileSync(restoreJobPaths(dir, id).recordPath, JSON.stringify({ ...job, id }), { mode: 0o600 });
+    }
+    const actor = release();
+    const done = fence.claim(job.id);
+    const clock = require('../lib/restore-job/staging').writerClock(fs, dir);
+    let yielded = false;
+    const intervening = new Promise(resolve => setImmediate(() => {
+      yielded = true;
+      if (fault === 'writer') clock.generation++;
+      if (fault === 'release') save({ ...job, continuityRelease: {} });
+      if (fault === 'invalid plan') save({ ...job, registryPlan: {} });
+      if (fault === 'claim' || fault === 'same job') done();
+      if (fault === 'same job') fence.claim(job.id);
+      if (fault === 'placement') { fs.renameSync(dir, `${dir}-parked`); fs.mkdirSync(dir); }
+      resolve();
+    }));
+    try {
+      const result = await actor.preflight(job).then(verify => { verify(); return true; }).catch(() => false);
+      expect(yielded).toBe(true);
+      expect(result).toBe(fault === 'stable');
+      expect(fs.existsSync(file)).toBe(false);
+    } finally {
+      await intervening;
+      done();
+      if (fault === 'placement') { fs.rmdirSync(dir); fs.renameSync(`${dir}-parked`, dir); }
+    }
+  });
+
 test.each(['replaced', 'wrong-size', 'edited', 'permissions'])('legacy boundary cannot inherit %s upload evidence', change => {
   const record = boundary();
   save(record);
@@ -363,10 +479,10 @@ test.each(['replaced', 'wrong-size', 'edited', 'permissions'])('legacy boundary 
   expect(readRestoreLock(file)).toEqual(lock);
 });
 
-test('continuity preflight and release reject stale proof, wrong caller and replacement locks', () => {
+test('continuity preflight and release reject stale proof, wrong caller and replacement locks', async () => {
   const actor = release();
   save();
-  expect(() => actor.preflight({ ...job, size: 44 })).toThrow(conflict);
+  await expect(actor.preflight({ ...job, size: 44 })).rejects.toMatchObject({ code: 'RESTORE_JOB_ABORT_CONFLICT' });
   const lock = acquireRestoreLock(file, job.id);
   const proof = actor.owner(lock);
   expect(() => actor.owner({ ...lock, startedAt: lock.startedAt + 1 })).toThrow(conflict);
@@ -376,7 +492,7 @@ test('continuity preflight and release reject stale proof, wrong caller and repl
   expect(() => fence.acquire(job, capture => capture(lock, null))).toThrow(conflict);
   const pending = { ...job, continuityRelease: { binding: 'pending', owner: proof } };
   fence.reserve(pending);
-  expect(() => actor.preflight(job)).toThrow(conflict);
+  await expect(actor.preflight(job)).rejects.toMatchObject({ code: 'RESTORE_JOB_ABORT_CONFLICT' });
   expect(() => fence.reserve({ ...pending, createdAt: 98 })).toThrow(conflict);
   expect(() => fence.reserve({ ...job, continuityRelease: { owner: {} } })).toThrow(conflict);
   expect(() => actor.finish(job, 'pending')).toThrow(conflict);

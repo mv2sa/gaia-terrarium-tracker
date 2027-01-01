@@ -151,7 +151,7 @@ async function resolveEnvironmentPayload(eventsResp, trendWindow, signal, isCurr
 }
 
 async function resolveBaselineData(ctx, baselineResp, signal, isCurrent) {
-  if (!baselineResp || !baselineResp.ok) {
+  if (!baselineResp || !baselineResp.ok || baselineResp.redirected) {
     return { baseline: ctx.state.currentBaseline, residentAuthorityKnown: false, baselineAvailable: false };
   }
   const baselinePayload = await baselineResp.json().catch((err) => {
@@ -160,11 +160,14 @@ async function resolveBaselineData(ctx, baselineResp, signal, isCurrent) {
   });
   if (!isCurrent()) return null;
   const classified = classifyResidentContext(baselinePayload);
-  if (!baselinePayload || classified?.outcome === 'unavailable' || classified?.outcome === 'ambiguous') {
+  const baseline = classified ? classified.data : baselinePayload;
+  if (!baselinePayload || (!classified && Object.hasOwn(baselinePayload, 'outcome')) ||
+      (!(classified?.outcome === 'not_applicable' && baseline === null) && (!baseline || typeof baseline !== 'object' || Array.isArray(baseline))) ||
+      classified?.outcome === 'unavailable' || classified?.outcome === 'ambiguous') {
     return { baseline: ctx.state.currentBaseline, residentAuthorityKnown: false, baselineAvailable: false };
   }
   return {
-    baseline: unwrapBaselineResponse(baselinePayload, ctx.state.currentBaseline),
+    baseline,
     residentAuthorityKnown: true,
     baselineAvailable: true
   };

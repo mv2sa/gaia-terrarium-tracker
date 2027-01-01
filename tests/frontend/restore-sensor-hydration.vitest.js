@@ -56,6 +56,32 @@ function fleetFixture({ request } = {}) {
 
 describe('Restore verification with the mounted sensor assignment editor', () => {
   let enclosure;
+  it.each([true, false])('rejects incomplete or contradictory fleet maps before fallback (configured: %s)', async configured => {
+    enclosure.has_sensors = configured;
+    const full = mapHeaders(), unavailable = { 'X-Sensor-Logical-Series': 'unavailable' };
+    const [node] = mapBody();
+    for (const [body, advertised, redirected = false] of [
+      [{}, {}], [{ probes: [] }, full], [mapBody(), {}], [[{}], full], [[node, node], unavailable],
+      [[{ ...node, node_id: ' ' }], unavailable], [[{ ...node, node_version: '' }], unavailable],
+      [[{ ...node, probes: {} }], full], [[{ ...node, probes: [[]] }], unavailable],
+      [mapBody(), { ...unavailable, 'X-Sensor-Purpose-Edit': 'unknown' }],
+      [mapBody(), { ...unavailable, 'X-Sensor-Assignment-Controls': 'unknown' }],
+      [mapBody(), { ...unavailable, 'X-Sensor-Purpose-Edit': 'enabled' }],
+      [mapBody(), { 'X-Sensor-Logical-Series': 'available' }], [mapBody(), full, true], [{ probes: [] }, {}, true]
+    ]) {
+      const reply = await response(body, { headers: advertised });
+      fleetFixture({ request: () => Promise.resolve({ ...reply, redirected }) });
+      expect(await loadSensorAssignment({ verifyRestore: true })).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it.each([[{}, false, false], [{ channels: {} }, false, false], [{ channels: [] }, true, false], [{ channels: [] }, false, true]])(
+    'requires a verified legacy scan before publishing %j redirected %s', async (scan, redirected, valid) => {
+      fleetFixture({ request: async path => path.endsWith('/map') ? response({ probes: [] }) : { ...await response(scan), redirected } });
+      expect(await loadSensorAssignment({ verifyRestore: true })).toBe(valid);
+      expect(fetch).toHaveBeenCalledWith('/api/sensors/scan');
+    });
   beforeEach(() => {
     document.body.innerHTML = '<div id="sensor-assignment-section"><div id="sensor-assignment-body"></div><div id="sensor-assignment-actions"><button id="btn-rescan-sensors">Refresh detection</button></div></div>';
     appState.demoModeActive = false;

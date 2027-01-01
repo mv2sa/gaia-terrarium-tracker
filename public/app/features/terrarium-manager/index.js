@@ -167,7 +167,7 @@ export function apiPathForTerrarium(input, terrariumId = appState.activeTerrariu
 }
 
 export async function fetchTerrariums({ selectDefault = false, verifyRestore = false } = {}) {
-  invalidateEvidenceViews(activeCtx, { keepDrafts: true });
+  invalidateEvidenceViews(activeCtx, { keepDrafts: true, preserveOverviewReading: verifyRestore });
   const sequence = appState.registryRequestSequence = (appState.registryRequestSequence || 0) + 1;
   const readinessGeneration = appState.registryReadinessGeneration = (appState.registryReadinessGeneration || 0) + 1;
   const epoch = appState.evidenceEpoch;

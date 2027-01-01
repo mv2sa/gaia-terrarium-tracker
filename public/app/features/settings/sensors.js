@@ -1,7 +1,7 @@
 import { appState } from '../../app-state.js';
 import * as sensorAssignment from '../../domain/sensor-assignment.js';
 import { bindLiveValidityClearing } from '../../core/form-validation.js';
-import { bindEditor, lockReviewControls, logicalMode, publishProjection, readFleetMaps, readProjection } from './sensors/editor-binding.js';
+import { bindEditor, lockReviewControls, logicalMode, publishProjection, readFleetMaps, readProjection, verifiedMap } from './sensors/editor-binding.js';
 import {
   confirmDiscardSettingsChanges,
   isSettingsFormDirty,
@@ -184,6 +184,7 @@ async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
     const capabilities = (await v10()).parseSensorMapCapabilities(resp.headers);
     mapPayload = receipt ? await readFleetMaps(resp) : await resp.json();
     if (!current()) return;
+    if (verifyRestore && (resp.redirected || !verifiedMap(mapPayload, capabilities))) return false;
     sensorsState.assignmentCapabilities = capabilities;
     sensorsState.assignmentLogicalSeriesAvailable = logicalMode(capabilities);
     if (receipt) return resumePendingMove(receipt, current, mapPayload, verifyRestore ? resp : null);
@@ -228,6 +229,7 @@ async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
     }
     const scan = await resp.json();
     if (!current()) return;
+    if (verifyRestore && (resp.redirected || !Array.isArray(scan?.channels))) return false;
     // A newer or incomplete scan must not silently clear a map hold.
     if (Array.isArray(mapPayload?.probes) && Array.isArray(scan?.channels)) {
       for (const probe of mapPayload.probes.filter(p => p?.requires_confirmation)) {
@@ -256,7 +258,7 @@ async function enrichAssignmentLogicalSeries(mapPayload, epoch) {
     if (format === 'v2') sensorsState.assignmentProjectionState = 'loading';
     const logicalResp = await assignmentApi().fetchLogicalSeries(format);
     if (!sensorContextIsCurrent(context)) return;
-    if (!logicalResp.ok) {
+    if (!logicalResp.ok || logicalResp.redirected) {
       if (format === 'v2') {
         sensorsState.assignmentProjectionState = 'invalid';
         if (epoch === sensorsState.assignmentLoadEpoch && !isSettingsFormDirty('sensorAssignment')) renderAssignmentFull();

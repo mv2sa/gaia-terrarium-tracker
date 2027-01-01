@@ -873,9 +873,10 @@ export async function applyRestoreArchive() {
 
 async function refreshAfterStagedRestore(data, stillCurrent = () => true, replaceDrafts = () => true) {
   const ctx = activeCtx;
+  if (recordEditorBlocksNavigation(ctx)) return false;
   const actor = experimentalIdentityKey(ctx);
-  const initial = awaitingInitialTerrarium(state(), ctx.deps.window || window);
-  let scope = state().activeTerrarium;
+  const initial = awaitingInitialTerrarium(ctx.state, ctx.deps.window || window);
+  let scope = ctx.state.activeTerrarium;
   const current = () => stillCurrent() && ctx === activeCtx && actor === experimentalIdentityKey(ctx) &&
     scope === state().activeTerrarium && !state().demoModeActive;
   retention?.reset();
@@ -883,14 +884,13 @@ async function refreshAfterStagedRestore(data, stillCurrent = () => true, replac
   selectiveExport?.reset();
   backupHealth?.reset();
   const registry = await fetchTerrariums({ verifyRestore: true });
-  if (initial && state().registryReadinessKnown && state().registryReadinessScope === 'real' &&
-      state().registryNeedsSetup === false) scope = state().defaultTerrarium;
+  if (initial && registry?.needsSetup === false && ctx.state.registryReadinessKnown &&
+      ctx.state.registryReadinessScope === 'real' && ctx.state.registryNeedsSetup === false) scope = ctx.state.defaultTerrarium;
   if (!current() || registry?.stale || registry?.needsSetup !== false || !scope ||
-      !state().terrariumsRegistry?.some(item => item.id === scope) || !replaceDrafts()) return false;
+      !state().terrariumsRegistry?.some(item => item.id === scope) || recordEditorBlocksNavigation(ctx) || !replaceDrafts()) return false;
   setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
   const tab = getActiveTabId();
-  const ready = await refreshSettingsFormsForTerrarium(scope, { confirmDirty: false, verifyRestore: true });
-  if (!current() || ready !== true || tab !== getActiveTabId()) return false;
+  if (await refreshSettingsFormsForTerrarium(scope, { confirmDirty: false, verifyRestore: true }) !== true || !current() || tab !== getActiveTabId()) return false;
   const loaded = tab === 'tab-trends' ? await loadTrends() : await fetchData({ verifyRestore: true });
   if (!current() || tab !== getActiveTabId() || (['tab-overview', 'tab-timeline', 'tab-trends'].includes(tab) && loaded !== true)) return false;
   selectiveExport?.sync();

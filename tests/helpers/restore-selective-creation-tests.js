@@ -657,7 +657,7 @@ module.exports.registerCreatorCustody = function registerCreatorCustody({ fs, te
     expect(fence.stagingKey()).toBe(peer.stagingKey());
     expect([...peer.listeners()].map(ref => ref.deref())).toEqual([listener]);
     expect([...fence.listeners()]).toHaveLength(1);
-    const denied = stagingObservers({ statSync() { throw new Error('denied'); } }, dir);
+    const denied = stagingObservers({ lstatSync() { throw new Error('denied'); } }, dir);
     expect(() => denied.observe(listener)).toThrow('denied');
   });
 };
