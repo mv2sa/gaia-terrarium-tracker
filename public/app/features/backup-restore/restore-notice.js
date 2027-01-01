@@ -1,7 +1,47 @@
 import { experimentalRecoveryAuthorityVerified, hasSelectiveRestoreRecoveryPointer } from '../../core/experimental-access.js';
 import { captureRecordActor } from '../evidence/record-actor.js';
-import { RESTORE_PHASE_COPY } from './restore-copy.js';
+import { describeRestoreError, RESTORE_PHASE_COPY } from './restore-copy.js';
 import { isSameRestoreArchive, readRestorePointer } from './restore-session.js';
+
+// A missing POST target gives no settlement evidence. Keep this alert separate
+// from a missing status GET, which has its own recovery and focus handling.
+export function showMissingPost(el, error, finishing) {
+  if (error?.status !== 404 || error.code !== 'RESTORE_JOB_NOT_FOUND') return false;
+  showErrorDisplay(el, {
+    kind: 'interrupted',
+    heading: 'Restore job not found',
+    message: finishing ? 'Restore completion could not be verified.' : 'Restore outcome unknown. Earlier files may already be written.'
+  });
+  el.errorBanner?.setAttribute('data-missing-post', '');
+  el.output.textContent = finishing
+    ? 'Finish restore still needs completion evidence. Editing stays paused. Do not reapply.\n\nFinishing records completion only; it does not upload, decrypt, or reapply the archive.'
+    : 'Do not reapply.';
+  return true;
+}
+
+export function missingPostHelp(el) {
+  if (el.errorBanner?.hasAttribute('data-unverified-apply')) return 'Do not reapply.';
+  if (!el.errorBanner?.hasAttribute('data-missing-post')) return null;
+  return el.refresh.disabled || el.refresh.hidden
+    ? 'Wait until the status check is available.'
+    : 'Use Refresh restore status to check the same restore.';
+}
+
+export function showPostError(el, error, job, phase) {
+  if (job && showMissingPost(el, error, job.completion_pending)) return;
+  const info = error?.kind ? error : describeRestoreError({ status: error?.status || 0 }, { code: error?.code || '' });
+  const preview = phase === 'preview';
+  if (!preview && (error?.safeCopy !== true || error.unreadableSuccess || error.kind === 'generic')) {
+    showErrorDisplay(el, { kind: 'interrupted', heading: 'Restore outcome unknown',
+      message: 'Earlier files may already be written.' });
+    el.errorBanner?.setAttribute('data-unverified-apply', '');
+    el.output.textContent = 'The restore result could not be verified.';
+    return;
+  }
+  const message = error?.safeCopy === true ? error.message : 'The staged archive could not be verified. Refresh status before continuing.';
+  el.output.textContent = preview ? `Restore preview unavailable. ${message}` : `Restore did not complete. ${message}`;
+  showErrorDisplay(el, { ...info, message: !preview && info.kind === 'conflict' ? '' : message });
+}
 
 export function showErrorDisplay(el, info) {
   if (!el.errorBanner) return;
@@ -23,6 +63,8 @@ export function showErrorDisplay(el, info) {
 export function clearErrorDisplay(el) {
   if (el.errorBanner) {
     el.errorBanner.hidden = true;
+    el.errorBanner.removeAttribute('data-missing-post');
+    el.errorBanner.removeAttribute('data-unverified-apply');
     delete el.errorBanner.dataset.kind;
     if (el.errorHeading) el.errorHeading.textContent = '';
     if (el.errorMessage) el.errorMessage.textContent = '';
@@ -418,6 +460,12 @@ export function createRestoreNotice(ctx, ports, model, el) {
 
   function sync(holdNotice) {
     const { job, busy } = model;
+    if (el.errorBanner?.hasAttribute('data-unverified-apply')) {
+      const action = el.refresh.disabled || el.refresh.hidden
+        ? 'Wait until the status check is available.' : 'Refresh status for this same staged restore before continuing.';
+      const copy = `The restore result could not be verified. ${action}`;
+      if (el.output.textContent !== copy) el.output.textContent = copy;
+    }
     if (!busy) {
       checking = false;
       if (!job?.missing) endRetry();

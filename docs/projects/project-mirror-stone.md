@@ -2,7 +2,7 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 5 A: checking recovery when another archive replaces the review and either restore still needs completion. PR #120 remains in Draft."
+current: "Wave 5 A: checking Cancel before a mode is recorded, review after failed preflight and Finish after conflicting status. PR #120 remains in Draft."
 next: "Verify recovery and consent with Backup off on the final A revision. Complete independent review and assess B separately. Keep rollout on hold."
 updated: "2026-12-29"
 availability: "partial"
@@ -1732,6 +1732,42 @@ the reason and next step. Recheck the saved reference before starting a read.
 Keep drafts and editor holds until the original proof and consent checks succeed.
 Mounted tests cover focus intent and delayed replies. Interaction and visual
 acceptance, independent review and CI remain open.
+
+**Late Cancel and shared uploads · 2026-12-29.** On each parent revision, the
+same 24 cases failed and 277 controls passed. Retire the review before sending
+Cancel and check the same job after a lost or refused request. Keep a shared
+upload available for recovery even if only another tab previewed it. Check
+both idle readings when replacing an interrupted restore. Setup can accept a
+settled cancellation after material confirmation was declined in another mode.
+Keep the warning about earlier writes and the original Resume and Finish modes.
+The merged count remains **73 of 88**. Independent review, acceptance and CI
+remain open. Rollout stays on hold.
+
+**Unconfirmed cancellation · 2026-12-29.** Both parent revisions reported
+failure after a lost Cancel reply, even when a later read confirmed cancellation.
+In each revision, 18 wording checks failed and 289 controls passed. Distinguish
+uncertainty from a refusal. Keep the existing status action and the warning
+about earlier writes. Check the matching job after a dropped reply without
+repeating Cancel. The merged count stays at **73 of 88**. Independent review,
+interaction and visual acceptance, and CI remain open. Rollout stays on hold.
+
+**Peer restore mode · 2026-12-29.** On each parent revision, 31 checks
+failed and 469 controls passed. A declined material prompt could leave
+Setup and Settings expecting the wrong mode. Check the same archive's
+verified result, keep Resume and Finish tied to their original mode and
+require fresh consent. For a replaced archive with only a selection,
+check both workspace proofs even when the server recorded cancellation
+without a mode. The merged count stays at **73 of 88**. Independent review,
+interaction and visual acceptance, and CI remain open. Rollout stays on hold.
+
+**Restore recovery between steps · 2026-12-29.** On each parent revision,
+38 cases reproduced three recovery failures. Two more Setup checks mistook
+Preview for Apply. Verify that Preview checks the original archive again.
+Retain Cancel for an ordinary interruption before the mode is recorded,
+the original mode on a fresh review after failed preflight and explicit
+Finish after contradictory status. Check both clients after reconnecting.
+The merged count stays at **73 of 88**. Independent review, interaction and
+visual acceptance, and CI remain open. Rollout stays on hold.
 
 ## Original audit
 

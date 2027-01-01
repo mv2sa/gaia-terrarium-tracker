@@ -143,6 +143,7 @@ for (const kind of ['owner', 'picker', 'enter', 'leave', 'clean']) {
         if (method !== 'GET') return r.abort();
         if (p === '/api/auth/status') return send({ enabled: true, authenticated: true, user: {role:'owner',id:'synthetic-owner'} });
         if (p === '/api/demo/status') return send({provisioned:false});
+        if (p === '/api/sensors/map') return send({probes:[]});
         if (p === '/api/sensors/scan') return send({channels:[]});
         if (p === '/api/experimental-features') {
           if (!enter) await flag.promise;

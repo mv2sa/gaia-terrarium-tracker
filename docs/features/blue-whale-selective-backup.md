@@ -136,20 +136,45 @@ Losing access to a saved reference also retires the decision. Do not write over 
 unreadable reference. A peer dispatch requires a fresh status check; only the server
 can require additional recovery evidence. A matching ordinary interruption allows a
 new review before Resume. If storage fails, keep the current tab’s recovery reference
-through a rebind of the same setup panel for the same Owner. Carry only the job ID,
-digest, mode and pending Finish marker. A late Cancel cannot retire an applied ordinary
-job or release its lock while Finish remains pending.
+through a rebind of the same setup panel for the same Owner. Store only the job ID,
+digest, mode and pending Finish marker. Keep cancellation checks and a verified
+Resume mode in memory across a rebind. A late Cancel cannot retire an applied
+ordinary job or release its lock while Finish remains pending.
 
-A tab can miss both Apply and Cancel. A shared preview can look unchanged when the
-other tab uses the same mode or cannot save its dispatch. Check the same job after
-Cancel even when this tab declined to supply material. Only a matching cancellation
-status can settle it. Zero checkpoints alone cannot exclude writes. The server can
+The browser can save a mode before the Owner confirms the decryption material.
+After a decline, a different tab may apply the same archive in another mode.
+Check the job ID and digest, then use the verified mode for the result or
+interruption. Require fresh review and consent for Resume. A selection alone
+cannot fill in a missing mode for Resume or Finish. Keep any pending completion
+or persistence warning until the original mode is verified and Finish succeeds.
+Once established, the original mode must match through refresh and rebind.
+
+A tab can miss both Apply and Cancel. Retire the review and pause affected Settings
+editors before sending Cancel. If the reply is lost or the server refuses Cancel,
+refresh the same job before acting. A peer may already have applied it. Never
+repeat the request automatically. After an acknowledgement, require a matching
+settled cancellation. Setup can accept that cancellation in a different mode
+when the keeper selected a mode and declined material confirmation. Preserve
+the original mode for Resume and Finish. Zero checkpoints alone cannot exclude writes. The server can
 identify an unused upload it has tracked continuously since creation. Otherwise
 Settings must reload the workspace. Setup can return to the picker with a reminder
 that earlier files may remain applied.
 
-Keep checking a shared preview across expiry, loss of storage and rebinding even
-when this tab never saw an Apply mode. Setup cannot verify a configured workspace:
+If the Cancel reply is lost or unreadable, or the status check cannot confirm
+cancellation, show **Cancellation could not be confirmed.** Keep the next step
+beside the action: **Refresh status** in Setup and **Refresh restore status**
+in Settings. A failed check does not establish that the restore failed. Keep
+specific refusals, including an already applied restore, separate from missing
+evidence. Never display raw server errors.
+
+If Settings cannot find the staged job during Preview, Apply or Finish, the
+response cannot establish the outcome. Keep any Finish obligation and warnings.
+Do not reapply. Use **Refresh restore status** when available to check the same
+job, whether Backup is on or off.
+
+Keep checking a shared ID and digest across expiry, loss of storage and rebinding.
+Another tab can preview an upload and apply it without changing the saved mode
+or successfully saving its dispatch. Setup cannot verify a configured workspace:
 keep an uncertain missing job available for status checks. A genuinely unshared,
 unused preview can expire normally.
 
@@ -178,7 +203,11 @@ the same 404 can follow either an unused preview or a completed write.
 If another archive replaces the review, **Check and reload workspace** verifies the
 previous workspace while leaving the new reference intact. Require the same reference
 throughout and matching idle evidence around hydration. The previous job must be
-absent or a matching settled ordinary cancellation. A pending Finish on either
+absent or a matching settled ordinary cancellation on both reads, even if its
+last known state was interrupted. Compare an established mode exactly. For a
+selection alone, both read-only comparisons use `unknown`: cancelling an unused
+archive leaves its server mode `null`. Neither value is a choice for Apply.
+A pending Finish on either
 archive requires positive completion. In that case, replace the check with guidance
 to check the affected restore in its tab. Also withdraw the check if the saved
 reference becomes unreadable, disappears or points back to the original archive.
@@ -186,6 +215,11 @@ Recheck on activation, including before the storage event arrives. When the acti
 goes away, return its focus to the status unless the keeper has moved on.
 Reload the page to check the new archive. Restore, Markdown-only
 display and baseline or care profile writes each release only their own editor hold.
+
+While Settings awaits cancellation of an ordinary restore known to have been interrupted
+before the server recorded its mode, neither the replacement check nor proof that the job
+is missing can release the editing hold. A pending Finish on either archive takes priority.
+Otherwise, check the interrupted restore’s status in its original tab before cancelling it.
 
 **Refresh restore status** can restore editing after a lost Apply reply if no Finish is owed.
 The signed-in Owner must still have verified access to the same real workspace. This check also
@@ -238,9 +272,73 @@ only this read-only comparison can bind `unknown` in place of the mode. It canno
 authorize Apply, Resume or Finish. First-run setup keeps the reference through an uncertain
 miss; setup alone cannot verify a configured workspace.
 
-Apply status covers archive validation before the first checkpoint. Zero recorded files alone
-cannot release the hold. A confirmed failure can release it if the server explicitly reports
-no writes, zero recorded files and no recovery requirement, and no Finish is pending. Cancelling a partial restore
+The server can lock an ordinary restore before recording a mode. For a verified interruption
+with an explicit null mode, zero files and no conflicting evidence, offer Cancel and Refresh
+only. Keep editing paused if the server refuses cancellation. A saved choice cannot supply
+a missing mode or establish that no files changed.
+In Settings, cancellation leaves earlier writes in place. With Backup off, cancelling a
+restore does not enable another upload. Offer review of the same staged archive only
+when that action is available.
+
+Apply status covers archive validation before the first checkpoint. A failed preflight can
+release the hold only with explicit proof of no writes and zero recorded files, consistent
+with prior status. Earlier interruption, writes, recovery or cleanup concerns and outstanding
+Finish still block release. Keep the server's mode through a fresh preview and confirmation.
+Another tab can finish that preview before the observer sees the failure. A matching
+ordinary preview with zero files and no contrary evidence allows cancellation or a
+fresh review in the bound mode. Keep editing paused. The observer must obtain its
+own preview and consent before applying.
+
+Keeper continuity status and preview expose `continuity_abort_allowed`. The server
+checks the reviewed archive, live and saved records, operation ownership and lock
+before allowing cancellation. A preview or pre-boundary failure can qualify, including
+an untyped failure or a failed checkpoint write. Require explicit null mode, zero
+files and no checkpoint, publication, result or recovery obligation. On older servers
+accept only an unambiguous continuity preview or scoped conflict or capacity failure.
+Cancellation eligibility never establishes ordinary no-write proof.
+
+Abort claims the job and checks again before cleanup. Competing requests must refresh.
+A delayed review cannot undo publication or demote an interruption. Even an older
+interruption without a checkpoint needs recovery. Keep its lock and review the same
+archive to resume in additive mode. After any checkpoint, Abort is forbidden.
+First-run setup can cancel an eligible job but cannot apply continuity or open access.
+Existing Owner recovery stays available with Backup off.
+
+The server checks the saved predecessor and lock before recording a failure.
+If a rename succeeded before directory synchronization failed, keep the installed
+preview, checkpoint or publication. If neither first-preview write reached disk,
+the matching upload remains available for review or discard. A failed authority
+or reservation read before the first checkpoint can release a newly acquired
+lock only when the predecessor still matches. An inherited lock stays in force.
+If the saved job cannot be read, an older upload view cannot cancel it or replace
+its record with a failure. Refresh status when the record is available again.
+
+An explicit null mode on a verified interruption remains unbound through material
+selection, a tentative choice in another tab and a failed Resume. After a lost
+or refused Cancel, a matching early
+interruption can return to review. Editing stays paused until recovery completes.
+Review the same archive and confirm Resume again. A duplicate-only import publishes
+in additive mode without rewriting history. Older null-mode publications require
+a matching successful receipt accounting for every event as already present.
+
+If publication succeeded but lock release stopped, **Refresh status** in Settings
+shows **Finish restore**. Finish checks the saved publication and the original
+lock, including a lock already renamed for release. It records no new events.
+An ambiguous or replaced lock keeps editing paused until ownership can be verified.
+
+Settings verifies cancellation with a matching terminal status before reloading.
+Keep that receipt, including the explicit null mode, only in page memory through
+a declined or unsuccessful reload. The same Owner in the same workspace can retry
+after controls reconnect. Check the archive reference again, ask again before
+discarding drafts and release only this restore's hold after successful hydration.
+Never repeat Apply or Abort to retry the reload. Without a valid receipt, require
+fresh matching server evidence. A missing job alone cannot confirm cancellation.
+
+An applied result with pending completion or a persistence warning requires Finish even if
+the mode cannot be verified yet. A later matching read can enable Finish. Only a confirmed
+completion request with a verified receipt can settle it.
+
+Cancelling a partial restore
 requires a workspace reload because cancellation leaves earlier files in place. When only a legacy text
 baseline exists, the server signals `X-Baseline-State: markdown-only` on the unavailable response.
 Other forms can finish reloading. Enclosure settings remain unavailable until a valid JSON baseline

@@ -13,6 +13,90 @@ import {
 afterEach(cleanupTestEnvironment);
 
 describe('explicit managed export and staged restore material', () => {
+  const pointerKey = 'terrarium_selective_restore_job_v2';
+  const pointer = () => JSON.parse(localStorage.getItem(pointerKey));
+  const selected = { id: RESTORE_JOB, sha256: HASH, mode: 'additive' };
+  const peer = { ...selected, mode: 'overwrite' };
+  const interruption = { ...peer, status: 'interrupted', restore_scope: 'selective',
+    recovery_required: true, recovery_guidance: 'review_to_resume' };
+
+  async function decline() {
+    const flow = await startMaterialRestoreConfirmation('recovery-file', 'apply');
+    document.getElementById('backup-key-confirm-cancel').click();
+    await flow.actionPromise;
+    expect(pointer()).toEqual(selected);
+    expect(flow.recoveryInput.value).toBe('');
+    flow.fetch.mockClear();
+    return flow;
+  }
+
+  it.each(['status', 'review', 'reference lost', 'ordinary'])(
+    'requires fresh approval in the interrupted peer mode after declining material: %s', async phase => {
+      const { fetch, staged, applyButton } = await decline();
+      if (phase === 'reference lost') {
+        localStorage.removeItem(pointerKey);
+        window.dispatchEvent(new Event('storage'));
+      }
+      const status = phase === 'ordinary' ? { ...peer, status: 'interrupted', recovery_required: true } : interruption;
+      if (phase !== 'review') {
+        fetch.mockResolvedValueOnce(response(status));
+        await staged.refresh();
+      }
+      expect(applyButton.disabled).toBe(phase !== 'review');
+      expect(fetch.mock.calls.every(([, options]) => !options.method)).toBe(true);
+      fetch.mockResolvedValueOnce(response({ ...status, preview: stagedPreview() }));
+      await staged.preview();
+      expect(pointer()).toEqual(peer);
+      expect(document.getElementById('restore-mode').value).toBe(peer.mode);
+      expect(applyButton.textContent).toBe('Resume restore');
+      expect(applyButton.disabled).toBe(false);
+      expect(fetch.mock.calls.filter(([path]) => path.endsWith('/apply'))).toHaveLength(0);
+      fetch.mockResolvedValueOnce(response({ success: true, job_id: peer.id, mode: peer.mode, files_written: [] }));
+      await staged.apply();
+      expect(fetch.mock.calls.filter(([path]) => path.endsWith('/apply')).map(([, opts]) => JSON.parse(opts.body)))
+        .toEqual([{ sha256: HASH, mode: peer.mode }]);
+      expect(pointer()).toBeNull();
+    });
+
+  it.each(['same', 'other', 'warning'])('adopts verified peer completion after material refusal: %s', async phase => {
+    const { fetch, staged, applyButton } = await decline();
+    const mode = phase === 'same' ? selected.mode : peer.mode;
+    const warning = phase === 'warning';
+    fetch.mockResolvedValueOnce(response(stagedJob({ status: 'applied', mode,
+      ...(warning ? { persistence_warning: { code: 'RESTORE_APPLY_PERSIST_FAILED' } } : {}) })));
+    await staged.refresh();
+    expect(pointer()).toEqual(warning ? { ...peer, completion_pending: true } : null);
+    expect(applyButton.disabled).toBe(!warning);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0][1].method).toBeUndefined();
+  });
+
+  it.each(['overwrite', null, undefined, 'other'])('keeps an established interruption on contradictory applied mode %s', async mode => {
+    const { fetch, staged, applyButton } = await decline();
+    fetch.mockResolvedValueOnce(response({ ...interruption, mode: selected.mode }));
+    await staged.refresh();
+    fetch.mockResolvedValueOnce(response(stagedJob({ status: 'applied', mode })));
+    await staged.refresh();
+    expect(pointer()).toEqual(selected);
+    expect(applyButton.disabled).toBe(true);
+    expect(fetch.mock.calls.every(([, options]) => !options.method)).toBe(true);
+  });
+
+  it.each([undefined, null, 'unknown'])('retains a persistence warning without borrowing the declined selection: %s', async mode => {
+    const { fetch, staged, applyButton } = await decline();
+    fetch.mockResolvedValueOnce(response(stagedJob({ status: 'applied', mode,
+      persistence_warning: { code: 'RESTORE_APPLY_PERSIST_FAILED' } })));
+    await staged.refresh();
+    expect(applyButton.disabled).toBe(true);
+    expect(pointer()).toEqual({ id: peer.id, sha256: HASH, completion_pending: true });
+    fetch.mockResolvedValueOnce(response({ ...peer, status: 'applied', completion_pending: false }));
+    await staged.refresh();
+    expect(pointer()).toEqual({ ...peer, completion_pending: true });
+    expect(applyButton.textContent).toBe('Finish restore');
+    expect(applyButton.disabled).toBe(false);
+    expect(fetch.mock.calls.every(([, options]) => !options.method)).toBe(true);
+  });
+
   it('keeps legacy passphrase whitespace exact and requires it again for apply without storing it', async () => {
     installBrowserCrypto();
     document.body.innerHTML = html;

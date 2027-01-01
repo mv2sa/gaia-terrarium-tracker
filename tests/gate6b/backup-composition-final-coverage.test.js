@@ -24,6 +24,7 @@ const {
 } = require('../../lib/backup-sensor-authority-restore');
 const { createZipBuffer } = require('../../lib/archive-helper');
 const {
+  ensureRestoreStagingDir,
   sweepRestoreStagingDir,
   restoreJobPaths,
   restoreLockPath,
@@ -540,19 +541,24 @@ describe('backup composition final public-path coverage closure', () => {
       sensorAuthorityArchiveEnabled: true
     };
     const port = { recoveryRoot: path.join(directory, 'recovery'), protectedRoots: { notesDir: directory }, Database, enabled: true };
-    for (const authority of [
-      { sensorRecoveryPort: port },
-      { recoveryPort: port },
-      { sensorAuthorityRecovery: port },
-      { recoveryRoot: port.recoveryRoot, protectedRoots: port.protectedRoots, Database }
-    ]) {
-      const router = makeRouter();
-      const state = registerRestoreJobRoutes(router, { ...common, ...authority });
-      expect(router.post).toHaveBeenCalled();
-      expect(router.get).toHaveBeenCalled();
-      expect(typeof state.cleanupRestoreJobs).toBe('function');
-      state.cleanupRestoreJobs();
+    try {
+      ensureRestoreStagingDir(common.restoreStagingDir);
+      expect(fs.statSync(common.restoreStagingDir).mode & 0o777).toBe(0o700);
+      for (const authority of [
+        { sensorRecoveryPort: port },
+        { recoveryPort: port },
+        { sensorAuthorityRecovery: port },
+        { recoveryRoot: port.recoveryRoot, protectedRoots: port.protectedRoots, Database }
+      ]) {
+        const router = makeRouter();
+        const state = registerRestoreJobRoutes(router, { ...common, ...authority });
+        expect(router.post).toHaveBeenCalled();
+        expect(router.get).toHaveBeenCalled();
+        expect(typeof state.cleanupRestoreJobs).toBe('function');
+        state.cleanupRestoreJobs();
+      }
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
     }
-    fs.rmSync(directory, { recursive: true, force: true });
   });
 });

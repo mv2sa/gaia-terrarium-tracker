@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
@@ -43,6 +44,69 @@ async function stage(f, stagedPreview = preview) {
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('upload-once staged restore', () => {
+  it.each(['declined', 'lost reference', 'interrupted', 'wrong mode', 'Finish'])(
+    'checks cancellation against the server mode when a new archive replaces this one: %s', async phase => {
+      const f = fixture();
+      const { state } = f.ctx;
+      Object.assign(state, { auth: { enabled: true, authenticated: true, role: 'owner', userId: 'owner' },
+        activeTerrarium: 'fern', terrariumsRegistry: [{ id: 'fern' }], registryRequestSequence: 1,
+        registryReadinessGeneration: 1, registryReadinessKnown: true, registryReadinessScope: 'real',
+        registryNeedsSetup: false, settingsFormGeneration: 1, evidenceEpoch: 0 });
+      Object.assign(state.experimentalFeatures, { authorityVerified: true, identity: experimentalIdentityKey(f.ctx) });
+      document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form><form id="config-form" inert></form>');
+      vi.spyOn(window, 'crypto', 'get').mockReturnValue(webcrypto);
+      await stage(f);
+      document.querySelector('input[value="recovery-file"]').click();
+      Object.defineProperty(document.getElementById('restore-recovery-file'), 'files', {
+        value: [{ size: 2, arrayBuffer: async () => new TextEncoder().encode('{}').buffer }]
+      });
+      await f.controller.apply();
+      expect(f.ports.confirmRestoreMaterial).toHaveBeenCalledOnce();
+      expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(localStorage.getItem(pointerKey))).toEqual(savedPointer());
+      const finish = phase === 'Finish';
+      const bound = phase === 'interrupted' || phase === 'wrong mode';
+      if (bound || finish) {
+        f.ports.fetch.mockResolvedValueOnce(response(job({ mode: 'additive', status: finish ? 'applied' : 'interrupted',
+          recovery_required: bound, completion_pending: finish })));
+        await f.controller.refresh();
+      }
+      if (phase === 'lost reference') {
+        localStorage.removeItem(pointerKey);
+        window.dispatchEvent(new Event('storage'));
+      }
+      const replacement = JSON.stringify({ id: 'new', sha256: 'b'.repeat(64) }, null, 2);
+      localStorage.setItem(pointerKey, replacement);
+      window.dispatchEvent(new Event('storage'));
+      const modes = [];
+      f.ports.fetch.mockClear().mockImplementation(async (_url, options) => {
+        const [challenge, , , , mode] = JSON.parse(decodeURIComponent(options.headers['X-Restore-Reload']));
+        modes.push(mode);
+        const headers = new Headers({ 'Cache-Control': 'private, no-store' });
+        if (bound || mode === 'unknown') headers.set('X-Restore-Reload', `${challenge}.${'a'.repeat(64)}`);
+        return { ...response(job({ status: 'aborted', mode: phase === 'interrupted' ? 'additive' : null })), headers };
+      });
+      f.ports.onApplied.mockImplementation(async (_result, current, replace) => {
+        state.registryRequestSequence++;
+        state.registryReadinessGeneration++;
+        state.evidenceEpoch++;
+        if (!current() || !replace()) return false;
+        state.settingsFormGeneration++;
+        return true;
+      });
+      const retry = document.querySelector('#staged-restore-recovery button');
+      expect(Boolean(retry)).toBe(!finish);
+      retry?.click();
+      await vi.waitFor(() => expect(state.dataProtectionBusy).toBe(false));
+      const blocked = finish || phase === 'wrong mode';
+      expect(modes).toEqual(finish ? [] : Array(blocked ? 1 : 2).fill(bound ? 'additive' : 'unknown'));
+      expect(f.ports.fetch.mock.calls.every(([url, options]) => url.endsWith('/restore-2') && !options.method)).toBe(true);
+      expect(f.ports.onApplied).toHaveBeenCalledTimes(Number(!blocked));
+      expect(document.getElementById('baseline-form').hasAttribute('inert')).toBe(blocked);
+      expect(document.getElementById('config-form').hasAttribute('inert')).toBe(true);
+      expect(localStorage.getItem(pointerKey)).toBe(replacement);
+    });
+
   it.each(['before status', 'during consent'])('requires fresh permission to reload a dirty workspace after leaving %s', async boundary => {
     const f = fixture();
     await stage(f);
@@ -1039,9 +1103,71 @@ describe('restore recovery and failure', () => {
   });
   it('retains recovery on cancellation error and incomplete cancellation', async () => {
     const f = fixture(); await stage(f); f.ports.fetch.mockResolvedValueOnce(response({ error: 'Locked' }, false)); await f.controller.cancel();
-    expect(f.output.textContent).toContain('Refresh status before continuing'); expect(f.controller.active()).toBe(true);
-    f.ports.fetch.mockResolvedValueOnce(response({ status: 'interrupted' })); await f.controller.cancel(); expect(f.output.textContent).toContain('Cancellation is not complete');
+    const first = f.output.textContent;
+    expect(f.controller.active()).toBe(true);
+    await f.controller.cancel();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(3);
+    expect(f.apply.disabled).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response(job()));
+    await f.controller.refresh();
+    expect(f.apply.disabled).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'interrupted' }));
+    await f.controller.cancel();
+    expect(f.ports.fetch.mock.calls.slice(2).map(([, options]) => options.method || 'GET')).toEqual(['POST', 'GET', 'POST']);
+    expect([first, f.output.textContent]).toEqual(Array(2).fill('Cancellation could not be confirmed.'));
   });
+  it.each(['offline', 'wrong archive', 'malformed', 'unavailable', 'missing'])(
+    'keeps editing paused after an acknowledged Cancel with a delayed %s read', async failure => {
+      const f = fixture();
+      await stage(f);
+      const editor = document.createElement('form');
+      editor.id = 'baseline-form';
+      document.body.append(editor);
+      const read = Promise.withResolvers();
+      const settled = job({ status: 'aborted', mode: 'overwrite', files_written_count: 1 });
+      f.ports.fetch.mockClear().mockResolvedValueOnce(response({ id: settled.id, status: 'aborted' }))
+        .mockReturnValueOnce(read.promise).mockResolvedValueOnce(response(settled));
+      const cancel = f.controller.cancel();
+      await vi.waitFor(() => expect(f.ports.fetch).toHaveBeenCalledTimes(2));
+      expect(editor.hasAttribute('inert')).toBe(true);
+      expect(f.apply.disabled).toBe(true);
+      expect(f.ports.onApplied).not.toHaveBeenCalled();
+      if (failure === 'offline') read.reject(new Error(privateMessage));
+      else if (failure === 'wrong archive') read.resolve(response({ ...settled, sha256: 'b'.repeat(64) }));
+      else if (failure === 'malformed') read.resolve(response(null));
+      else if (failure === 'missing') read.resolve(response({ code: 'RESTORE_JOB_NOT_FOUND' }, false, 404));
+      else read.resolve(response({ code: 'RESTORE_JOB_ALREADY_APPLIED', error: privateMessage }, false));
+      await cancel;
+      const feedback = recoveryCopy(f);
+      expect(editor.hasAttribute('inert')).toBe(true);
+      expect(document.getElementById('btn-staged-restore-cancel').disabled).toBe(true);
+      await f.controller.refresh();
+      expect(f.ports.fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['POST', 'GET', 'GET']);
+      expect(f.ports.onApplied).toHaveBeenCalledOnce();
+      expect(editor.hasAttribute('inert')).toBe(false);
+      expect(f.output.textContent).toContain('Already-restored files remain in place.');
+      expect(feedback).toContain(failure === 'missing' ? 'Restore outcome unknown.' : 'Cancellation could not be confirmed.');
+      expect(feedback.match(/Refresh restore status/g)).toHaveLength(1);
+      expect(feedback).not.toMatch(/could not be cancelled|could not be completed|already applied|Refresh status/i);
+      expect(feedback).not.toContain(privateMessage);
+    });
+  it.each(['unreadable', 'wrong job', 'unknown error', 'server error'])(
+    'does not infer an Abort refusal from %s', async failure => {
+      const f = fixture();
+      await stage(f);
+      const replies = {
+        unreadable: { ok: true, status: 200, json: async () => { throw new Error(privateMessage); } },
+        'wrong job': response({ id: 'other', status: 'aborted' }),
+        'unknown error': response({ code: 'UNKNOWN', error: privateMessage }, false),
+        'server error': response({ code: 'RESTORE_APPLY_FAILED', error: privateMessage }, false, 503)
+      };
+      f.ports.fetch.mockClear().mockResolvedValueOnce(replies[failure]);
+      await f.controller.cancel();
+      expect(f.ports.fetch).toHaveBeenCalledOnce();
+      expect(f.apply.disabled).toBe(true);
+      expect(f.output.textContent).toBe('Cancellation could not be confirmed.');
+      expect(recoveryCopy(f)).toContain('Refresh restore status');
+    });
   it('marks completion unverified on 409 RESTORE_JOB_NOT_APPLIED and refreshes into Review to prepare resume', async () => {
     const f = fixture(); await stage(f);
     f.ports.fetch.mockResolvedValueOnce(response({ success: true, job_id: job().id, mode: 'additive', files_written: [], persistence_warning: { code: 'RESTORE_APPLY_PERSIST_FAILED' } }));

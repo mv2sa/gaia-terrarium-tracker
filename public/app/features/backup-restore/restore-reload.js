@@ -1,6 +1,6 @@
 import { experimentalLocalOwner, experimentalRecoveryAuthorityVerified, hasProtectedRecoveryPointer } from '../../core/experimental-access.js';
 import { captureRecordActor } from '../evidence/record-actor.js';
-import { confirmedCancellation, isSameRestoreArchive, isValidRestoreMode, readRestorePointer, restoreStorage, SELECTIVE_RESTORE_STORAGE_KEY } from './restore-session.js';
+import { awaitingLockCancellation, boundRestoreMode, CANCELLED_WORKSPACE, confirmedCancellation, isSameRestoreArchive, isValidRestoreMode, readRestorePointer, restoreStorage, SELECTIVE_RESTORE_STORAGE_KEY } from './restore-session.js';
 
 export const UNKNOWN_RESULT = 'Workspace reloaded. Editing can resume. The original restore outcome is still unknown. Check your records before making changes.';
 
@@ -35,6 +35,35 @@ function reference(win, job) {
   return undefined;
 }
 
+// Hydration itself can advance the evidence epoch and rebuild the registry.
+// The Owner and enclosure must still match the verified cancellation.
+export function cancellationScope(ctx) {
+  const { state } = ctx;
+  const { activeTerrarium, experimentalFeatures } = state;
+  const generation = experimentalFeatures?.identityGeneration;
+  const sameActor = captureRecordActor(ctx);
+  return current => current.state === state && sameActor() && !state.demoRecoveryRequired && !state.demoModeActive &&
+    state.experimentalFeatures === experimentalFeatures && !experimentalFeatures?.suspended &&
+    state.activeTerrarium === activeTerrarium && state.experimentalFeatures?.identityGeneration === generation;
+}
+
+// Called only after the matching terminal GET passed settlement checks. Keep
+// scalar evidence, never the mutable job, transport response or draft consent.
+export function rememberCancellation(job, status, current) {
+  const { id, sha256, mode, restore_scope, files_written_count, recovery_required } = status;
+  const receipt = Object.freeze({ id, sha256, mode, restore_scope, files_written_count, recovery_required, status: 'aborted' });
+  job[CANCELLED_WORKSPACE] = Object.freeze({ receipt, current });
+}
+
+export function pendingCancellation(ctx, win, job) {
+  if (!job.workspacePending || job.status !== 'aborted') return null;
+  if (job.restore_scope !== 'keeper_continuity') return job;
+  const saved = job[CANCELLED_WORKSPACE];
+  if (!saved || !saved.current(ctx) || job.mode != null || job.completion_pending || !confirmedCancellation(job, saved.receipt) ||
+      !isSameRestoreArchive(saved.receipt, job) || !reference(win, saved.receipt)) return null;
+  return saved.receipt;
+}
+
 // Rendering and activation must agree on which saved bytes can be checked.
 // In particular, a normalized pointer alone can hide an unexpected field.
 export function replacementReview(win, job) {
@@ -44,6 +73,9 @@ export function replacementReview(win, job) {
   }
   if (next?.completion_pending) {
     return { message: 'The new restore still needs completion. Reload the page in its tab to check for Finish restore. Do not reapply.' };
+  }
+  if (awaitingLockCancellation(job)) {
+    return { message: 'The earlier restore was interrupted. Check its status in the original tab before cancelling it. Editing stays paused.' };
   }
   const raw = next && reference(win, next);
   if (!raw || isSameRestoreArchive(next, job)) {
@@ -58,7 +90,8 @@ async function proof(ports, job, owner, scope, signal, replaced) {
   const bytes = ports.window.crypto.getRandomValues(new Uint8Array(16));
   const challenge = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   const header = 'X-Restore-Reload';
-  const value = encodeURIComponent(JSON.stringify([challenge, owner, scope, job.sha256, job.mode ?? 'unknown']));
+  const mode = replaced ? boundRestoreMode(job) : job.mode;
+  const value = encodeURIComponent(JSON.stringify([challenge, owner, scope, job.sha256, mode ?? 'unknown']));
   const timeout = AbortSignal.timeout(15000);
   const response = await ports.fetch(`/api/backup/restore/jobs/${encodeURIComponent(job.id)}`, {
     cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, timeout]), headers: { [header]: value }
@@ -68,8 +101,7 @@ async function proof(ports, job, owner, scope, signal, replaced) {
   const stamp = response.headers.get(header);
   const missing = response.status === 404 && body?.code === 'RESTORE_JOB_NOT_FOUND' &&
     body.error === 'Restore job not found.' && Object.keys(body).length === 2;
-  const cancelled = replaced && response.status === 200 && confirmedCancellation(job, body) &&
-    (!job.mode || body.mode === job.mode);
+  const cancelled = replaced && response.status === 200 && confirmedCancellation(job, body);
   if (timeout.aborted || (!missing && !cancelled) ||
       !stamp?.startsWith(`${challenge}.`) || !/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(stamp)) return null;
   return `${response.status}.${stamp.slice(33)}`;
@@ -99,8 +131,12 @@ export function captureReload(ctx, ports, job, allowUnknown, replacement) {
     const before = () => valid() && state.registryRequestSequence === sequence && state.settingsFormGeneration === forms &&
       state.evidenceEpoch === epoch && state.registryReadinessGeneration === readiness && (!state.registryReadinessKnown || ready());
     const modeBound = isValidRestoreMode(job.mode) || (allowUnknown && job.mode == null);
-    if (!modeBound || job.protected_scope !== undefined || job.recovery_required ||
-        job.completion_pending || job.persistence_warning || job.cleanup_warning || job.status === 'interrupted' ||
+    // A peer can cancel the interrupted job before staging its replacement.
+    // Only the replacement path checks fresh terminal evidence on both reads.
+    const interrupted = job.status === 'interrupted';
+    const checkInterruption = replacement && interrupted && job.restore_scope !== 'keeper_continuity';
+    if (!modeBound || awaitingLockCancellation(job) || job.protected_scope !== undefined || ((interrupted || job.recovery_required) && !checkInterruption) ||
+        job.completion_pending || job.persistence_warning || job.cleanup_warning ||
         job.status === 'aborting' || !before()) return;
     const read = () => proof(ports, job, state.auth.userId, scope, signal, Boolean(replacement));
     try {

@@ -493,6 +493,450 @@ test.each(['registry', 'epoch'])('a transient prepared %s getter failure stops p
   const state = router.restoreJobs.get(job.id);
   expect(state.status).toBe('interrupted'); expect(state.filesWritten).toEqual([]);
   if (phase === 'registry') expect(state.registryPlan).toBeUndefined();
+  else expect(JSON.parse(fs.readFileSync(restoreLockPath(router.restoreStagingDir))).jobId).toBe(job.id);
   expect(fs.existsSync(restoreLockPath(router.restoreStagingDir))).toBe(true);
   enabled = false; expect((await apply(client, job)).status).toBe(200);
 }, 15000);
+
+test('authenticated selective rejection masks validation details and leaves ordinary Cancel, TTL and retry usable', async () => {
+  const { client, router } = mountedBackup({ nowFn: Date.now, evergreenCutover: { baseline_migration: true } });
+  const dir = router.restoreStagingDir;
+  const jobs = [];
+  const error = { code: 'BASELINE_MISSING', message: 'Failed to preview restore archive.' };
+  for (const action of ['cancel', 'expire', 'retry']) {
+    const job = await upload(client);
+    const url = `/api/backup/restore/jobs/${job.id}`;
+    const { recordPath, uploadPath } = restoreJobPaths(dir, job.id);
+    const before = JSON.parse(fs.readFileSync(recordPath));
+    const rejected = await preview(client, job).expect(400);
+    expect(rejected.body).toEqual({ code: error.code, error: error.message });
+    const saved = { ...before, status: 'failed', error };
+    expect(JSON.parse(fs.readFileSync(recordPath))).toEqual(saved);
+    expect(router.restoreJobs.get(job.id)).toEqual(saved);
+    const status = (await client.get(url).expect(200)).body;
+    expect(status).toMatchObject({ status: 'failed', error, files_written_count: 0, live_writes_performed: false });
+    expect([status.encrypted, status.requires_passphrase, attempts(router)]).toEqual([undefined, undefined, []]);
+    expect(sha256(fs.readFileSync(uploadPath))).toBe(job.sha256);
+    jobs.push({ job, action, url, recordPath, uploadPath, status });
+  }
+  const [cancel, expire, retry] = jobs;
+  await client.post(`${cancel.url}/abort`).send({}).expect(200);
+  const next = mountedBackup({ nowFn: Date.now });
+  expect((await next.client.get(expire.url).expect(200)).body).toEqual(expire.status);
+  next.router.restoreOperationInFlight.add(retry.job.id);
+  try { await next.router.cleanupRestoreJobs(Number.MAX_SAFE_INTEGER); }
+  finally { next.router.restoreOperationInFlight.delete(retry.job.id); }
+  await next.client.get(expire.url).expect(404);
+  for (const item of [cancel, expire]) expect([item.recordPath, item.uploadPath].some(file => fs.existsSync(file))).toBe(false);
+  expect(fs.existsSync(restoreLockPath(dir))).toBe(false);
+  const reviewed = await preview(next.client, retry.job).expect(200);
+  expect(reviewed.body.encrypted).toBe(true);
+  expect(JSON.parse(fs.readFileSync(retry.recordPath)).encryption.mode).toBe('aes-256-zip');
+  expect((await apply(next.client, retry.job).expect(200)).body.success).toBe(true);
+  expect(fs.readFileSync(path.join(notesDir, 'habitat', 'config.json'))).toEqual(fixture.known.get('notes/habitat/config.json'));
+}, 15000);
+
+async function selectiveArchive(encrypted) {
+  if (encrypted) return fixture.options.archivePath;
+  const archive = await require('../lib/backup-export').createBackupArchive({
+    notesDir: fixture.notesDir, registry: fixture.registry, selection: { terrariums: ['habitat'], categories: ['core'] }
+  });
+  const file = path.join(testDir, 'synthetic-selective.zip');
+  fs.writeFileSync(file, archive.buffer);
+  return file;
+}
+
+async function lostReview(recordPath, phase, action) {
+  const { renameSync, fsyncSync, readFileSync } = fs;
+  const dir = fs.statSync(path.dirname(recordPath));
+  let installed, missed = false, failed = false;
+  const fault = () => Object.assign(new Error('synthetic persistence failure'), { code: 'EIO' });
+  const rename = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (to === recordPath && phase === 'before' && !failed) { failed = true; throw fault(); }
+    renameSync(from, to);
+    if (to === recordPath) installed = readFileSync(to);
+  });
+  const sync = jest.spyOn(fs, 'fsyncSync').mockImplementation(fd => {
+    const stat = fs.fstatSync(fd);
+    if (installed && !failed && stat.dev === dir.dev && stat.ino === dir.ino) { failed = true; throw fault(); }
+    return fsyncSync(fd);
+  });
+  const read = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+    if (file === recordPath && failed && phase === 'readback') { missed = true; throw fault(); }
+    return readFileSync(file, ...args);
+  });
+  let reply;
+  try { reply = await action(); } finally { read.mockRestore(); sync.mockRestore(); rename.mockRestore(); }
+  expect([failed, missed, reply.status, reply.body.code]).toEqual([true, phase === 'readback', 500, 'RESTORE_PREVIEW_FAILED']);
+  expect(fs.readFileSync(recordPath)).toEqual(installed);
+  return installed;
+}
+
+test.each([true, false].flatMap(encrypted => ['before', 'installed', 'readback'].map(phase => [encrypted, phase])))(
+  'selective encrypted=%s review failure %s: status, refusal, Abort, expiry and renewed Apply', async (encrypted, phase) => {
+    const file = await selectiveArchive(encrypted);
+    const { client, router } = mountedBackup({ nowFn: Date.now });
+    const dir = router.restoreStagingDir;
+    const material = encrypted ? { passphrase: fixture.passphrase } : {};
+    const items = [];
+    for (const action of ['abort', 'expire', 'retry']) {
+      const job = await upload(client, file);
+      const url = `/api/backup/restore/jobs/${job.id}`;
+      const { recordPath, uploadPath } = restoreJobPaths(dir, job.id);
+      const review = () => client.post(`${url}/preview`).send(material);
+      const bytes = await lostReview(recordPath, phase, review);
+      const record = JSON.parse(bytes);
+      const installed = phase !== 'before';
+      expect([record.status, Boolean(record.selectivePlan), Boolean(record.encryption), attempts(router)])
+        .toEqual([installed ? 'previewed' : 'failed', installed, installed && encrypted, []]);
+      expect(bytes.toString()).not.toContain(fixture.passphrase);
+      const live = router.restoreJobs.get(job.id);
+      const previous = JSON.stringify(live);
+      if (phase === 'readback') {
+        writeRestoreJobRecord(recordPath, { ...record, createdAt: record.createdAt + 1 });
+        const contrary = fs.readFileSync(recordPath);
+        await client.get(url).expect(409);
+        await client.post(`${url}/abort`).send({}).expect(409);
+        await review().expect(409);
+        expect(fs.readFileSync(recordPath)).toEqual(contrary);
+        writeRestoreJobRecord(recordPath, record);
+      } else expect(live.status).toBe(record.status);
+      const status = (await client.get(url).expect(200)).body;
+      expect([status.status, status.encrypted, JSON.stringify(live), sha256(fs.readFileSync(uploadPath))])
+        .toEqual([record.status, installed && encrypted ? true : undefined, previous, job.sha256]);
+      expect(fs.readFileSync(recordPath)).toEqual(bytes);
+      items.push({ action, url, job, review, recordPath, uploadPath });
+    }
+    const [abort, expire, retry] = items;
+    await client.post(`${abort.url}/abort`).send({}).expect(200);
+    router.restoreOperationInFlight.add(retry.job.id);
+    try { await router.cleanupRestoreJobs(Number.MAX_SAFE_INTEGER); }
+    finally { router.restoreOperationInFlight.delete(retry.job.id); }
+    await client.get(expire.url).expect(404);
+    for (const row of [abort, expire]) expect([row.uploadPath, row.recordPath].some(p => fs.existsSync(p))).toBe(false);
+    const reviewed = await retry.review().expect(200);
+    const body = { mode: 'additive', sha256: retry.job.sha256, review_id: reviewed.body.review_id };
+    if (encrypted) await client.post(`${retry.url}/apply`).send(body).expect(400);
+    else await client.post(`${retry.url}/apply`).send({ ...body, sha256: '0'.repeat(64) }).expect(409);
+    const applied = await client.post(`${retry.url}/apply`).send({ ...body, ...material }).expect(200);
+    expect(applied.body.success).toBe(true);
+    expect(fs.readFileSync(path.join(notesDir, 'habitat', 'config.json'))).toEqual(fixture.known.get('notes/habitat/config.json'));
+    expect([attempts(router), fs.existsSync(restoreLockPath(dir)), fs.readdirSync(dir).filter(n => n.endsWith('.tmp'))])
+      .toEqual([[], false, []]);
+  }, 30000);
+
+function originalAuthorization(job) {
+  const keys = ['careFileSnapshots', 'baselineJsonSnapshots', 'observationBaselines'];
+  const originals = keys.map(key => job[key]);
+  const saved = JSON.stringify(originals);
+  const review = job.reviewId;
+  return () => {
+    expect(review).toBeTruthy();
+    expect(job.reviewId).toBe(review);
+    keys.forEach((key, index) => {
+      expect(originals[index]).toBeDefined();
+      expect(job[key]).toBe(originals[index]);
+    });
+    expect(JSON.stringify(originals)).toBe(saved);
+  };
+}
+
+async function checkInterruptedPredecessor({ recordPath, lock, review, client, url, body }) {
+  const previous = JSON.parse(fs.readFileSync(recordPath));
+  const otherStatus = previous.status === 'applying' ? 'previewed' : 'applying';
+  writeRestoreJobRecord(recordPath, { ...previous, status: otherStatus });
+  const changed = fs.readFileSync(recordPath);
+  await review().expect(500);
+  await client.get(url).expect(409);
+  await client.post(`${url}/apply`).send(body).expect(409);
+  expect(fs.readFileSync(recordPath)).toEqual(changed);
+  writeRestoreJobRecord(recordPath, previous);
+  const saved = fs.readFileSync(recordPath);
+  const original = `${lock}.original`;
+  fs.renameSync(lock, original);
+  fs.copyFileSync(original, lock);
+  try {
+    await client.get(url).expect(409);
+    await review().expect(409);
+    expect(fs.readFileSync(recordPath)).toEqual(saved);
+  } finally { fs.renameSync(original, lock); }
+  const { renameSync } = fs;
+  let failed = false;
+  const rename = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (to === recordPath) { failed = true; throw new Error('synthetic pre-install fault'); }
+    return renameSync(from, to);
+  });
+  try { await review().expect(500); } finally { rename.mockRestore(); }
+  expect(failed).toBe(true);
+  expect(fs.readFileSync(recordPath)).toEqual(saved);
+  expect((await client.get(url).expect(200)).body.status).toBe('interrupted');
+}
+
+async function checkInterruptedReadback({ recordPath, durable, client, url, body }) {
+  writeRestoreJobRecord(recordPath, { ...durable, observationBaselines: { changed: true } });
+  const contrary = fs.readFileSync(recordPath);
+  await client.get(url).expect(409);
+  await client.post(`${url}/apply`).send(body).expect(409);
+  expect(fs.readFileSync(recordPath)).toEqual(contrary);
+  writeRestoreJobRecord(recordPath, durable);
+}
+
+test.each([true, false].flatMap(encrypted => ['success', 'installed', 'readback'].map(phase => [encrypted, phase])))(
+  'locked selective rebuild encrypted=%s acknowledgement=%s retains authorization through explicit Resume', async (encrypted, phase) => {
+    const file = await selectiveArchive(encrypted);
+    const first = mountedBackup({ nowFn: Date.now });
+    const dir = first.router.restoreStagingDir;
+    const job = await upload(first.client, file);
+    const sibling = await upload(first.client, file);
+    const siblingPaths = restoreJobPaths(dir, sibling.id);
+    const siblingBytes = () => [siblingPaths.recordPath, siblingPaths.uploadPath].map(p => sha256(fs.readFileSync(p)));
+    const untouched = siblingBytes();
+    const { recordPath, uploadPath } = restoreJobPaths(dir, job.id);
+    const url = `/api/backup/restore/jobs/${job.id}`;
+    const material = encrypted ? { passphrase: fixture.passphrase } : {};
+    const initial = () => first.client.post(`${url}/preview`).send(material);
+    await initial().expect(200);
+    const sameReview = originalAuthorization(first.router.restoreJobs.get(job.id));
+    await initial().expect(200);
+    sameReview();
+
+    // Model an older incomplete review, then exercise the actual startup
+    // projection with a real private lock and no file checkpoints.
+    const previous = JSON.parse(fs.readFileSync(recordPath));
+    delete previous.selectivePlan;
+    delete previous.selectivePublicPreview;
+    if (phase === 'success') Object.assign(previous, { status: 'applying', mode: 'additive' });
+    writeRestoreJobRecord(recordPath, previous);
+    const lock = restoreLockPath(dir);
+    acquireRestoreLock(lock, job.id);
+    const held = fs.readFileSync(lock);
+    const { client, router } = mountedBackup({ nowFn: Date.now });
+    const live = router.restoreJobs.get(job.id);
+    expect(live).toEqual({ ...previous, status: 'interrupted' });
+    const verify = originalAuthorization(live);
+    const review = () => client.post(`${url}/preview`).send(material);
+    const body = { ...material, mode: 'additive', sha256: job.sha256, review_id: live.reviewId };
+    if (phase === 'success') await checkInterruptedPredecessor({ recordPath, lock, review, client, url, body });
+    if (encrypted) await client.post(`${url}/preview`).send({}).expect(400);
+    else await client.post(`${url}/apply`).send({ ...body, sha256: '0'.repeat(64) }).expect(409);
+    verify();
+    if (phase === 'success') expect((await review().expect(200)).body.review_id).toBe(previous.reviewId);
+    else expect(JSON.parse(await lostReview(recordPath, phase, review)).reviewId).toBe(previous.reviewId);
+    verify();
+    const installed = fs.readFileSync(recordPath);
+    const durable = JSON.parse(installed);
+    expect(durable).toMatchObject({ status: 'interrupted', reviewId: previous.reviewId, filesWritten: [] });
+    expect([Boolean(durable.selectivePlan), Boolean(durable.selectivePublicPreview)]).toEqual([true, true]);
+    expect(installed.toString()).not.toContain(fixture.passphrase);
+    expect(Boolean(live.selectivePlan)).toBe(phase !== 'readback');
+    const beforeGet = JSON.stringify(live);
+    if (phase === 'readback') await checkInterruptedReadback({ recordPath, durable, client, url, body });
+    const status = (await client.get(url).expect(200)).body;
+    expect(status).toMatchObject({ status: 'interrupted', restore_scope: 'selective', recovery_required: true });
+    expect(status.cancel_required).toBeUndefined();
+    expect(JSON.stringify(status)).not.toContain(fixture.passphrase);
+    expect(JSON.stringify(live)).toBe(beforeGet);
+    expect(fs.readFileSync(recordPath)).toEqual(installed);
+    const stale = await client.post(`${url}/apply`).send({ ...body, review_id: 'stale' }).expect(409);
+    expect(stale.body.code).toBe('RESTORE_REVIEW_CHANGED');
+    expect(live.selectivePlan).toEqual(durable.selectivePlan);
+    verify();
+    expect(fs.readFileSync(lock)).toEqual(held);
+    expect(sha256(fs.readFileSync(uploadPath))).toBe(job.sha256);
+    expect(siblingBytes()).toEqual(untouched);
+    const resumed = await client.post(`${url}/apply`).send(body).expect(200);
+    expect(resumed.body).toMatchObject({ success: true, archive_scope: 'selective', job_id: job.id });
+    expect(fs.readFileSync(path.join(notesDir, 'habitat', 'config.json'))).toEqual(fixture.known.get('notes/habitat/config.json'));
+    expect([live.status, attempts(router), fs.existsSync(lock)]).toEqual(['applied', [], false]);
+    expect(siblingBytes()).toEqual(untouched);
+    verify();
+  }, 30000);
+
+test.each(['accounting', 'cleanup'])('early encrypted %s warnings require the original uploaded record', async phase => {
+  let retain = true;
+  const backupKeys = { async withRestoreMaterial(_req, _binding, _use, settlement) {
+    settlement.onAccountingUncertain();
+    throw Object.assign(new Error('synthetic accounting unavailable'), { code: 'BACKUP_KEY_ACCOUNTING_UNCERTAIN' });
+  } };
+  const { client, router } = mountedBackup({ nowFn: Date.now, backupKeys, fs: { ...fs, rmdirSync(file) {
+    if (retain && path.basename(file).startsWith('restore-attempt-')) throw new Error('synthetic pending cleanup');
+    fs.rmdirSync(file);
+  } } });
+  const dir = router.restoreStagingDir;
+  const first = await upload(client);
+  const second = await upload(client);
+  const request = job => phase === 'accounting'
+    ? client.post(`/api/backup/restore/jobs/${job.id}/preview`).send({})
+    : preview(client, job, 'synthetic incorrect material');
+  const warning = phase === 'accounting' ? 'keyAccountingWarning' : 'encryptedCleanupPending';
+  const reply = await request(first);
+  expect(reply.status).toBe(phase === 'accounting' ? 503 : 400);
+  const firstPath = restoreJobPaths(dir, first.id).recordPath;
+  expect(JSON.parse(fs.readFileSync(firstPath))[warning]).toBeDefined();
+  const peer = mountedBackup({ nowFn: Date.now });
+  await preview(peer.client, second).expect(200);
+  const { recordPath, uploadPath } = restoreJobPaths(dir, second.id);
+  const evidence = () => [fs.statSync(recordPath).ino, fs.readFileSync(recordPath), sha256(fs.readFileSync(uploadPath))];
+  const saved = evidence();
+  expect((await request(second)).status).toBe(reply.status);
+  expect(router.restoreJobs.get(second.id)[warning]).toBeDefined();
+  expect(evidence()).toEqual(saved);
+  retain = false;
+  await router.cleanupRestoreJobs();
+  expect([attempts(router), evidence()]).toEqual([[], saved]);
+  await client.post(`/api/backup/restore/jobs/${second.id}/abort`).expect(409);
+  expect(evidence()).toEqual(saved);
+  expect((await apply(peer.client, second).expect(200)).body.success).toBe(true);
+  expect(fs.readFileSync(path.join(notesDir, 'habitat', 'config.json'))).toEqual(fixture.known.get('notes/habitat/config.json'));
+  expect(fs.existsSync(restoreLockPath(dir))).toBe(false);
+}, 30000);
+
+test.each(['complete', 'rename', 'unlink', 'sync'])('encrypted settlement retires only its exact projection after %s', async phase => {
+  const mount = () => mountedBackup({ nowFn: Date.now });
+  const origin = mount();
+  const job = await upload(origin.client);
+  const sibling = await upload(origin.client);
+  await preview(origin.client, job).expect(200);
+  const dir = origin.router.restoreStagingDir;
+  const url = `/api/backup/restore/jobs/${job.id}`;
+  const { recordPath } = restoreJobPaths(dir, job.id);
+  const lock = restoreLockPath(dir);
+  const renamed = `${lock}.releasing-${job.id}-${process.pid}`;
+  const siblingPath = restoreJobPaths(dir, sibling.id).recordPath;
+  const untouched = fs.readFileSync(siblingPath);
+  const { renameSync, unlinkSync, fsyncSync } = fs;
+  let mirror, changed, installed, removed = false;
+  const rename = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    renameSync(from, to);
+    if (to === renamed && phase === 'rename') throw new Error('synthetic rename acknowledgement');
+    if (to !== recordPath || installed) return;
+    const record = JSON.parse(fs.readFileSync(to));
+    if (record.status !== 'applied') return;
+    installed = record;
+    mirror = mount();
+    changed = mount();
+    changed.router.restoreJobs.get(job.id).targetSnapshots = { ...record.targetSnapshots };
+    mirror.router.restoreOperationInFlight.add(sibling.id);
+  });
+  const unlink = jest.spyOn(fs, 'unlinkSync').mockImplementation(file => {
+    if (file === renamed && phase === 'unlink') throw new Error('synthetic removal');
+    unlinkSync(file);
+    if (file === renamed) removed = true;
+  });
+  let failed = false;
+  const flush = jest.spyOn(fs, 'fsyncSync').mockImplementation(fd => {
+    if (phase === 'sync' && removed && !failed && fs.fstatSync(fd).isDirectory()) {
+      failed = true;
+      throw new Error('synthetic final flush');
+    }
+    fsyncSync(fd);
+  });
+  let reply;
+  try { reply = await apply(origin.client, job).expect(200); }
+  finally { flush.mockRestore(); unlink.mockRestore(); rename.mockRestore(); }
+  expect(installed.externalAtomicHold.attempt).toMatch(/^restore-attempt-/);
+  const expected = { ...installed };
+  delete expected.externalAtomicHold;
+  const durable = fs.readFileSync(recordPath);
+  expect(JSON.parse(durable)).toEqual(expected);
+  expect(attempts(origin.router)).toEqual([]);
+  const pending = phase !== 'complete';
+  expect([Boolean(reply.body.persistence_warning), mirror.router.restoreOperationInFlight.has(job.id), failed])
+    .toEqual([pending, pending, phase === 'sync']);
+  const target = path.join(notesDir, 'habitat', 'config.json');
+  const snapshot = () => [fs.statSync(target).ino, fs.readFileSync(target), fs.readFileSync(recordPath)];
+  const before = snapshot();
+  if (pending) {
+    const peer = mount();
+    const finish = { sha256: job.sha256, mode: 'additive', completion_only: true };
+    await mirror.client.post(`${url}/apply`).send(finish).expect(409);
+    await peer.client.post(`${url}/apply`).send({ ...finish, mode: 'overwrite' }).expect(409);
+    const result = await peer.client.post(`${url}/apply`).send(finish).expect(200);
+    expect(result.body).toEqual({ ...installed.result, idempotent_replay: true });
+  } else {
+    expect(reply.body).toEqual(installed.result);
+    expect(origin.router.restoreBlocked()).toBe(false);
+  }
+  expect([...mirror.router.restoreOperationInFlight]).toEqual([sibling.id]);
+  expect(changed.router.restoreOperationInFlight.has(job.id)).toBe(true);
+  expect(changed.router.restoreJobs.get(job.id).encryptedCleanupPending.code).toBe('RESTORE_DATASET_UNSETTLED');
+  expect(mirror.router.restoreJobs.get(job.id)).toEqual(expected);
+  expect([snapshot(), fs.existsSync(lock), fs.existsSync(renamed), fs.readFileSync(siblingPath)])
+    .toEqual([before, false, false, untouched]);
+  expect((await mirror.client.get(url).expect(200)).body.cleanup_warning).toBeUndefined();
+}, 30000);
+
+test.each(['encrypted', 'plain'])('remount adopts only the submitted interrupted review after lost readback: %s', async kind => {
+  const file = await selectiveArchive(kind === 'encrypted');
+  const material = kind === 'encrypted' ? { passphrase: fixture.passphrase } : {};
+  const mount = () => mountedBackup({ nowFn: Date.now });
+  const first = mount();
+  const job = await upload(first.client, file);
+  const sibling = await upload(first.client, file);
+  const dir = first.router.restoreStagingDir;
+  const url = `/api/backup/restore/jobs/${job.id}`;
+  const { recordPath, uploadPath } = restoreJobPaths(dir, job.id);
+  const lock = restoreLockPath(dir);
+  const siblingPath = restoreJobPaths(dir, sibling.id).recordPath;
+  const unchanged = fs.readFileSync(siblingPath);
+  await first.client.post(`${url}/preview`).send(material).expect(200);
+  const original = JSON.parse(fs.readFileSync(recordPath));
+  delete original.selectivePlan;
+  delete original.selectivePublicPreview;
+  writeRestoreJobRecord(recordPath, original);
+  acquireRestoreLock(lock, job.id);
+  const held = fs.readFileSync(lock);
+  const writer = mount();
+  const live = writer.router.restoreJobs.get(job.id);
+  const verify = originalAuthorization(live);
+  const installed = await lostReview(recordPath, 'readback', () => writer.client.post(`${url}/preview`).send(material));
+  const peer = mount();
+  const before = JSON.stringify(live);
+  const body = { ...material, sha256: job.sha256, mode: 'additive', review_id: original.reviewId };
+  const status = (await peer.client.get(url).expect(200)).body;
+  expect(status).toMatchObject({ status: 'interrupted', recovery_required: true, restore_scope: 'selective' });
+  await peer.client.post(`${url}/apply`).send({ ...body, review_id: 'stale' }).expect(409);
+  expect([JSON.stringify(live), fs.readFileSync(recordPath), fs.readFileSync(lock)]).toEqual([before, installed, held]);
+  await peer.client.post(`${url}/apply`).send(body).expect(200);
+  verify();
+  expect([live.status, writer.router.restoreBlocked(), peer.router.restoreBlocked(), fs.existsSync(lock)]).toEqual(['applied', false, false, false]);
+  expect([sha256(fs.readFileSync(uploadPath)), fs.readFileSync(siblingPath)]).toEqual([job.sha256, unchanged]);
+}, 30000);
+
+test('encrypted cleanup retires only the matching deferred startup guard', async () => {
+  const mount = () => mountedBackup({ nowFn: Date.now });
+  const origin = mount();
+  const job = await upload(origin.client);
+  const sibling = await upload(origin.client);
+  await preview(origin.client, job).expect(200);
+  const dir = origin.router.restoreStagingDir;
+  const lock = restoreLockPath(dir);
+  const { recordPath } = restoreJobPaths(dir, job.id);
+  const { renameSync, openSync } = fs;
+  let observers, held;
+  let denied = 0;
+  const rename = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    renameSync(from, to);
+    if (to !== recordPath || observers) return;
+    const record = JSON.parse(fs.readFileSync(to));
+    if (record.status !== 'applying' || !record.externalAtomicHold) return;
+    const open = jest.spyOn(fs, 'openSync').mockImplementation((file, flags, ...args) => {
+      if (file === lock && (flags & fs.constants.O_NONBLOCK)) { denied++; throw new Error('synthetic inspection outage'); }
+      return openSync(file, flags, ...args);
+    });
+    try { observers = [mount(), mount(), mount()].map(m => m.router); } finally { open.mockRestore(); }
+    observers[0].restoreOperationInFlight.add(sibling.id);
+    const changed = observers[1].restoreJobs.get(job.id);
+    changed.targetSnapshots = { ...changed.targetSnapshots };
+    observers[2].restoreJobs.get(job.id).encryptedCleanupPending.code = 'independent';
+    held = observers.map(router => router.restoreOperationInFlight.has(job.id));
+  });
+  try { await apply(origin.client, job).expect(200); } finally { rename.mockRestore(); }
+  expect([denied, held, attempts(origin.router), fs.existsSync(lock)]).toEqual([3, [true, true, true], [], false]);
+  const saved = JSON.parse(fs.readFileSync(recordPath));
+  expect([saved.status, saved.externalAtomicHold, saved.encryptedCleanupPending]).toEqual(['applied', undefined, undefined]);
+  expect(observers[0].restoreJobs.get(job.id)).toEqual(saved);
+  expect([...observers[0].restoreOperationInFlight]).toEqual([sibling.id]);
+  expect(observers.map(router => router.restoreOperationInFlight.has(job.id))).toEqual([false, true, true]);
+  expect(observers.map(router => router.restoreLockState.activeJobId)).toEqual([null, job.id, job.id]);
+});

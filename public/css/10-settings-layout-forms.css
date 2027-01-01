@@ -294,14 +294,19 @@
   grid-template-columns: minmax(0, 1fr);
   max-height: calc(100dvh - var(--space-8));
 }
-/* Let the card reveal the full message and its ring. An intervening scrolling
-   copy clips the last line even when the message itself has reached End. */
-.action-review .system-dialog-copy {
-  min-width: 0;
+/* Reserve the title and actions. Only the message scrolls, so its keyboard
+   focus ring and final line remain visible within the copy. */
+@media (height > 32rem) {
+  .system-dialog-card.action-review:not(.fit-review) { grid-template-rows: max-content minmax(0, 1fr) max-content; }
+  .action-review:not(.fit-review) .system-dialog-message { min-height: 0; }
 }
-.action-review .system-dialog-message {
-  scroll-margin-block: var(--space-2);
+.action-review .system-dialog-copy { min-width: 0; }
+.action-review:not(.fit-review) .system-dialog-copy {
+  display: grid;
+  grid-template-rows: max-content minmax(0, 1fr);
+  min-height: 0;
 }
+.action-review .system-dialog-message { scroll-margin-block: var(--space-2); }
 /* On short screens the title and actions can consume the entire card. Let the
    card scroll and reserve a readable, keyboard-focusable part of the review. */
 @media (max-height: 32rem) {
@@ -310,9 +315,8 @@
     grid-template-rows: max-content auto;
     padding-block: var(--space-3);
   }
-  .action-review .system-dialog-message {
-    min-block-size: min(4.5em, 65dvh);
-  }
+  .action-review:not(.fit-review) .system-dialog-copy { display: block; }
+  .action-review .system-dialog-message { min-block-size: min(4.5em, 65dvh); }
 }
 .timelapse-intro { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; margin: 0; }
 .timelapse-source-field,

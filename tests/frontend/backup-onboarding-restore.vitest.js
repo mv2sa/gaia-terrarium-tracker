@@ -35,6 +35,79 @@ const calls = (f, suffix) => f.ports.fetch.mock.calls.filter(([url]) => url.ends
 afterEach(() => { controller?.dispose(); window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('first-run staged restore', () => {
+  const key = 'terrarium_selective_restore_job_v2';
+  const selected = { id, sha256: hash, mode: 'overwrite' };
+  const saved = () => JSON.parse(localStorage.getItem(key));
+  const peer = { ...selected, mode: 'additive' };
+  const interrupted = { ...peer, status: 'interrupted', restore_scope: 'selective',
+    recovery_required: true, recovery_guidance: 'review_to_resume' };
+
+  it.each(['same', 'other', 'warning', 'interrupted', 'rebind'])('recovers a mode-only reference from verified status: %s', async phase => {
+    const resume = phase === 'interrupted' || phase === 'rebind';
+    const warning = phase === 'warning';
+    const status = resume ? interrupted : { ...(phase === 'same' ? selected : peer), status: 'applied',
+      ...(warning ? { persistence_warning: { code: 'RESTORE_APPLY_PERSIST_FAILED' } } : {}) };
+    const handler = url => response(url.endsWith('/preview') ? { ...interrupted, preview } : status);
+    const f = fixture(handler);
+    localStorage.setItem(key, JSON.stringify(selected));
+    if (phase === 'rebind') {
+      f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'previewed', mode: null })));
+      await controller.recover();
+      controller.dispose();
+      controller = createOnboardingRestoreController({}, f.ports);
+      controller.open();
+    }
+    await controller.recover();
+    expect(saved()).toEqual(resume ? peer : warning ? { ...peer, completion_pending: true } : null);
+    expect(f.q('.onboarding-restore-complete').hidden).toBe(resume || warning);
+    expect(calls(f, '/apply')).toHaveLength(0);
+    expect(f.ports.showConfirmDialog).not.toHaveBeenCalled();
+    if (!resume && !warning) return;
+    expect(f.q('#ob-restore-mode').value).toBe(peer.mode);
+    expect(f.q('#ob-restore-mode').disabled).toBe(true);
+    if (resume) f.primary();
+    await vi.waitFor(() => expect(controller.isBusy()).toBe(false));
+    expect(f.q('#ob-restore-primary').textContent).toBe(resume ? 'Resume restore' : 'Finish restore');
+    f.ports.showConfirmDialog.mockResolvedValueOnce(false);
+    f.primary();
+    await vi.waitFor(() => expect(f.ports.showConfirmDialog).toHaveBeenCalledOnce());
+    expect(calls(f, '/apply')).toHaveLength(0);
+  });
+
+  it.each([undefined, null, 'unknown'])('never assigns selected mode to unverified peer Finish: %s', async mode => {
+    localStorage.setItem(key, JSON.stringify(selected));
+    let status = job({ status: 'applied', completion_pending: true, mode });
+    const f = fixture(() => response(status));
+    await controller.recover();
+    expect(f.q('#ob-restore-primary').hidden || f.q('#ob-restore-primary').disabled).toBe(true);
+    expect(saved()).toEqual({ id, sha256: hash, completion_pending: true });
+    status = { ...peer, status: 'applied' };
+    f.q('#ob-restore-refresh').click();
+    await vi.waitFor(() => expect(controller.isBusy()).toBe(false));
+    expect(saved()).toEqual({ ...peer, completion_pending: true });
+    expect(f.q('#ob-restore-primary').textContent).toBe('Finish restore');
+    expect(f.q('#ob-restore-primary').disabled).toBe(false);
+    expect(calls(f, '/apply')).toHaveLength(0);
+  });
+
+  it.each(['additive', null, undefined, 'invalid'].flatMap(mode =>
+    ['interrupted', 'Finish'].map(kind => [kind, mode])))('keeps the original %s through contradictory terminal mode %s', async (kind, mode) => {
+    const finish = kind === 'Finish';
+    const pointer = finish ? { ...selected, completion_pending: true } : selected;
+    localStorage.setItem(key, JSON.stringify(pointer));
+    let status = finish ? { ...pointer, status: 'applied' } : { ...interrupted, mode: selected.mode };
+    const f = fixture(() => response(status));
+    await controller.recover();
+    status = job({ status: 'applied', mode });
+    f.q('#ob-restore-refresh').click();
+    await vi.waitFor(() => expect(controller.isBusy()).toBe(false));
+    expect(calls(f, `/${id}`)).toHaveLength(2);
+    expect(saved()).toEqual(pointer);
+    expect(f.q('.onboarding-restore-complete').hidden).toBe(true);
+    expect(f.q('#ob-restore-cancel').hidden || f.q('#ob-restore-cancel').disabled).toBe(true);
+    expect(calls(f, '/apply')).toHaveLength(0);
+  });
+
   it.each(['applied', 'cancel_required', 'cancel_additive_conflict', 'verify_evidence'])(
     'reconciles a repeat preview after a lost first-run reply: %s', async outcome => {
       let seen = false;
@@ -127,10 +200,47 @@ describe('first-run staged restore', () => {
       await vi.waitFor(() => expect(controller.hasActiveJob()).toBe(false));
       expect(f.ports.showToast).toHaveBeenCalledWith('Staged restore cancelled.', 'info');
     } else {
-      await vi.waitFor(() => expect(f.q('#ob-restore-error').textContent).toContain('Could not cancel'));
+      await vi.waitFor(() => expect(controller.isBusy()).toBe(false));
+      expect(f.q('#ob-restore-error').textContent).toContain('Cancellation could not be confirmed.');
       expect(controller.hasActiveJob()).toBe(true);
     }
   });
+
+  it.each(['offline', 'wrong archive', 'unreadable', 'missing', 'conflict on GET'])(
+    'checks a delayed status after acknowledging Cancel: %s', async failure => {
+      const read = Promise.withResolvers();
+      const settled = job({ status: 'aborted', mode: 'overwrite', files_written_count: 1 });
+      const steps = [response(job()), response({ id, status: 'aborted' }), read.promise, response(settled)];
+      const f = fixture(() => steps.shift());
+      window.localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id, sha256: hash }));
+      await controller.recover();
+      f.q('#ob-restore-cancel').click();
+      await vi.waitFor(() => expect(calls(f, `/${id}`)).toHaveLength(2));
+      expect(f.q('#ob-restore-refresh').disabled).toBe(true);
+      expect(f.q('#ob-restore-cancel').disabled).toBe(true);
+      expect(f.ports.showToast).not.toHaveBeenCalled();
+      if (failure === 'offline') read.reject(new Error('private detail'));
+      else if (failure === 'wrong archive') read.resolve(response({ ...settled, sha256: 'b'.repeat(64) }));
+      else if (failure === 'unreadable') read.resolve(response(null));
+      else if (failure === 'missing') read.resolve(response({ code: 'RESTORE_JOB_NOT_FOUND' }, 404));
+      else read.resolve(response({ code: 'RESTORE_JOB_ALREADY_APPLIED', error: 'private detail' }, 409));
+      await vi.waitFor(() => expect(controller.isBusy()).toBe(false));
+      const alert = f.q('#ob-restore-error');
+      const message = alert.textContent;
+      expect(alert.hidden).toBe(false);
+      expect(f.q('#ob-restore-primary').hidden).toBe(true);
+      expect(f.q('#ob-restore-cancel').disabled).toBe(true);
+      expect(f.q('.onboarding-restore-recovery-note').textContent).toContain('Refresh status');
+      f.q('#ob-restore-refresh').click();
+      await vi.waitFor(() => expect(controller.hasActiveJob()).toBe(false));
+      expect(alert.textContent).toContain('Earlier files may remain applied.');
+      expect(calls(f, '/abort')).toHaveLength(1);
+      expect(calls(f, '/apply')).toHaveLength(0);
+      expect(calls(f, `/${id}`)).toHaveLength(3);
+      expect(f.ports.onComplete).not.toHaveBeenCalled();
+      expect(message).toContain('Cancellation could not be confirmed.');
+      expect(message).not.toMatch(/could not cancel|could not be completed|already applied|private detail|refresh|choose a ZIP/i);
+    });
 
   it.each([
     [{ status: 'applied', mode: 'additive', completion_pending: 'bad' }, 'could not be verified'],
@@ -426,10 +536,34 @@ describe('first-run staged restore', () => {
     expect(f.ports.onComplete).not.toHaveBeenCalled();
   });
 
-  it('clears an expired pointer and unlocks file selection', async () => {
+  it('keeps a missing saved reference for read-only checks on cold startup', async () => {
     const f = fixture(() => response({ code: 'RESTORE_JOB_NOT_FOUND' }, 404));
-    window.localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify({ id, sha256: hash }));
+    const key = 'terrarium_selective_restore_job_v2';
+    const raw = JSON.stringify({ id, sha256: hash });
+    window.localStorage.setItem(key, raw);
     await controller.recover();
+    expect(window.localStorage.getItem(key)).toBe(raw);
+    expect(f.q('#ob-restore-back').disabled).toBe(true);
+    expect(f.q('#ob-restore-file').disabled).toBe(true);
+    expect(f.q('#ob-restore-error').textContent).toContain('outcome unknown');
+    expect(calls(f, `/${id}`)).toHaveLength(1);
+    expect(calls(f, '/apply')).toHaveLength(0);
+  });
+
+  it('clears an expired unshared upload and unlocks file selection', async () => {
+    const f = fixture(url => {
+      if (url.endsWith('/jobs')) return response(job());
+      if (url.endsWith('/preview')) throw new Error('offline');
+      return response({ code: 'RESTORE_JOB_NOT_FOUND' }, 404);
+    });
+    const denied = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    f.primary();
+    await vi.waitFor(() => expect(calls(f, '/preview')).toHaveLength(1));
+    await vi.waitFor(() => expect(controller.isBusy()).toBe(false));
+    expect(denied).toHaveBeenCalled();
+    expect(controller.hasActiveJob()).toBe(true);
+    f.q('#ob-restore-refresh').click();
+    await vi.waitFor(() => expect(controller.isBusy()).toBe(false));
     expect(window.localStorage.getItem('terrarium_selective_restore_job_v2')).toBeNull();
     expect(f.q('#ob-restore-back').disabled).toBe(false);
     expect(f.q('#ob-restore-file').disabled).toBe(false);

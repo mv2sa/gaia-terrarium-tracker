@@ -29,9 +29,11 @@ async function uploadAndPreview(client, archive) {
 }
 
 async function waitForTerminalExport(job) {
-  for (let attempt = 0; attempt < 20 && job.status === 'queued'; attempt++) {
-    await new Promise(resolve => setTimeout(resolve, 5));
+  const terminal = () => job.status === 'ready' || job.status === 'failed';
+  for (let turn = 0; turn < 250 && !terminal(); turn++) {
+    await new Promise(resolve => setImmediate(resolve));
   }
+  if (!terminal()) throw new Error(`Continuity export ${job.id} did not settle (status: ${job.status}).`);
 }
 
 test('Owner export is fail-closed and emits only the selected continuity manifest', async () => {
@@ -287,6 +289,11 @@ test('post-boundary continuity preflight conflict remains non-abortable recovery
     .send({ sha256: staged.sha256, mode: 'additive' });
   expect(resumed.status).toBe(409);
   expect(resumed.body.code).toBe('KEEPER_CONTINUITY_CONFLICT');
+  const status = await restarted.client.get(`/api/backup/restore/jobs/${staged.id}`).expect(200);
+  expect(status.body).toMatchObject({ id: staged.id, sha256: staged.sha256, status: 'interrupted', mode: 'additive',
+    restore_scope: 'keeper_continuity', checkpoint_phase: 'roll_forward_boundary', recovery_required: true,
+    error: { code: 'KEEPER_CONTINUITY_CONFLICT' } });
+  expect(status.body.live_writes_performed).toBeUndefined();
   expect(readRestoreJobRecord(paths.recordPath)).toMatchObject({ status: 'interrupted', continuityCheckpoint: { phase: 'roll_forward_boundary' } });
   expect((await restarted.client.post(`/api/backup/restore/jobs/${staged.id}/abort`)).body.code)
     .toBe('KEEPER_CONTINUITY_ABORT_FORBIDDEN');
@@ -300,14 +307,36 @@ test.each([
   const source = createKeeperContinuityService({ notesDir: fixtures.path.join(fixtures.testDir, `source-${_name}`) });
   const archive = await archiveFor(source);
   const target = createKeeperContinuityService({ notesDir: fixtures.notesDir });
-  target.applyMergeAtBoundary = async () => { throw Object.assign(new Error(_name), { code }); };
-  const mounted = fixtures.mountedBackup({ continuityService: target });
+  let observer;
+  target.applyMergeAtBoundary = async () => {
+    observer = await mounted.client.get(url);
+    throw Object.assign(new Error(_name), { code });
+  };
+  // Use the same clock as the restart sweep so the unlocked job stays within its TTL.
+  const mount = () => fixtures.mountedBackup({ continuityService: target, nowFn: Date.now });
+  const mounted = mount();
   const staged = await uploadAndPreview(mounted.client, archive);
+  const url = `/api/backup/restore/jobs/${staged.id}`;
   const response = await mounted.client.post(`/api/backup/restore/jobs/${staged.id}/apply`)
     .send({ sha256: staged.sha256, mode: 'additive' });
   expect(response.status).toBe(409);
   expect(mounted.router.restoreJobs.get(staged.id).continuityCheckpoint).toBeUndefined();
+  const scope = { id: staged.id, sha256: staged.sha256, restore_scope: 'keeper_continuity',
+    mode: null, files_written_count: 0, recovery_required: false };
+  expect(observer.status).toBe(200);
+  expect(observer.body).toMatchObject({ ...scope, status: 'applying' });
+  expect(fixtures.fs.existsSync(restoreLockPath(mounted.router.restoreStagingDir))).toBe(false);
+  const restarted = mount();
+  for (const client of [mounted.client, restarted.client]) {
+    const { body } = await client.get(url).expect(200);
+    expect(body).toMatchObject({ ...scope, status: 'failed', error: { code } });
+    expect(body.checkpoint_phase).toBeUndefined();
+    expect(body.live_writes_performed).toBeUndefined();
+  }
   expect((await mounted.client.post(`/api/backup/restore/jobs/${staged.id}/abort`)).status).toBe(200);
+  const cancelled = await mounted.client.get(url).expect(200);
+  expect(cancelled.body).toMatchObject({ ...scope, status: 'aborted', error: null });
+  expect(cancelled.body.live_writes_performed).toBeUndefined();
 });
 
 test('resume with an existing durable boundary applies without rewriting the boundary', async () => {
@@ -390,4 +419,180 @@ test('apply-time archive corruption and cap preflight fail before boundary', asy
   const capApply = await cap.client.post(`/api/backup/restore/jobs/${capUpload.body.id}/apply`)
     .send({ sha256: capUpload.body.sha256, mode: 'additive' });
   expect(capApply.status).toBe(409); expect(capApply.body.code).toBe('KEEPER_CONTINUITY_CAP_EXCEEDED');
+});
+
+async function stagedPair(overrides = {}) {
+  const source = createKeeperContinuityService({ notesDir: fixtures.path.join(fixtures.testDir, 'source-pair') });
+  const archive = await archiveFor(source);
+  const service = () => createKeeperContinuityService({ notesDir: fixtures.notesDir });
+  const target = service();
+  const mount = continuityService => fixtures.mountedBackup({ continuityService, nowFn: Date.now, ...overrides });
+  const { client, router } = mount(target);
+  const { id, sha256 } = await uploadAndPreview(client, archive);
+  const sibling = await uploadAndPreview(client, archive);
+  expect(sibling.id).not.toBe(id);
+  const paths = key => restoreJobPaths(router.restoreStagingDir, key);
+  const { uploadPath, recordPath } = paths(id);
+  const lock = restoreLockPath(router.restoreStagingDir);
+  const url = `/api/backup/restore/jobs/${id}`;
+  const apply = () => client.post(`${url}/apply`).send({ sha256, mode: 'additive' });
+  const siblingPaths = paths(sibling.id);
+  const siblingBytes = () => [siblingPaths.recordPath, siblingPaths.uploadPath].map(path => fixtures.fs.readFileSync(path));
+  const before = siblingBytes();
+  const checkSibling = () => expect(siblingBytes()).toEqual(before);
+  const reopen = () => mount(service());
+  return { id, sha256, url, apply, client, target, lock, uploadPath, recordPath, reopen, checkSibling, service };
+}
+
+// Fail only the specified record transitions for this job.
+function failRecords(recordPath, ...statuses) {
+  const write = fixtures.fs.writeFileSync;
+  return jest.spyOn(fixtures.fs, 'writeFileSync').mockImplementation((path, data, ...args) => {
+    if (String(path).startsWith(`${recordPath}.`) && statuses.includes(JSON.parse(data).status)) {
+      throw Object.assign(new Error('synthetic record write failure'), { code: 'EIO' });
+    }
+    return write.call(fixtures.fs, path, data, ...args);
+  });
+}
+
+test.each(['KEEPER_CONTINUITY_APPLY_FAILED', 'EIO'])('a persisted pre-boundary %s stays cancellable after remount', async code => {
+  const t = await stagedPair();
+  if (code !== 'EIO') t.target.applyMergeAtBoundary = async () => { throw new Error('untyped'); };
+  const fault = code === 'EIO' ? failRecords(t.recordPath, 'applying') : null;
+  try { await t.apply().expect(409); } finally { fault?.mockRestore(); }
+  const failed = { id: t.id, sha256: t.sha256, status: 'failed', mode: null, error: { code } };
+  const record = readRestoreJobRecord(t.recordPath);
+  expect(record).toMatchObject({ ...failed, filesWritten: [], result: null });
+  expect(record.continuityCheckpoint).toBeUndefined();
+  expect(fixtures.fs.existsSync(t.lock)).toBe(false);
+  const live = await t.client.get(t.url).expect(200);
+  const { client } = t.reopen();
+  const reloaded = await client.get(t.url).expect(200);
+  expect(reloaded.body).toEqual(live.body);
+  expect(live.body).toMatchObject({ ...failed, restore_scope: 'keeper_continuity', files_written_count: 0, recovery_required: false });
+  expect([live.body.checkpoint_phase, live.body.live_writes_performed]).toEqual([undefined, undefined]);
+  await client.post(`${t.url}/abort`).expect(200);
+  const cancelled = await client.get(t.url).expect(200);
+  expect(cancelled.body).toMatchObject({ ...failed, status: 'aborted', error: null });
+  expect(cancelled.body.live_writes_performed).toBeUndefined();
+  expect((await t.service().snapshot()).events).toEqual([]);
+  t.checkSibling();
+});
+
+test('a failure that cannot itself persist leaves only the earlier preview on disk', async () => {
+  const t = await stagedPair();
+  const preview = readRestoreJobRecord(t.recordPath);
+  const fault = failRecords(t.recordPath, 'applying', 'failed');
+  try { await t.apply().expect(409); } finally { fault.mockRestore(); }
+  const live = await t.client.get(t.url).expect(200);
+  expect(live.body).toMatchObject({ status: 'failed', mode: null, error: { code: 'EIO' } });
+  expect(readRestoreJobRecord(t.recordPath)).toEqual(preview);
+  const { client } = t.reopen();
+  const persisted = await client.get(t.url).expect(200);
+  expect(persisted.body).toMatchObject({ status: 'previewed', mode: null, restore_scope: 'keeper_continuity', error: null });
+  expect([live.body.live_writes_performed, persisted.body.live_writes_performed]).toEqual([undefined, undefined]);
+  await client.post(`${t.url}/abort`).expect(200);
+  expect((await t.service().snapshot()).events).toEqual([]);
+  t.checkSibling();
+});
+
+test('an Abort holding the operation claim excludes Apply and leaves no restore to resume', async () => {
+  let contender;
+  const t = await stagedPair({ lifecycleRestoreHooks: {
+    abandonRestore: async () => { contender = await t.apply(); }
+  } });
+  const abort = await t.client.post(`${t.url}/abort`).expect(200);
+  expect(abort.body).toMatchObject({ id: t.id, status: 'aborted' });
+  expect(contender.status).toBe(409);
+  expect(contender.body.code).toBe('RESTORE_JOB_APPLY_IN_PROGRESS');
+  await t.apply().expect(410);
+  await t.reopen().client.get(t.url).expect(404);
+  expect([t.recordPath, t.uploadPath, t.lock].map(path => fixtures.fs.existsSync(path))).toEqual([false, false, false]);
+  expect((await t.service().snapshot()).events).toEqual([]);
+  t.checkSibling();
+});
+
+test('Apply excludes Abort both before and after the durable continuity boundary', async () => {
+  const t = await stagedPair();
+  const merge = t.target.applyMergeAtBoundary;
+  const attempts = [];
+  const compete = async () => {
+    const phase = readRestoreJobRecord(t.recordPath).continuityCheckpoint?.phase;
+    const reply = await t.client.post(`${t.url}/abort`);
+    attempts.push([phase, reply.status, reply.body.code, fixtures.fs.existsSync(t.lock)]);
+  };
+  t.target.applyMergeAtBoundary = async (events, boundary) => {
+    await compete();
+    return merge(events, async () => { await boundary(); await compete(); });
+  };
+  const applied = await t.apply().expect(200);
+  expect(attempts).toEqual([[undefined, 409, 'RESTORE_JOB_ABORT_CONFLICT', true],
+    ['roll_forward_boundary', 409, 'KEEPER_CONTINUITY_ABORT_FORBIDDEN', true]]);
+  expect(t.reopen().router.restoreJobs.get(t.id)).toMatchObject({ status: 'applied', result: applied.body });
+  expect((await t.service().snapshot()).events).toEqual([EVENT]);
+  t.checkSibling();
+});
+
+test.each(['published', 'publication write failed', 'legacy interrupted'])(
+  'delayed Abort preserves continuity evidence: %s', async phase => {
+    const t = await stagedPair();
+    const owed = phase !== 'published';
+    const legacy = phase === 'legacy interrupted';
+    if (legacy) {
+      acquireRestoreLock(t.lock, t.id);
+      writeRestoreJobRecord(t.recordPath, { ...readRestoreJobRecord(t.recordPath), mode: 'additive', status: 'interrupted' });
+      expect(readRestoreJobRecord(t.recordPath).continuityCheckpoint).toBeUndefined();
+    } else {
+      const fault = owed ? failRecords(t.recordPath, 'applied') : null;
+      try { await t.apply().expect(owed ? 500 : 200); } finally { fault?.mockRestore(); }
+    }
+    const client = legacy ? t.reopen().client : t.client;
+    const before = await client.get(t.url).expect(200);
+    const record = readRestoreJobRecord(t.recordPath);
+    const expected = { id: t.id, sha256: t.sha256, mode: 'additive', status: owed ? 'interrupted' : 'applied' };
+    expect(before.body).toMatchObject({ ...expected, restore_scope: 'keeper_continuity', recovery_required: owed });
+    expect(before.body.checkpoint_phase).toBe(legacy ? undefined : 'publication');
+    expect(record).toMatchObject({ ...expected, result: legacy ? null : { success: true, job_id: t.id, additions: 1 } });
+    const bytes = path => fixtures.fs.existsSync(path) ? fixtures.fs.readFileSync(path) : null;
+    const originals = [t.recordPath, t.uploadPath, t.lock].map(bytes);
+    expect(originals.map(Boolean)).toEqual([true, true, owed]);
+    const intact = () => [t.recordPath, t.uploadPath, t.lock].map((path, i) => {
+      const current = bytes(path);
+      return current === null ? originals[i] === null : Boolean(originals[i]?.equals(current));
+    });
+    const events = legacy ? [] : [EVENT];
+    expect((await t.service().snapshot()).events).toEqual(events);
+    t.checkSibling();
+    const delayed = await client.post(`${t.url}/abort`);
+    const live = await client.get(t.url);
+    const after = intact();
+    expect((await t.service().snapshot()).events).toEqual(events);
+    t.checkSibling();
+    const reopened = t.reopen();
+    const durable = await reopened.client.get(t.url);
+    expect((await t.service().snapshot()).events).toEqual(events);
+    t.checkSibling();
+    // Collect both observations before asserting so loss on disk cannot be hidden by a live map.
+    expect([delayed.status, delayed.body.status === 'aborted', live.status, live.body.status === expected.status,
+      ...after, durable.status, ...intact()]).toEqual([409, false, 200, true, true, true, true, 200, true, true, true]);
+    expect(live.body).toEqual(before.body);
+    expect(durable.body).toEqual(before.body);
+    expect(reopened.router.restoreJobs.get(t.id).result).toEqual(record.result);
+  });
+
+test('a stale peer preview cannot reopen published continuity for cancellation', async () => {
+  const t = await stagedPair();
+  const applied = await t.apply().expect(200);
+  const terminal = readRestoreJobRecord(t.recordPath);
+  expect(terminal).toMatchObject({ status: 'applied', result: applied.body, continuityCheckpoint: { phase: 'publication' } });
+  const preview = await t.client.post(`${t.url}/preview`).send({});
+  const live = await t.client.get(t.url).expect(200);
+  const disk = readRestoreJobRecord(t.recordPath);
+  const delayed = await t.client.post(`${t.url}/abort`);
+  const reopened = await t.reopen().client.get(t.url);
+  t.checkSibling();
+  expect((await t.service().snapshot()).events).toEqual([EVENT]);
+  expect([preview.body.status === 'previewed', live.body.status, disk.status, delayed.status, reopened.body.status])
+    .toEqual([false, 'applied', 'applied', 409, 'applied']);
+  expect(readRestoreJobRecord(t.recordPath)).toEqual(terminal);
 });

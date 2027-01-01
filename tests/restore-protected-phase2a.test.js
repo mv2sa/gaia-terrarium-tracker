@@ -376,7 +376,7 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
     expect(router.restoreLockState.activeJobId).toBeNull();
   });
 
-  async function stageProtected(withProof = false) {
+  async function stageProtected(withProof = false, acquireRestoreFenceFn) {
     const archive = await protectedArchive();
     const baseline = targetAuthority();
     fixtures.writeRegistry({ default_terrarium: 'forest-1', terrariums: [{ id: 'forest-1', role: 'animal', name: 'Forest' }] });
@@ -401,7 +401,7 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
         })
       } : {};
       const instance = fixtures.mountedBackup({
-        ...options,
+        ...options, acquireRestoreFenceFn,
         registryFile: path.join(fixtures.notesDir, 'terrariums.json'),
         getTerrariumPathsStrict: id => id === 'forest-1' ? tPaths : null,
         generateBaselineMarkdown: value => `# ${value.primary_resident_id || 'No active residents'}\n`,
@@ -575,4 +575,73 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
     expect(resumed).toMatchObject({ status: 200, body: { success: true } });
     expect(resumeRouter.router.restoreJobs.get(upload.body.id)).toMatchObject({ status: 'applied' });
   });
+
+  test.each(['before', 'during'])('clean release %s protected admission prevents even the operation token', async when => {
+    const { acquireRestoreStagingSharedFenceAsync } = require('../lib/backup-retention-fences');
+    const { createKeeperContinuityService } = require('../lib/services/keeper-continuity');
+    const { buildKeeperContinuityArchiveForEvents } = require('../lib/continuity-archive');
+    let interrupt;
+    const acquire = jest.fn(async options => {
+      const fence = await acquireRestoreStagingSharedFenceAsync(options);
+      if (interrupt) await interrupt();
+      return fence;
+    });
+    const { client, router, upload, tPaths } = await stageProtected(true, acquire);
+    const { id, sha256 } = upload.body;
+    const base = '/api/backup/restore/jobs';
+    const apply = () => client.post(`${base}/${id}/apply`).send({ sha256, mode: 'additive' });
+    const dir = router.restoreStagingDir;
+    const lock = require('../lib/restore-jobs').restoreLockPath(dir);
+    const { recordPath, uploadPath } = restoreJobPaths(dir, id);
+    const evidence = () => [recordPath, uploadPath, tPaths.baselineJsonFile].map(file => fs.readFileSync(file));
+    const original = evidence();
+    const source = createKeeperContinuityService({ notesDir: path.join(fixtures.testDir, 'source') });
+    const event = { event_id: '550e8400-e29b-41d4-a716-446655440000', timestamp: '2026-08-14T11:59:00.000Z',
+      transition: 'self_owner_demoted', actor_label: 'Keeper', subject_label: 'Keeper' };
+    await source.applyMerge([event]);
+    const archive = await buildKeeperContinuityArchiveForEvents({ continuityService: source,
+      eventIds: [event.event_id], generatedAt: GENERATED_AT });
+    const continuityService = createKeeperContinuityService({ notesDir: fixtures.notesDir });
+    const writer = fixtures.mountedBackup({ continuityService, crypto: require('node:crypto'), nowFn: Date.now });
+    const other = (await writer.client.post(base).attach('archive', archive.buffer, 'synthetic.zip').expect(201)).body;
+    const url = `${base}/${other.id}`;
+    const intent = restoreJobPaths(dir, other.id).recordPath;
+    await writer.client.post(`${url}/preview`).send({}).expect(200);
+    const publishDebt = async () => {
+      const { writeFileSync, unlinkSync, fsyncSync } = fs;
+      const directory = fs.statSync(dir);
+      let unlinked = false;
+      const write = jest.spyOn(fs, 'writeFileSync').mockImplementation((file, data, ...args) => {
+        if (String(file).startsWith(`${intent}.`) && JSON.parse(data).status === 'applying') throw new Error('checkpoint');
+        return writeFileSync(file, data, ...args);
+      });
+      const unlink = jest.spyOn(fs, 'unlinkSync').mockImplementation(file => {
+        unlinkSync(file);
+        if (String(file).startsWith(`${lock}.releasing-${other.id}-`)) unlinked = true;
+      });
+      const sync = jest.spyOn(fs, 'fsyncSync').mockImplementation(fd => {
+        if (unlinked && fs.fstatSync(fd).ino === directory.ino) throw new Error('release sync');
+        return fsyncSync(fd);
+      });
+      let rejected;
+      try { rejected = await writer.client.post(`${url}/apply`).send({ sha256: other.sha256, mode: 'additive' }); }
+      finally { sync.mockRestore(); unlink.mockRestore(); write.mockRestore(); }
+      expect([unlinked, rejected.status >= 400, JSON.parse(fs.readFileSync(intent)).continuityRelease.binding.length])
+        .toEqual([true, true, 64]);
+    };
+    if (when === 'before') await publishDebt();
+    else interrupt = publishDebt;
+    acquire.mockClear();
+    const response = await apply();
+    interrupt = null;
+    expect(response).toMatchObject({ status: 409, body: { code: 'RESTORE_LOCKED', held_by: other.id } });
+    expect(acquire).toHaveBeenCalledTimes(when === 'before' ? 0 : 1);
+    expect([router.restoreBlocked(), fs.existsSync(lock), evidence(), router.restoreJobs.get(id).protectedOperationToken])
+      .toEqual([true, false, original, undefined]);
+    await writer.client.post(`${url}/preview`).send({}).expect(200);
+    expect([router.restoreBlocked(), writer.router.restoreBlocked(), (await continuityService.snapshot()).events])
+      .toEqual([false, false, []]);
+    expect((await apply().expect(200)).body.success).toBe(true);
+    expect(JSON.parse(fs.readFileSync(recordPath)).status).toBe('applied');
+  }, 15000);
 });

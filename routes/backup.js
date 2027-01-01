@@ -639,7 +639,7 @@ function createBackupRouter(deps) {
       if (detected.kind === 'unsupported') return res.status(409).json({ error: 'Backup manifest is unsupported.', code: detected.code || 'UNSUPPORTED_MANIFEST' });
     const readRestoreLockImpl = typeof deps.readRestoreLockFn === 'function' ? deps.readRestoreLockFn : readRestoreLock;
     const existingLock = readRestoreLockImpl(restoreLockPath(restoreStagingDir));
-    const heldBy = restoreLockState.activeJobId || existingLock?.jobId;
+    const heldBy = restoreLockState.activeJobId || existingLock?.jobId || restoreState.releaseFence.running() || restoreState.releaseFence.blocker();
     if (heldBy) {
       return res.status(409).json({
         error: `A restore apply is already in progress or was interrupted (job ${heldBy}).`,
@@ -672,7 +672,7 @@ function createBackupRouter(deps) {
       }
       throw lockReadErr;
     }
-    const postFenceHeldBy = restoreLockState.activeJobId || postFenceLock?.jobId;
+    const postFenceHeldBy = restoreLockState.activeJobId || postFenceLock?.jobId || restoreState.releaseFence.running() || restoreState.releaseFence.blocker();
     if (postFenceHeldBy) {
       try { stagingFence.close(); } catch (_) { /* best effort */ }
       return res.status(409).json({
@@ -682,6 +682,7 @@ function createBackupRouter(deps) {
       });
     }
     const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
+    const relinquish = restoreState.releaseFence.claim(legacyRestoreId);
     restoreLockState.activeJobId = legacyRestoreId;
     let wroteFiles = false;
     let ordinaryWriteRefused = false;
@@ -863,7 +864,8 @@ function createBackupRouter(deps) {
       logger.error('[backup/restore/apply] Failed to apply restore:', safe || 'RESTORE_APPLY_FAILED');
       res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });
     } finally {
-      restoreLockState.activeJobId = null;
+      if (restoreLockState.activeJobId === legacyRestoreId) restoreLockState.activeJobId = null;
+      relinquish();
       stagingFence.close();
     }
     } catch (err) {

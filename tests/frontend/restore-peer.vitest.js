@@ -143,8 +143,9 @@ async function cancelPartial(peer) {
 
 // The server publishes before the transport fails. Storage cannot tell another
 // tab whether this happened, even if it can still read its own exact pointer.
-async function missedDispatch(access, denyWrite, published) {
+async function missedDispatch(access, denyWrite, published, initial = 'previewed') {
   const peer = tab(true, job, document.createElement('section'), access.win);
+  peer.status.mockResolvedValueOnce(response({ ...job, status: initial, mode: null }));
   await peer.stage(false);
   const before = localStorage.getItem(key);
   const write = vi.spyOn(access.win.localStorage, 'setItem');
@@ -163,12 +164,241 @@ async function missedDispatch(access, denyWrite, published) {
   return peer;
 }
 
-it.each(['same mode', 'failed persistence'])('checks for peer writes after a local material decline and Cancel: %s', async reason => {
+const partial = { ...job, status: 'aborted', mode: 'overwrite', files_written_count: 1,
+  restore_scope: 'selective', recovery_required: false };
+
+for (const first of [true, false]) {
+  const surface = first ? 'Setup' : 'Settings';
+  it.each(['already applied', 'lost reply'])(`${surface} retires consent before Abort and reconciles %s by reads only`, async reason => {
+    const t = tab(first);
+    await t.stage(true);
+    const peer = await missedDispatch(storageWindow(), true, []);
+    const applied = reason === 'already applied';
+    const terminal = { ...partial, status: applied ? 'applied' : 'aborted' };
+    const gate = Promise.withResolvers();
+    t.abort.mockReturnValueOnce(gate.promise);
+    t.cancel.click();
+    await vi.waitFor(() => expect(t.abort).toHaveBeenCalledOnce());
+    const editor = t.mount.querySelector('#baseline-form');
+    const heldAtDispatch = editor?.hasAttribute('inert');
+    const retired = first ? t.submit.hidden : t.controller.model.preview === null;
+    if (applied) gate.resolve(response({ code: 'RESTORE_JOB_ALREADY_APPLIED', error: 'Applied restores cannot be aborted.' }, 409));
+    else gate.reject(new Error('lost after cancellation'));
+    await t.idle();
+    const resultText = () => t.control('error', 'restore-preview-output').textContent;
+    const feedback = [resultText()];
+    const recovery = t.mount.querySelector(first ? '.onboarding-restore-recovery-note' : '#staged-restore-recovery');
+    const instruction = recovery.hidden ? '' : recovery.textContent;
+    const refreshLabel = first ? 'Refresh status' : 'Refresh restore status';
+    expect(t.refresh.textContent).toBe(refreshLabel);
+    expect(t.refresh.disabled || t.refresh.hidden).toBe(false);
+    expect({ heldAtDispatch, retired, blocked: t.submit.disabled || t.submit.hidden, cancel: t.cancel.disabled })
+      .toEqual({ heldAtDispatch: first ? undefined : true, retired: true, blocked: true, cancel: true });
+    expect(saved()).toEqual(job);
+    expect(t.status).not.toHaveBeenCalled();
+    t.status.mockResolvedValueOnce(response({ ...terminal, sha256: 'b'.repeat(64) }))
+      .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(response(terminal));
+    for (let i = 0; i < 2; i++) {
+      t.refresh.click();
+      await t.idle();
+      feedback.push(resultText());
+      expect(t.submit.disabled || t.submit.hidden).toBe(true);
+      expect(t.cancel.disabled).toBe(true);
+      expect(editor?.hasAttribute('inert')).toBe(first ? undefined : true);
+      expect(t.ports.onApplied).not.toHaveBeenCalled();
+      expect(saved()).toEqual(job);
+    }
+    t.refresh.click();
+    await t.idle();
+    expect(saved()).toBeNull();
+    expect(t.ports.onApplied).toHaveBeenCalledTimes(Number(!first));
+    expect(editor?.hasAttribute('inert')).toBe(first ? undefined : false);
+    expect(t.status).toHaveBeenCalledTimes(3);
+    expect(t.review).toHaveBeenCalledOnce();
+    expect(t.apply).not.toHaveBeenCalled();
+    expect(t.abort).toHaveBeenCalledOnce();
+    expect(peer.apply).toHaveBeenCalledOnce();
+    expect(t.ports.onComplete).not.toHaveBeenCalled();
+    if (first) {
+      const complete = t.mount.querySelector('.onboarding-restore-complete');
+      expect(complete.hidden).toBe(!applied);
+      expect(t.control('error').hidden).toBe(applied);
+      const result = applied ? complete : t.control('error');
+      expect(result.textContent).toContain(applied ? '1 file restored.' : 'Earlier files may remain applied.');
+    } else {
+      const result = t.control('', 'restore-preview-output');
+      expect(result.textContent).toContain(applied ? 'Restore applied: 1 file(s) written.' : 'Already-restored files remain in place.');
+    }
+    const expected = applied ? 'This restore is already applied and cannot be aborted.' : 'Cancellation could not be confirmed.';
+    expect(feedback[0]).toContain(expected);
+    expect(feedback[0]).not.toMatch(/Applied restores cannot|lost after cancellation/);
+    expect(instruction).toContain(refreshLabel);
+    expect(feedback.filter(text => text.includes(expected))).toHaveLength(applied ? 1 : 3);
+    expect(feedback[0]).not.toMatch(applied ? /could not be completed/i : /could not cancel|could not be cancelled|refresh/i);
+  });
+
+  it.each(['cold', 'uploaded'])(`${surface} retains a shared %s reference after peer-only review, lost dispatch and expiry`, async phase => {
+    localStorage.setItem(key, JSON.stringify(job));
+    const t = tab(first);
+    if (phase === 'uploaded') {
+      t.status.mockResolvedValueOnce(response({ ...job, status: 'uploaded', mode: null }));
+      await t.controller.recover();
+    }
+    const peer = await missedDispatch(storageWindow(), true, [], 'uploaded');
+    t.status.mockResolvedValueOnce(missing());
+    if (phase === 'cold') await t.controller.recover();
+    else {
+      t.refresh.click();
+      await t.idle();
+    }
+    expect(saved()).toEqual(job);
+    expect(t.control('file', 'restore-archive-file').disabled).toBe(true);
+    expect(t.mount.textContent).toMatch(/outcome unknown/i);
+    expect(t.mount.querySelector('#baseline-form')?.hasAttribute('inert')).toBe(first ? undefined : true);
+    expect(t.ports.onApplied).not.toHaveBeenCalled();
+    expect(t.review).not.toHaveBeenCalled();
+    expect(t.status).toHaveBeenCalledTimes(phase === 'cold' ? 1 : 2);
+    t.status.mockResolvedValueOnce(response(partial));
+    t.refresh.click();
+    await t.idle();
+    expect(saved()).toBeNull();
+    expect(t.ports.onApplied).toHaveBeenCalledTimes(Number(!first));
+    expect(t.apply).not.toHaveBeenCalled();
+    expect(t.abort).not.toHaveBeenCalled();
+    expect(peer.apply).toHaveBeenCalledOnce();
+  });
+
+  it(`${surface} requires fresh review after Abort conflicts with a running Apply`, async () => {
+    const t = tab(first);
+    await t.stage(true);
+    t.abort.mockResolvedValueOnce(response({ code: 'RESTORE_JOB_ABORT_CONFLICT' }, 409));
+    t.cancel.click();
+    await vi.waitFor(() => expect(t.abort).toHaveBeenCalledOnce());
+    await t.idle();
+    expect(t.submit.disabled || t.submit.hidden).toBe(true);
+    t.status.mockResolvedValueOnce(response({ ...job, status: 'applying' })).mockResolvedValueOnce(response(interrupted));
+    t.refresh.click();
+    await t.idle();
+    expect(t.cancel.disabled).toBe(true);
+    expect(t.control('primary', 'btn-restore-dry-run').hidden || t.control('primary', 'btn-restore-dry-run').disabled).toBe(true);
+    t.refresh.click();
+    await t.idle();
+    expect(t.cancel.disabled).toBe(false);
+    expect(t.mode.value).toBe('overwrite');
+    t.review.mockResolvedValueOnce(response({ ...interrupted, preview }));
+    t.control('primary', 'btn-restore-dry-run').click();
+    await t.idle();
+    expect(t.submit.textContent).toMatch(/Resume/);
+    expect(t.submit.disabled).toBe(false);
+    expect(t.abort).toHaveBeenCalledOnce();
+    expect(t.apply).not.toHaveBeenCalled();
+  });
+}
+
+async function peerFinish(t) {
+  t.status.mockResolvedValueOnce(response({ ...pending, status: 'applied' }));
+  t.refresh.click();
+  await t.idle();
+  expect(saved()).toEqual(pending);
+  expect(t.apply).not.toHaveBeenCalled();
+  await retry(t);
+  expect(t.apply).toHaveBeenCalledOnce();
+}
+
+it.each(['cancel', 'refresh', 'rebind', 'Finish'])('Setup recovers the peer after declining material in a different mode: %s', async phase => {
+  const access = storageWindow();
+  access.win.crypto = webcrypto;
+  let t = tab(true, job, document.createElement('section'), access.win);
+  await t.stage(true);
+  t.mode.value = 'additive';
+  t.mount.querySelector('input[value="recovery-file"]').click();
+  Object.defineProperty(t.control('recovery-file'), 'files', {
+    value: [{ size: 2, arrayBuffer: async () => new TextEncoder().encode('{}').buffer }]
+  });
+  t.submit.click();
+  const form = t.mount.querySelector('#ob-restore-owner-confirm');
+  await vi.waitFor(() => expect(form.hidden).toBe(false));
+  form.querySelector('button[type="button"]').click();
+  await t.idle();
+  expect(t.apply).not.toHaveBeenCalled();
+  const selected = { ...job, mode: 'additive' };
+  expect(saved()).toEqual(selected);
+  const peer = await missedDispatch(storageWindow(), true, []);
+  if (phase === 'Finish') return peerFinish(t);
+  if (phase === 'rebind') t = tab(true, job, t.mount, access.win);
+  t.status.mockResolvedValueOnce(response({ ...partial, recovery_required: true })).mockResolvedValueOnce(response(partial));
+  if (phase === 'rebind') await t.controller.recover();
+  else (phase === 'cancel' ? t.cancel : t.refresh).click();
+  await vi.waitFor(() => expect(t.status).toHaveBeenCalledOnce());
+  await t.idle();
+  expect(saved()).toEqual(selected);
+  expect(t.controller.hasActiveJob()).toBe(true);
+  t.refresh.click();
+  await t.idle();
+  expect(saved()).toBeNull();
+  expect(t.controller.hasActiveJob()).toBe(false);
+  expect(t.control('back').disabled).toBe(false);
+  expect(t.control('error').textContent).toContain('Earlier files may remain applied');
+  expect(t.ports.onComplete).not.toHaveBeenCalled();
+  expect(t.abort).toHaveBeenCalledTimes(Number(phase === 'cancel'));
+  expect(t.apply).not.toHaveBeenCalled();
+  expect(peer.apply).toHaveBeenCalledOnce();
+});
+
+it.each(['interrupted', 'Finish', 'rebind'])('Setup retains the server-bound mode through a conflicting cancellation: %s', async phase => {
+  let t = tab(true);
+  const pointer = phase === 'Finish' ? pending : { ...job, mode: 'overwrite' };
+  localStorage.setItem(key, JSON.stringify(pointer));
+  t.status.mockResolvedValueOnce(response(phase === 'Finish' ? { ...pending, status: 'applied' } : interrupted));
+  await t.controller.recover();
+  if (phase === 'rebind') t = tab(true, job, t.mount);
+  t.status.mockResolvedValueOnce(response({ ...partial, mode: 'additive' }));
+  if (phase === 'rebind') await t.controller.recover();
+  else t.refresh.click();
+  await t.idle();
+  expect(saved()).toEqual(pointer);
+  expect(t.controller.hasActiveJob()).toBe(true);
+  expect(t.cancel.disabled).toBe(true);
+  expect(t.ports.onComplete).not.toHaveBeenCalled();
+  expect(t.apply).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('rechecks an already-applied refusal across rebind and preserves Finish, Setup: %s', async first => {
+  const t = tab(first);
+  await t.stage(true);
+  t.abort.mockResolvedValueOnce(response({ code: 'RESTORE_JOB_ALREADY_APPLIED' }, 409));
+  t.cancel.click();
+  await vi.waitFor(() => expect(t.abort).toHaveBeenCalledOnce());
+  await t.idle();
+  dispose.pop()();
+  const next = tab(first, job, t.mount);
+  next.status.mockResolvedValueOnce(response({ ...job, status: 'previewed' }));
+  await next.controller.recover();
+  expect(next.cancel.disabled).toBe(true);
+  expect(next.submit.hidden || next.submit.disabled).toBe(true);
+  expect(saved()).toEqual(job);
+  next.status.mockResolvedValueOnce(response({ ...pending, status: 'applied' }));
+  next.refresh.click();
+  await next.idle();
+  expect(saved()).toEqual(pending);
+  expect(next.submit.textContent).toBe('Finish restore');
+  expect(next.submit.disabled).toBe(false);
+  expect(next.ports.onApplied).not.toHaveBeenCalled();
+  expect(next.ports.onComplete).not.toHaveBeenCalled();
+  expect(next.abort).not.toHaveBeenCalled();
+  expect(next.apply).not.toHaveBeenCalled();
+  await retry(next);
+  expect(next.apply).toHaveBeenCalledOnce();
+  expect(t.abort).toHaveBeenCalledOnce();
+});
+
+it.each(['same mode', 'failed persistence', 'Finish'])('checks for peer writes after a local material decline: %s', async reason => {
   const local = storageWindow();
   local.win.crypto = webcrypto;
   const t = tab(false, job, document.createElement('section'), local.win);
   await t.stage(true);
-  t.mode.value = 'overwrite';
+  const mode = reason === 'Finish' ? 'additive' : 'overwrite';
+  t.mode.value = mode;
   t.mount.querySelector('input[value="recovery-file"]').click();
   Object.defineProperty(t.control('', 'restore-recovery-file'), 'files', {
     value: [{ size: 2, arrayBuffer: async () => new TextEncoder().encode('{}').buffer }]
@@ -177,11 +407,12 @@ it.each(['same mode', 'failed persistence'])('checks for peer writes after a loc
   await t.controller.apply();
   expect(t.ports.confirmRestoreMaterial).toHaveBeenCalledWith(expect.objectContaining({ phase: 'apply', jobId: job.id }));
   expect(t.apply).not.toHaveBeenCalled();
-  const pointer = { ...job, mode: 'overwrite' };
+  const pointer = { ...job, mode };
   expect(saved()).toEqual(pointer);
   const published = [];
-  const failed = reason === 'failed persistence';
+  const failed = reason !== 'same mode';
   const peer = await missedDispatch(storageWindow(), failed, published);
+  if (reason === 'Finish') return peerFinish(t);
   const aborted = { ...pointer, status: 'aborted', files_written_count: failed ? 0 : published.length };
   t.status.mockResolvedValue(response(aborted));
   if (failed) t.status.mockRejectedValueOnce(new Error('offline'));

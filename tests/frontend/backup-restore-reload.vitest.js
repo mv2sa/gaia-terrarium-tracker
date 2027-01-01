@@ -647,7 +647,7 @@ describe('editing after the original Apply reply was lost', () => {
     expectNotice(released);
   });
 
-  it('keeps the genuine review, then shows expiry without inviting an upload while Off', async () => {
+  it('keeps the genuine review, then verifies a missing shared upload without inviting another while Off', async () => {
     const { ctx, controller, ports } = fixture(false);
     save({ id: pointer.id, sha256: HASH });
     const paint = shell(ctx, () => ({ selectiveRecoveryOnly: controller.active() }));
@@ -658,7 +658,8 @@ describe('editing after the original Apply reply was lost', () => {
     expect(output()).toContain('archive is still available');
     await controller.refresh();
     paint();
-    expectNotice('The staged archive expired or is no longer available.');
+    expectNotice(released);
+    expect(ports.onApplied).toHaveBeenCalledOnce();
     expect(controller.active()).toBe(false);
     expect(saved()).toBeNull();
     held(false);
@@ -806,13 +807,17 @@ describe('editing after the original Apply reply was lost', () => {
     expect(output()).toMatch(/outcome.*unknown/i);
   });
 
-  it.each(['cancelled', 'expired', 'rebind', 'writer', 'changed pointer', 'leave', 'dirty', 'Finish', 'intent', 'focus', 'before click'])(
-    'checks the old workspace without consuming a new preview: %s', async boundary => {
+  const changes = ['cancelled', 'expired', 'rebind', 'writer', 'changed pointer', 'leave', 'dirty', 'Finish', 'intent', 'focus', 'before click', 'mixed'];
+  it.each(['previewed', 'interrupted', 'selected'].flatMap(status => changes.map(boundary => [status, boundary])))(
+    'checks the old %s workspace without consuming a new preview: %s', async (status, boundary) => {
       const { controller, ports, bind, state } = fixture(false);
-      const preview = { id: pointer.id, sha256: HASH };
-      save(preview);
-      ports.fetch.mockResolvedValueOnce(response(stagedJob({ status: 'previewed' })));
+      const interrupted = status === 'interrupted';
+      const selected = status === 'selected';
+      save(interrupted || selected ? pointer : { id: pointer.id, sha256: HASH });
+      const initial = selected ? { status: 'previewed', mode: null } : { status };
+      ports.fetch.mockResolvedValueOnce(response(stagedJob({ ...initial, ...(interrupted ? { mode: pointer.mode, recovery_required: true } : {}) })));
       await controller.recover();
+      expect(saved()).toEqual(interrupted || selected ? pointer : { id: pointer.id, sha256: HASH });
       const newer = { id: 'newer', sha256: 'c'.repeat(64) };
       const raw = JSON.stringify(newer, null, 2);
       localStorage.setItem(key, raw);
@@ -845,18 +850,19 @@ describe('editing after the original Apply reply was lost', () => {
         if (boundary === 'focus') other.focus();
         if (boundary === 'leave') notifySettingsTabHidden();
         const receipt = miss(options, boundary === 'writer' && proofs.length === 2 ? 'd'.repeat(64) : stamp);
-        return boundary === 'expired' ? receipt : {
-          ...response(stagedJob({ status: 'aborted', mode: 'overwrite', files_written_count: 1 })), headers: receipt.headers
+        return boundary === 'expired' || (boundary === 'mixed' && proofs.length === 2) ? receipt : {
+          ...response(stagedJob({ status: 'aborted', mode: selected ? null : 'overwrite', files_written_count: selected ? 0 : 1 })), headers: receipt.headers
         };
       });
       retry.click();
       await vi.waitFor(() => expect(state.dataProtectionBusy).toBe(false));
       const pending = before || boundary === 'Finish';
       const early = before || ['dirty', 'leave'].includes(boundary);
-      const blocked = early || pending || ['changed pointer', 'writer'].includes(boundary);
+      const blocked = early || pending || ['changed pointer', 'writer', 'mixed'].includes(boundary);
       expect(proofs).toHaveLength(before ? 0 : early ? 1 : 2);
       expect(ports.fetch).toHaveBeenCalledTimes(1 + proofs.length);
       expect(new Set(proofs.map(fields => fields[0])).size).toBe(proofs.length);
+      expect(proofs.every(fields => fields[4] === (interrupted ? pointer.mode : 'unknown'))).toBe(true);
       expect(ports.fetch.mock.calls.every(([url, options]) => url === path && !options.method)).toBe(true);
       expect(ports.onApplied).toHaveBeenCalledTimes(Number(!early));
       expect(ports.confirmDiscardSettingsChanges).toHaveBeenCalledTimes(Number(boundary === 'dirty'));

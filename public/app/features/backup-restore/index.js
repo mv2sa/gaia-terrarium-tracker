@@ -912,7 +912,7 @@ function reconcileDetachedHold(signal) {
     if (hold.holdNotice.querySelector('button')) hold.holdNotice.textContent = 'Settings editing is paused. Check the same restore in Data & Support.';
     return false;
   }
-  if (!hold.pausedArchive.workspaceStatus) {
+  if (!hold.pausedArchive.workspaceStatus || (hold.pausedArchive.workspaceStatus === 'aborted' && hold.pausedArchive.restore_scope === 'keeper_continuity')) {
     const notice = hold.holdNotice;
     if (!notice.querySelector('button')) {
       notice.textContent = 'Editing is paused. Keep this page open. Check the original restore in its tab or try again when this browser can access the same job. ';

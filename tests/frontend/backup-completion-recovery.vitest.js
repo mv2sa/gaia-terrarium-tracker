@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
+import { queryElements } from '../../public/app/features/backup-restore/restore-editors.js';
 import { showToast } from '../../public/app/core/ui-primitives.js';
 import { showConfirmDialog } from '../../public/components.js';
 import * as settings from '../../public/app/features/settings/state.js';
@@ -37,11 +38,7 @@ function fixture(toast = vi.fn()) {
     confirmRestoreMaterial: vi.fn().mockResolvedValue(null), cancelRestoreMaterial: vi.fn(), refreshKeyStatus: vi.fn() };
   const controller = createStagedRestoreController(ctx, ports);
   dispose = controller.bind();
-  const ids = { file: 'restore-archive-file', mode: 'restore-mode', apply: 'btn-restore-apply', cancel: 'btn-staged-restore-cancel',
-    refresh: 'btn-staged-restore-refresh', output: 'restore-preview-output', recovery: 'staged-restore-recovery',
-    accountingWarning: 'restore-key-accounting-warning' };
-  const elements = Object.fromEntries(Object.entries(ids).map(([name, id]) => [name, document.getElementById(id)]));
-  return { ctx, ports, controller, ...elements };
+  return { ctx, ports, controller, ...queryElements(document) };
 }
 
 async function stagePending(f, applyWarning = warning) {
@@ -906,6 +903,11 @@ describe('staged restore terminal-record recovery', () => {
 
   it('retries only the same apply with the immutable hash/mode, retaining repeated warnings until clean completion', async () => {
     const f = fixture(); await stagePending(f);
+    const previewControls = [f.file.closest('.data-protection-row').querySelector('p'), document.querySelector('label[for="restore-archive-file"]'),
+      f.file, f.materialFields, document.getElementById('backup-media-merge')];
+    expect(previewControls.map(control => control.hidden)).toEqual([true, true, true, true, true]);
+    expect(f.materialFields.disabled).toBe(true);
+    expect(f.recovery.textContent).toBe('Already-restored files are not rolled back.');
     f.ports.fetch.mockResolvedValueOnce(response(warning)); f.apply.click();
     await vi.waitFor(() => { expect(f.ports.fetch).toHaveBeenCalledTimes(4); expect(f.controller.model.busy).toBe(false); });
     expect(JSON.parse(window.localStorage.getItem(key))).toEqual(saved()); expect(f.apply.disabled).toBe(false);
@@ -914,6 +916,8 @@ describe('staged restore terminal-record recovery', () => {
       message: expect.stringContaining(`original overwrite mode`), variant: 'danger' }));
     expect(f.ports.showConfirmDialog.mock.lastCall[0].message).toContain(hash);
     f.ports.fetch.mockResolvedValueOnce(response(applied({ preview }))); await f.controller.apply();
+    expect(previewControls.map(control => control.hidden)).toEqual([false, false, false, false, false]);
+    expect(f.materialFields.disabled).toBe(false);
     const applyCalls = f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'));
     expect(applyCalls).toHaveLength(3);
     for (const [index, [url, options]] of applyCalls.entries()) {
@@ -951,9 +955,7 @@ describe('staged restore terminal-record recovery', () => {
     const f = fixture(); await stagePending(f, combinedWarning);
     statusOnly(f, combinedStatus); f.refresh.click();
     await vi.waitFor(() => { expect(f.ports.fetch).toHaveBeenCalledTimes(4); expect(f.controller.model.busy).toBe(false); });
-    expect(f.controller.model.job).toMatchObject({ id: 'restore-completion', sha256: hash, mode: 'overwrite', status: 'applied',
-      files_written_count: 1, completion_pending: true, key_accounting_warning: keyAccountingWarning,
-      persistence_warning: warning.persistence_warning });
+    expect(f.controller.model.job).toMatchObject(job(combinedStatus));
     expect(f.controller.model.preview).toBeNull(); expect(f.controller.active()).toBe(true);
     expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
     expect(f.accountingWarning.hidden).toBe(false); expect(f.accountingWarning.textContent).toContain('key accounting is uncertain');
@@ -968,9 +970,7 @@ describe('staged restore terminal-record recovery', () => {
   it('reloads a combined-warning applied job as Finish-only without re-upload, preview, or key confirmation', async () => {
     window.localStorage.setItem(key, JSON.stringify(saved()));
     const f = fixture(); statusOnly(f, combinedStatus); await f.controller.recover();
-    expect(f.controller.model.job).toMatchObject({ id: 'restore-completion', sha256: hash, mode: 'overwrite', status: 'applied',
-      files_written_count: 1, completion_pending: true, key_accounting_warning: keyAccountingWarning,
-      persistence_warning: warning.persistence_warning });
+    expect(f.controller.model.job).toMatchObject(job(combinedStatus));
     expect(f.controller.model.preview).toBeNull(); expect(f.controller.active()).toBe(true);
     expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
     expect(f.accountingWarning.hidden).toBe(false); expect(f.output.textContent).toContain('Care entries remain paused');

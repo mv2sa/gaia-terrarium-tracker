@@ -23,7 +23,7 @@ function conflicts(preview) {
 export function restoreBlock(preview, mode, interrupted) {
   if (!preview || preview.archive_scope === 'keeper_continuity') return '';
   if (preview.authorization_changed) {
-    return 'Care records, a baseline or a day log changed since the first review. Cancel this staged restore and upload the ZIP again to start a new review.';
+    return 'Care records, a baseline or a day log changed since the first review. Cancel this staged restore.';
   }
   const replacements = conflicts(preview);
   if (preview.terrariums.some(zone => zone.role_conflict) ||

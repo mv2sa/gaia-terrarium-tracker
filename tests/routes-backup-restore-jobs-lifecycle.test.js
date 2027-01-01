@@ -59,6 +59,19 @@ async function uploadPreviewedJob(client, archive, { mode } = {}) {
   return { id: upload.body.id, sha256: upload.body.sha256, preview };
 }
 
+async function stageInterruptedRepair(client, router, job) {
+  const { recordPath, uploadPath } = restoreJobPaths(router.restoreStagingDir, job.id);
+  const staged = () => [recordPath, uploadPath].map(file => fs.readFileSync(file));
+  const before = staged();
+  // An unreviewed upload with a memory-only repair plan must remain untouched.
+  await client.post(`/api/backup/restore/jobs/${job.id}/abort`).expect(409);
+  expect(staged()).toEqual(before);
+  Object.assign(job, { status: 'interrupted', previewedAt: job.createdAt, mode: 'additive' });
+  writeRestoreJobRecord(recordPath, job);
+  expect(readRestoreJobRecord(recordPath)).toEqual(job);
+  return staged;
+}
+
 describe('POST /api/backup/restore/jobs/:id/abort', () => {
   test('runs lifecycle abandonment under restore locks before deleting job artifacts', async () => {
     const events = [];
@@ -72,6 +85,8 @@ describe('POST /api/backup/restore/jobs/:id/abort', () => {
     const job = router.restoreJobs.get(upload.body.id);
     job.registryPlan = { repairIds: ['primary'], expected: { primary: null }, target: { primary: { id: 'primary' } }, targetRegistry: { terrariums: [{ id: 'primary' }] }, publication: { completed: false } };
 
+    await stageInterruptedRepair(client, router, job);
+    expect(events).toEqual([]);
     const response = await client.post(`/api/backup/restore/jobs/${job.id}/abort`);
     expect(response.status).toBe(200);
     expect(events).toEqual(['lock', 'abandon']);
@@ -90,10 +105,13 @@ describe('POST /api/backup/restore/jobs/:id/abort', () => {
     const job = router.restoreJobs.get(upload.body.id);
     job.registryPlan = { repairIds: ['primary'], expected: { primary: { id: 'primary' } }, target: { primary: { id: 'primary' } }, targetRegistry: { terrariums: [{ id: 'primary' }] }, publication: { completed: false } };
 
+    const staged = await stageInterruptedRepair(client, router, job);
+    const before = staged();
     const response = await client.post(`/api/backup/restore/jobs/${job.id}/abort`);
     expect(response.status).toBe(409);
     expect(response.body.code).toBe('LIFECYCLE_DURABLE_STATE_CORRUPT');
     expect(router.restoreJobs.get(job.id).status).not.toBe('aborted');
+    expect(staged()).toEqual(before);
   });
 
   test('aborts a job, releasing any held lock and discarding its staged files -- never touching restored notes data', async () => {
@@ -569,7 +587,7 @@ describe('lib/restore-job-routes.js direct module contract (decoupled from Expre
     let intervalDelay = null;
     const fakeTimer = { unref: jest.fn() };
     const restoreApplyEngine = { restoreRegistryFromArchive: jest.fn(), mergeRegistryForRestore: jest.fn(), createRestoreAudit: jest.fn(), writeRestoreFiles: jest.fn(), finalizeRestoreAudit: jest.fn() };
-    const control = registerRestoreJobRoutes(fakeRouter, {
+    const deps = {
       fs,
       crypto: require('crypto'),
       notesDir,
@@ -601,7 +619,19 @@ describe('lib/restore-job-routes.js direct module contract (decoupled from Expre
       removeRestoreJobFiles: jest.fn(),
       isRestoreDiskFullError: () => false,
       RestoreLockedError: class RestoreLockedError extends Error {}
-    });
+    };
+
+    const invalid = path.join(testDir, 'not-a-directory');
+    fs.writeFileSync(invalid, 'not staging');
+    expect(() => registerRestoreJobRoutes(fakeRouter, { ...deps, restoreStagingDir: path.join(invalid, 'staging') }))
+      .toThrow(expect.objectContaining({ code: 'ENOTDIR' }));
+    expect(registeredRoutes).toEqual([]);
+    expect(intervalDelay).toBeNull();
+    expect(fakeTimer.unref).not.toHaveBeenCalled();
+    const control = registerRestoreJobRoutes(fakeRouter, deps);
+    expect(fs.existsSync(deps.restoreStagingDir)).toBe(false);
+    require('../lib/restore-jobs').ensureRestoreStagingDir(deps.restoreStagingDir);
+    expect(fs.statSync(deps.restoreStagingDir).mode & 0o777).toBe(0o700);
 
     expect(registeredRoutes).toEqual([
       { method: 'post', path: '/api/backup/restore/jobs', handlerCount: 2 },

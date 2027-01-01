@@ -29,6 +29,7 @@ const {
 } = require('../../lib/restore-jobs');
 const { registerRestoreJobRoutes } = require('../../lib/restore-job-routes');
 const { createRestoreReloadGuard } = require('../../lib/restore-job/reload');
+const { preserveContinuityReleases, continuityFence } = require('../../lib/restore-job/continuity-release');
 const { classifyRestoreManifest, buildProtectedRestorePreview } = require('../../lib/restore-protected-preview');
 const { sweepRestoreAttempts } = require('../../lib/restore-job-attempts');
 
@@ -158,17 +159,30 @@ function initializeRestoreJobsInfrastructure(deps, { notesDir }) {
   // Merge durable records into the injected singleton without discarding pre-seeded entries.
   const restoreJobs = providedRestoreJobs;
   const restoreLockState = providedRestoreLockState;
+  const preserved = new Set(registryRestoreProof ? [registryRestoreProof.jobId] : []);
+  const releaseFence = continuityFence(fs, restoreStagingDir);
+  const publications = preserveContinuityReleases(fs, restoreStagingDir, preserved, releaseFence);
   const { jobs: rehydratedRestoreJobs, lock: rehydratedRestoreLock } =
     sweepRestoreStagingDir(restoreStagingDir, { ttlMs: restoreJobTtlMs(env),
-      preserveRegistryRestoreJobs: new Set(registryRestoreProof ? [registryRestoreProof.jobId] : []),
+      preserveRegistryRestoreJobs: preserved,
       verifyRegistryRestoreTerminal: deps.registryRestoreRecovery?.verifyTerminal,
       verifyRegistryRestoreAbortTerminal: deps.registryRestoreRecovery?.verifyAbortTerminal,
       verifySettledRegistryRestoreTerminal: deps.registryRestoreRecovery?.verifySettledTerminal });
-  for (const job of rehydratedRestoreJobs) restoreJobs.set(job.id, job);
-  if (rehydratedRestoreLock) restoreLockState.activeJobId = rehydratedRestoreLock.jobId;
+  for (const job of rehydratedRestoreJobs) {
+    const mounted = publications.get(job.id) ?? job;
+    releaseFence.reviews.rehydrate(mounted, rehydratedRestoreLock);
+    restoreJobs.set(job.id, mounted);
+  }
+  if (rehydratedRestoreLock) {
+    const held = releaseFence.lookup(rehydratedRestoreLock.jobId);
+    if (!held || held.selective) restoreLockState.activeJobId ??= rehydratedRestoreLock.jobId;
+  } else if (publications.size === 1) {
+    const id = publications.keys().next().value;
+    if (!releaseFence.lookup(id)) restoreLockState.activeJobId ??= id;
+  }
 
   const restoreReload = createRestoreReloadGuard(deps, restoreStagingDir, restoreJobs);
-  return { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState, restoreReload };
+  return { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState, restoreReload, releaseFence };
 }
 
 // Wire restore handlers and expose the same state to composition/tests.
@@ -177,6 +191,8 @@ function attachRestoreJobRoutes(router, deps, restoreState) {
   const { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState } = restoreState;
   const { cleanupRestoreJobs, restoreJobCleanupTimer, restoreApplyInFlight, restoreOperationInFlight } = registerRestoreJobRoutes(router, {
     restoreReload: restoreState.restoreReload,
+    releaseFence: restoreState.releaseFence,
+    acquireRestoreFenceFn: deps.acquireRestoreFenceFn,
     runtimeLifecycle: deps.runtimeLifecycle,
     clearIntervalFn: deps.clearIntervalFn,
     beforeMutation: () => router.onRestoreMutation?.(),
@@ -246,7 +262,7 @@ function attachRestoreJobRoutes(router, deps, restoreState) {
   router.restoreApplyInFlight = restoreApplyInFlight;
   router.restoreOperationInFlight = restoreOperationInFlight;
   router.restoreBlocked = () => {
-    if (restoreLockState.activeJobId || restoreApplyInFlight.size ||
+    if (restoreLockState.activeJobId || restoreApplyInFlight.size || restoreState.releaseFence.running() || restoreState.releaseFence.blocker() ||
         [...restoreJobs.values()].some(job => ['applying', 'interrupted', 'aborting'].includes(job.status))) return true;
     // Strict metadata probe: absent is only ENOENT. Even an unreadable/corrupt
     // durable lock fences reads; readRestoreLock's legacy null-on-corrupt is not absence.
