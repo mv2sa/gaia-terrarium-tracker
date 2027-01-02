@@ -52,6 +52,11 @@ it('ignores stale history and opens originals with keyboard-compatible buttons',
   bind(ctx);
   document.querySelector('button').click();
   expect(ctx.actions.openImageLightbox).toHaveBeenCalledWith('/photo', expect.any(String));
+  ctx.state.photoAccessEpoch = 1;
+  document.querySelector('[data-camera-url]').click();
+  expect(ctx.actions.openImageLightbox).toHaveBeenCalledOnce();
+  renderObservations(ctx);
+  expect(document.querySelector('[data-camera-url]')).toBeNull();
 });
 it('handles malformed responses, failed note reads and absent markup without a retired fallback', async () => {
   expect(init(ctx)).toBe(ctx);

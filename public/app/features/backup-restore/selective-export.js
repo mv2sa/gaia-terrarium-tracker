@@ -120,7 +120,7 @@ function destinationPreparationHelpCopy({ sensorHistorySelected, preparationStat
     case 'invalid-configuration':
       return 'Destination configuration is invalid. Refresh destinations or ask an administrator to review it.';
     case 'unavailable':
-      return 'Manual copy requires an authenticated Owner session with reachable destinations. Create & download remains available.';
+      return 'Manual copy needs a signed-in Owner and a reachable destination.';
     case 'inactive':
       return 'Open Data & Support to prepare an archive for a registered destination.';
     case 'checking':
@@ -205,7 +205,7 @@ export function createSelectiveExportController(ctx, capabilities) {
           ? `Selected: encrypted ZIP · key generation ${keySummary.generation} · fingerprint ${keySummary.fingerprint} · key state revision ${managedSelection.expectedRevision}. No other key or plaintext fallback will be used.`
           : 'Managed encryption is selected but no current acknowledged active key is available. No request will be sent and the backup will not fall back to plaintext. Refresh key status or explicitly choose unencrypted export.';
       } else {
-        description = `Selected: unencrypted ZIP · anyone with the file can read it.${managedAvailable && keySummary ? ` Managed encryption is also available with active key generation ${keySummary.generation}; choose it explicitly if desired.` : ' Managed encryption is unavailable until an acknowledged active key is ready.'}`;
+        description = `Selected: unencrypted ZIP.${managedAvailable && keySummary ? ` Managed key ${keySummary.generation} available.` : ' Managed encryption unavailable.'}`;
       }
       if (el.encryptionSummary.textContent !== description) el.encryptionSummary.textContent = description;
     }
@@ -258,9 +258,9 @@ export function createSelectiveExportController(ctx, capabilities) {
     el.limits.textContent = '';
     if (model.operation === 'export' || model.operation === 'destination-export') ctx.state.dataProtectionBusy = false;
     model.operation = null;
-    setActionLabel(el.button, 'Create & download backup');
+    setActionLabel(el.button, 'Create & download');
     if (interruptedPreparation) {
-      setActionLabel(el.prepare, 'Prepare for a registered destination');
+      setActionLabel(el.prepare, 'Prepare to copy');
       ports.onDestinationPreparationState?.('unavailable');
     }
     el.progress.hidden = true;
@@ -456,8 +456,8 @@ export function createSelectiveExportController(ctx, capabilities) {
     } finally {
       if (current(generation)) {
         model.operation = null; ctx.state.dataProtectionBusy = false;
-        setActionLabel(el.button, 'Create & download backup');
-        setActionLabel(el.prepare, 'Prepare for a registered destination');
+        setActionLabel(el.button, 'Create & download');
+        setActionLabel(el.prepare, 'Prepare to copy');
         render();
         ports.syncRestore();
       }

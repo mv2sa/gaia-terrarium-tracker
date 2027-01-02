@@ -3,6 +3,7 @@ import { isValidCivilDate } from '../../domain/civil-date.js';
 import { captureRecordActor, recordAccessChanged } from '../evidence/record-actor.js';
 import { createCaretakerResidentTarget } from './caretaker-resident-target.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { revokePhotoAccess } from '../../core/lightbox-recovery.js';
 
 export function caretakerFocusTargets(card) {
   return [...(card?.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, [tabindex]:not([tabindex="-1"])') || [])].filter(el => {
@@ -53,6 +54,7 @@ export function invalidateCaretakerNote(ctx, { keepDrafts = false } = {}) {
 // A 401/403 from the general-note API means this session can no longer see private care text.
 // Clear all targets together; neither private names nor exact retry payloads survive authority loss.
 export function caretakerAuthorityLost(ctx) {
+  revokePhotoAccess(ctx);
   invalidateCaretakerNote(ctx);
   status(ctx, 'denied');
 }

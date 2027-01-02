@@ -100,6 +100,7 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     initResidents({
+      state: {},
       deps: {
         document,
         window,
@@ -275,6 +276,7 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
     // genuinely works end to end, not just that `deps` happens to be the only path exercised.
     let actionsEscapeHtml;
     initResidents({
+      state: {},
       deps: {
         document,
         window,

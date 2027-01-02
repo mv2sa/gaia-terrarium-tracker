@@ -15,7 +15,7 @@ export function authoritySelectionValid(model) {
 
 export function authorityChoiceHelp(category) {
   return category.available ? `Server-canonical sensor history. ${SCOPE_HELP}`
-    : 'Unavailable in this version. Exporting sensor cache does not include canonical history.';
+    : 'Cache does not include canonical history.';
 }
 
 export function syncAuthorityChoice(container, model) {

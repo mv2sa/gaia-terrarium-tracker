@@ -1,4 +1,5 @@
 import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
+import { revokePhotoAccess } from '../../core/lightbox-recovery.js';
 import { humidityPeriod } from '../../domain/environment-targets.js';
 import { appendUnique, beginPage, pageState, pageDeadline } from '../evidence/paging.js';
 import { bindEvidenceMedia, factualTime, mediaMarkup, sourceLabel } from '../evidence/media.js';
@@ -90,7 +91,7 @@ export function overviewCard(ctx, item, timezone) {
     <div class="overview-card-body">
     <section class="overview-camera" aria-label="${escapeAttr(title)} camera" tabindex="-1" data-overview-camera><div class="overview-camera-heading"><h4>Camera <span class="evidence-source-state" data-overview-camera-source="${escapeAttr(camera.status || '')}">${e(sourceLabel(camera.status))}</span></h4>${liveEnabled ? overviewLiveControlsMarkup(ctx, item) : ''}</div>
     <div class="overview-camera-media">
-      <div class="overview-camera-frame overview-camera-snapshot" data-overview-snapshot-frame>${camera.media ? mediaMarkup(camera.media, `${title} · ${cameraTime}`, `${title} camera preview`, { overview: true }) : '<div class="evidence-media evidence-missing">No camera preview available.</div>'}</div>
+      <div class="overview-camera-frame overview-camera-snapshot" data-overview-snapshot-frame>${camera.media ? mediaMarkup(camera.media, `${title} · ${cameraTime}`, `${title} camera preview`, { overview: true, photoEpoch: ctx.state.photoAccessEpoch }) : '<div class="evidence-media evidence-missing">No camera preview available.</div>'}</div>
       ${liveEnabled ? `<div class="overview-camera-frame overview-camera-live" data-overview-live-frame hidden><button type="button" class="evidence-media evidence-image-button" aria-label="${escapeAttr(title)} live camera frame"><img class="overview-live-image" data-overview-live-image alt="${escapeAttr(title)} live camera frame" decoding="async"><span class="evidence-thumbnail-error" hidden>Live frame unavailable · Open photo</span></button></div>` : ''}
       ${liveEnabled ? overviewLivePlayMarkup(ctx, item) : ''}
     </div>
@@ -155,6 +156,7 @@ async function readFleet(ctx, page, deadline, depth) {
     seen.add(cursor);
     const response = await deadline.wait(ctx.deps.fetch(`/api/overview?${query}`, { signal: page.signal }));
     if (deadline.expired() || !page.current()) return null;
+    if ([401, 403].includes(response.status)) revokePhotoAccess(ctx);
     if (response.status === 409) throw Object.assign(new Error('This overview has expired. Refresh to check the fleet again.'), { expired: true });
     if (!response.ok) throw new Error('Enclosures could not be checked. Retry to check their sources.');
     const data = await deadline.wait(response.json());
@@ -190,6 +192,7 @@ export async function loadOverview(ctx, { append = false, background = false, ve
   if (retainCards && ctx.state.overviewSummaryPage?.current()) ctx.state.overviewSummaryPage.reacquiring = true;
   const depth = retainCards && !append ? existing.loadedPages || 1 : 1;
   const page = beginPage(ctx, 'overviewView', append || retainCards);
+  const access = ctx.state.photoAccessEpoch;
   if (retainCards) root.dataset.overviewGeneration = String(page.view.generation);
   page.append = append;
   page.background = background;
@@ -283,6 +286,7 @@ export async function loadOverview(ctx, { append = false, background = false, ve
     if (ctx.state.configSettledPromise) await deadline.wait(ctx.state.configSettledPromise);
     if (deadline.expired()) return;
     if (!current()) return;
+    if (access !== ctx.state.photoAccessEpoch) throw new Error('Photo access changed. Refresh Overview.');
     const next = { items: append ? [...view.items] : [] };
     const added = appendUnique(next, data.items);
     const markup = added.map(item => overviewCard(ctx, item, data.timezone)).join('');

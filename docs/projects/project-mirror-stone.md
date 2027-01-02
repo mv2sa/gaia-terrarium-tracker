@@ -2,9 +2,9 @@
 project: "Mirror Stone"
 description: "Keeper experience, visual consistency and data-loss audit with an ordered remediation backlog."
 status: active
-current: "Wave 5 A: checking Cancel before a mode is recorded, review after failed preflight and Finish after conflicting status. PR #120 remains in Draft."
-next: "Verify recovery and consent with Backup off on the final A revision. Complete independent review and assess B separately. Keep rollout on hold."
-updated: "2026-12-29"
+current: "Wave 5 B: checking shared controls, keyboard focus and visual parity for PR #119 on merged PR #120 (e7b2a846)."
+next: "Verify recovery and feedback with the shared controls. Complete visual and independent reviews and CI. Keep rollout on hold."
+updated: "2027-01-01"
 availability: "partial"
 availability_note: "73 of 88 findings have merged fixes. Verification used isolated fixtures and does not establish deployment."
 ---
@@ -1743,6 +1743,46 @@ Keep the warning about earlier writes and the original Resume and Finish modes.
 The merged count remains **73 of 88**. Independent review, acceptance and CI
 remain open. Rollout stays on hold.
 
+### W5 · K · B: shared controls and accessibility in progress · 2026-12-26
+
+The second successor carries A's recovery contract into the controls from proposed tree
+`d90e240f`. The seven B design and feature documents apply alongside A's updated contract.
+Confirm the actual A parent and record both final revisions at integration. The original
+PR #119 stays in Draft. The following are acceptance criteria; no additional findings have merged.
+
+- **MS-19.** Verify which switches save immediately and which need a separate save. Include
+  denied storage and late responses after a newer edit.
+- **MS-25.** Compare the shared Experimental heading with A's nested markers. Check the
+  style guide, spacing, narrow screens and enlarged text through retry and reset.
+- **MS-74.** Check acknowledgement, the top overlay, distinct labels and keyboard return,
+  including loss of the original focus target.
+- **MS-75.** Check a single current announcement under queue pressure, navigation and stale
+  replies. Recheck loss of the Apply reply and the separate pending Finish warning.
+- **MS-76.** Check touch targets, motion preferences and contrast in all four themes against
+  current Reports, fleet and probe examples. The earlier Treebark comparison (3.98:1 to 5.27:1)
+  describes that example only. Repeat measurements on the exact revision.
+
+Recheck the retention focus outline at both sticky edges, immediately and after transitions.
+Retain the earlier resize diagnostic: a changed document scroll offset needs separate comparison
+with on-screen focus geometry. Prior synthetic observations do not establish acceptance of B.
+Keep independent review, native, visual and CI gates open. Do not count A's findings again.
+
+**B3 notice checkpoint.** Carry A3's current recovery result into B's control layout.
+Repeat the authenticated Off checks with B's switch and heading changes and verify the
+announcement, retry, reading order and wrapping at phone width and enlarged text.
+
+**B4 protected result checkpoint (MS-75).** Carry the scoped publication checks through
+B's toast layout. Recheck Apply, Resume and rollback alongside the A3/B3 recovery controls.
+B counts 2,886 lines from A4. Native and integration gates remain open.
+
+### W5 · K · B: archive picker focus checked · 2026-12-27
+
+At 390 × 844 the keyboard focus outline on the archive picker extended 0.25px below
+the viewport in B. With extra scroll margin it cleared the edge by 3.75px. The desktop
+check also passed. B separately passed the five keyboard cases and 598 focused frontend
+tests in isolated fixtures. Recheck the combined layout against the accepted A revision.
+These results add no merged findings and leave visual acceptance and rollout on hold.
+
 **Unconfirmed cancellation · 2026-12-29.** Both parent revisions reported
 failure after a lost Cancel reply, even when a later read confirmed cancellation.
 In each revision, 18 wording checks failed and 289 controls passed. Distinguish
@@ -1768,6 +1808,17 @@ the original mode on a fresh review after failed preflight and explicit
 Finish after contradictory status. Check both clients after reconnecting.
 The merged count stays at **73 of 88**. Independent review, interaction and
 visual acceptance, and CI remain open. Rollout stays on hold.
+
+### W5 · K · B: integration on merged PR #120 · 2027-01-01
+
+PR #120 landed at `e7b2a846`. PR #119 pairs the shared controls with its recovery
+and feedback behavior. Check focus in the surviving dialog, deferred Forward after
+Back, delayed resident actions, loss of Legacy access and stacked messages after
+reflow. Verify that a local status was visible before and after publication and
+that the guide shows a disabled destructive Apply Restore action for conflicts.
+The original 36 screenshots include three already in PR #120: protected export
+on mobile and the enlarged retention confirmations at 320 and 390 pixels.
+Keep the merged count at **73 of 88** pending acceptance. Rollout stays on hold.
 
 ## Original audit
 

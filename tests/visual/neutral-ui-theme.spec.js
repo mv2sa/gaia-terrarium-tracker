@@ -21,8 +21,8 @@ async function openTheme(page, theme) {
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
 }
 
-async function measureContrast(locator, property = 'color', includeSurface = true) {
-  return locator.evaluate((node, { property, includeSurface }) => {
+async function measureContrast(locator, property = 'color', includeSurface = true, pseudo = null, backdrop = null) {
+  return locator.evaluate(async (node, { property, includeSurface, pseudo, backdrop }) => {
     const ctx = document.createElement('canvas').getContext('2d');
     ctx.canvas.width = ctx.canvas.height = 1;
     const rgba = color => {
@@ -37,6 +37,30 @@ async function measureContrast(locator, property = 'color', includeSurface = tru
       return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
     }).reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
     const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    const foreground = getComputedStyle(node, pseudo)[property];
+    if (backdrop) {
+      // The experimental rows overlay translucent glass and a gradient. Sample
+      // the actual pixels behind the text, excluding the glyphs themselves.
+      const ink = rgba(foreground);
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(backdrop), c => c.charCodeAt(0))]));
+      const box = node.getBoundingClientRect();
+      const x = Math.ceil(box.left), y = Math.ceil(box.top);
+      const w = Math.floor(box.right) - x, h = Math.floor(box.bottom) - y;
+      if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > image.width || y + h > image.height) {
+        throw new Error('Expected a nonempty, fully visible contrast sample.');
+      }
+      ctx.canvas.width = w;
+      ctx.canvas.height = h;
+      ctx.drawImage(image, -x, -y);
+      image.close();
+      const pixels = ctx.getImageData(0, 0, w, h).data;
+      let minimum = Infinity;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const bg = [pixels[i], pixels[i + 1], pixels[i + 2]];
+        minimum = Math.min(minimum, ratio(over(ink, bg), bg));
+      }
+      return { foreground, minimum };
+    }
     // Check every gradient stop, with and without the strongest ambient overlay. This is
     // conservative for glass/blur, rather than measuring against an assumed opaque black.
     const ambient = document.querySelector('.glass-bg');
@@ -50,10 +74,53 @@ async function measureContrast(locator, property = 'color', includeSurface = tru
       if (style.backgroundImage !== 'none') throw new Error('Add explicit gradient sampling for this surface.');
       ancestors.unshift(rgba(style.backgroundColor));
     }
-    const foreground = getComputedStyle(node)[property];
     const backgrounds = candidates.map(base => ancestors.reduce((bg, fg) => over(fg, bg), base));
     return { foreground, minimum: Math.min(...backgrounds.map(bg => ratio(over(rgba(foreground), bg), bg))) };
-  }, { property, includeSurface });
+  }, { property, includeSurface, pseudo, backdrop });
+}
+
+async function checkEnabledStatus(page, theme, readings) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const source = fs.readFileSync(path.join(__dirname, '../../public/html/09-tab-settings-shell-setup-dashboard.html'), 'utf8');
+  const messages = {
+    'keeper-ai': 'Shows Keeper AI setup, Reports review and care research where available.',
+    'blue-whale': 'Shows Backup & Restore, including protected export and recovery tools.'
+  };
+  await page.evaluate(({ source, messages }) => {
+    const card = new DOMParser().parseFromString(source, 'text/html').getElementById('experimental-features-section');
+    card.hidden = false;
+    document.body.prepend(card);
+    for (const [id, message] of Object.entries(messages)) {
+      const input = card.querySelector(`#experimental-${id}-enabled`);
+      input.disabled = false;
+      input.checked = true;
+      const status = card.querySelector(`#experimental-${id}-status`);
+      status.dataset.state = 'on';
+      status.textContent = message;
+    }
+  }, { source, messages });
+  const backdrop = (await page.screenshot({ scale: 'css', style:
+    '#experimental-features-section :is(.experimental-features-status, .switch-state) { visibility: hidden !important; }'
+  })).toString('base64');
+  for (const [id, message] of Object.entries(messages)) {
+    const row = page.locator(`#experimental-features-section .experimental-features-control:has(#experimental-${id}-enabled)`);
+    const field = row.getByRole('switch');
+    await expect(field).toBeEnabled();
+    await expect(field).toBeChecked();
+    await expect(field).toHaveAccessibleDescription(message);
+    const status = row.getByRole('status');
+    await expect(status).toHaveText(message);
+    await expect(status).toHaveAttribute('data-state', 'on');
+    const caption = row.locator('.switch-state');
+    expect(await caption.evaluate(el => getComputedStyle(el, '::after').content)).toBe('"On"');
+    for (const [name, text] of Object.entries({ status, caption })) {
+      await expect(text).toBeVisible();
+      await expect(text).toBeInViewport({ ratio: 1 });
+      const key = `${id} ${name}`;
+      readings[key] = await measureContrast(text, 'color', true, null, backdrop);
+      expect.soft(readings[key].minimum, `${theme} ${key}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
 }
 
 async function expectToken(locator, property, token) {
@@ -135,6 +202,35 @@ async function expectAdditionalInteractionChrome(page) {
 }
 
 for (const theme of ['tropical', 'savannah', 'treebark', 'wetlands']) {
+  test(`${theme} checked marks, switch captions and status pills stay legible`, async ({ page }, info) => {
+    await openTheme(page, theme);
+    await page.evaluate(() => {
+      const card = document.createElement('div');
+      card.className = 'glass-card';
+      card.id = 'shared-controls';
+      card.innerHTML = `<label><input type="checkbox" checked> Acknowledged</label>
+        <label class="switch-control"><input type="checkbox" role="switch" class="switch-input" checked aria-label="Option"><span class="switch-state" aria-hidden="true"></span></label>
+        <span class="fleet-review-pill fleet-review-pill-danger">Needs attention</span>
+        <span class="troubleshooter-pill troubleshooter-pill-danger">Needs attention</span>
+        <span class="troubleshooter-pill troubleshooter-pill-ok">Available</span>
+        <div class="data-report-progress-container"><div class="data-report-progress-bar"></div><span class="data-report-progress-pct">40%</span></div>`;
+      document.body.prepend(card);
+    });
+    const card = page.locator('#shared-controls');
+    const readings = {};
+    for (const [selector, property] of [['input:not(.switch-input)', 'borderTopColor'], ['.switch-input', 'backgroundColor'],
+      ['.switch-state'], ['.fleet-review-pill-danger'], ['.troubleshooter-pill-danger'], ['.troubleshooter-pill-ok'], ['.data-report-progress-pct']]) {
+      const reading = await measureContrast(card.locator(selector), property, true, property ? '::after' : null);
+      readings[selector] = reading;
+      expect.soft(reading.minimum, `${theme} ${selector}`).toBeGreaterThanOrEqual(property ? 3 : 4.5);
+    }
+    await checkEnabledStatus(page, theme, readings);
+    await info.attach('Shared control contrast', { body: JSON.stringify(readings), contentType: 'application/json' });
+    await expectToken(card.locator('.data-report-progress-container'), 'backgroundColor', '--glass-bg');
+    await expectToken(card.locator('.data-report-progress-container'), 'borderTopColor', '--glass-border');
+    await expect(card.locator('.data-report-progress-bar')).not.toHaveCSS('border-radius', '0px');
+  });
+
   test(`${theme} neutral UI preserves readable headings, source edges and keyboard focus`, async ({ page }, info) => {
     await openTheme(page, theme);
     await expectIndependentThemeTokens(page);

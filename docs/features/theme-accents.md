@@ -15,6 +15,8 @@ palette, not production acceptance or animal-welfare conclusions.
 | Ordinary Timeline camera/upload card edge | Neutral source framing: `--forest-light`. Notes retain their informational edge; source labels remain explicit. A camera record is not itself a resident detection. |
 | Empty sensor metadata slot | No content: no painted pill, rendered box or flex gap. Populated aggregation, coverage/source and unavailable metadata remain visible. |
 | Navigation, header, enclosure picker and Add Terrarium | The active enclosure supplies the tab fill, edges, shadows, canvas, picker background and date focus glow. Active tabs retain their neon indicator. |
+| Primary buttons | Pair `--btn-primary-bg` (forest) with `--btn-primary-text` and use the corresponding [hover and press pair](buttons.md#states). Neon marks keyboard focus and live or active indicators. |
+| Experimental switches | Checked captions and confirmed On descriptions use `--section-heading-color`. Saving and checking use `--accent-info`; blocked and unconfirmed descriptions use `--accent-warning`. Keep the text beside its switch. |
 
 Heading and focus aliases are redeclared beside each theme's primitive colors. Root aliases alone
 would keep their already-computed tropical values after switching enclosure themes. Browser tests
@@ -32,6 +34,7 @@ tropical card on a savannah, treebark or wetlands page. Switching back restores 
 | Camera-unavailable media/icon/text and unavailable-lightbox glow | Camera/media context, not generic form interaction. Keep explicit unavailable wording; the tint is not a safety verdict. |
 | Resident primary badge | Resident identity/status, not a section heading. |
 | Live Overview monitor bar | Live monitoring status, not ordinary decorative card framing. |
+| [Fleet review](keeper-ai-fleet-review.md#rolling-triage) | Label source faults with the danger pill, acute deviations with warning and sustained deviations with info. Keep evidence coverage, restored cache and read-only access separate from severity. |
 | Legacy `.toast.info` cyan edge | Existing informational notification styling is retained as a status exclusion; this audit does not recolor feedback channels. Errors and success retain their distinct treatment. |
 | Warning, error, informational, invalid-field and live/status indicators | Preserve existing semantic colors and wording. Sensor missing/stale/read-only/live badges, Purpose conflict/impact notices and destructive actions are not disclosure chrome. |
 

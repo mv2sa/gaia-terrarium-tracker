@@ -1,0 +1,60 @@
+/* Settings support utilities: setup validation, check rows/badges, terrarium setup groups,
+   data-protection/restore, account-management, and file-input helpers. Relocated out of
+   07-uploads-gallery.css and 10-settings-layout-forms.css to keep each partial within the
+   per-file line cap and to co-locate settings support styles. */
+
+.setup-validation-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.setup-check-list,
+.setup-terrarium-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.setup-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.setup-check-row > div:first-child {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+}
+
+.setup-check-row p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.setup-check-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.setup-check-actions .btn.small {
+  min-width: 7.5rem;
+}

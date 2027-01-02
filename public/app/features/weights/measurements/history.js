@@ -1,6 +1,7 @@
 import { validDate, installationDate } from '../values.js';
 import { validLengthProjection } from '../lengths/values.js';
 import { assertHistoryRoster } from '../../residents/roster-scope.js';
+import { revokePhotoAccess } from '../../../core/lightbox-recovery.js';
 
 export async function measurementRequest({ ctx, view, current, scope, invalidate, definition }, path, options = {}) {
   assertHistoryRoster(scope);
@@ -11,7 +12,11 @@ export async function measurementRequest({ ctx, view, current, scope, invalidate
       (async () => {
         const response = await ctx.deps.fetch(path, { ...options, signal: controller.signal });
         if (!current()) throw new Error('Request context changed.');
-        if ([401, 403].includes(response.status)) { invalidate(); throw new Error('Access is no longer available.'); }
+        if ([401, 403].includes(response.status)) {
+          revokePhotoAccess(ctx);
+          invalidate();
+          throw new Error('Access is no longer available.');
+        }
         const data = await response.json();
         if (!current()) throw new Error('Request context changed.');
         if (!response.ok) throw Object.assign(new Error(data.error || `${definition.name} history is unavailable.`), { status: response.status, code: data.code });

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialAppState } from '../../public/app/app-state.js';
+import { openModal, closeModal } from '../../public/components.js';
 import {
   init,
+  deferPhotoReturn,
   showToast,
   showStatusToast,
   lockBodyScroll,
@@ -246,7 +248,7 @@ describe('core/ui-primitives', () => {
     expect(hub.textContent).toBe('Current');
   });
 
-  it.each(['missing', 'hidden', 'css', 'inert', 'aria-hidden', 'silent', 'off', 'empty', 'stale', 'replaced'])(
+  it.each(['missing', 'hidden', 'revealed', 'concealed', 'css', 'inert', 'aria-hidden', 'silent', 'off', 'empty', 'stale', 'replaced'])(
     'announces through the toast when the paired output is %s', mode => {
       const parent = document.createElement('section');
       const local = document.createElement('p');
@@ -257,7 +259,10 @@ describe('core/ui-primitives', () => {
       if (mode === 'off') local.setAttribute('aria-live', 'off');
       if (['inert', 'aria-hidden', 'hidden'].includes(mode)) parent.setAttribute(mode, 'true');
       if (mode === 'css') parent.style.display = 'none';
+      if (mode === 'revealed') parent.hidden = true;
       showStatusToast(showToast, mode === 'missing' ? null : local, 'Try again.', 'error', () => {
+        if (mode === 'revealed') parent.hidden = false;
+        if (mode === 'concealed') parent.hidden = true;
         if (mode === 'replaced') local.replaceWith(local.cloneNode(true));
         if (!['missing', 'stale'].includes(mode)) local.textContent = mode === 'empty' ? '' : 'Try again.';
       });
@@ -321,6 +326,37 @@ describe('core/ui-primitives', () => {
     expect(document.body.style.position).toBe('');
     expect(window.scrollTo).toHaveBeenCalledWith(0, 42);
     expect(ctx.state.lockedBodyScrollY).toBe(0);
+    unlockBodyScroll('lightbox');
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('keeps the remaining overlay locked when named lock closes first: %s', namedFirst => {
+    const dialog = document.createElement('div');
+    dialog.className = 'system-dialog-modal';
+    dialog.hidden = true;
+    document.body.append(dialog);
+    const hidden = document.createElement('div');
+    hidden.hidden = true;
+    hidden.innerHTML = '<div aria-modal="true"></div>';
+    document.body.append(hidden);
+    const caretaker = document.createElement('div');
+    caretaker.id = 'caretaker-modal';
+    caretaker.className = 'caretaker-modal';
+    caretaker.setAttribute('aria-modal', 'true');
+    document.body.append(caretaker);
+    lockBodyScroll('caretaker-log');
+    openModal(dialog);
+    const release = () => {
+      caretaker.hidden = true;
+      unlockBodyScroll('caretaker-log');
+      unlockBodyScroll('caretaker-log');
+    };
+    const close = () => closeModal(dialog);
+    (namedFirst ? release : close)();
+    expect(document.body.classList.contains('modal-open')).toBe(true);
+    (namedFirst ? close : release)();
+    expect(document.body.classList.contains('modal-open')).toBe(false);
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
   });
 
   it('reads theme colors with fallbacks and converts hex colors to rgba', () => {
@@ -474,6 +510,29 @@ describe('core/ui-primitives', () => {
     expect(status.hidden).toBe(true);
   });
 
+  it.each(['prepare', 'settle'])('moves focus to Close when %s hides a focused recovery action', phase => {
+    setupUiContext({ deps: { getActiveTabId: () => 'tab-timeline' } });
+    openImageLightbox('/original.jpg', 'Original');
+    const image = document.getElementById('lightbox-img');
+    image.dispatchEvent(new Event('error'));
+    const refresh = document.getElementById('lightbox-refresh-source');
+    refresh.focus();
+    expect(document.activeElement).toBe(refresh);
+    if (phase === 'prepare') setLightboxMedia('/other.jpg');
+    else image.dispatchEvent(new Event('load'));
+    expect(document.activeElement.id).toBe('close-lightbox');
+    expect(refresh.hidden).toBe(true);
+  });
+
+  it('does not reissue a retired reference through the compatibility opener', () => {
+    const ctx = setupUiContext();
+    ctx.state.photoAccessEpoch = 1;
+    openImageLightbox('/revoked.jpg', 'Old');
+    expect(ctx.actions.openModal).not.toHaveBeenCalled();
+    expect(document.getElementById('lightbox-img').hasAttribute('src')).toBe(false);
+    expect(history.state).toBeNull();
+  });
+
   it('lets a healthy current load clear failure text raised by a superseded error', () => {
     setupUiContext();
     vi.spyOn(history, 'back').mockImplementation(() => {});
@@ -519,6 +578,162 @@ describe('core/ui-primitives', () => {
     expect(document.getElementById('lightbox').dataset.imageUrl).toBe('');
     expect(ctx.state.isInternalLightboxClose).toBe(true);
     expect(backSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['identity', 'epoch', 'enclosure', 'date'])('refuses a late photo and stale trigger after a changed %s', change => {
+    const ctx = setupUiContext();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    const opener = document.getElementById('image-opener');
+    opener.focus();
+    openImageLightbox('/earlier.jpg', 'Earlier caption');
+    const image = document.getElementById('lightbox-img');
+    const late = image.onload;
+    if (change === 'identity') ctx.state.auth = { role: 'keeper', userId: 'new' };
+    if (change === 'epoch') ctx.state.evidenceEpoch = 91;
+    if (change === 'enclosure') ctx.state.activeTerrarium = 'second';
+    if (change === 'date') ctx.state.selectedDate = '2026-07-11';
+    late();
+    expect(image.hidden).toBe(true);
+    expect(image.hasAttribute('src')).toBe(false);
+    expect(document.getElementById('lightbox-caption').textContent).toBe('');
+    closeImageLightbox();
+    expect(document.activeElement).not.toBe(opener);
+    expect(ctx.state.modalLocks.size).toBe(0);
+  });
+
+  it.each(['redacted', 'closed', 'replacement'])('releases the photo editor without reviving a stale field: %s', state => {
+    const ctx = setupUiContext();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    const modal = document.createElement('div');
+    modal.id = 'resident-notes-modal';
+    modal.innerHTML = '<h2 id="notes-title" tabindex="-1">Notes</h2><input>';
+    document.body.append(modal);
+    const field = modal.querySelector('input');
+    document.getElementById('lightbox').setAttribute('role', 'dialog');
+    field.focus();
+    openImageLightbox('/original.jpg', 'Original');
+    ctx.state.evidenceEpoch = 91;
+    modal.hidden = state === 'closed';
+    const title = modal.querySelector('h2');
+    title.textContent = 'Notes unavailable';
+    if (state === 'replacement') {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog"><button id="next">Close</button></div>');
+      document.getElementById('next').focus();
+    }
+    closeImageLightbox();
+    expect(modal.inert).toBe(false);
+    expect(document.activeElement).not.toBe(field);
+    expect(document.activeElement === title).toBe(state === 'redacted');
+    expect(document.activeElement.id === 'next').toBe(state === 'replacement');
+  });
+
+  it.each([
+    ['resident-notes-modal', 'notes-title', 'disabled'],
+    ['resident-weight-modal', 'weight-title', 'hidden'],
+    ['resident-lifecycle-modal', 'resident-lifecycle-modal-close', 'removed'],
+    ['caretaker-modal', 'caretaker-modal-title', 'absent'],
+    ['legacy-profile-modal', 'legacy-profile-modal-close', 'css']
+  ])('recovers focus inside %s when a photo opener is no longer usable', (id, fallback, condition) => {
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    const editor = document.createElement('div');
+    editor.id = id;
+    editor.setAttribute('role', 'dialog');
+    editor.innerHTML = `<button id="${fallback}">Return</button><input>`;
+    document.body.append(editor);
+    const field = editor.querySelector('input');
+    if (condition !== 'absent') field.focus();
+    openImageLightbox('/photo.jpg', 'Synthetic original');
+    if (condition === 'removed') field.remove();
+    if (condition === 'disabled') field.disabled = true;
+    if (condition === 'hidden') field.hidden = true;
+    if (condition === 'css') field.style.display = 'none';
+    closeImageLightbox();
+    expect(document.activeElement.id).toBe(fallback);
+  });
+
+  it.each(['overview', 'full roster'])('reveals the mounted view when the original launcher disappears: %s', situation => {
+    vi.useFakeTimers();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    document.body.insertAdjacentHTML('beforeend', `<button class="tab-btn active" data-tab="tab-settings">Settings</button>
+      <button id="btn-add-resident" disabled>Add</button>`);
+    const tab = document.querySelector('.tab-btn');
+    const opener = document.getElementById('image-opener');
+    let target = tab;
+    if (situation === 'overview') {
+      tab.dataset.tab = 'tab-overview';
+      document.body.insertAdjacentHTML('beforeend', '<h2 id="tab-overview-heading" tabindex="-1">Overview</h2>');
+      target = document.getElementById('tab-overview-heading');
+    } else {
+      document.body.insertAdjacentHTML('beforeend', '<div id="resident-lifecycle-modal"><button>Reactivate</button></div>');
+    }
+    const editor = document.getElementById('resident-lifecycle-modal');
+    target.scrollIntoView = vi.fn();
+    (editor?.firstChild || opener).focus();
+    openImageLightbox('/original.jpg', 'Original');
+    opener.remove();
+    if (editor) {
+      editor.hidden = true;
+      expect(deferPhotoReturn(editor, opener)).toBe(true);
+    } else expect(target.id).toBe('tab-overview-heading');
+    closeImageLightbox();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    vi.advanceTimersToNextFrame();
+    expect(document.activeElement).toBe(target);
+    expect(target.scrollIntoView).toHaveBeenCalledOnce();
+  });
+
+  it.each(['current', 'disabled', 'stale'])('uses only a current eligible lifecycle launcher: %s', condition => {
+    vi.useFakeTimers();
+    const ctx = setupUiContext();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    document.body.insertAdjacentHTML('beforeend', `<button id="launcher">Archive</button><button id="btn-add-resident">Add</button>
+      <div id="resident-lifecycle-modal" role="dialog"><button>Save</button></div>`);
+    const launcher = document.getElementById('launcher');
+    const editor = document.getElementById('resident-lifecycle-modal');
+    editor.querySelector('button').focus();
+    openImageLightbox('/original.jpg', 'Original');
+    editor.hidden = true;
+    launcher.disabled = condition === 'disabled';
+    if (condition === 'stale') ctx.state.evidenceEpoch++;
+    expect(deferPhotoReturn(editor, launcher)).toBe(true);
+    closeImageLightbox();
+    expect(document.activeElement === launcher).toBe(condition === 'current');
+    expect(document.activeElement.id === 'btn-add-resident').toBe(condition === 'disabled');
+    expect(deferPhotoReturn(editor, launcher)).toBe(false);
+  });
+
+  it.each([
+    'covered', 'clear', 'focus moved', 'scope changed', 'retired', 'wheel', 'pointerdown', 'touchstart', 'keydown', 'rebound'
+  ])('adjusts only a covered current launcher: %s', condition => {
+    vi.useFakeTimers();
+    const ctx = setupUiContext();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    document.body.insertAdjacentHTML('beforeend', '<div id="legacy-profile-modal"><button>Save</button></div>');
+    const launcher = document.getElementById('image-opener');
+    const editor = document.getElementById('legacy-profile-modal');
+    const hub = document.getElementById('toast-container');
+    hub.append(document.createElement('div'));
+    hub.getBoundingClientRect = () => new DOMRect(condition === 'clear' ? 400 : 20, 700, 300, 80);
+    launcher.getBoundingClientRect = () => new DOMRect(30, 710, 270, 44);
+    editor.firstChild.focus();
+    openImageLightbox('/original.jpg', 'Original');
+    editor.hidden = true;
+    deferPhotoReturn(editor, launcher);
+    closeImageLightbox();
+    expect(document.activeElement).toBe(launcher);
+    vi.advanceTimersToNextFrame();
+    expect(scroll).not.toHaveBeenCalled();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    if (condition === 'focus moved') document.getElementById('close-lightbox').focus();
+    if (condition === 'scope changed') ctx.state.evidenceEpoch++;
+    if (condition === 'retired') launcher.disabled = true;
+    if (condition === 'rebound') init(ctx);
+    if (['wheel', 'pointerdown', 'touchstart', 'keydown'].includes(condition)) window.dispatchEvent(new Event(condition));
+    const current = document.activeElement;
+    vi.advanceTimersToNextFrame();
+    expect(scroll).toHaveBeenCalledTimes(condition === 'covered' ? 1 : 0);
+    expect(document.activeElement).toBe(current);
   });
 
   it('records source history before fixing the body and focusing the lightbox', () => {
@@ -614,5 +829,15 @@ describe('core/ui-primitives', () => {
     unlockBodyScroll('parent-modal');
     expect(window.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 320);
     expect(document.body.style.overflow).toBe('');
+  });
+
+  it('returns to the day log launcher if an approved save retired the photo opener', () => {
+    document.body.insertAdjacentHTML('beforeend', '<button id="btn-caretaker-toggle">Day log</button><div id="caretaker-modal"><button id="save-note">Save</button></div>');
+    document.getElementById('save-note').focus();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    openImageLightbox('/original.jpg', 'Original');
+    document.getElementById('caretaker-modal').hidden = true;
+    closeImageLightbox();
+    expect(document.activeElement.id).toBe('btn-caretaker-toggle');
   });
 });

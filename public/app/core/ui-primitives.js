@@ -1,5 +1,5 @@
 import { appState } from '../app-state.js';
-import { renderIcon } from '../../components.js';
+import { canFocus, renderIcon } from '../../components.js';
 import * as lightboxCore from '../features/core/lightbox.js';
 import { captureRecordActor } from '../features/evidence/record-actor.js';
 import { bindLightboxRecovery, hideLightboxFailure, prepareLightboxMedia } from './lightbox-recovery.js';
@@ -10,13 +10,23 @@ let lightboxImg = null;
 let lightboxCaption = null;
 let toastContainer = null;
 let toastLayout;
+let pendingReveal;
+let pendingEditorReturn;
+let lightboxTrigger = null;
+let lightboxMediaRequestId = 0;
 const pendingNotices = new Set();
 const MAX_PENDING_NOTICES = 8;
 
 export function init(ctx) {
   toastLayout?.dispose();
+  pendingReveal?.abort();
+  pendingEditorReturn?.abort();
   for (const retire of pendingNotices) retire();
   activeCtx = ctx;
+  releasePhotoEditors();
+  lightboxTrigger?.cancelReturn?.();
+  lightboxTrigger = null;
+  lightboxMediaRequestId++;
   lightbox = document.getElementById('lightbox');
   lightboxImg = document.getElementById('lightbox-img');
   lightboxCaption = document.getElementById('lightbox-caption');
@@ -75,10 +85,12 @@ export function exposedLiveRegion(status) {
 // The caller pairs two presentations of one result. Only a fresh local
 // publication can own the announcement; never deduplicate unrelated messages.
 export function showStatusToast(port, status, message, type, publish) {
+  // Revealing a populated region does not guarantee an announcement.
+  const wasExposed = exposedLiveRegion(status);
   const previous = status?.lastChild;
   publish();
   if (port !== showToast || toastOverride()) { port?.(message, type); return; }
-  const local = status?.lastChild !== previous && status?.textContent.trim() && exposedLiveRegion(status);
+  const local = wasExposed && status.lastChild !== previous && status.textContent.trim() && exposedLiveRegion(status);
   // The publisher can retire just this message if its action becomes invalid.
   return renderToast(message, type, !local);
 }
@@ -259,7 +271,7 @@ function keyboardTarget(field) {
 
 // Scroll just the stack. Keep the newest arrival in view on publication,
 // but preserve a deliberate scroll to older notices during focus changes.
-function revealNewestToast(hub, focusChanged = false) {
+function revealNewestToast(hub, focusChanged = false, restored = false) {
   const older = focusChanged && hub.scrollHeight - hub.clientHeight - hub.scrollTop > 1;
   const position = hub.scrollTop;
   resetToastSpace(hub);
@@ -268,7 +280,7 @@ function revealNewestToast(hub, focusChanged = false) {
   if (avoid && !avoid.closest('[hidden]') && !alignPanelToast(hub, avoid, field === document.body ? null : field)) {
     fitToastSpace(hub, avoid);
   }
-  if (keyboardTarget(field) && !hub.contains(field) && toastOverlap(field.closest('label') || field, hub, field)) {
+  if ((restored || keyboardTarget(field)) && !hub.contains(field) && toastOverlap(field.closest('label') || field, hub, field)) {
     // Keyboard access takes priority if both regions cannot fit.
     resetToastSpace(hub);
     fitToastSpace(hub, field);
@@ -303,7 +315,7 @@ function watchToastFocus(hub) {
     frame = requestAnimationFrame(() => {
       if (toastLayout?.dispose !== dispose) return;
       if (!current() || !hub.isConnected || !hub.childElementCount) return dispose();
-      if (document.activeElement === target && keyboardTarget(target)) {
+      if (document.activeElement === target && !pendingReveal && keyboardTarget(target)) {
         revealNewestToast(hub, true);
       }
     });
@@ -345,9 +357,13 @@ function lockBodyScroll(lockId) {
 
 function unlockBodyScroll(lockId) {
   const currentState = state();
-  currentState.modalLocks.delete(lockId);
+  if (!currentState.modalLocks.delete(lockId)) return;
   if (currentState.modalLocks.size === 0) {
-    document.body.classList.remove('modal-open');
+    const hasOverlay = [...document.querySelectorAll('[aria-modal="true"], .system-dialog-modal')]
+      .some(el => !el.closest('[hidden]'));
+    if (!hasOverlay) {
+      document.body.classList.remove('modal-open');
+    }
     document.body.style.position = '';
     document.body.style.top = '';
     document.body.style.width = '';
@@ -375,11 +391,6 @@ function hexToRgba(hex, alpha) {
   const int = parseInt(match[1], 16);
   return `rgba(${(int >> 16) & 255}, ${(int >> 8) & 255}, ${int & 255}, ${alpha})`;
 }
-
-// Monotonic token for the most recent media request. setLightboxMedia replaces the element's
-// onload/onerror handlers on every call; this token additionally makes any callback captured from
-// a superseded request a no-op if it is invoked later (including tests that hold a callback).
-let lightboxMediaRequestId = 0;
 
 function lightboxShell() {
   return document.getElementById('lightbox-image-shell');
@@ -431,6 +442,8 @@ function hideLightboxLoading() {
 // it can never keep painting into the next open. Used on close and at the start of every open.
 function clearLightboxMedia() {
   lightboxMediaRequestId += 1;
+  if (lightboxCaption) lightboxCaption.textContent = '';
+  if (lightbox) lightbox.dataset.imageUrl = '';
   if (lightboxImg) {
     lightboxImg.onload = null;
     lightboxImg.onerror = null;
@@ -442,6 +455,8 @@ function clearLightboxMedia() {
 
 function setLightboxMedia(url) {
   prepareLightboxMedia(recoveryCtx());
+  const current = captureLightboxScope();
+  const access = state().photoAccessEpoch;
   const shell = lightboxShell();
   const existingPlaceholder = shell?.querySelector('.lightbox-camera-unavailable');
   if (existingPlaceholder) existingPlaceholder.remove();
@@ -460,6 +475,10 @@ function setLightboxMedia(url) {
 
   const settle = reveal => {
     if (requestId !== lightboxMediaRequestId) return;
+    if (!current() || access !== state().photoAccessEpoch) {
+      clearLightboxMedia();
+      return;
+    }
     if (reveal) {
       lightboxImg.onload = null;
       lightboxImg.onerror = null;
@@ -481,20 +500,148 @@ function setLightboxMedia(url) {
   if (lightboxImg.complete && lightboxImg.naturalWidth > 0) settle(true);
 }
 
-let lightboxTriggerElement = null;
+export function captureLightboxScope(ctx = activeCtx) {
+  const { activeTerrarium, selectedDate, evidenceEpoch = 0 } = ctx.state;
+  const tab = ctx.deps?.getActiveTabId?.();
+  const sameActor = captureRecordActor(ctx);
+  return () => sameActor() && tab === ctx.deps?.getActiveTabId?.() && activeTerrarium === ctx.state.activeTerrarium &&
+    selectedDate === ctx.state.selectedDate && evidenceEpoch === (ctx.state.evidenceEpoch || 0);
+}
+
+const photoEditors = '#resident-weight-modal, #resident-notes-modal, #resident-lifecycle-modal, #caretaker-modal, #legacy-profile-modal';
 
 function focusImageLightbox() {
-  if (!lightbox?.contains(document.activeElement)) lightboxTriggerElement = document.activeElement;
+  if (document.querySelector('#system-dialog-modal:not([hidden])')) return;
+  pendingReveal?.abort();
+  if (!lightboxTrigger) {
+    const element = document.activeElement;
+    const layers = [...document.querySelectorAll(photoEditors)].filter(canFocus);
+    lightboxTrigger = { element, layers, current: captureLightboxScope() };
+  }
+  // Document-level traps yield separately. Inert also excludes scheduled
+  // recovery focus and native tab stops until the viewer releases this layer.
+  if (!lightboxTrigger.editors) {
+    lightboxTrigger.editors = lightboxTrigger.layers.filter(editor => !editor.matches('#caretaker-modal, #legacy-profile-modal'));
+    for (const editor of lightboxTrigger.editors) editor.inert = true;
+  }
   document.getElementById('close-lightbox')?.focus({ preventScroll: true });
 }
 
-function restoreLightboxFocus() {
-  if (lightboxTriggerElement?.isConnected) lightboxTriggerElement.focus({ preventScroll: true });
-  lightboxTriggerElement = null;
+function releasePhotoEditors() {
+  for (const editor of lightboxTrigger?.editors || []) editor.inert = false;
+}
+
+// An editor can finish a request and close below the viewer. Its launcher
+// belongs to that same return chain, not to a later opening or recipient.
+export function deferPhotoReturn(editor, launcher, ctx = activeCtx) {
+  if (lightboxTrigger?.layers.includes(editor)) {
+    lightboxTrigger.launcher = launcher;
+    return true;
+  }
+  // A save can close the editor while a confirmation still covers it, even
+  // if Back has cancelled a queued photo. Only the final prompt releases focus.
+  const prompt = document.querySelector('#system-dialog-modal:not([hidden])');
+  if (!prompt || !ctx?.state) return !!document.querySelector('#lightbox:not([hidden])');
+  pendingEditorReturn?.abort();
+  const controller = new AbortController();
+  pendingEditorReturn = controller;
+  const current = captureLightboxScope(ctx);
+  prompt.addEventListener('system-dialog-closed', () => {
+    pendingEditorReturn = null;
+    const active = document.activeElement;
+    if (!current() || !prompt.isConnected || !prompt.hidden ||
+        (active !== document.body && canFocus(active)) || lightboxTrigger ||
+        [...document.querySelectorAll('[aria-modal="true"], #lightbox')].some(canFocus)) return;
+    restorePhotoTarget({ current, launcher, layers: [editor] }, null, false);
+  }, { once: true, signal: controller.signal });
+  return true;
+}
+
+function photoReturnTargets(trigger, editor) {
+  const current = trigger.current();
+  if (editor) return [
+    current && editor.contains(trigger.element) && trigger.element,
+    editor.querySelector('#weight-title, #notes-title, #caretaker-modal-title, #resident-lifecycle-modal-close, #legacy-profile-modal-close'),
+    editor.querySelector('.lifecycle-modal-card[tabindex]'),
+    ...editor.querySelectorAll('button:not(:disabled)')
+  ];
+  if (!current) return [];
+  const activeTab = document.querySelector('.tab-btn.active');
+  const heading = document.getElementById(`${activeTab?.dataset.tab}-heading`);
+  const fallback = trigger.layers.at(-1)?.id === 'caretaker-modal' ? 'btn-caretaker-toggle' : 'btn-add-resident';
+  const targets = trigger.layers.length ? [trigger.launcher, document.getElementById(fallback)] : [trigger.element];
+  return [...targets, heading, activeTab];
+}
+
+// Escape schedules history.back(); a frame can run before its popstate.
+// Restore focus immediately, but reveal the launcher only after traversal.
+function revealPhotoLauncher(element, trigger, waitForBack) {
+  pendingReveal?.abort();
+  const controller = new AbortController();
+  pendingReveal = controller;
+  const { signal } = controller;
+  signal.addEventListener('abort', () => { pendingReveal = null; }, { once: true });
+  for (const event of ['pointerdown', 'wheel', 'touchstart', 'keydown', 'focusin']) {
+    window.addEventListener(event, () => controller.abort(), { signal, capture: true, passive: true });
+  }
+  const reveal = () => requestAnimationFrame(() => {
+    if (signal.aborted) return;
+    controller.abort();
+    if (document.activeElement !== element || lightboxTrigger || !trigger.current() || !canFocus(element)) return;
+    element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const hub = document.getElementById('toast-container');
+    if (!hub?.childElementCount) return;
+    resetToastSpace(hub);
+    const correction = toastOverlap(element, hub);
+    const topInset = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    if (correction && element.getBoundingClientRect().top - correction > topInset) {
+      window.scrollBy({ top: correction, behavior: 'instant' });
+    }
+    // Scrolling can be clamped, or a full stack can leave no room above it.
+    // Refit against the actual final geometry even if no scroll event fired.
+    revealNewestToast(hub, true, true);
+  });
+  if (waitForBack === true) window.addEventListener('popstate', reveal, { once: true, signal });
+  else reveal();
+}
+
+function restoreLightboxFocus(waitForBack = false) {
+  const trigger = lightboxTrigger;
+  if (!trigger) return;
+  const prompt = document.querySelector('#system-dialog-modal:not([hidden])');
+  if (prompt) {
+    prompt.addEventListener('system-dialog-closed', restoreLightboxFocus, { once: true });
+    trigger.cancelReturn = () => prompt.removeEventListener('system-dialog-closed', restoreLightboxFocus);
+    return;
+  }
+  releasePhotoEditors();
+  lightboxTrigger = null;
+  // Chromium can still report focus on the just-hidden viewer's Close button.
+  const owner = document.activeElement?.closest('[role="dialog"], dialog[open]');
+  if (owner && owner !== lightbox && canFocus(document.activeElement)) return;
+  if (document.querySelector('.benchmark-modal:not([hidden]), .onboarding-overlay:not([hidden])')) return;
+  const editor = [...document.querySelectorAll(photoEditors)].findLast(canFocus);
+  restorePhotoTarget(trigger, editor, waitForBack);
+}
+
+function restorePhotoTarget(trigger, editor, waitForBack) {
+  for (const element of photoReturnTargets(trigger, editor)) {
+    if (!canFocus(element) || element.checkVisibility?.() === false) continue;
+    element.focus({ preventScroll: true });
+    if (document.activeElement !== element) continue;
+    if (editor) element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    else if (trigger.layers.length || element !== trigger.element) revealPhotoLauncher(element, trigger, waitForBack);
+    break;
+  }
 }
 
 function openImageLightbox(url, caption) {
-  if (!lightbox || !lightboxImg || !lightboxCaption) return;
+  if (!lightbox || !lightboxImg || !lightboxCaption || document.querySelector('#system-dialog-modal:not([hidden])')) return;
+  // The compatibility entry point can also be called without a click. After a
+  // denial, require a matching reference from a newly acquired source.
+  const access = state().photoAccessEpoch || 0;
+  if (access && ![...document.querySelectorAll('[data-photo-epoch]')].some(({ dataset }) =>
+    dataset.photoEpoch === String(access) && (dataset.evidenceOriginal || dataset.cameraUrl) === url && dataset.caption === caption)) return;
   setLightboxMedia(url);
   lightboxCaption.textContent = caption;
   lightbox.dataset.imageUrl = url || '';
@@ -506,6 +653,8 @@ function openImageLightbox(url, caption) {
   const date = params.get('date') || state().selectedDate;
   const tab = params.get('tab') || call('getActiveTabId');
   const historyState = lightboxCore.buildLightboxHistoryState(date, tab, url, caption);
+  historyState.terrarium = state().activeTerrarium;
+  historyState.photoAccessEpoch = access;
   historyState.evidenceEpoch = state().evidenceEpoch || 0;
   history.pushState(historyState, '');
   lockBodyScroll('lightbox');
@@ -515,11 +664,10 @@ function openImageLightbox(url, caption) {
 function closeImageLightbox() {
   call('closeModal', 'lightbox');
   unlockBodyScroll('lightbox');
-  lightbox.dataset.imageUrl = '';
   // Drop the last original so a stale src cannot flash into the next open.
   clearLightboxMedia();
-  restoreLightboxFocus();
   const shouldGoBack = lightboxCore.shouldCloseLightboxViaHistoryBack(history.state);
+  restoreLightboxFocus(shouldGoBack);
   if (shouldGoBack) {
     state().isInternalLightboxClose = true;
     history.back();

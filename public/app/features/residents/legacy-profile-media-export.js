@@ -17,6 +17,22 @@ import {
 import { bindEvidenceMedia, mediaMarkup } from '../evidence/media.js';
 import { experimentalFeatureEnabled, experimentalIdentityEligible, experimentalIdentityKey } from '../../core/experimental-access.js';
 import { showStatusToast } from '../../core/ui-primitives.js';
+import { revokePhotoAccess } from '../../core/lightbox-recovery.js';
+
+function checkPhotoAccess(response, stillCurrent) {
+  if (![401, 403].includes(response.status) || !stillCurrent()) return;
+  revokePhotoAccess(activeCtx);
+  retireCatalogue();
+}
+
+function retireCatalogue() {
+  mediaGeneration++;
+  state.media = [];
+  state.mediaStatus = 'error';
+  const restore = mediaListEl()?.contains(document.activeElement);
+  renderMediaList();
+  if (restore) document.getElementById('btn-legacy-media-retry')?.focus();
+}
 
 let activeCtx = null;
 let contextProvider = null;
@@ -143,7 +159,7 @@ function mediaItemHtml(item) {
       ${mediaMarkup(
         { thumbnail_url: item.thumbnail_url, original_url: item.original_url },
         slotLabel,
-        `${residentName} ${slotLabel} identity reference photo`
+        `${residentName} ${slotLabel} identity reference photo`, { photoEpoch: state.photoEpoch }
       )}
       <label class="legacy-profile-media-select"${exportEnabled() ? '' : ' hidden'}>
         <input type="checkbox" data-media-id="${escapeAttr(item.media_id)}" aria-label="${escapeAttr(`Include ${slotLabel} in protected export`)}"${item.checked ? ' checked' : ''}>
@@ -165,6 +181,7 @@ function ensureMediaEvidenceBound() {
   if (!list || list === mediaEvidenceElement) return;
   mediaEvidenceElement = list;
   bindEvidenceMedia({
+    get state() { return activeCtx.state; },
     actions: {
       openImageLightbox: (url, caption) => {
         if (!state.modalOpen) return;
@@ -198,6 +215,7 @@ export async function loadLegacyProfileMedia() {
   state.modalOpen = true;
   ensureMediaEvidenceBound();
   const myGeneration = ++mediaGeneration;
+  const access = activeCtx.state.photoAccessEpoch || 0;
   // Bound to the exact generation *and* the exact terrarium/resident this call was issued for --
   // closing this modal and opening a different one (or the same one again) before this fetch
   // settles must never let it render its resident's private media, or its stale error/loading
@@ -211,11 +229,15 @@ export async function loadLegacyProfileMedia() {
   renderMediaList();
   try {
     const resp = await fetch(apiPathForTerrarium(`/api/residents/${encodeURIComponent(residentId)}/media-catalogue`, terrariumId));
+    checkPhotoAccess(resp, stillCurrent);
+    if (!stillCurrent()) return;
     const data = await resp.json().catch(() => ({}));
     if (!stillCurrent()) return;
+    if (access !== (activeCtx.state.photoAccessEpoch || 0)) return retireCatalogue();
     if (!resp.ok) throw new Error(data.error || 'Failed to load reference images.');
     // Every row starts unchecked: saved profile content never implies export consent, and the
     // server never returns a path -- only a catalogue id plus the thumbnail/original URLs.
+    state.photoEpoch = access;
     state.media = normalizeMediaCatalogueForClient(data.media);
     state.mediaStatus = 'loaded';
   } catch (_err) {
@@ -274,7 +296,7 @@ function exportJobDone(job) {
 
 async function pollExportJob(jobId, stillCurrent) {
   while (stillCurrent()) {
-    const current = await fetchExportJob(jobId);
+    const current = await fetchExportJob(jobId, stillCurrent);
     if (!stillCurrent()) throw EXPORT_SUPERSEDED;
     if (exportJobDone(current)) return current;
     setExportStatus(formatProtectedExportJobSummary(current));
@@ -283,8 +305,9 @@ async function pollExportJob(jobId, stillCurrent) {
   throw EXPORT_SUPERSEDED;
 }
 
-async function fetchExportJob(jobId) {
+async function fetchExportJob(jobId, stillCurrent) {
   const resp = await fetch(`/api/backup/export/jobs/${encodeURIComponent(jobId)}`);
+  checkPhotoAccess(resp, stillCurrent);
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error(data.error || 'Failed to check protected export progress.');
   return data;
@@ -330,6 +353,7 @@ async function runProtectedExport(mediaIds, { terrariumId, residentId, residentN
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
+    checkPhotoAccess(resp, stillCurrent);
     const created = await resp.json().catch(() => ({}));
     if (!stillCurrent()) return;
     if (!resp.ok) throw new Error(created.error || 'Failed to start protected export.');
@@ -390,6 +414,9 @@ async function beginProtectedExport() {
   const identity = experimentalIdentityKey(activeCtx);
   const stillCurrent = () => myExportGeneration === exportGeneration && identity === experimentalIdentityKey(activeCtx);
   const mediaIds = selectedMediaIds(state.media);
+  const { photoEpoch } = state;
+  const currentMedia = () => !mediaIds.length || photoEpoch === (activeCtx.state.photoAccessEpoch || 0);
+  if (!currentMedia()) return retireCatalogue();
   const confirmed = await showConfirmDialog({
     title: 'Create protected export?',
     message: protectedExportDisclosureMessage(),
@@ -404,7 +431,7 @@ async function beginProtectedExport() {
   });
   if (!confirmed || !stillCurrent() || !exportEnabled()) return;
   const current = context();
-  if (current.dirty || current.unsettled || current.revision !== revision) {
+  if (!currentMedia() || current.dirty || current.unsettled || current.revision !== revision) {
     setExportStatus('The profile changed. Review the saved version and start the export again.');
     return;
   }

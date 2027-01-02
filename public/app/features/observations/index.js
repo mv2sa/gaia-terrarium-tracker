@@ -3,6 +3,7 @@ import { getObservationBucket } from '../observation-identity.js';
 import { bindCaretakerNote, loadCaretakerNote } from './caretaker-note.js';
 import { photoCaption } from '../../domain/photo-caption.js';
 import { clockFormat, displayClockOptions } from '../../core/clock-preference.js';
+import { revokePhotoAccess } from '../../core/lightbox-recovery.js';
 
 export function init(ctx) { return ctx; }
 
@@ -13,7 +14,7 @@ export function bind(ctx) {
   root.dataset.bound = 'true';
   root.addEventListener('click', event => {
     const image = event.target.closest('[data-camera-url]');
-    if (image) ctx.actions.openImageLightbox(image.dataset.cameraUrl, image.dataset.caption);
+    if (image?.dataset.photoEpoch === String(ctx.state.photoAccessEpoch || 0)) ctx.actions.openImageLightbox(image.dataset.cameraUrl, image.dataset.caption);
     if (event.target.closest('[data-camera-retry]')) fetchData(ctx);
   });
 }
@@ -27,8 +28,8 @@ export function buildObsCard(ctx, observation) {
     ? `/timelapse/${ctx.deps.pathRelativeTimelapse(observation.image)}` : '');
   // The neutral endpoint supplies camera projections and manual notes only. Never render
   // historical narrative, inference, geometry, or scores even if a stale response includes them.
-  const media = url.startsWith('/') && !url.startsWith('//')
-    ? `<button type="button" class="obs-image-container raw-camera-image" data-camera-url="${escapeAttr(url)}" data-caption="${escapeAttr(photo.accessible)}" aria-label="Open camera frame: ${escapeAttr(photo.accessible)}"><img src="${escapeAttr(url)}" alt="Camera frame" loading="lazy"></button>` : '';
+  const media = ctx.state.observationsPhotoEpoch === ctx.state.photoAccessEpoch && url.startsWith('/') && !url.startsWith('//')
+    ? `<button type="button" class="obs-image-container raw-camera-image" data-photo-epoch="${ctx.state.observationsPhotoEpoch || 0}" data-camera-url="${escapeAttr(url)}" data-caption="${escapeAttr(photo.accessible)}" aria-label="Open camera frame: ${escapeAttr(photo.accessible)}"><img src="${escapeAttr(url)}" alt="Camera frame" loading="lazy"></button>` : '';
   const note = observation.type === 'caretaker_note' && observation.note ? `<p class="raw-note-text">${escapeHtml(observation.note)}</p>` : '';
   return `<article class="obs-card glass-card${media ? ' raw-camera-card' : ' text-only-card'}">${media}<div class="obs-content">${media ? photo.html : `<h3>Manual note</h3><p class="obs-time">${escapeHtml(caption)}</p>`}${note}</div></article>`;
 }
@@ -49,6 +50,7 @@ export function renderObservations(ctx) {
 }
 
 export async function fetchData(ctx) {
+  const access = ctx.state.photoAccessEpoch;
   const request = ctx.deps.captureRequestContext(['terrarium', 'date']);
   const root = ctx.deps.document.getElementById('observations-list');
   if (!root || !request.terrarium) return;
@@ -61,10 +63,13 @@ export async function fetchData(ctx) {
     const historyRequest = fetch(ctx.deps.apiPathForTerrarium(`/api/observations?date=${encodeURIComponent(request.date)}`, request.terrarium));
     noteRequest = loadCaretakerNote(ctx, request);
     const response = await historyRequest;
+    if ([401, 403].includes(response.status) && ctx.deps.requestContextIsCurrent(request)) revokePhotoAccess(ctx);
     if (!response.ok) throw new Error('Camera frames and notes could not be loaded.');
     const observations = await response.json();
     if (!ctx.deps.requestContextIsCurrent(request)) return;
     if (!Array.isArray(observations)) throw new Error('Unexpected camera history response.');
+    if (access !== ctx.state.photoAccessEpoch) throw new Error('Photo access changed. Retry loading camera history.');
+    ctx.state.observationsPhotoEpoch = access;
     ctx.state.currentObservations = observations;
     renderObservations(ctx);
   } catch (error) {

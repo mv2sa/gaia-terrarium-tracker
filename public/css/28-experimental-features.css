@@ -120,7 +120,7 @@
   line-height: 1.55;
 }
 
-.experimental-features-status[data-state="on"] { color: var(--forest-light); }
+.experimental-features-status[data-state="on"] { color: var(--section-heading-color); }
 .experimental-features-status:is([data-state="error"], [data-state="blocked"]) { color: var(--accent-warning); }
 .experimental-features-status:is([data-state="unknown"], [data-state="saving"]) { color: var(--accent-info); }
 
@@ -156,6 +156,7 @@
   }
 }
 
+#data-protection-section[data-experimental-state="recovery-only"] #backup-selective > .backup-scope-review,
 #data-protection-section[data-experimental-state="recovery-only"] #backup-selective > .backup-selection-heading,
 #data-protection-section[data-experimental-state="recovery-only"] #backup-selective > #backup-options-status,
 #data-protection-section[data-experimental-state="recovery-only"] #backup-selective #backup-options-retry,

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { setupSettingsCollapsibles } from '../../public/app/features/settings/state.js';
+import { openSettingsSection, setupSettingsCollapsibles } from '../../public/app/features/settings/state.js';
 
 afterEach(() => { document.body.replaceChildren(); });
 
@@ -41,6 +41,29 @@ describe('Keeper Settings accordion sizing preserves the shared disclosure contr
     expect(document.activeElement).toBe(summary);
     expect(summary.parentElement.open).toBe(true);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it.each(['ltr', 'rtl'])('tracks the native disclosure state on activation and guided opening in %s', dir => {
+    document.body.innerHTML = `<style>${readFileSync('public/css/10-settings-layout-forms.css', 'utf8')}</style>
+      <section dir="${dir}" id="sample-settings" class="settings-section"><h3>Sample</h3><p>Contents</p></section>`;
+    setupSettingsCollapsibles();
+    const toggle = document.querySelector('.settings-section-toggle');
+    const caret = toggle.querySelector('.settings-section-caret');
+    const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+    toggle.focus();
+    function check(expanded) {
+      expect(toggle.getAttribute('aria-expanded')).toBe(String(expanded));
+      expect(panel.hidden).toBe(!expanded);
+      expect(getComputedStyle(caret).transform || 'none').toBe(expanded ? 'rotate(180deg)' : 'none');
+      expect(document.activeElement).toBe(toggle);
+    }
+    check(false);
+    toggle.click();
+    check(true);
+    toggle.click();
+    check(false);
+    openSettingsSection('sample-settings');
+    check(true);
   });
 
   it('keeps its name, decorative sprout, caret and controlled content when collapsed', () => {

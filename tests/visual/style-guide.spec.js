@@ -277,7 +277,7 @@ async function expectSelectiveBackupGuide(page, name) {
   await expect(protection).toContainText('2 rows could not be classified and were kept as-is');
   await expect(protection.locator('[data-style-guide-backup-key="ready"]')).toContainText('Recovery files contain plaintext key material');
   await expect(protection.locator('[data-style-guide-backup-key="awaiting-ack"]')).toContainText('awaiting the Owner’s explicit acknowledgement');
-  await expect(protection.locator('[data-style-guide-backup-key="recovery-required"]')).toContainText('No key is guessed');
+  await expect(protection.locator('[data-style-guide-backup-key="recovery-required"]')).toContainText('No key guessing or plaintext fallback.');
   // Capture the whole section, including the restore evidence below the four
   // choice/state examples; top-of-page and chart baselines remain independent.
   // Exact ab377aac HTML/CSS, prepared Chromium and this freeze procedure measured these phases.
@@ -734,16 +734,81 @@ for (const [name, viewport] of [
   });
 }
 
+async function expectGuideExamples(page) {
+  const download = 'Create & download';
+  const prepare = 'Prepare to copy';
+  const states = [
+    ['idle', download, prepare, false],
+    ['preparing', 'Preparing backup…', prepare, true],
+    ['downloading', 'Downloading…', prepare, true],
+    ['source', download, 'Preparing source…', true],
+    ['restored', download, prepare, false]
+  ];
+  const normal = page.locator('[data-style-guide-backup="normal"]');
+  const picker = normal.getByRole('combobox', { name: 'Example state', exact: true });
+  const row = normal.locator('[data-guide-action]');
+  await expect(row).toHaveCount(1);
+  await expect(picker.locator('option')).toHaveCount(states.length);
+  await expect(normal.getByRole('switch')).toHaveCount(8);
+  for (const [state, primary, secondary, busy] of states) {
+    await picker.selectOption(state);
+    await expect(normal.getByRole('heading', { name: 'In this backup Experimental' })).toBeVisible();
+    await expect(row).toHaveAttribute('data-guide-action', state);
+    await expect(row).toHaveAttribute('aria-busy', String(busy));
+    await expect(normal.getByRole('switch', { name: 'Fern enclosure' })).toBeEnabled({ enabled: !busy });
+    await expect(normal.locator('#sg-backup-export-progress')).toBeVisible({ visible: state === 'restored' });
+    for (const [role, label] of [['primary', primary], ['secondary', secondary]]) {
+      const button = row.locator(`button.${role}`);
+      await expect(button).toHaveAccessibleName(label);
+      await expect(button).toHaveAccessibleDescription(/^Experimental /);
+      await expect(button).toBeEnabled({ enabled: !busy });
+      await expect(button.locator('.experimental-badge')).toHaveCount(0);
+    }
+  }
+  await expect(page.locator('#sg-backup-export-progress')).toContainText('Backup unavailable.');
+  await picker.selectOption('idle');
+  const room = normal.getByRole('switch', { name: 'Room Reference' });
+  await room.press('Space');
+  await expect(room).not.toBeChecked();
+  await expect(normal.getByRole('status')).toContainText('1 of 2 zones selected');
+  await room.press('Space');
+  await expect(normal.getByRole('status')).toContainText('2 of 2 zones selected');
+  await expect(page.locator('.backup-destination-state-grid [role="listitem"]')).toHaveCount(12);
+  await expect(page.locator('.backup-health-state-grid [role="listitem"]')).toHaveCount(5);
+  const fleet = page.getByRole('region', { name: 'Fleet review across enclosures' });
+  await expect(fleet.locator('.fleet-review-item-meta .fleet-review-pill')).toHaveText(['Source fault', 'Acute', 'Sustained']);
+  await expect(fleet.getByText('Reviewed items', { exact: false })).toBeVisible();
+  const probes = page.getByRole('group', { name: 'Basking zone probes' });
+  await expect(probes).toHaveAccessibleDescription(/Choose probes manually\..*SHT31 probes measure air temperature and humidity, not surface temperature\./);
+  await expect(probes.getByRole('checkbox', { name: 'Lower ledge' })).not.toBeChecked();
+  await expect(probes.getByRole('checkbox', { name: 'Upper ledge · Unavailable (saved selection)' })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Retry probe list' })).toBeVisible();
+}
+
 test('style guide interactive shell components', async ({ page }) => {
   await openStableStyleGuide(page, { width: 1280, height: 900 }, captureBounds.desktop);
+  await expectGuideExamples(page);
   const composition = await page.evaluate(() => {
     const ids = [...document.querySelectorAll('[id]')].map(node => node.id);
     const labels = ['sg-weight-title', 'sg-weight-targets-title', 'sg-length-title', 'sg-notes-title', 'sg-tooltip-title', 'sg-day-notes-title'];
-    const peers = [...document.querySelectorAll('body > section')].map(node => node.getAttribute('aria-labelledby')).filter(label => labels.includes(label));
+    const peers = [...document.querySelectorAll('main > section')].map(node => node.getAttribute('aria-labelledby')).filter(label => labels.includes(label));
     const names = [...document.querySelectorAll('section[aria-label], section[aria-labelledby]')].map(node => node.getAttribute('aria-label') || node.getAttribute('aria-labelledby').split(/\s+/).map(id => document.getElementById(id)?.textContent.trim()).join(' '));
     return { unnamedSections: document.querySelectorAll('section:not([aria-label]):not([aria-labelledby])').length, duplicateIds: ids.filter((id, index) => ids.indexOf(id) !== index), duplicateSectionNames: names.filter((name, index) => names.indexOf(name) !== index), labels, peers,
       counts: labels.map(label => document.querySelectorAll(`section[aria-labelledby="${label}"]`).length) };
   });
+  await expect(page.getByRole('main')).toHaveCount(1);
+  await expect(page.locator('section:not(main section)')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('Backup & Restore (Blue Whale)');
+  const experiments = page.locator('main section[aria-labelledby="sg-experimental-title"]');
+  await expect(experiments.locator(':scope > .section-desc')).toHaveText([
+    'Installation-wide. Saving starts immediately.',
+    'Only Owners can change these switches. Unknown or unverified settings block new work.'
+  ]);
+  const backup = experiments.locator('[role="switch"][aria-labelledby="sg-experimental-backup-label"]');
+  await expect(backup).toBeVisible();
+  await expect(backup).toBeDisabled();
+  await expect(backup).toHaveAccessibleName('Backup & Restore');
+  await expect(backup).toHaveAccessibleDescription('Couldn’t confirm the change. Reload to check.');
   expect(composition.duplicateIds).toEqual([]);
   expect(composition.unnamedSections).toBe(0);
   expect(composition.duplicateSectionNames).toEqual([]);

@@ -452,7 +452,7 @@
 }
 
 .fleet-review-pill-danger {
-  color: var(--accent-danger);
+  color: color-mix(in srgb, var(--accent-danger) 55%, var(--text-primary));
   border-color: color-mix(in srgb, var(--accent-danger) 42%, transparent);
   background: color-mix(in srgb, var(--accent-danger) 14%, transparent);
 }
@@ -634,7 +634,7 @@
     width: auto;
     max-width: 100%;
     align-self: flex-start;
-    font-size: 0.8125rem;
+    font-size: var(--text-sm);
   }
 }
 

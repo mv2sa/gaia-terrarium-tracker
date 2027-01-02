@@ -4,10 +4,40 @@ import { init as initRegistry, fetchTerrariums } from '../../public/app/features
 import { init as initChecklist, loadOnboardingChecklist, setupOnboardingChecklistControls } from '../../public/app/features/onboarding/index.js';
 import { invalidateEvidenceViews } from '../../public/app/features/evidence/paging.js';
 import { bindLightboxRecovery, prepareLightboxMedia, invalidateLightboxMedia } from '../../public/app/core/lightbox-recovery.js';
-import { deferred, evidenceFixture, response } from './evidence-fixture.js';
+import { cameraEvent, deferred, enclosure, evidenceFixture, response, timelinePage } from './evidence-fixture.js';
+import { bindTimeline, loadTimeline } from '../../public/app/features/timeline/index.js';
+import { bindOverview, loadOverview } from '../../public/app/features/overview/index.js';
+import { revokePhotoAccess } from '../../public/app/core/lightbox-recovery.js';
 import { escapeHtml, escapeAttr } from '../../public/app/domain/html-escape.js';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it.each(['timeline', 'overview'])('rejects pre-denial %s responses and detached old openers until a new read', async surface => {
+  const ctx = evidenceFixture();
+  const timeline = surface === 'timeline';
+  const load = timeline ? loadTimeline : loadOverview;
+  const result = response(timeline ? timelinePage([cameraEvent()]) : { items: [enclosure()], timezone: 'UTC' });
+  const root = document.getElementById(timeline ? 'timeline-list' : 'overview-grid');
+  if (timeline) bindTimeline(ctx);
+  else bindOverview(ctx);
+  ctx.deps.fetch.mockResolvedValue(result);
+  await load(ctx);
+  const old = root.querySelector('[data-evidence-original]');
+  old.remove();
+  const pending = deferred();
+  ctx.deps.fetch.mockReturnValueOnce(pending.promise);
+  const request = load(ctx);
+  revokePhotoAccess(ctx);
+  pending.resolve(result);
+  await request;
+  expect(root.querySelector('[data-evidence-original]')).toBeNull();
+  root.append(old);
+  old.click();
+  expect(ctx.actions.openImageLightbox).not.toHaveBeenCalled();
+  await load(ctx);
+  root.querySelector('[data-evidence-original]').click();
+  expect(ctx.actions.openImageLightbox).toHaveBeenCalledOnce();
+});
 const checklist = { items: [{ id: 'task', label: 'Task', status: 'optional', complete: false }] };
 
 it('retires rendered checklist controls on B, failed B reload and ABA; POST uses rendered A scope', async () => {

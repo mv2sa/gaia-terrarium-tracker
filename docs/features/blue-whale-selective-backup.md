@@ -18,16 +18,20 @@ the keeper moves away. An empty registry keeps verified categories visible and e
 there are no zones. Both export actions stay disabled until the selection is valid.
 All registered IDs, including Room Reference, initially appear selected. Core is locked on.
 
-Native checkbox cards retain visible focus, generous touch targets and associated labels. The
-desktop two-column scope/category layout stacks at mobile widths. One primary action creates and
-downloads the archive. Empty selection, metadata failure and active operations disable it.
-Unavailable categories stay visible, distinct from categories the keeper chose to exclude.
+Under **In this backup**, each zone and record category uses a native checkbox with `role="switch"`.
+Tap the label or press Space on the focused switch to change this selection only. The focus ring
+surrounds the label. On/Off follows the checked state, including resets. Required and unavailable
+choices stay visible, labelled and disabled. Encryption and restore material use labelled radio
+cards. Explicit acknowledgements remain separate, initially unchecked checkboxes.
 
-Keep the **Experimental** marker and accessible description attached to each action while
-its label changes, including after a refusal, retry or reset. **Prepare for a registered
-destination** attaches the verified archive to the current selection. Export progress announces
-that result once. The destination summary remains readable. Preparing a source starts neither
-a browser download nor a copy. Copying requires a separate action and acknowledgement.
+The two columns stack on narrow screens. Both [backup actions](buttons.md#backup-action-states)
+reference the heading’s **Experimental** badge throughout preparation, refusal, retry and reset.
+Empty selection, metadata failure and active operations disable both. **Create & download**
+starts a browser download. **Prepare to copy** attaches the verified archive to the current
+selection. Export progress announces that result once. The destination summary remains readable.
+Preparation starts neither a download nor a copy. Review the risk below the destination selector
+and acknowledge it before choosing **Copy this archive**. Changing the destination clears consent.
+The style guide’s **Example state** menu shows one of five action states without running a backup.
 
 ## Coverage and omissions
 
@@ -420,10 +424,12 @@ Focused Vitest and isolated real-API Playwright tests cover the scope, download/
 staged restore and keyboard/mobile flow; focused visual snapshots cover only the new examples.
 
 The complete Data Protection section also has desktop/mobile/tablet visual captures, including
-restore-preview evidence below the four selection/state examples. With the settled browser/font
-procedure, BW-03 grows `/style-guide` from 21,329/32,246/24,037px to
-22,360/33,756/25,383px at 1280/390/700px widths. Capture bounds are
-24,600/37,200/28,000px (about 10% measured headroom); excess growth still fails, and no required
+restore-preview evidence below the four selection/state examples. For current capture bounds see
+[`tests/visual/style-guide.spec.js`](../../tests/visual/style-guide.spec.js).
+
+At BW-03, the settled browser/font procedure measured `/style-guide` growth from 21,329/32,246/24,037px to
+22,360/33,756/25,383px at 1280/390/700px widths. The bounds then were
+24,600/37,200/28,000px (about 10% measured headroom). Excess growth still fails, and no required
 example or help copy is cropped or compressed. Unchanged weight-target snapshots keep their
 reviewed baselines: their capture alone preserves the reference's fractional document origin,
 preventing preceding examples from changing text rasterization without changing their layout.

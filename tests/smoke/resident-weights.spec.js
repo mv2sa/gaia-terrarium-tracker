@@ -383,6 +383,384 @@ test('archived card keeps Weight history before Notes and the dialog fits themes
   await expect(done).toHaveCSS('outline-style', 'solid');
 });
 
+async function preparePhotoHistory(extraResidents = 0) {
+  const mutate = async (suffix, body) => {
+    const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
+    const response = await context.request.post(`/api/residents${suffix}?terrarium=${terrarium}`, { data: {
+      operation_id: require('crypto').randomUUID(), expected_context_epoch: baseline.data.context_epoch, ...body
+    } });
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+  await mutate('', { resident: { id: 'iris', name: 'Iris', species: 'Synthetic' }, arrival_date: '2026-01-01' });
+  await mutate('/iris/archive', { reason: 'rehomed', departure_date: '2026-01-02' });
+  for (let i = 0; i < extraResidents; i++) {
+    await mutate('', { resident: { id: `plant-${i}`, name: `Fern ${i}`, species: 'Synthetic' }, arrival_date: '2026-01-03' });
+  }
+  await page.route('**/api/residents/*/media-catalogue*', route => route.fulfill({ json: { media: [{
+    media_id: 'resident-reference:profile', slot: 'profile', thumbnail_url: '/assets/brand/gaia-compact.svg', original_url: '/assets/brand/gaia-full.svg'
+  }] } }));
+  await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('.resident-legacy-profile').click();
+  const image = page.locator('#legacy-profile-media-list .evidence-image-button');
+  await image.press('Enter');
+  await expect(page.locator('#close-lightbox')).toBeFocused();
+  const length = await page.evaluate(() => history.length);
+  await page.goBack();
+  await expect(image).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#legacy-profile-modal')).toBeHidden();
+  return length;
+}
+
+for (const pending of [true, false]) {
+  test(`protected export denial retires reference photos, catalogue pending: ${pending}`, async () => {
+    expect((await context.request.put('/api/experimental-features', { data: { feature: 'blue_whale', enabled: true } })).ok()).toBe(true);
+    await preparePhotoHistory();
+    const release = Promise.withResolvers();
+    const list = page.locator('#legacy-profile-media-list');
+    const photo = list.locator('[data-evidence-original]');
+    const denied = route => route.fulfill({ status: pending ? 401 : 403, json: { error: 'Permission changed' } });
+    await page.route('**/api/residents/*/media-catalogue*', async route => {
+      if (pending) await release.promise;
+      await route.fallback();
+    });
+    await page.route('**/api/backup/export/jobs/protected-resident-profile*', pending ? denied :
+      route => route.fulfill({ status: 202, json: { job_id: 'synthetic-job' } }));
+    await page.route('**/api/backup/export/jobs/synthetic-job*', denied);
+    await page.locator('.resident-legacy-profile').click();
+    await expect(page.locator('#legacy-profile-story')).toBeEditable();
+    const original = pending ? null : await photo.elementHandle();
+    try {
+      await page.locator('#btn-create-protected-export').click();
+      await page.locator('#protected-export-acknowledge').check();
+      await page.locator('#system-dialog-confirm').click();
+      await expect(page.locator('#legacy-profile-export-status')).toContainText('Permission changed');
+    } finally { release.resolve(); }
+    await expect(list).not.toContainText('Loading reference images');
+    if (original) await original.evaluate(button => button.click());
+    await expect(page.locator('#lightbox')).toBeHidden();
+    await expect(photo).toHaveCount(0);
+    await list.getByRole('button', { name: 'Retry' }).click();
+    await photo.press('Enter');
+    await expect(page.locator('#close-lightbox')).toBeFocused();
+  });
+}
+
+test('adding a fifth resident under a history photo returns to Settings navigation', async () => {
+  await preparePhotoHistory(3);
+  const add = page.locator('#btn-add-resident');
+  await add.press('Enter');
+  await page.locator('#lifecycle-create-name').fill('Fifth');
+  await page.locator('#lifecycle-create-species').fill('Synthetic');
+  const pending = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route('**/api/residents?*', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    pending.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  try {
+    await page.locator('#resident-lifecycle-modal-submit').press('Enter');
+    await pending.promise;
+    await page.goForward();
+    await expect(page.locator('#close-lightbox')).toBeFocused();
+  } finally { release.resolve(); }
+  await expect(add).toBeDisabled();
+  await expect(page.locator('#resident-lifecycle-modal')).toBeHidden();
+  await page.keyboard.press('Escape');
+  const active = page.locator('.tab-btn.active[data-tab="tab-settings"]');
+  await expect(active).toBeFocused();
+  await expect(active).toBeInViewport();
+});
+
+for (const scenario of ['queued', 'Back', '18 alerts']) {
+  test(`Legacy denial during photo navigation: ${scenario}`, async () => {
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await preparePhotoHistory();
+    const trigger = page.locator('.resident-legacy-profile');
+    // Keep the launcher already in view. No later scroll event should be
+    // required to refit the stack after the history traversal settles.
+    if (scenario === '18 alerts') await trigger.evaluate(el => {
+      history.scrollRestoration = 'manual';
+      el.scrollIntoView({ block: 'center' });
+    });
+    await trigger.press('Enter');
+    const pending = Promise.withResolvers(), release = Promise.withResolvers();
+    await page.route('**/api/residents/iris/profile?*', async route => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      pending.resolve();
+      await release.promise;
+      await route.fulfill({ status: scenario === 'Back' ? 401 : 403, json: {} });
+    });
+    const field = page.locator('#legacy-profile-story');
+    const stack = scenario === '18 alerts';
+    const confirm = page.locator('#system-dialog-confirm');
+    await field.fill('Private draft');
+    await page.locator('#btn-save-legacy-profile').press('Enter');
+    try {
+      await pending.promise;
+      if (!stack) {
+        await field.press('Escape');
+        await expect(page.locator('#system-dialog-title')).toHaveText('Close while saving?');
+        await expect(confirm).toBeFocused();
+      } else await expect(page.locator('#system-dialog-modal')).toBeHidden();
+      await page.goForward();
+      if (scenario === 'Back') await page.goBack();
+      if (stack) {
+        await expect(page.locator('#close-lightbox')).toBeFocused();
+        await page.evaluate(async () => {
+          const { showToast } = await import('/app/core/ui-primitives.js');
+          for (let i = 1; i <= 17; i++) showToast(`Earlier alert ${i}`, 'error');
+        });
+      } else await expect(confirm).toBeFocused();
+    } finally { release.resolve(); }
+    await expect(page.locator('#legacy-profile-modal')).toBeHidden();
+    await expect(field).toHaveValue('');
+    const hub = page.locator('#toast-container');
+    await expect(hub.getByRole('alert').last()).toContainText('Access to the legacy profile ended');
+    if (stack) {
+      await expect(hub.getByRole('alert')).toHaveCount(18);
+      await hub.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)));
+      await expect(page.locator('#close-lightbox')).toBeFocused();
+    } else {
+      await expect(confirm).toBeFocused();
+      await expect(page.locator('#lightbox')).toBeHidden();
+    }
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect.poll(() => page.evaluate(() => !!history.state?.lightboxOpen)).toBe(false);
+    await expect(page.locator('#lightbox-img')).not.toHaveAttribute('src');
+    await expect(page.locator('#lightbox-caption')).toHaveText('');
+    await expect(page.locator('body')).not.toHaveClass(/modal-open/);
+    if (stack) {
+      expect(await trigger.evaluate(async target => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const container = document.getElementById('toast-container');
+        const bounds = target.getBoundingClientRect(), style = getComputedStyle(target);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        const alerts = container.getBoundingClientRect(), latest = container.lastElementChild.getBoundingClientRect();
+        return container.childElementCount === 18 && container.scrollHeight > container.clientHeight &&
+          document.activeElement === target && target.matches(':focus-visible') && ring > 0 &&
+          (bounds.bottom + ring <= alerts.top || bounds.top - ring >= alerts.bottom) &&
+          latest.bottom <= alerts.bottom + 1 && latest.top >= alerts.top - 1 &&
+          target.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2));
+      })).toBe(true);
+    } else {
+      await expect(page.locator('#lightbox')).toBeHidden();
+      await expect(trigger).toBeInViewport();
+      await expect(trigger).toBeFocused();
+    }
+  });
+}
+
+for (const [legacy, width, keyboard] of [[false, 1280, false], [false, 320, true], [true, 1280, false], [true, 390, false], [true, 320, true], [true, 390, true]]) {
+  test(`a delayed ${legacy ? 'legacy refusal' : 'archive save'} returns through a history photo at ${width}px${keyboard ? ' by keyboard' : ''}`, async () => {
+    if (width < 1280) await page.setViewportSize({ width, height: width === 320 ? 760 : 844 });
+    await preparePhotoHistory();
+    const trigger = page.locator(legacy ? '.resident-legacy-profile' : '#resident-roster .resident-archive');
+    const activate = target => keyboard ? target.press('Enter') : target.click();
+    await activate(trigger);
+    const editor = page.locator(legacy ? '#legacy-profile-modal' : '#resident-lifecycle-modal');
+    const pending = Promise.withResolvers(), release = Promise.withResolvers();
+    const calls = [];
+    await page.route(legacy ? '**/api/residents/iris/profile?*' : '**/api/residents/fern/archive?*', async route => {
+      if (route.request().method() === 'GET') return route.continue();
+      calls.push(route.request().method());
+      const response = legacy ? null : await route.fetch();
+      pending.resolve();
+      await release.promise;
+      await route.fulfill(legacy ? { status: 403, json: {} } : { response });
+    });
+    if (legacy) await page.locator('#legacy-profile-story').fill('Private draft');
+    else await page.locator('#lifecycle-archive-reason').selectOption('rehomed');
+    await activate(page.locator(legacy ? '#btn-save-legacy-profile' : '#resident-lifecycle-modal-submit'));
+    const close = page.locator('#close-lightbox');
+    try {
+      await pending.promise;
+      await page.goForward();
+      await expect(close).toBeFocused();
+    } finally { release.resolve(); }
+    await expect(editor).toBeHidden();
+    await expect(close).toBeFocused();
+    await expect(page.locator('body')).toHaveCSS('position', 'fixed');
+    if (legacy) await page.goBack();
+    else await page.keyboard.press('Escape');
+    const target = legacy ? trigger : page.locator('#btn-add-resident');
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+    const notice = page.locator('#toast-container .toast').last();
+    await expect(notice).toContainText(legacy ? 'Access to the legacy profile ended' : 'Resident archived');
+    await notice.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    expect(await target.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const box = el.getBoundingClientRect(), toast = document.getElementById('toast-container').getBoundingClientRect();
+      const style = getComputedStyle(el), ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      return box.bottom + ring <= innerHeight && (box.right + ring <= toast.left || box.bottom + ring <= toast.top) &&
+        [...range.getClientRects()].filter(r => r.width && r.height).every(r => el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)));
+    })).toBe(true);
+    await expect(notice).toBeVisible();
+    if (legacy && keyboard) {
+      const next = page.locator('.resident-reactivate');
+      for (const key of ['Tab', 'Shift+Tab', 'Tab']) {
+        await page.keyboard.press(key);
+        const current = key === 'Tab' ? next : trigger;
+        await expect(current).toBeFocused();
+        expect(await current.evaluate(async el => {
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const toast = document.querySelector('#toast-container [role="alert"]');
+          const box = el.getBoundingClientRect(), alert = toast?.getBoundingClientRect();
+          const style = getComputedStyle(el), ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rects = [box, ...range.getClientRects()].filter(r => r.width && r.height);
+          return document.activeElement === el && el.matches(':focus-visible') && style.outlineStyle === 'solid' && ring > 0 &&
+            alert?.height > 0 && alert.top >= 0 && alert.bottom <= innerHeight &&
+            (box.bottom + ring <= alert.top || box.top - ring >= alert.bottom) &&
+            rects.every(r => [0.05, 0.5, 0.95].every(x => el.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height / 2))));
+        })).toBe(true);
+      }
+      const position = await page.evaluate(() => scrollY);
+      await expect(notice).toHaveCount(0, { timeout: 6000 });
+      await expect(next).toBeFocused();
+      expect(await page.evaluate(() => scrollY)).toBe(position);
+    } else {
+      // Without a Tab move the launcher must keep focus through the animation.
+      await expect(target).toBeFocused();
+      await expect(notice).toHaveRole(legacy ? 'alert' : 'status');
+    }
+    await expect(page.locator('body')).not.toHaveClass(/modal-open/);
+    expect(calls).toEqual([legacy ? 'PUT' : 'POST']);
+    if (legacy) await expect(page.locator('#legacy-profile-story')).toHaveValue('');
+    else await expect(page.locator('#resident-roster-archived .resident-card')).toHaveCount(2);
+  });
+}
+
+for (const kind of ['Notes', 'Measurements']) {
+  for (const back of [true, false]) {
+    test(`history photo returns to redacted ${kind} on ${back ? 'Back' : 'Escape'}`, async () => {
+      await preparePhotoHistory();
+      const notes = kind === 'Notes';
+      const modal = page.locator(notes ? '#resident-notes-modal' : '#resident-weight-modal');
+      const field = page.locator(notes ? '#notes-text' : '#weight-value');
+      const heading = modal.locator(notes ? '#notes-title' : '#weight-title');
+      await page.getByRole('button', { name: `${kind} for Fern`, exact: true }).click();
+      if (notes) await page.locator('#notes-add').click();
+      await expect(field).toBeEditable();
+      await field.fill(notes ? 'Synthetic private draft' : '42.75');
+      await page.goForward();
+      await expect(page.locator('#close-lightbox')).toBeFocused();
+      await page.evaluate(async accessLost => {
+        const { appContext } = await import(new URL('/app/runtime-context.js', location.href).href);
+        const { invalidateEvidenceViews } = await import(new URL('/app/features/evidence/paging.js', location.href).href);
+        invalidateEvidenceViews(appContext, { accessLost });
+      }, back);
+      await expect(heading).toHaveText(`${kind} unavailable`);
+      await expect(field).toHaveCount(0);
+      await expect(modal).toHaveJSProperty('inert', true);
+      if (back) await page.goBack();
+      else await page.keyboard.press('Escape');
+      await expect(modal).toHaveJSProperty('inert', false);
+      await expect(heading).toBeFocused();
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await page.keyboard.press(key);
+        expect(await modal.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      }
+      await page.keyboard.press('Escape');
+      await expect(modal).toBeHidden();
+    });
+  }
+}
+
+for (const kind of ['measurement', 'lifecycle']) {
+  test(`history photo keeps keys above the ${kind} editor`, async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const length = await preparePhotoHistory();
+    const lifecycle = kind === 'lifecycle';
+    const trigger = lifecycle ? page.locator('#btn-add-resident') : page.getByRole('button', { name: 'Measurements for Fern', exact: true });
+    const input = page.locator(lifecycle ? '#lifecycle-create-name' : '#weight-value');
+    const draft = lifecycle ? 'Draft name' : '42.75';
+    const writes = [];
+    page.on('request', r => { if (r.method() !== 'GET') writes.push(new URL(r.url()).pathname); });
+    await trigger.click();
+    await expect(input).toBeEditable();
+    await input.fill(draft);
+    const lock = await page.evaluate(() => document.body.style.top);
+    const prompt = page.locator('#system-dialog-modal');
+    const close = page.locator('#close-lightbox');
+    const viewer = async back => {
+      await expect(close).toBeFocused();
+      await expect(close).toBeInViewport();
+      // A later update trying to recover focus must not enter the covered editor.
+      await input.evaluate(el => new Promise(resolve => requestAnimationFrame(() => { el.focus(); resolve(); })));
+      expect(await page.evaluate(() => document.activeElement.id)).toBe('close-lightbox');
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await page.keyboard.press(key);
+        expect(await page.evaluate(() => document.activeElement.id)).toBe('close-lightbox');
+      }
+      if (back) await page.goBack();
+      else await page.keyboard.press('Escape');
+      await expect(close).toBeHidden();
+      await expect(prompt).toBeHidden();
+      await expect(page.locator('body')).toHaveCSS('top', lock);
+      await expect(page.locator('body')).toHaveCSS('position', 'fixed');
+      await expect(input).toHaveValue(draft);
+      expect(await page.evaluate(() => history.length)).toBe(length);
+    };
+    // A wheel scroll can leave the focused control outside its editor's scrollport.
+    // Returning from the photo must reveal that control without moving the page.
+    if (!lifecycle) {
+      await page.mouse.move(200, 450);
+      await page.mouse.wheel(0, -360);
+      await expect(input).not.toBeInViewport();
+    } else {
+      await expect(input).toBeInViewport({ ratio: 1 });
+    }
+    await expect(input).toBeFocused();
+    await page.goForward();
+    await viewer(true);
+    await expect(input).toBeFocused();
+    await expect(input).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => input.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const bounds = el.closest('.weight-dialog-body, #resident-lifecycle-modal').getBoundingClientRect();
+      const style = getComputedStyle(el);
+      const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      return style.outlineStyle !== 'none' && rect.top - ring >= bounds.top && rect.bottom + ring <= bounds.bottom;
+    })).toBe(true);
+    expect(writes).toEqual([]);
+    if (lifecycle) {
+      await page.locator('#lifecycle-create-species').fill('Synthetic');
+      await page.route('**/api/residents?*', route => route.abort());
+      await page.locator('#resident-lifecycle-modal-submit').click();
+      await expect(page.locator('#resident-lifecycle-modal-error')).toContainText('Retry');
+    } else {
+      await expect(page.locator('#weight-draft-status')).toHaveText('Unsaved weight changes');
+    }
+    const resume = lifecycle ? page.locator('#resident-lifecycle-modal-submit') : input;
+    for (const backFirst of [true, false]) {
+      await resume.press('Escape');
+      await expect(prompt).toBeVisible();
+      await expect.poll(() => prompt.evaluate(el => el.contains(document.activeElement))).toBe(true);
+      await page.goForward();
+      await expect(close).toBeHidden();
+      if (backFirst) await page.goBack();
+      await page.keyboard.press('Escape');
+      if (!backFirst) await viewer(false);
+      await expect(resume).toBeFocused();
+      await expect(input).toHaveValue(draft);
+      expect(writes).toEqual(lifecycle ? ['/api/residents'] : []);
+    }
+    await page.keyboard.press('Escape');
+    await page.locator('#system-dialog-confirm').click();
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('body')).not.toHaveClass(/modal-open/);
+    expect(writes).toEqual(lifecycle ? ['/api/residents'] : []);
+  });
+}
+
 test('replacement requires discard and rapid triggers cannot bypass it', async () => {
   await openHistory(); await page.locator('#weight-value').fill('77.500'); await page.locator('#weight-display-unit').selectOption('kg');
   // Unit selection saves immediately; replacement is blocked while that write is pending.

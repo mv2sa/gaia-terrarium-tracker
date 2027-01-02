@@ -245,6 +245,8 @@
   }
 }
 
+.caretaker-modal-card .caretaker-note-input { scroll-margin-block: var(--space-2); }
+
 /* ─── Notifications / Toast ──────────────────────────────────────────── */
 .toast-container {
   position: fixed;

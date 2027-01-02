@@ -39,10 +39,9 @@ function closeModal(id) {
   const modal = byId(id);
   if (!modal) return null;
   modal.hidden = true;
-  // `modal-open` is a shared body-scroll-lock marker, so it may only be cleared once no other
-  // modal is still visible. #legacy-profile-modal is included here because the shared photo
-  // lightbox opens *above* it (and closes first): clearing the marker then would leave the still
-  // open profile modal with an unlocked body and no modal-open styling.
+  // Named locks (including the caretaker log) keep the body fixed until their last release.
+  // A visible parent such as the legacy profile also retains the marker under its lightbox.
+  if (document.body.style.position === 'fixed') return modal;
   if (!document.querySelector('.lightbox-modal:not([hidden]), .photo-picker-modal:not([hidden]), .benchmark-modal:not([hidden]), .onboarding-overlay:not([hidden]), .system-dialog-modal:not([hidden]), #legacy-profile-modal:not([hidden])')) {
     document.body.classList.remove('modal-open');
   }
@@ -200,7 +199,7 @@ function renderErrorState({ icon = 'x-circle', title = 'Something went wrong', m
   `;
 }
 
-function canFocus(el) {
+export function canFocus(el) {
   // Busy triggers such as Clear quality cache use aria-disabled to stay keyboard focusable.
   if (!el?.isConnected || el.ownerDocument !== document || typeof el.focus !== 'function' ||
       el.matches(':disabled, input[type="hidden"]') ||
@@ -326,6 +325,7 @@ function configureSystemDialogReview(messageEl, scrollable, reviewLabel) {
 }
 
 let retireActiveDialog = null;
+let dialogGeneration = 0;
 
 // A swipe can move on to the card, but a repeated reading key at the end of
 // the focused review must not scroll its focus ring or consent out of view.
@@ -355,6 +355,7 @@ function showSystemDialog({
   acknowledge = null
 } = {}) {
   if (signal?.aborted) return Promise.resolve(false);
+  const generation = ++dialogGeneration;
   // Replace a prompt without focusing its trigger in between the two dialogs.
   const previousFocus = retireActiveDialog?.() ?? document.activeElement;
   const modal = ensureSystemDialog();
@@ -402,6 +403,11 @@ function showSystemDialog({
       document.removeEventListener('keydown', onKeydown, true);
       closeModal(modal);
       if (restoreFocus && canFocus(previousFocus)) previousFocus.focus();
+      // Focus restoration can synchronously open another prompt. Only the final
+      // dismissal may release a history navigation waiting behind this layer.
+      if (restoreFocus && generation === dialogGeneration && modal.hidden) {
+        modal.dispatchEvent(new Event('system-dialog-closed'));
+      }
       resolve(result);
     };
     const onAcknowledge = () => { confirmBtn.disabled = !gate.checked; };

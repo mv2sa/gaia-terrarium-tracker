@@ -4,6 +4,98 @@ const { overviewSensorSummaryKey } = require('../../lib/overview-sensor-selectio
 const SUMMARY_DAY_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_HALF_DAY_MS = SUMMARY_DAY_MS / 2;
 
+for (const covered of [false, true]) {
+  test(`Caretaker denial retires the original and keeps viewer keys, covered: ${covered}`, async ({ page }) => {
+    await fixture(page);
+    const release = Promise.withResolvers();
+    await page.route('**/api/caretaker-note?*', async route => {
+      await release.promise;
+      await route.fulfill({ status: 403, json: {} });
+    });
+    await page.route('**/assets/brand/gaia-full.svg', route => route.abort());
+    const close = page.locator('#close-lightbox');
+    const refresh = page.locator('#lightbox-refresh-source');
+    const opener = page.locator('#timeline-list .evidence-image-button').first();
+    try {
+      await page.goto('/?tab=tab-timeline&date=2026-11-01');
+      await expect(page.locator('#app-loading-splash')).toBeHidden();
+      await opener.press('Enter');
+      await expect(refresh).toBeVisible();
+      await page.keyboard.press('Tab');
+      await expect(refresh).toBeFocused();
+      if (covered) {
+        await page.evaluate(async () => {
+          const { showConfirmDialog } = await import('/components.js');
+          void showConfirmDialog({ title: 'Keep reviewing?' });
+        });
+        await expect(page.locator('#system-dialog-confirm')).toBeFocused();
+      } else await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    } finally { release.resolve(); }
+    await expect(refresh).toBeHidden();
+    if (covered) {
+      await expect(page.locator('#system-dialog-confirm')).toBeFocused();
+      await page.keyboard.press('Escape');
+    } else await expect(close).toBeFocused();
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await expect(close).toBeFocused();
+      await page.keyboard.press(key);
+      await expect(close).toBeFocused();
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#lightbox')).toBeHidden();
+    await opener.press('Enter');
+    await expect(page.locator('#lightbox')).toBeHidden();
+    await expect(page.locator('#lightbox-img')).not.toHaveAttribute('src');
+  });
+}
+
+test('a replaced Overview photo opener returns to its visible view heading', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/?tab=tab-overview&terrarium=example-treebark');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const photo = page.locator('#overview-grid .evidence-image-button').first();
+  await photo.press('Enter');
+  await expect(page.locator('#close-lightbox')).toBeFocused();
+  expect(await photo.evaluate(async previous => {
+    const { appContext } = await import('/app/runtime-context.js');
+    const { loadOverview } = await import('/app/features/overview/index.js');
+    await loadOverview(appContext, { background: true });
+    return previous.isConnected;
+  })).toBe(false);
+  await page.goBack();
+  const heading = page.locator('#tab-overview-heading');
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+});
+
+test('double Forward cannot open a Timeline photo after Stay in Settings', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/?tab=tab-settings&settings=setup-hardware&section=dashboard-config-section&date=2026-11-01&terrarium=example-treebark');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('.tab-btn[data-tab="tab-timeline"]').click();
+  await page.locator('#timeline-list .evidence-image-button').first().press('Enter');
+  await expect(page.locator('#close-lightbox')).toBeFocused();
+  await page.goBack();
+  await expect(page.locator('#lightbox')).toBeHidden();
+  await page.goBack();
+  const draft = page.locator('#terrarium-display-name');
+  await draft.fill('Keep my draft');
+  await page.goForward();
+  const stay = page.getByRole('button', { name: 'Stay in Settings' });
+  await expect(stay).toBeVisible();
+  await page.goForward();
+  expect(await page.evaluate(() => history.state.lightboxOpen)).toBe(true);
+  await stay.click();
+  await expect(page).toHaveURL(/tab=tab-settings/);
+  await expect(page.locator('#tab-settings')).toHaveClass(/active/);
+  await expect(draft).toHaveValue('Keep my draft');
+  await expect(page.locator('#lightbox')).toBeHidden();
+  await expect(page.locator('#lightbox-img')).not.toHaveAttribute('src');
+  expect(await page.evaluate(() => Object.keys(history.state).some(key => key.startsWith('lightbox')))).toBe(false);
+  await page.locator('.tab-btn[data-tab="tab-timeline"]').click();
+  await expect(stay).toBeVisible();
+});
+
 test('the newest toast stays visible over a short stack without stealing range focus', async ({ page }) => {
   await fixture(page);
   await page.setViewportSize({ width: 568, height: 240 });
@@ -132,6 +224,278 @@ async function visibleReviewContent(locator, line = null) {
       node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
   }, line);
 }
+
+test('overflowing overwrite warning starts at the top and keeps the draft on cancellation', async ({ page }) => {
+  const { requests } = await fixture(page);
+  await page.goto('/?tab=tab-timeline&date=2026-11-01');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('#btn-caretaker-toggle').click();
+  const note = page.locator('#txt-caretaker-note');
+  await expect(note).toHaveValue('Saved note');
+  await note.fill('Keep my draft');
+  const save = page.locator('#btn-save-note');
+  const card = page.getByRole('dialog', { name: 'Overwrite caretaker note?' });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  for (const [width, height] of [[568, 240], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await save.press('Enter');
+    await expect(card).toBeFocused();
+    await expect.poll(() => visibleReviewContent(card.locator('h3'), 0)).toBe(true);
+    await page.keyboard.press('End');
+    await expect.poll(() => visibleReviewContent(card.locator('p'), -1)).toBe(true);
+    await page.keyboard.press('Tab');
+    const cancel = card.getByRole('button', { name: 'Keep existing note' });
+    await expect(cancel).toBeFocused();
+    await expect.poll(() => visibleReviewContent(cancel)).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect(card).toBeHidden();
+    await expect(save).toBeFocused();
+    await expect(note).toHaveValue('Keep my draft');
+  }
+  expect(requests.filter(request => request.method !== 'GET')).toEqual([]);
+});
+
+async function prepareDisclosure(page, width, height) {
+  const observations = await fixture(page);
+  await page.setViewportSize({ width, height });
+  await page.goto('/');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = '200%';
+    const copy = await import('/app/features/data-protection.js');
+    const trigger = document.createElement('button');
+    trigger.id = 'review-trigger';
+    trigger.textContent = 'Review';
+    trigger.onclick = () => {
+      window.showConfirmDialog({
+        title: 'Create protected export?', scrollable: true, reviewLabel: 'Protected export disclosure',
+        sections: copy.protectedExportDisclosureSections(), confirmLabel: 'Create protected export',
+        acknowledge: { label: copy.protectedExportAcknowledgeLabel() }, variant: 'danger'
+      }).then(accepted => { trigger.dataset.accepted = String(accepted); });
+    };
+    // Keep this fixture trigger in view without scrolling the dashboard to a
+    // moving document end as the enlarged layout and fonts settle.
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;top:50%;left:50%;z-index:var(--z-raised)';
+    host.append(trigger);
+    document.body.append(host);
+    trigger.focus({ preventScroll: true });
+    await document.fonts.ready;
+  });
+  return observations;
+}
+
+async function pressAtReviewEdge(page, review, key) {
+  const cardOffset = () => review.evaluate(async node => {
+    const card = node.closest('.system-dialog-card');
+    let previous = card.scrollTop, stable = 0;
+    for (let i = 0; i < 45 && stable < 5; i++) {
+      await new Promise(requestAnimationFrame);
+      stable = previous === card.scrollTop ? stable + 1 : 0;
+      previous = card.scrollTop;
+    }
+    return card.scrollTop;
+  });
+  const before = await cardOffset();
+  await page.keyboard.press(key);
+  expect(await cardOffset()).toBe(before);
+  await expect(review).toBeFocused();
+  expect(await visibleReviewContent(review)).toBe(true);
+}
+
+for (const [width, height] of [[568, 240], [667, 320], [390, 844], [320, 844], [320, 568], [320, 513]]) {
+  test(`shared disclosure keeps text, consent and actions visible by keyboard at ${width}x${height}`, async ({ page }) => {
+    const { requests, errors } = await prepareDisclosure(page, width, height);
+    const review = page.getByRole('region', { name: 'Protected export disclosure' });
+    const trigger = page.locator('#review-trigger');
+    const gate = review.getByRole('checkbox');
+    const confirm = page.locator('#system-dialog-confirm');
+    const cancel = page.locator('#system-dialog-cancel');
+    for (const dismiss of ['Escape', 'Enter']) {
+      await expect(trigger).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(review).toBeFocused();
+      expect(await review.evaluate(node => node.getBoundingClientRect().bottom <=
+        node.closest('.system-dialog-card').querySelector('.system-dialog-actions').getBoundingClientRect().top)).toBe(true);
+      expect(await review.evaluate(node => node.scrollTop)).toBe(0);
+      await expect.poll(() => visibleReviewContent(review.locator('h4').first())).toBe(true);
+      await expect.poll(() => visibleReviewContent(review.locator('p').first(), 0)).toBe(true);
+      await expect(gate).not.toBeChecked();
+      await expect(confirm).toBeDisabled();
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => review.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+      await page.keyboard.press('End');
+      await expect.poll(() => review.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
+      await pressAtReviewEdge(page, review, dismiss === 'Escape' ? 'End' : 'PageDown');
+      await expect.poll(() => visibleReviewContent(review.locator('label span'), -1)).toBe(true);
+      if (dismiss === 'Enter') {
+        await pressAtReviewEdge(page, review, 'ArrowDown');
+        await page.keyboard.press('Home');
+        await expect.poll(() => review.evaluate(node => node.scrollTop)).toBe(0);
+        for (const key of ['Home', 'ArrowUp', 'PageUp']) await pressAtReviewEdge(page, review, key);
+        await expect.poll(() => visibleReviewContent(review.locator('h4').first())).toBe(true);
+      } else {
+        await expect.poll(() => visibleReviewContent(review.locator('label span'))).toBe(true);
+      }
+      await page.keyboard.press('Tab');
+      await expect(gate).toBeFocused();
+      await expect(gate).not.toBeChecked();
+      await expect(confirm).toBeDisabled();
+      await expect.poll(() => visibleReviewContent(gate)).toBe(true);
+      await expect.poll(() => visibleReviewContent(review.locator('label span'))).toBe(true);
+      await page.keyboard.press('Space');
+      await expect(gate).toBeChecked();
+      await expect(gate).toBeFocused();
+      await expect.poll(() => visibleReviewContent(gate)).toBe(true);
+      await expect.poll(() => visibleReviewContent(review.locator('label span'))).toBe(true);
+      await expect(confirm).toBeEnabled();
+      for (const button of [cancel, confirm]) {
+        await page.keyboard.press('Tab');
+        await expect(button).toBeFocused();
+        await expect.poll(() => visibleReviewContent(button)).toBe(true);
+      }
+      await page.keyboard.press('Shift+Tab');
+      await expect(cancel).toBeFocused();
+      await page.keyboard.press(dismiss);
+      await expect(review).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAttribute('data-accepted', 'false');
+    }
+    expect(requests.filter(request => request.path.startsWith('/api/backup/'))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('key consent keeps each link and action visible across the short layout boundary', async ({ page }) => {
+  const { requests, errors } = await fixture(page);
+  await page.goto('/');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  for (const height of [511, 512, 513, 568]) {
+    await page.setViewportSize({ width: 320, height });
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = '200%';
+      const { confirmKeeperKeyStorage } = await import('/app/features/keeper-ai/key-consent.js');
+      delete document.body.dataset.keyDecision;
+      confirmKeeperKeyStorage({ document, showConfirmDialog: window.showConfirmDialog })
+        .then(accepted => { document.body.dataset.keyDecision = String(accepted); });
+    });
+    const review = page.getByRole('region', { name: 'Google data use and key storage' });
+    await expect(review).toBeFocused();
+    await expect.poll(() => visibleReviewContent(review)).toBe(true);
+    await expect.poll(() => visibleReviewContent(review.locator('h4').first(), 0)).toBe(true);
+    const links = review.getByRole('link');
+    await expect(links).toHaveCount(3);
+    for (const target of [links.nth(0), links.nth(1), links.nth(2),
+      page.locator('#system-dialog-cancel'), page.locator('#system-dialog-confirm')]) {
+      await page.keyboard.press('Tab');
+      await expect(target).toBeFocused();
+      await expect.poll(() => visibleReviewContent(target)).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('body')).toHaveAttribute('data-key-decision', 'false');
+  }
+  expect(requests.filter(request => request.method !== 'GET')).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test.describe('touch disclosure', () => {
+  test.use({ hasTouch: true, reducedMotion: 'reduce' });
+
+  test('swiping over the review reaches the actions and returns to the text', async ({ page }) => {
+    const { requests, errors } = await prepareDisclosure(page, 568, 240);
+    const trigger = page.locator('#review-trigger');
+    await expect.poll(() => visibleReviewContent(trigger)).toBe(true);
+    const opener = await trigger.boundingBox();
+    await page.touchscreen.tap(opener.x + opener.width / 2, opener.y + opener.height / 2);
+    const dialog = page.getByRole('dialog', { name: 'Create protected export?' });
+    const review = dialog.getByRole('region', { name: 'Protected export disclosure' });
+    const gate = review.getByRole('checkbox');
+    const cancel = dialog.getByRole('button', { name: 'Cancel' });
+    const confirm = dialog.getByRole('button', { name: 'Create protected export' });
+    await expect(review).toBeFocused();
+    const touch = await page.context().newCDPSession(page);
+    const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+    const swipe = async (from, to) => {
+      expect(await review.evaluate((node, y) => node.contains(document.elementFromPoint(innerWidth / 2, y)), from)).toBe(true);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 284, y: from }] });
+      for (let step = 1; step <= 8; step++) {
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchMove', touchPoints: [{ x: 284, y: from + (to - from) * step / 8 }]
+        });
+        await frame();
+      }
+      await frame();
+      await frame();
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await frame();
+      await frame();
+    };
+    const tap = async locator => {
+      await expect.poll(() => visibleReviewContent(locator)).toBe(true);
+      const box = await locator.boundingBox();
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    const actions = async () => {
+      for (let i = 0; i < 5 && !(await visibleReviewContent(cancel) && await visibleReviewContent(confirm)); i++) {
+        const box = await review.boundingBox();
+        await swipe(Math.min(172, box.y + box.height - 16), 32);
+      }
+      await expect.poll(() => visibleReviewContent(cancel)).toBe(true);
+      await expect.poll(() => visibleReviewContent(confirm)).toBe(true);
+    };
+    try {
+      const bodyY = await page.evaluate(() => scrollY);
+      const atEnd = () => review.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop <= 1);
+      for (let i = 0; i < 45 && !await atEnd(); i++) await swipe(174, 46);
+      expect(await atEnd()).toBe(true);
+      await expect(gate).not.toBeChecked();
+      await expect(confirm).toBeDisabled();
+      await expect.poll(() => visibleReviewContent(review.locator('label span'))).toBe(true);
+      await tap(gate);
+      await expect(gate).toBeChecked();
+      await expect(confirm).toBeEnabled();
+      await actions();
+      const offset = await review.evaluate(node => node.scrollTop);
+      await swipe(52, 180);
+      await expect.poll(() => review.evaluate(node => node.scrollTop)).toBeLessThan(offset);
+      for (let i = 0; i < 6 && !await atEnd(); i++) await swipe(60, 26);
+      await actions();
+      await expect(page.locator('body')).toHaveClass(/modal-open/);
+      expect(await page.evaluate(() => scrollY)).toBe(bodyY);
+      await tap(cancel);
+      await expect(trigger).toHaveAttribute('data-accepted', 'false');
+      // Switch input methods after a fresh swipe to the actions. Consent must
+      // still be explicit and keyboard focus must bring the review back.
+      await tap(trigger);
+      await expect(review).toBeFocused();
+      for (let i = 0; i < 45 && !await atEnd(); i++) await swipe(174, 46);
+      await actions();
+      await expect(gate).not.toBeChecked();
+      await expect(confirm).toBeDisabled();
+      await page.keyboard.press('End');
+      await expect.poll(() => visibleReviewContent(review)).toBe(true);
+      await page.keyboard.press('Tab');
+      await expect(gate).toBeFocused();
+      for (const checked of [false, true]) {
+        if (checked) await page.keyboard.press('Space');
+        await expect(gate).toBeChecked({ checked });
+        await expect.poll(() => visibleReviewContent(gate)).toBe(true);
+        await expect.poll(() => visibleReviewContent(review.locator('label span'))).toBe(true);
+      }
+      for (const target of [cancel, confirm]) {
+        await page.keyboard.press('Tab');
+        await expect(target).toBeFocused();
+        await expect.poll(() => visibleReviewContent(target)).toBe(true);
+      }
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      expect(requests.filter(request => request.method !== 'GET')).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await touch.detach();
+    }
+  });
+});
 
 async function prepareStagedReview(page, width, height, scale, enabled = true) {
   const { seedTrendsWorkspace } = require('./trends-loading-helpers');
@@ -565,6 +929,64 @@ for (const [width, reducedMotion] of [[320, 'reduce'], [390, 'no-preference']]) 
     expect(metrics).toEqual(Array(2).fill({ matches: true, fits: true }));
     await info.attach(`Stacked messages ${width}`, { body: await page.screenshot(), contentType: 'image/png' });
     await expect(hub.locator('.toast')).toHaveCount(0, { timeout: 6000 });
+  });
+}
+
+for (const [width, height] of [[568, 240], [667, 320]]) {
+  test(`photo history above the day log owns Tab, Back and Escape at ${width}x${height}`, async ({ page }, info) => {
+    const { requests } = await fixture(page);
+    await page.setViewportSize({ width, height });
+    await page.goto('/?tab=tab-timeline&date=2026-11-01');
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const photo = page.locator('#timeline-list .evidence-image-button').first();
+    await photo.focus();
+    await page.keyboard.press('Enter');
+    const close = page.locator('#close-lightbox');
+    await expect(close).toBeFocused();
+    await page.goBack();
+    await expect(photo).toBeFocused();
+    const trigger = page.locator('#btn-caretaker-toggle');
+    await trigger.focus();
+    await trigger.evaluate(el => el.addEventListener('click', () => { window.dayLogOrigin = scrollY; }, { capture: true, once: true }));
+    await page.keyboard.press('Enter');
+    const position = await page.evaluate(() => window.dayLogOrigin);
+    await expect(page.locator('body')).toHaveCSS('top', `-${position}px`);
+    const note = page.locator('#txt-caretaker-note');
+    await expect(note).toBeFocused();
+    await expect(note).toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.type('Draft');
+    const draft = await note.inputValue();
+    for (const exit of ['Back', 'Escape']) {
+      await page.goForward();
+      await expect(close).toBeFocused();
+      await expect(close).toBeInViewport();
+      for (const key of ['Tab', 'Shift+Tab']) {
+        await page.keyboard.press(key);
+        await expect(close).toBeFocused();
+      }
+      if (exit === 'Back') await page.goBack();
+      else await page.keyboard.press('Escape');
+      await expect(close).toBeHidden();
+      await expect(note).toBeFocused();
+      await expect(note).toBeInViewport({ ratio: 0.99 });
+      await expect(note).toHaveValue(draft);
+      await expect(page.locator('body')).toHaveCSS('position', 'fixed');
+      await expect(page.locator('body')).toHaveCSS('top', `-${position}px`);
+    }
+    await info.attach(`Returned day log ${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.locator('#btn-caretaker-cancel')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.locator('#btn-caretaker-cancel-secondary')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#btn-caretaker-cancel')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('body')).not.toHaveClass(/modal-open/);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(position);
+    expect(requests.filter(request => request.method === 'POST')).toEqual([]);
   });
 }
 

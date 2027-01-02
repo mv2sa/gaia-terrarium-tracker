@@ -305,6 +305,7 @@ input[type="checkbox"]:checked {
 }
 
 input[type="checkbox"]:checked::after {
+  border-color: var(--theme-surface-canvas);
   opacity: 1;
   transform: rotate(45deg) scale(1);
 }
@@ -353,7 +354,14 @@ input[type="checkbox"].switch-input:checked {
 }
 
 input[type="checkbox"].switch-input:checked::after {
+  background: var(--theme-surface-canvas);
   transform: translateX(17px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  input[type="checkbox"],
+  input[type="checkbox"]::after,
+  input[type="checkbox"].switch-input::after { transition: none; }
 }
 
 input[type="checkbox"].switch-input:disabled {
@@ -383,7 +391,7 @@ input[type="checkbox"].switch-input:focus-visible {
 }
 
 input.switch-input:checked ~ .switch-state {
-  color: var(--forest-light);
+  color: var(--section-heading-color);
 }
 
 input.switch-input:checked ~ .switch-state::after {

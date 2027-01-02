@@ -8,17 +8,25 @@ function activeId(state) {
 
 function preferences(state) {
   if (!state.timelapseStabilizationPreferences) {
-    state.timelapseStabilizationPreferences = { values: new Map(), id: null, input: null };
+    state.timelapseStabilizationPreferences = { values: new Map(), tabOnly: new Set(), id: null, input: null };
   }
   return state.timelapseStabilizationPreferences;
 }
 
-function readPreference(id) {
+function showTiming(prefs, id) {
+  const timing = document.getElementById('timelapse-stabilize-timing');
+  const message = !id || prefs.tabOnly.has(id) ? 'Unsaved. Only in this tab until reload.'
+    : 'Browser saves per enclosure.';
+  if (timing && timing.textContent !== message) timing.textContent = message;
+}
+
+function readPreference(id, prefs) {
   if (!id) return true;
   try {
     // Only an explicit stored false turns the default off; corrupt/legacy values do not.
     return window.localStorage.getItem(`${PREFERENCE_PREFIX}${id}`) !== 'false';
   } catch (_) {
+    prefs.tabOnly.add(id);
     return true;
   }
 }
@@ -29,7 +37,8 @@ export function syncTimelapseStabilizationPreference(state, { force = false } = 
   const prefs = preferences(state);
   const id = activeId(state);
   if (!force && prefs.id === id && prefs.input === input) return;
-  if (!prefs.values.has(id)) prefs.values.set(id, readPreference(id));
+  if (!prefs.values.has(id)) prefs.values.set(id, readPreference(id, prefs));
+  showTiming(prefs, id);
   input.checked = prefs.values.get(id);
   prefs.id = id;
   prefs.input = input;
@@ -56,7 +65,11 @@ export function bindTimelapseStabilizationPreference(state, { signal } = {}) {
     if (!id) return;
     try {
       window.localStorage.setItem(`${PREFERENCE_PREFIX}${id}`, String(input.checked));
-    } catch (_) { /* Keep the user's choice in this session when storage is blocked. */ }
+      prefs.tabOnly.delete(id);
+    } catch (_) {
+      prefs.tabOnly.add(id);
+    }
+    showTiming(prefs, id);
   }, options);
   window.addEventListener('storage', event => {
     if (!isCurrent()) return;
@@ -65,8 +78,13 @@ export function bindTimelapseStabilizationPreference(state, { signal } = {}) {
     const changedId = event.key.slice(PREFERENCE_PREFIX.length);
     if (!changedId) return;
     const enabled = event.newValue !== 'false';
-    preferences(state).values.set(changedId, enabled);
-    if (changedId === id && !state.timelapseControlsLocked) input.checked = enabled;
+    const prefs = preferences(state);
+    prefs.values.set(changedId, enabled);
+    prefs.tabOnly.delete(changedId);
+    if (changedId === id && !state.timelapseControlsLocked) {
+      input.checked = enabled;
+      showTiming(prefs, id);
+    }
   }, options);
 }
 

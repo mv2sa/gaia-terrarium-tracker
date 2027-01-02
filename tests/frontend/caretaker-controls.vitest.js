@@ -298,6 +298,25 @@ describe('bindCaretakerControls', () => {
   });
 
   describe('Focus Trap behavior', () => {
+    it('yields pending focus, Tab and Escape to a photo opened by Forward', () => {
+      vi.useFakeTimers();
+      bindCaretakerControls(ctx, ports, { signal: controller.signal });
+      document.getElementById('btn-caretaker-toggle').click();
+      const photo = document.createElement('div');
+      photo.id = 'lightbox';
+      const close = document.createElement('button');
+      photo.append(close);
+      document.body.append(photo);
+      close.focus();
+      try { vi.runOnlyPendingTimers(); } finally { vi.useRealTimers(); }
+      expect(document.activeElement).toBe(close);
+      for (const key of ['Tab', 'Escape']) {
+        close.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        expect(document.activeElement).toBe(close);
+        expect(document.getElementById('caretaker-modal').hidden).toBe(false);
+      }
+    });
+
     it('wraps Tab from last focusable element to first focusable element', () => {
       bindCaretakerControls(ctx, ports, { signal: controller.signal });
       const modal = document.getElementById('caretaker-modal');
@@ -646,6 +665,25 @@ describe('bindCaretakerControls', () => {
   });
 
   describe('Save Note - Delayed responses and Scope Isolation', () => {
+    it('does not pull focus out of a photo when an approved overwrite finishes underneath it', async () => {
+      const pending = deferred();
+      const post = vi.fn(() => pending.promise);
+      vi.stubGlobal('fetch', post);
+      ctx.state.hasExistingNote = true;
+      bindCaretakerControls(ctx, ports, { signal: controller.signal });
+      document.getElementById('btn-caretaker-toggle').click();
+      document.getElementById('btn-save-note').click();
+      await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+      expect(ports.showConfirmDialog).toHaveBeenCalledOnce();
+      document.body.insertAdjacentHTML('beforeend', '<div id="lightbox"><button id="close-lightbox">Close</button></div>');
+      const close = document.getElementById('close-lightbox');
+      close.focus();
+      pending.resolve(successResponse());
+      await vi.waitFor(() => expect(document.getElementById('caretaker-modal').hidden).toBe(true));
+      expect(document.activeElement).toBe(close);
+      expect(post).toHaveBeenCalledOnce();
+    });
+
     it('does not show toast, close modal, or refresh timeline if date changed during fetch', async () => {
       const d = deferred();
       const fetchSpy = vi.fn(() => d.promise);
@@ -739,6 +777,7 @@ describe('bindCaretakerControls', () => {
       saveBtn.click();
       await vi.waitFor(() => expect(noteInput.value).toBe(''));
 
+      expect(ctx.state.photoAccessEpoch).toBe(1);
       expect(noteInput.dataset.noteDirty).toBeUndefined();
       expect(ctx.state.caretakerNoteReady).toBe(false);
       expect(ctx.state.caretakerDrafts.size).toBe(0);
@@ -792,6 +831,22 @@ describe('bindCaretakerControls', () => {
   });
 
   describe('caretaker-modal core module', () => {
+    it.each(['final', 'intervening focus', 'scope change'])('hands a covered close back to the launcher only on final dismissal: %s', async condition => {
+      const prompt = document.getElementById('system-dialog-modal');
+      const launcher = document.getElementById('btn-caretaker-toggle');
+      const other = document.createElement('button');
+      document.body.append(other);
+      document.getElementById('caretaker-modal').hidden = false;
+      prompt.hidden = false;
+      await closeCaretakerModal(true, ctx);
+      expect(document.activeElement).not.toBe(launcher);
+      if (condition === 'intervening focus') other.focus();
+      if (condition === 'scope change') ctx.state.activeTerrarium = 'other';
+      prompt.hidden = true;
+      prompt.dispatchEvent(new Event('system-dialog-closed'));
+      expect(document.activeElement).toBe(condition === 'final' ? launcher : condition === 'scope change' ? document.body : other);
+    });
+
     it('returns undefined if modal does not exist in DOM', async () => {
       document.getElementById('caretaker-modal').remove();
       expect(await closeCaretakerModal()).toBeUndefined();

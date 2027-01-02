@@ -56,7 +56,8 @@ describe('stabilization preference and render contract', () => {
     expect(input().closest('#timelapse-threshold-controls')).toBeNull();
     expect(input().nextElementSibling.classList.contains('switch-state')).toBe(true);
     expect(document.getElementById(input().getAttribute('aria-labelledby')).textContent).toBe('Stabilize timelapse');
-    expect(document.getElementById(input().getAttribute('aria-describedby')).textContent).toBe('Uses original framing if alignment fails.');
+    expect(input().getAttribute('aria-describedby').split(' ').map(id => document.getElementById(id).textContent))
+      .toEqual(['Browser saves per enclosure.', 'Original framing on failure.']);
   });
 
   it('persists false across remounts without borrowing any default ID key', async () => {
@@ -108,6 +109,24 @@ describe('stabilization preference and render contract', () => {
     controller.abort();
     mount('fern-house', state);
     expect(input().checked).toBe(false);
+    const timing = document.getElementById('timelapse-stabilize-timing');
+    expect(timing.textContent).toContain('Only in this tab');
+    expect(input().getAttribute('aria-describedby').split(' ')).toContain(timing.id);
+    Storage.prototype.setItem.mockRestore();
+    Storage.prototype.getItem.mockRestore();
+    change(true);
+    expect(timing.textContent).toBe('Browser saves per enclosure.');
+    expect(localStorage.getItem(key('fern-house'))).toBe('true');
+  });
+
+  it('distinguishes render options from the enclosure preference by description', () => {
+    mount();
+    const switches = [...document.querySelectorAll('#timelapse-controls-container [role="switch"]')];
+    expect(switches).toHaveLength(6);
+    for (const field of switches) {
+      const descriptions = field.getAttribute('aria-describedby')?.split(' ').map(id => document.getElementById(id).textContent).join(' ');
+      expect(descriptions).toContain(field === input() ? 'Browser saves per enclosure' : 'On Generate');
+    }
   });
 
   it('never stores missing active IDs under a real/default enclosure', () => {

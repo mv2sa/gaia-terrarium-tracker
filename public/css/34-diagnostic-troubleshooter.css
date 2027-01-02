@@ -133,6 +133,8 @@
   border-color: color-mix(in srgb, var(--ts-tone) 44%, transparent);
   background: color-mix(in srgb, var(--ts-tone) 12%, transparent);
 }
+.troubleshooter-pill-ok,
+.troubleshooter-pill-danger { color: color-mix(in srgb, var(--ts-tone) 55%, var(--text-primary)); }
 .troubleshooter-pill-muted { color: var(--text-secondary); background: color-mix(in srgb, var(--card-bg) 90%, transparent); }
 .troubleshooter-scope-chip { font-weight: 500; color: var(--text-primary); background: color-mix(in srgb, var(--forest-primary) 18%, var(--card-bg)); }
 

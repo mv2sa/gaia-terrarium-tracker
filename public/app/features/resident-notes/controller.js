@@ -1,6 +1,8 @@
 import { bindLiveValidityClearing, clearFieldValidity, applyFieldValidity, validateFieldGroup } from '../../core/form-validation.js';
 import { formatDisplayDateTime } from '../../core/clock-preference.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { revokePhotoAccess } from '../../core/lightbox-recovery.js';
+import { deferPhotoReturn } from '../../core/ui-primitives.js';
 import { generateLifecycleOperationId } from '../residents/model.js';
 import { assertHistoryRoster } from '../residents/roster-scope.js';
 import { handOffResidentFocus, recoverResidentFocus, revealResidentFocus, syncResidentScrollStop } from '../residents/history-focus.js';
@@ -87,7 +89,10 @@ export function openResidentNotes(ctx, scope) {
   }
   const url = suffix => `/api/resident-notes${suffix || ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: scope.resident })}`;
   const formatTime = ctx.deps.formatWeightTime || formatDisplayDateTime;
-  const request = createNotesRequest(ctx, view, current, invalidate);
+  const request = createNotesRequest(ctx, view, current, () => {
+    revokePhotoAccess(ctx);
+    invalidate();
+  });
   const status = (id, message, failed = false) => { el(id).textContent = message; el(id).hidden = !message; el(id).setAttribute('role', failed ? 'alert' : 'status'); };
   function unavailableDraft() {
     status('notes-save-status', "This note's history can't be read right now, so it can't be updated. Your text is kept.", true);
@@ -442,6 +447,7 @@ export function openResidentNotes(ctx, scope) {
     view.disposed = true; view.invalid = true; view.generation++; view.controllers.forEach(controller => controller.abort());
     scrub(); listeners.abort(); ctx.state.reloadBlockers.delete(blocker);
     ctx.deps.closeModal(modal); ctx.deps.unlockBodyScroll('resident-notes'); modal.remove();
+    if (deferPhotoReturn(modal, refresh || trigger, ctx) || modal.inert) return;
     if (refresh) refresh.focus();
     else if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     else doc.querySelector('.tab-btn.active')?.focus({ preventScroll: true });

@@ -8,6 +8,7 @@
 // dialog is a plain confirm/alert surface and was never designed to host structured form fields).
 import { appState } from '../../app-state.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
+import { deferPhotoReturn } from '../../core/ui-primitives.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { applyFieldValidity } from '../../core/form-validation.js';
 import { registerSettingsInvalidationHook } from '../settings/state.js';
@@ -197,6 +198,7 @@ function setSubmitting(value) {
   if (cancel) cancel.disabled = isSubmitting;
   const close = closeBtn();
   if (close) close.disabled = isSubmitting;
+  if (modal()?.inert || document.querySelector('#system-dialog-modal:not([hidden])')) return;
   if (isSubmitting) {
     const card = modalCard();
     card.tabIndex = -1;
@@ -228,7 +230,7 @@ async function requestLifecycleClose() {
 
 function onLifecycleModalKeydown(event) {
   const m = modal();
-  if (!m || m.hidden || document.querySelector('#system-dialog-modal:not([hidden])')) return;
+  if (!m || m.hidden || m.inert || document.querySelector('#system-dialog-modal:not([hidden])')) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     void requestLifecycleClose();
@@ -262,12 +264,13 @@ export function closeLifecycleModal() {
   setModalError('');
   const restore = previousFocus;
   previousFocus = null;
-  // A successful archive/succession removes its own trigger button from the roster (the resident
-  // it belonged to is no longer active), so the element that opened the dialog may no longer be
-  // in the document by the time it closes. Fall back to the always-present Add Resident control
-  // near the roster rather than silently leaving focus wherever the browser last left it.
-  if (restore && typeof restore.focus === 'function' && restore.isConnected) restore.focus();
-  else document.getElementById('btn-add-resident')?.focus();
+  if (deferPhotoReturn(m, restore, activeCtx) || m.inert) return;
+  // A roster refresh may remove the launcher and disable Add Resident at capacity.
+  for (const target of [restore, document.getElementById('btn-add-resident'), document.querySelector('.tab-btn.active')]) {
+    if (!target?.isConnected || target.matches(':disabled') || target.closest('[hidden], [inert]')) continue;
+    target.focus();
+    if (document.activeElement === target) break;
+  }
 }
 
 export function invalidateLifecycleDialog() {
@@ -310,7 +313,10 @@ function openLifecycleModal({ scope, title, bodyHtml, submitLabel, onSubmit }) {
   // Guard against a fast submit/close resolving before this fires: focusing back into a modal
   // that has already closed (or been reopened for a different action) would silently steal focus
   // from wherever the later interaction already (correctly) placed it.
-  setTimeout(() => { if (ownsDialog() && !m.contains(document.activeElement)) focusableInModal()[0]?.focus(); }, 0);
+  setTimeout(() => {
+    if (ownsDialog() && !m.inert && !m.contains(document.activeElement) &&
+        !document.querySelector('#system-dialog-modal:not([hidden])')) focusableInModal()[0]?.focus();
+  }, 0);
 }
 
 async function submitLifecycleChange(scope, ownsDialog, prepare) {
