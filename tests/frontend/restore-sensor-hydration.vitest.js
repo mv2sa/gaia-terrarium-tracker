@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '../../public/app/app-state.js';
 import { init, loadSensorAssignment, setupSensorAssignment } from '../../public/app/features/settings/sensors.js';
 import { moveReceipt } from '../../public/app/features/settings/sensors/state.js';
+import { readFleetMaps, readProjection } from '../../public/app/features/settings/sensors/editor-binding.js';
 import { buildAssignmentSaveRequest } from '../../public/app/domain/sensor-assignment.js';
 import { init as initSettingsState } from '../../public/app/features/settings/state.js';
 const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[character]));
@@ -83,7 +84,7 @@ describe('Restore verification with the mounted sensor assignment editor', () =>
       expect(fetch).toHaveBeenCalledWith('/api/sensors/scan');
     });
   beforeEach(() => {
-    document.body.innerHTML = '<div id="sensor-assignment-section"><div id="sensor-assignment-body"></div><div id="sensor-assignment-actions"><button id="btn-rescan-sensors">Refresh detection</button></div></div>';
+    document.body.innerHTML = '<div id="sensor-assignment-section"><div id="sensor-assignment-body"></div><div id="sensor-assignment-actions"><button id="btn-rescan-sensors">Refresh detection</button><button id="btn-save-sensor-map">Save</button></div></div>';
     appState.demoModeActive = false;
     appState.activeTerrarium = 'primary';
     enclosure = { id: 'primary', name: 'Primary Enclosure', role: 'enclosure', has_sensors: true };
@@ -94,6 +95,100 @@ describe('Restore verification with the mounted sensor assignment editor', () =>
   });
 
   afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); });
+
+  it.each([['legacy', true], ['legacy', false], ['fleet', true], ['fleet', false]])(
+    'rejects invalid %s probes before requesting detection or series (verified: %s)', async (kind, verifyRestore) => {
+    const [node] = mapBody();
+    const [assigned] = node.probes;
+    for (const probes of [
+      [null], [{}], [{ channel: -1 }], [{ channel: 8 }], [{ channel: 1.5 }], [{ channel: '1' }],
+      [{ channel: 0 }, assigned], [assigned, { ...assigned, channel: 7 }],
+      [{ channel: 1, terrarium: 'primary' }], [{ channel: 1, label: 'zone' }],
+      [{ ...assigned, terrarium: ' ' }], [{ ...assigned, label: ' ' }], [{ ...assigned, label: 5 }],
+      [{ ...assigned, terrarium: {} }], [{ ...assigned, label: null, requires_confirmation: true }]
+    ]) {
+      const body = kind === 'legacy' ? { probes } : [{ ...node, probes }];
+      fleetFixture({ request: () => response(body, { headers: kind === 'legacy' ? {} : mapHeaders() }) });
+      expect(await loadSensorAssignment({ verifyRestore }), JSON.stringify(probes)).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('checks scope identity across nodes and retains the pending move on an invalid projection refresh', async () => {
+    const { maps, saved } = pendingRemoval();
+    maps[1].probes = [{ ...maps[0].probes[0], channel: 7 }];
+    const reply = () => response(maps, { headers: mapHeaders() });
+    await expect(readFleetMaps(await reply())).rejects.toThrow('Could not verify');
+    await expect(readProjection(await reply())).rejects.toThrow('Could not verify');
+    const writes = fleetFixture({ request: reply });
+    expect(await loadSensorAssignment({ verifyRestore: true })).toBe(false);
+    expect(moveReceipt().read()).toEqual(saved);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(writes).toEqual([]);
+    maps[1].probes = [{ ...maps[0].probes[0], terrarium: 'another-zone' }, { channel: 7 }];
+    expect(await readFleetMaps(await reply())).toEqual(maps);
+  });
+
+  function legacyFixture(probes, channels) {
+    return fleetFixture({ request: path => response(path.endsWith('/map') ? { probes } : { channels }) });
+  }
+
+  it.each([true, false])('refuses to publish incomplete legacy rows on reload (verified: %s)', async verifyRestore => {
+    const [{ probes }] = mapBody();
+    const [first, second] = probes;
+    for (const channels of [[], [first], [first, { ...second, channel: 2 }], [first, { ...second, label: 'other' }],
+      [first, { ...second, terrarium: 'other' }], [...probes, first], [...probes, null],
+      ...[-1, 8, 1.5, '3'].map(channel => [...probes, { channel }])]) {
+      const writes = legacyFixture(probes, channels);
+      expect(await loadSensorAssignment({ verifyRestore, admit: true })).toBe(false);
+      expect(document.querySelector('.sensor-probe-row')).toBeNull();
+      expect(document.getElementById('sensor-assignment-actions').hidden).toBe(true);
+      expect(writes).toEqual([]);
+    }
+    legacyFixture([...probes, { channel: 2 }, { channel: 4, label: null, terrarium: null }], [second, first]);
+    expect(await loadSensorAssignment({ verifyRestore })).toBe(true);
+    expect(document.querySelectorAll('.sensor-probe-row')).toHaveLength(2);
+  });
+
+  it.each(['rescan', 'save'])('rejects a truncated legacy scan after %s without publishing editable rows', async action => {
+    const probes = [{ channel: 2, terrarium: 'primary', label: 'Canopy' }];
+    let scans = 0;
+    const writes = fleetFixture({ request(path) {
+      if (path.endsWith('/scan')) return response({ channels: ++scans === 1 ? probes : [] });
+      return response({ probes });
+    } });
+    expect(await loadSensorAssignment()).toBe(true);
+    expect(document.querySelector('.sensor-probe-label').value).toBe('Canopy');
+    document.getElementById(action === 'save' ? 'btn-save-sensor-map' : 'btn-rescan-sensors').click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Could not verify probe detection'));
+    expect(document.getElementById('sensor-assignment-actions').hidden).toBe(true);
+    expect(document.querySelector('.sensor-probe-row')).toBeNull();
+    expect(writes).toEqual(action === 'save' ? ['/api/sensors/history/exists', '/api/sensors/map'] : []);
+  });
+
+  it('restores both sides of a legacy calibration hold when a scan omits one and changes the other', async () => {
+    const probes = [1, 2].map(channel => ({ channel, terrarium: 'primary', label: 'Shared', requires_confirmation: true }));
+    legacyFixture(probes, [{ channel: 1, label: 'changed', detected: true }]);
+    expect(await loadSensorAssignment({ verifyRestore: true })).toBe(true);
+    expect(document.querySelector('[data-calibration-hold]')).not.toBeNull();
+    expect(document.getElementById('btn-save-sensor-map').disabled).toBe(true);
+    const labels = [...document.querySelectorAll('.sensor-probe-label')];
+    expect(labels.map(input => input.value)).toEqual(['Shared', 'Shared']);
+    expect(labels.every(input => input.disabled)).toBe(true);
+  });
+
+  it.each(['map', 'scan'])('keeps unreadable %s bodies out of the editor and error text', async endpoint => {
+    for (const ok of [true, false]) for (const unreadable of [true, false]) {
+      fleetFixture({ request: async path => {
+        if (!path.endsWith(endpoint)) return response({ probes: [] });
+        return { ...await response(null, { ok }), json: async () => { if (unreadable) throw new Error('raw body'); return null; } };
+      } });
+      expect(await loadSensorAssignment({ verifyRestore: true })).toBeFalsy();
+      const text = document.getElementById('sensor-assignment-body').textContent;
+      expect(text).toContain('Could not');
+      expect(text).not.toMatch(/raw body|properties of null/);
+    }
+  });
 
   it.each([
     ['manual V7', false, true], ['configured V7', true, false], ['unknown', undefined, false],

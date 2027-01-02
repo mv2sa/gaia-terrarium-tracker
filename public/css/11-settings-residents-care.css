@@ -52,8 +52,8 @@
 
 .resident-roster .error-state .btn {
   margin-block-start: var(--space-4);
-  min-inline-size: 44px;
-  min-block-size: 44px;
+  min-inline-size: var(--touch-target-min);
+  min-block-size: var(--touch-target-min);
   max-inline-size: 100%;
   white-space: normal;
 }

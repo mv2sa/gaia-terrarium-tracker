@@ -1,7 +1,7 @@
 import { appState } from '../../app-state.js';
 import * as sensorAssignment from '../../domain/sensor-assignment.js';
 import { bindLiveValidityClearing } from '../../core/form-validation.js';
-import { bindEditor, lockReviewControls, logicalMode, publishProjection, readFleetMaps, readProjection, verifiedMap } from './sensors/editor-binding.js';
+import { bindEditor, legacyScan, lockReviewControls, logicalMode, publishProjection, readFleetMaps, readProjection, verifiedMap } from './sensors/editor-binding.js';
 import {
   confirmDiscardSettingsChanges,
   isSettingsFormDirty,
@@ -176,15 +176,18 @@ async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
     const resp = await assignmentApi().fetchMap();
     if (!current()) return;
     if (!resp.ok) {
-      const data = await resp.json().catch(() => ({}));
+      const data = await resp.json().catch(() => null);
       if (!current()) return;
       if (verifyRestore && !receipt && unconfiguredLegacyMap(resp, data)) return unconfiguredSensors(body, actions);
-      throw new Error(data.code === 'PI_OFFLINE' ? '__offline__' : (data.error || data.code || 'Failed to load sensors'));
+      throw new Error(data?.code === 'PI_OFFLINE' ? '__offline__' : (data?.error || data?.code || 'Failed to load sensors'));
     }
     const capabilities = (await v10()).parseSensorMapCapabilities(resp.headers);
-    mapPayload = receipt ? await readFleetMaps(resp) : await resp.json();
+    mapPayload = receipt ? await readFleetMaps(resp) : await resp.json().catch(() => null);
     if (!current()) return;
-    if (verifyRestore && (resp.redirected || !verifiedMap(mapPayload, capabilities))) return false;
+    if (resp.redirected || !verifiedMap(mapPayload, capabilities, verifyRestore)) {
+      body.textContent = 'Could not verify the sensor map. Try again.';
+      return false;
+    }
     sensorsState.assignmentCapabilities = capabilities;
     sensorsState.assignmentLogicalSeriesAvailable = logicalMode(capabilities);
     if (receipt) return resumePendingMove(receipt, current, mapPayload, verifyRestore ? resp : null);
@@ -223,20 +226,13 @@ async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
   try {
     const resp = await fetch('/api/sensors/scan');
     if (!current()) return;
-    if (!resp.ok) {
-      const data = await resp.json().catch(() => ({}));
-      throw new Error(data.code === 'PI_OFFLINE' ? '__offline__' : (data.error || 'Failed to load sensors'));
-    }
-    const scan = await resp.json();
+    const data = await resp.json().catch(() => null);
     if (!current()) return;
-    if (verifyRestore && (resp.redirected || !Array.isArray(scan?.channels))) return false;
-    // A newer or incomplete scan must not silently clear a map hold.
-    if (Array.isArray(mapPayload?.probes) && Array.isArray(scan?.channels)) {
-      for (const probe of mapPayload.probes.filter(p => p?.requires_confirmation)) {
-        const row = scan.channels.find(r => r?.channel === probe.channel);
-        if (row) row.requires_confirmation = true;
-        else scan.channels.push({ ...probe, detected: false });
-      }
+    if (!resp.ok) throw new Error(data?.code === 'PI_OFFLINE' ? '__offline__' : (data?.error || 'Failed to load sensors'));
+    const scan = legacyScan(mapPayload.probes, data);
+    if (resp.redirected || !scan) {
+      body.textContent = 'Could not verify probe detection against the sensor map. Try again.';
+      return false;
     }
     sensorsState.assignmentLoading = false;
     await renderSensorAssignment(scan, context);

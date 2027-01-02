@@ -323,8 +323,9 @@ export async function loadOverview(ctx, { append = false, background = false, ve
       evidenceStatus(doc, 'overview', 'Enclosures loaded.');
     }
     // An unavailable probe selection alone can just mean no readings.
-    return !verifyRestore || !view.items.some(item => sourceReadFailed(item) ||
-      item.sensors?.overview?.error?.code === 'OVERVIEW_CONFIG_UNAVAILABLE');
+    return !verifyRestore || view.items.every(item => [item.sensors, item.camera, item.targets].every(source =>
+      ['available', 'ok', 'empty', 'missing', 'not_configured'].includes(source?.status)) &&
+      item.sensors.overview?.error?.code !== 'OVERVIEW_CONFIG_UNAVAILABLE');
   } catch (error) {
     if (!current()) return;
     if (append && error.expired) view.cursor = null;
@@ -337,6 +338,7 @@ export async function loadOverview(ctx, { append = false, background = false, ve
     // An ordinary append failure does not cancel the independently resumed summary jobs/frames.
     if (retainCards && !append) settleOverviewSummaryRefresh(ctx, root);
     reportFailure(error.message);
+    if (verifyRestore) return false;
   } finally {
     deadline.finish();
     if (current()) {

@@ -647,13 +647,15 @@ describe('V10 Settings runtime', () => {
       ok: true, headers: headers(mapHeaders()), json: () => Promise.reject(new Error('Invalid map JSON'))
     })));
     await loadSensorAssignment();
-    expect(document.body.textContent).toContain('Invalid map JSON');
+    expect(document.body.textContent).toContain('Could not verify the sensor map. Try again.');
+    expect(document.body.textContent).not.toContain('Invalid map JSON');
 
     vi.stubGlobal('fetch', vi.fn(url => String(url).includes('/api/sensors/map')
       ? response({ probes: [] })
       : Promise.resolve({ ok: true, json: () => Promise.reject(new Error('Invalid scan JSON')) })));
     await loadSensorAssignment();
-    expect(document.body.textContent).toContain('Invalid scan JSON');
+    expect(document.body.textContent).toContain('Could not verify probe detection against the sensor map. Try again.');
+    expect(document.body.textContent).not.toContain('Invalid scan JSON');
   });
 
   it('renders scan failures for the legacy map shape and the no-sensors capability state', async () => {

@@ -9,7 +9,7 @@ import {
   protectedRestoreCheckpointPhaseLabel
 } from '../data-protection.js';
 import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
-import { showScopedToast, showStatusToast } from '../../core/ui-primitives.js';
+import { exposedLiveRegion, showScopedToast, showStatusToast } from '../../core/ui-primitives.js';
 import { experimentalIdentityEligible, experimentalIdentityKey, experimentalRecoveryAuthorityVerified } from '../../core/experimental-access.js';
 
 let activeCtx = null;
@@ -17,9 +17,11 @@ let lifecycleGeneration = 0;
 let rehydrationGeneration = 0;
 let rehydrationInFlight = null;
 let pendingPreviewRecovery = null;
+let retirePreview;
 
 export function init(ctx) {
   if (activeCtx !== ctx) {
+    retirePreview?.();
     lifecycleGeneration += 1;
     rehydrationGeneration += 1;
     rehydrationInFlight = null;
@@ -173,6 +175,7 @@ export function hasActiveProtectedRestoreJob() {
 }
 
 export function resetProtectedRestoreState() {
+  retirePreview?.();
   lifecycleGeneration += 1;
   rehydrationGeneration += 1;
   pendingPreviewRecovery = null;
@@ -247,6 +250,15 @@ function renderProtectedRestorePanel() {
   }
 }
 
+function publishProtectedPreview() {
+  retirePreview?.();
+  if (state.status !== 'previewed') return renderProtectedRestorePanel();
+  // A polite region revealed in the same turn as its text can be missed.
+  const summary = summaryEl();
+  retirePreview = showStatusToast(dep('showToast') || action('showToast'), exposedLiveRegion(summary) ? summary : null,
+    'Protected archive detected. Review the protected restore preview below.', 'info', renderProtectedRestorePanel);
+}
+
 async function uploadArchiveOnce(file) {
   const formData = new FormData();
   formData.append('archive', file, file.name || 'terrarium-tracker-protected-resident-profile.zip');
@@ -279,8 +291,7 @@ export async function handleProtectedRestoreDetected(file) {
     state.preview = previewed.preview;
     state.status = 'previewed';
     persistProtectedRestoreJob();
-    showStatusToast(dep('showToast') || action('showToast'), summaryEl(),
-      'Protected archive detected. Review the protected restore preview below.', 'info', renderProtectedRestorePanel);
+    publishProtectedPreview();
   } catch (err) {
     showToast(err.message, 'error');
   }
@@ -300,7 +311,7 @@ export function adoptStagedProtectedRestoreJob(job, { current = () => true } = {
   state.status = job.status;
   state.checkpointPhase = job.checkpoint_phase || null;
   persistProtectedRestoreJob();
-  renderProtectedRestorePanel();
+  publishProtectedPreview();
   const stored = readPersistedProtectedRestoreJob();
   return { accepted: true, pointerStored: stored?.jobId === job.id && stored.sha256 === job.sha256 };
 }
@@ -329,6 +340,7 @@ async function fetchJobStatus(jobId) {
 // actions/status (Resume/Abort, checkpoint phase, or the non-actionable busy state) are restored
 // from the GET response alone.
 function commitRehydratedJob(persisted, { status, preview = null, checkpointPhase = null }) {
+  retirePreview?.();
   lifecycleGeneration += 1;
   state.jobId = persisted.jobId;
   state.sha256 = persisted.sha256;
@@ -537,6 +549,7 @@ function prepareProtectedDraftCommit() {
 
 async function performProtectedApply(snapshot) {
   if (!scopeVerified(snapshot)) return;
+  retirePreview?.();
   const btn = snapshot.status === 'interrupted' ? resumeBtn() : applyBtn();
   const commitDraft = prepareProtectedDraftCommit();
   const originalText = btn?.textContent;

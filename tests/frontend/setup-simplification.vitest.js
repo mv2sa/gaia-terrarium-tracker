@@ -10,6 +10,32 @@ beforeEach(() => { document.body.innerHTML = '<div id="setup-validation-body"></
 afterEach(() => vi.unstubAllGlobals());
 
 describe('compact passed setup checks', () => {
+  it.each(['redirect', 'parse', 'null', 'error'])('keeps an unreadable %s response out of restored setup checks', async kind => {
+    init({ state: appState, deps: { escapeHtml: escape } });
+    const json = vi.fn(async () => {
+      if (kind === 'parse') throw new SyntaxError('raw body');
+      return kind === 'redirect' ? { global_checks: [], terrariums: [] } : null;
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: kind !== 'error', redirected: kind === 'redirect', json })));
+    expect(await loadSetupValidation({ verifyRestore: true })).toBeUndefined();
+    expect(document.getElementById('setup-validation-body').textContent).toBe('Could not load setup validation: Failed to load setup validation');
+    expect(json).toHaveBeenCalledTimes(Number(kind !== 'redirect'));
+  });
+
+  it.each([true, false])('uses a safe retest message on an unreadable response (ok: %s)', async ok => {
+    const showToast = vi.fn();
+    init({ state: appState, deps: { showToast, escapeHtml: escape, apiPathForTerrarium: path => path } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ global_checks: [check('warning')] }) })
+      .mockResolvedValueOnce({ ok, json: async () => { if (ok) throw new SyntaxError('raw body'); return null; } }));
+    setupSetupValidationControls();
+    await loadSetupValidation();
+    const button = document.querySelector('[data-action="setup-retest"]');
+    button.click();
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith('Setup retest failed', 'error'));
+    expect(button.disabled).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     ['ok', {}, true], ['warning', {}, false], ['error', {}, false], ['future', {}, false],
     ['ok', { check_state: 'unavailable' }, false], ['ok', { check_state: 'stale' }, false],

@@ -35,8 +35,7 @@ let mediaMergeFeaturePromise;
 let mediaMergeView;
 let backupHealthFeaturePromise;
 let backupHealth;
-let retention;
-let retentionImport;
+let retention, retentionImport;
 function protectionBusy() {
   return Boolean(state().dataProtectionBusy || state().retentionWriteBusy || retention?.active());
 }
@@ -873,7 +872,8 @@ export async function applyRestoreArchive() {
 
 async function refreshAfterStagedRestore(data, stillCurrent = () => true, replaceDrafts = () => true) {
   const ctx = activeCtx;
-  if (recordEditorBlocksNavigation(ctx)) return false;
+  const blocked = () => doc().getElementById('caretaker-modal')?.hidden === false || recordEditorBlocksNavigation(ctx);
+  if (blocked()) return false;
   const actor = experimentalIdentityKey(ctx);
   const initial = awaitingInitialTerrarium(ctx.state, ctx.deps.window || window);
   let scope = ctx.state.activeTerrarium;
@@ -887,8 +887,8 @@ async function refreshAfterStagedRestore(data, stillCurrent = () => true, replac
   if (initial && registry?.needsSetup === false && ctx.state.registryReadinessKnown &&
       ctx.state.registryReadinessScope === 'real' && ctx.state.registryNeedsSetup === false) scope = ctx.state.defaultTerrarium;
   if (!current() || registry?.stale || registry?.needsSetup !== false || !scope ||
-      !state().terrariumsRegistry?.some(item => item.id === scope) || recordEditorBlocksNavigation(ctx) || !replaceDrafts()) return false;
-  setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
+      !state().terrariumsRegistry?.some(item => item.id === scope) || blocked() || !replaceDrafts()) return false;
+  if (data.status === 'applied' || (data.status === undefined && data.success === true)) setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
   const tab = getActiveTabId();
   if (await refreshSettingsFormsForTerrarium(scope, { confirmDirty: false, verifyRestore: true }) !== true || !current() || tab !== getActiveTabId()) return false;
   const loaded = tab === 'tab-trends' ? await loadTrends() : await fetchData({ verifyRestore: true });
@@ -939,7 +939,7 @@ function reconcileDetachedHold(signal) {
     !protectionBusy() && !anySettingsFormDirty() && (saved ? isSameRestoreArchive(saved, read()) : !read());
   hold.check = check;
   if (!current()) { delete hold.check; return true; }
-  void refreshAfterStagedRestore({}, current).then(ready => {
+  void refreshAfterStagedRestore({ status: hold.pausedArchive.workspaceStatus }, current).then(ready => {
     if (!ready || !current()) return;
     releaseDetachedRestore(d, hold);
     syncExperimentalBackupAvailability();

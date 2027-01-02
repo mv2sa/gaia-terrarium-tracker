@@ -53,6 +53,68 @@ async function workspace() {
   return { state, settings, actions, reading, start, ctx };
 }
 
+it.each(['before', 'during'])('keeps an open Caretaker Log %s the registry read until a safe retry', async when => {
+  const { state, actions, start } = await workspace();
+  state.selectedDate = '2026-09-11';
+  actions.setSelectedDateAndSync = vi.fn(date => { state.selectedDate = date; });
+  document.body.insertAdjacentHTML('beforeend', '<div id="caretaker-modal" hidden><textarea id="txt-caretaker-note"></textarea></div>');
+  const modal = document.getElementById('caretaker-modal');
+  const note = document.getElementById('txt-caretaker-note');
+  function open() { modal.hidden = false; note.value = 'unsaved log'; }
+  if (when === 'before') open();
+  let retry = false;
+  vi.stubGlobal('fetch', vi.fn(async url => {
+    if (url === `/api/backup/restore/jobs/${pointer.id}`) return response({ ...pointer, status: 'applied', files_written_count: 1 });
+    if (url !== '/api/terrariums') throw new Error(`Unexpected request: ${url}`);
+    if (!retry && when === 'during') open();
+    return response({ needs_setup: false, default_terrarium: 'fern', terrariums: [{ id: 'fern' }] });
+  }));
+  start();
+  await vi.waitFor(() => expect(state.dataProtectionBusy).toBe(false));
+  expect(actions.fetchTerrariums).toHaveBeenCalledTimes(Number(when === 'during'));
+  expect(actions.refreshSettingsFormsForTerrarium).not.toHaveBeenCalled();
+  expect(note.value).toBe('unsaved log');
+  expect(state.selectedDate).toBe('2026-09-11');
+  expect(document.getElementById('baseline-form').hasAttribute('inert')).toBe(true);
+  expect(JSON.parse(localStorage.getItem(key))).toMatchObject(pointer);
+  retry = true;
+  modal.hidden = true;
+  document.getElementById('btn-staged-restore-refresh').click();
+  await vi.waitFor(() => expect(localStorage.getItem(key)).toBeNull());
+  expect(actions.setSelectedDateAndSync).toHaveBeenCalledExactlyOnceWith(new Date().toLocaleDateString('en-CA'));
+  expect(document.getElementById('baseline-form').hasAttribute('inert')).toBe(false);
+});
+
+it('keeps a detached applied hold until the open Caretaker Log closes', async () => {
+  const { state, actions, start } = await workspace();
+  const { detachedRestoreHold } = await import('../../public/app/features/backup-restore/staged-restore.js');
+  document.body.insertAdjacentHTML('beforeend', '<div id="caretaker-modal"><textarea id="txt-caretaker-note">open log</textarea></div>');
+  actions.setSelectedDateAndSync = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async url => {
+    if (url === `/api/backup/restore/jobs/${pointer.id}`) return response({ ...pointer, status: 'applied', files_written_count: 1 });
+    if (url === '/api/terrariums') return response({ needs_setup: false, default_terrarium: 'fern', terrariums: [{ id: 'fern' }] });
+    throw new Error(`Unexpected request: ${url}`);
+  }));
+  start();
+  await vi.waitFor(() => expect(state.dataProtectionBusy).toBe(false));
+  owner.abort();
+  const hold = detachedRestoreHold(document);
+  expect(hold.pausedArchive.workspaceStatus).toBe('applied');
+  localStorage.removeItem(key);
+  owner = new AbortController();
+  start();
+  await vi.waitFor(() => expect(hold.check).toBeUndefined());
+  expect(detachedRestoreHold(document)).toBe(hold);
+  expect(actions.fetchTerrariums).not.toHaveBeenCalled();
+  expect(document.getElementById('txt-caretaker-note').value).toBe('open log');
+  expect(document.getElementById('baseline-form').hasAttribute('inert')).toBe(true);
+  document.getElementById('caretaker-modal').hidden = true;
+  actions.syncExperimentalBackupAvailability();
+  await vi.waitFor(() => expect(detachedRestoreHold(document)).toBeNull());
+  expect(actions.setSelectedDateAndSync).toHaveBeenCalledExactlyOnceWith(new Date().toLocaleDateString('en-CA'));
+  expect(document.getElementById('baseline-form').hasAttribute('inert')).toBe(false);
+});
+
 it.each(['editor before', 'editor during', 'new reading', 'timelapse during', 'timelapse clean', 'timelapse consent'])(
   'keeps the applied restore reference and editor pause on %s', async phase => {
     const { state, actions, reading, start } = await workspace();

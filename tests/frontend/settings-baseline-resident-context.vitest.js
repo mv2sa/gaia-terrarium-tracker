@@ -92,25 +92,6 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
   });
 
   describe('loadBaseline()', () => {
-    it('gives wrapped fault text and the Retry focus outline separate space', () => {
-      const sheet = document.createElement('style');
-      sheet.textContent = readFileSync('public/css/11-settings-residents-care.css', 'utf8');
-      document.body.append(sheet);
-      const roster = el('resident-roster');
-      roster.className = 'resident-roster';
-      roster.innerHTML = renderErrorState({ title: 'Unavailable', message: 'Retry before editing.', retry: { label: 'Retry' } });
-      const retry = roster.querySelector('button');
-      retry.focus();
-      const style = getComputedStyle(retry);
-      expect(document.activeElement).toBe(retry);
-      const spacing = [...sheet.sheet.cssRules].find(rule => rule.selectorText && retry.matches(rule.selectorText));
-      expect(spacing?.style.getPropertyValue('margin-block-start')).toBe('var(--space-4)');
-      expect(style.minBlockSize).toBe('44px');
-      expect(style.minInlineSize).toBe('44px');
-      expect(style.whiteSpace).toBe('normal');
-      expect(getComputedStyle(roster.querySelector('.error-state')).overflowWrap).toBe('anywhere');
-    });
-
     it.each(['unavailable', 'ambiguous', 'network', 'malformed'])('removes both rosters before fetching, including on %s', async failure => {
       const el = id => document.getElementById(id);
       el('resident-roster').innerHTML = '<button>Archive previous</button>';

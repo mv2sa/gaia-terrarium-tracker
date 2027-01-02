@@ -828,8 +828,9 @@ async function loadSetupValidation(options = {}) {
   const current = () => generation === state.setupValidationGeneration && call('requestContextIsCurrent', request) !== false;
   try {
     const resp = await fetch('/api/setup-checks');
-    const data = options.verifyRestore ? await resp.json() : await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'Failed to load setup validation');
+    if (options.verifyRestore && resp.redirected) throw new Error('Failed to load setup validation');
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data) throw new Error(data?.error || 'Failed to load setup validation');
     if (options.verifyRestore && (!Array.isArray(data?.global_checks) || !Array.isArray(data?.terrariums))) {
       throw new Error('Incomplete setup checks');
     }
@@ -862,8 +863,8 @@ async function retestSetupCheck(checkId, btn = null) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ checkId })
     });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'Setup retest failed');
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data) throw new Error(data?.error || 'Setup retest failed');
     if (!current()) return;
     const reviewStatus = data.check_state === 'unavailable' ? 'unavailable' : data.status;
     showToast(`${data.label || checkId}: ${setupValidation.setupStatusLabel(reviewStatus)}`, reviewStatus === 'error' ? 'error' : reviewStatus === 'warning' ? 'warning' : 'info');

@@ -1,50 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
-import { syncExperimentalIdentity } from '../../public/app/features/experimental-features.js';
 import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
 import { SELECTIVE_RESTORE_STORAGE_KEY as key } from '../../public/app/features/backup-restore/restore-session.js';
 import {
   anySettingsFormDirty, init as initSettings, isSettingsFormDirty, lockBaselineForm, markSettingsFormClean,
   notifySettingsTabHidden, updateSettingsDirtyIndicator
 } from '../../public/app/features/settings/state.js';
-import { HASH, RESTORE_JOB, html, ownerContextState, response, stagedJob, stagedPreview } from './backup-owner-test-fixtures.js';
+import { HASH, ownerContextState, response, stagedJob, stagedPreview } from './backup-owner-test-fixtures.js';
+import { pointer, path, header, absent, stamp, q, saved, save, output, released, pendingMiss, heldMiss, retryCopy, visible, section, actions, expectNotice, shell, setup, miss, held } from './backup-restore-reload-fixture.js';
 
-const pointer = { id: RESTORE_JOB, sha256: HASH, mode: 'overwrite' };
-const path = `/api/backup/restore/jobs/${RESTORE_JOB}`;
-const header = 'X-Restore-Reload';
-const absent = { error: 'Restore job not found.', code: 'RESTORE_JOB_NOT_FOUND' };
-const stamp = 'a'.repeat(64);
-const q = id => document.getElementById(id);
-const saved = () => JSON.parse(localStorage.getItem(key));
-const save = value => localStorage.setItem(key, JSON.stringify(value));
-const output = () => q('restore-preview-output').textContent;
-const released = 'Workspace reloaded. Editing can resume. The original restore outcome is still unknown. Check your records before making changes.';
-const pendingMiss = 'Finish restore still needs completion evidence. Editing stays paused. Do not reapply.';
-const heldMiss = 'Restore outcome unknown. Editing stays paused. Do not reapply.';
-const retryCopy = ' Use Refresh restore status to check again.';
-const visible = el => !el.closest('[hidden], [inert], [aria-hidden="true"]');
-const section = () => q('data-protection-section');
-const actions = () => ['btn-restore-dry-run', 'btn-restore-apply', 'btn-staged-restore-cancel', 'btn-staged-restore-refresh']
-  .map(q).filter(el => visible(el) && !el.disabled).map(el => el.textContent);
-
-function expectNotice(copy, available = []) {
-  const result = q('restore-preview-output');
-  expect(visible(result)).toBe(true);
-  expect(result.textContent).toBe(copy);
-  expect(result.compareDocumentPosition(q('backup-media-merge')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const live = [...section().querySelectorAll('[aria-live="polite"], [role="status"]')].filter(el => visible(el) && el.textContent.trim());
-  expect(live.filter(el => /restore|archive|editing|status to check/i.test(el.textContent))).toEqual([result]);
-  const text = [...section().querySelectorAll('p, pre')].filter(visible).map(el => el.textContent).join(' ');
-  expect(text).not.toMatch(/(?:archive|restores?) remains? available|waiting on the server|Download a ZIP|Preview and confirm|original upload stays/i);
-  expect(actions()).toEqual(available);
-}
-
-function shell(ctx, work, paint = syncExperimentalIdentity) {
-  Object.assign(ctx.state.experimentalFeatures, { bound: true, demoActive: false, errors: {}, workspaceGeneration: ctx.state.demoWorkspaceGeneration });
-  ctx.deps.experimentalWorkStatus = () => ({ blue_whale: work() });
-  ctx.actions = { ...ctx.actions, syncExperimentalIdentity: () => paint(ctx) };
-  return ctx.actions.syncExperimentalIdentity;
-}
 let dispose;
 let restoreHitTest;
 afterEach(() => {
@@ -71,24 +35,6 @@ function readableResult() {
     getBoundingClientRect: () => ({ left: 20, right: 260, top: 60, bottom: 180, width: 240, height: 120 })
   }));
   return hit;
-}
-
-function setup() {
-  document.body.innerHTML = `${html}<form id="baseline-form"><input id="care" value="current"></form><form id="config-form" inert></form>`;
-  q('data-protection-section').hidden = false;
-  const state = { ...ownerContextState(), activeTerrarium: 'fern', terrariumsRegistry: [{ id: 'fern' }, { id: 'orchid' }],
-    registryReadinessKnown: true, registryReadinessScope: 'real', registryNeedsSetup: false,
-    registryReadinessGeneration: 1, registryRequestSequence: 1, settingsFormGeneration: 1 };
-  const ctx = { state, deps: { document, window } };
-  Object.assign(state.experimentalFeatures, { authorityVerified: true, identity: experimentalIdentityKey(ctx) });
-  return ctx;
-}
-
-function miss(options, value = stamp) {
-  const encoded = options.headers?.[header];
-  const headers = new Headers({ 'Cache-Control': 'private, no-store' });
-  if (encoded) headers.set(header, `${JSON.parse(decodeURIComponent(encoded))[0]}.${value}`);
-  return { ...response(absent, false, 404), headers };
 }
 
 function fixture(enabled = true) {
@@ -119,11 +65,6 @@ function fixture(enabled = true) {
   return { ports, state, ctx, controller: bind(), bind };
 }
 
-function held(value = true) {
-  expect(q('baseline-form').hasAttribute('inert')).toBe(value);
-  expect(q('config-form').hasAttribute('inert')).toBe(true);
-  expect(document.querySelectorAll('[data-restore-editor-hold]')).toHaveLength(Number(value));
-}
 
 // jsdom keeps disabled buttons focused and ignores blur() after disabling.
 // Model Chromium's native focus loss at the setter, before blur becomes inert.
@@ -426,213 +367,6 @@ describe('editing after the original Apply reply was lost', () => {
     expect(saved()).toEqual(pending);
     held();
   });
-
-  it.each([
-    ['owner', 'tab-overview', false, false],
-    ['keeper', 'tab-settings', false, false],
-    ['owner', 'tab-settings', true, false],
-    ['owner', 'tab-settings', true, true]
-  ])('limits recovery reads for %s on %s (hardware %s, reading %s)', async (role, tab, hardware, reading) => {
-    vi.resetModules();
-    const settings = await import('../../public/app/features/settings/state.js');
-    const { appState } = await import('../../public/app/app-state.js');
-    const ctx = setup();
-    ctx.state = Object.assign(appState, ctx.state);
-    appState.auth.role = role;
-    document.body.insertAdjacentHTML('beforeend', `<div id="sensor-assignment-body"></div>
-      <p id="timelapse-render-status"></p><form id="overview-reading-form" ${reading ? '' : 'hidden'}></form>`);
-    const sensors = vi.fn(async () => true);
-    const status = vi.fn(async () => true);
-    const readings = vi.fn(async () => true);
-    ctx.actions = {
-      getActiveTabId: () => tab,
-      loadSensorAssignment: sensors, checkRenderStatus: status, loadOverviewReading: readings,
-      fetchConfig() {
-        appState.currentConfig = {};
-        appState.currentConfigTerrarium = 'fern';
-      },
-      loadBaseline() {
-        appState.baselineFormTerrarium = 'fern';
-        return true;
-      }
-    };
-    settings.init(ctx);
-    const reload = () => settings.refreshSettingsFormsForTerrarium('fern', { confirmDirty: false, verifyRestore: true });
-    expect(await reload()).toBe(true);
-    expect(sensors).toHaveBeenCalledTimes(Number(hardware));
-    expect(status).toHaveBeenCalledTimes(Number(hardware));
-    expect(readings).toHaveBeenCalledTimes(Number(reading));
-    sensors.mockResolvedValueOnce(undefined);
-    expect(await reload()).toBe(!hardware);
-    status.mockResolvedValueOnce(false);
-    expect(await reload()).toBe(!hardware);
-    readings.mockRejectedValueOnce(new Error('unavailable'));
-    expect(await reload()).toBe(!reading);
-    expect(await reload()).toBe(true);
-    expect(sensors).toHaveBeenCalledTimes(hardware ? 5 : 0);
-    expect(readings).toHaveBeenCalledTimes(reading ? 5 : 0);
-  });
-
-  it.each(['dirty', 'registry', 'configuration', 'baseline', 'dependent', 'writer',
-    'camera', 'monitor', 'setup', 'overview', 'fleet', 'timeline', 'partial', 'note', 'trends'])(
-    'mounts Off recovery, keeps the original pause on %s change or failure and retries only fresh reads', async boundary => {
-      vi.resetModules();
-      const backup = await import('../../public/app/features/backup-restore/index.js');
-      const settings = await import('../../public/app/features/settings/state.js');
-      const features = await import('../../public/app/features/experimental-features.js');
-      const manager = await import('../../public/app/features/terrarium-manager/index.js');
-      const { appState } = await import('../../public/app/app-state.js');
-      const ctx = setup();
-      ctx.state = Object.assign(appState, ctx.state);
-      ctx.state.experimentalFeatures.features.blue_whale = false;
-      const requests = [];
-      let retry = false;
-      const active = boundary === 'fleet' ? 'overview' : ['partial', 'note'].includes(boundary) ? 'timeline'
-        : ['overview', 'timeline', 'trends'].includes(boundary) ? boundary : 'settings';
-      const trends = Promise.withResolvers();
-      const loadTrends = vi.fn(() => retry ? true : trends.promise);
-      const dependency = vi.fn(async () => {
-        if (active === 'timeline' && (retry || boundary !== 'timeline')) {
-          const status = !retry && boundary === 'partial' ? 'unavailable' : 'empty';
-          return response({ terrarium_id: 'fern', items: [], sources: { note: { status } } });
-        }
-        if (boundary === 'fleet') return response({ items: [
-          { terrarium: { id: 'fern' }, sensors: { status: 'not_configured' } },
-          { terrarium: { id: 'orchid' }, targets: { status: retry ? 'empty' : 'partial' } }
-        ] });
-        if (retry && active === 'overview') return response({ items: [] });
-        if (retry && boundary === 'monitor') return response({ enabled: false });
-        if (retry && boundary === 'setup') return response({ global_checks: [], terrariums: [] });
-        return response({}, false);
-      });
-      Object.assign(ctx.deps, { fetch: dependency, currentRole: () => 'owner', renderErrorState: () => 'Unavailable',
-        getTerrariumName: () => 'Fern', escapeHtml: String, renderEmptyState: () => 'Empty',
-        captureRequestContext: () => ({ terrarium: 'fern', date: appState.selectedDate }),
-        requestContextIsCurrent: () => true, apiPathForTerrarium: url => url });
-      const camera = await import('../../public/app/features/settings/camera-live.js');
-      const monitor = await import('../../public/app/features/settings/live-monitor-mode.js');
-      const setupChecks = await import('../../public/app/features/onboarding/index.js');
-      const overview = await import('../../public/app/features/overview/index.js');
-      const timeline = await import('../../public/app/features/timeline/index.js');
-      const markup = {
-        camera: '<div id="live-camera-section"></div>',
-        monitor: '<form id="live-monitor-mode-form"><input type="checkbox" id="live-monitor-mode-toggle"></form>',
-        setup: '<div id="setup-validation-body"></div>',
-        overview: '<div id="overview-grid"></div><p id="overview-status"></p>',
-        timeline: '<div id="timeline-list"></div><p id="timeline-status"></p><p id="timeline-context"></p><button data-timeline-more></button>'
-      };
-      const panel = markup[boundary] || markup[active];
-      document.body.insertAdjacentHTML('beforeend', panel || '');
-      camera.init(ctx);
-      monitor.init(ctx);
-      setupChecks.init(ctx);
-      const loadBaseline = vi.fn(async ({ requireRevision }) => {
-        if (!requireRevision || (!retry && boundary === 'baseline')) return false;
-        appState.baselineFormTerrarium = appState.activeTerrarium;
-        q('care').value = 'current from disk';
-        settings.markSettingsFormClean('enclosureBaseline');
-        return true;
-      });
-      const showConfirmDialog = vi.fn(async () => true);
-      ctx.actions = {
-        showConfirmDialog, loadBaseline, getActiveTabId: () => `tab-${active}`, showToast: vi.fn(),
-        loadTrends, loadCameraLiveConfig: () => retry || camera.loadCameraLiveConfig(),
-        loadLiveMonitorModeSetting: monitor.loadLiveMonitorModeSetting,
-        loadSetupValidation: setupChecks.loadSetupValidation,
-        fetchTerrariums: manager.fetchTerrariums, refreshSettingsFormsForTerrarium: settings.refreshSettingsFormsForTerrarium,
-        anySettingsFormDirty: settings.anySettingsFormDirty, confirmDiscardSettingsChanges: settings.confirmDiscardSettingsChanges,
-        fetchConfig({ verifyRestore }) {
-          if (!verifyRestore) return;
-          if (!retry && boundary === 'configuration') return;
-          appState.currentConfigTerrarium = 'fern';
-          appState.currentConfig = { temperature_unit: 'c' };
-        },
-        fetchData(options) {
-          if (!retry && boundary === 'dependent') throw new Error('unavailable');
-          if (active === 'overview') return overview.loadOverview(ctx, options);
-          if (active === 'timeline') {
-            appState.timelineTypes = ['note'];
-            appState.selectedDate = '2026-10-01';
-            return timeline.loadTimeline(ctx, { ...options, editor: boundary === 'note' });
-          }
-        }
-      };
-      let generation = stamp;
-      vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
-        requests.push([url, opts.method || 'GET']);
-        if (url === path) return miss(opts, generation);
-        if (url === '/api/setup-checks') return dependency(url);
-        if (url.startsWith('/api/caretaker-note?')) return response({ note: '' }, retry);
-        if (url === '/api/terrariums') {
-          if (opts.cache !== 'no-store' || opts.redirect !== 'error') return response({}, false);
-          if (!retry && boundary === 'writer') generation = 'b'.repeat(64);
-          if (!retry && boundary === 'dirty') q('care').value = 'newer edit';
-          if (!retry && boundary === 'registry') return response({}, false);
-          return response({ needs_setup: false, default_terrarium: 'orchid', terrariums: [{ id: 'orchid' }, { id: 'fern' }] });
-        }
-        throw new Error(`Unexpected request: ${url}`);
-      }));
-      manager.init(ctx);
-      settings.init(ctx);
-      backup.init(ctx);
-      settings.markSettingsFormClean('enclosureBaseline');
-      q('care').value = 'unsaved';
-      save(pointer);
-      settings.setupSettingsCollapsibles();
-      settings.openSettingsSection('data-protection-section');
-      const paint = shell(ctx, backup.experimentalBackupWorkStatus, features.syncExperimentalIdentity);
-      ctx.actions.syncExperimentalBackupAvailability = backup.syncExperimentalBackupAvailability;
-      paint();
-      const owner = new AbortController();
-      dispose = () => owner.abort();
-      backup.bindBackupRestoreControls(ctx, {}, { signal: owner.signal });
-      if (active === 'trends') {
-        await vi.waitFor(() => expect(loadTrends).toHaveBeenCalledOnce());
-        expect(saved()).toEqual(pointer);
-        held();
-        expect(requests.filter(([url]) => url === path)).toHaveLength(2);
-        trends.resolve(false);
-      } else expect(loadTrends).not.toHaveBeenCalled();
-      await vi.waitFor(() => expect(appState.dataProtectionBusy).toBe(false));
-      expect(dependency).toHaveBeenCalledTimes(panel ? 1 : 0);
-      if (boundary === 'note') expect(appState.caretakerNoteReady).toBe(false);
-      else expect(requests.some(([url]) => url.startsWith('/api/caretaker-note?'))).toBe(false);
-      expect(requests).toContainEqual(['/api/terrariums', 'GET']);
-      expect(showConfirmDialog).toHaveBeenCalledOnce();
-      held();
-      paint();
-      expectNotice(heldMiss + retryCopy, ['Refresh restore status']);
-      expect(saved()).toEqual(pointer);
-      expect(q('care').value).toBe(boundary === 'dirty' ? 'newer edit'
-        : ['registry', 'configuration', 'baseline'].includes(boundary) ? 'unsaved' : 'current from disk');
-      expect(loadBaseline).toHaveBeenCalledTimes(['dirty', 'registry', 'configuration'].includes(boundary) ? 0 : 1);
-      retry = true;
-      q('btn-staged-restore-refresh').click();
-      await vi.waitFor(() => expect(appState.dataProtectionBusy).toBe(false));
-      expect(output()).toContain('still unknown');
-      expect(section().textContent).not.toContain('already-staged archive remains available');
-      expectNotice(released);
-      expect(backup.experimentalBackupWorkStatus()).toMatchObject({ active: false, selectiveRecoveryOnly: false });
-      const publication = q('restore-preview-output').firstChild;
-      paint();
-      backup.syncExperimentalBackupAvailability(false);
-      paint();
-      expectNotice(released);
-      expect(q('restore-preview-output').firstChild).toBe(publication);
-      settings.notifySettingsTabHidden();
-      paint();
-      expect(section().hidden).toBe(true);
-      expect(output()).not.toContain('Editing can resume');
-      expect(requests.every(([, method]) => method === 'GET')).toBe(true);
-      expect(requests.filter(([url]) => url === '/api/terrariums')).toHaveLength(2);
-      expect(loadTrends).toHaveBeenCalledTimes(active === 'trends' ? 2 : 0);
-      if (boundary === 'note') expect(appState.caretakerNoteReady).toBe(true);
-      else expect(requests.some(([url]) => url.startsWith('/api/caretaker-note?'))).toBe(false);
-      expect(q('care').value).toBe('current from disk');
-      expect(appState.activeTerrarium).toBe('fern');
-      expect(saved()).toBeNull();
-      held(false);
-    });
 
   it('does not advertise an archive after a verified miss before the next shell paint', async () => {
     const { ctx, controller } = fixture(false);

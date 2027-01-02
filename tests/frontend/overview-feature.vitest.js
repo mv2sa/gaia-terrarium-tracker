@@ -8,6 +8,21 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const page = (items, next_cursor = null) => ({ scope: 'installation', checked_at: stamp, timezone: 'UTC', items, next_cursor });
 
 describe('fleet overview', () => {
+  it.each(['sensors', 'camera', 'targets'])('requires an explicit recognized %s status only on recovery', async source => {
+    const ctx = evidenceFixture();
+    for (const value of [undefined, null, {}, [], { status: '' }, { status: 'future' }, { status: ['ok'] }]) {
+      const sibling = enclosure('sibling-zone');
+      sibling[source] = value;
+      ctx.deps.fetch.mockResolvedValue(response(page([enclosure(), sibling])));
+      expect(await loadOverview(ctx)).toBe(source === 'targets' && value === null ? undefined : true);
+      expect(await loadOverview(ctx, { verifyRestore: true })).toBe(false);
+    }
+    const ready = enclosure();
+    ready[source].status = 'available';
+    ctx.deps.fetch.mockResolvedValue(response(page([ready])));
+    expect(await loadOverview(ctx, { verifyRestore: true })).toBe(true);
+  });
+
   it.each(['sensors', 'camera', 'targets', 'config'])('requires a complete sibling %s read only for verified restore', async source => {
     const ctx = evidenceFixture();
     const sibling = enclosure('sibling-zone');

@@ -11,6 +11,7 @@ const html = fs.readFileSync('public/html/14-tab-settings-data-protection-suppor
 const key = 'terrarium_protected_restore_job_v1';
 const pointer = { jobId: 'synthetic', sha256: 'a'.repeat(64) };
 const preview = { archive_scope: 'protected_resident_profile', subject: { terrarium_id: 'fern' } };
+const ready = 'Protected archive detected. Review the protected restore preview below.';
 const receipt = 'Protected restore applied: legacy profile added, 2 media file(s) added.';
 const applied = { success: true, restored: { profile: true, media: 2 } };
 const fleet = { needs_setup: false, terrariums: [{ id: 'fern' }] };
@@ -87,6 +88,25 @@ function expectPublished(copy) {
   expect(toast.getAttribute('role')).toBe('status');
   expect(toast.closest('[aria-hidden="true"], [hidden], [inert]')).toBeNull();
 }
+
+it.each(['direct', 'staged'])('announces a newly revealed %s protected preview through the polite toast', async source => {
+  const panel = document.getElementById('protected-restore-panel');
+  const summary = document.getElementById('protected-restore-summary');
+  expect(panel.hidden).toBe(true);
+  if (source === 'direct') {
+    const job = { id: pointer.jobId, sha256: pointer.sha256 };
+    fetch.mockResolvedValueOnce(response(job)).mockResolvedValueOnce(response({ ...job, status: 'previewed', preview }));
+    await restore.handleProtectedRestoreDetected(new File(['test'], 'test.zip'));
+  } else adopt(pointer.jobId);
+  expect(panel.hidden).toBe(false);
+  expect(summary.textContent).toContain('fern');
+  expectPublished(ready);
+  summary.textContent = 'Earlier preview';
+  adopt('replacement');
+  expect(summary.textContent).toContain('fern');
+  expect(document.querySelectorAll('.toast[role="status"]')).toHaveLength(0);
+  expect(document.querySelector('.toast[aria-hidden="true"]').textContent).toBe(ready);
+});
 
 it.each(['apply', 'resume'])('publishes once across the actual registry invalidation on %s', async action => {
   await start(action);
@@ -177,7 +197,7 @@ it.each(['actor', 'role', 'enclosure', 'epoch', 'job', 'authority', 'identity ge
   ui.showToast('Independent warning.', 'warning');
   frame();
   frame();
-  expect(notices()).toEqual(['Independent warning.']);
+  expect(notices()).toEqual(change === 'job' ? [ready, 'Independent warning.'] : ['Independent warning.']);
 });
 
 it('does not transfer the rollback notice to another protected job', async () => {
@@ -185,7 +205,8 @@ it('does not transfer the rollback notice to another protected job', async () =>
   frame();
   adopt('replacement');
   frame();
-  expect(notices()).toEqual([]);
+  frame();
+  expect(notices()).toEqual([ready]);
 });
 
 it('does not follow a superseded registry response into Settings or retarget the receipt', async () => {
@@ -239,7 +260,7 @@ it.each(['actor', 'role', 'enclosure', 'round trip', 'job'])('does not transfer 
   await flush();
   frame();
   frame();
-  expect(notices()).toEqual([]);
+  expect(notices()).toEqual(change === 'job' ? [ready] : []);
   expect(fetch).toHaveBeenCalledOnce();
 });
 
@@ -251,6 +272,8 @@ it('does not surface a delayed rollback failure in the replacement job', async (
   adopt('replacement');
   pending.reject(new Error('Prior job error.'));
   await flush();
-  expect(notices()).toEqual([]);
+  frame();
+  frame();
+  expect(notices()).toEqual([ready]);
   expect(JSON.parse(localStorage.getItem(key)).jobId).toBe('replacement');
 });
