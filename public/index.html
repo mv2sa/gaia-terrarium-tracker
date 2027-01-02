@@ -1592,7 +1592,7 @@
                   </details>
                   <div class="timelapse-actions-stack">
                     <button type="button" id="btn-generate-timelapse" class="btn primary full-width"><span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video</button>
-                    <span id="timelapse-render-status" class="timelapse-render-status" role="status" hidden></span>
+                    <span id="timelapse-render-status" class="timelapse-render-status" role="status" data-toast-warning hidden></span>
                     <div id="timelapse-storage-recovery" class="timelapse-storage-recovery" role="region" aria-label="Timelapse storage recovery" hidden></div>
                     <div id="timelapse-progress-container" class="data-report-progress-container" hidden>
                       <div class="data-report-progress-status">
@@ -1613,7 +1613,7 @@
                           Your browser does not support the video tag.
                         </video>
                       </div>
-                      <div class="timelapse-player-details">
+                      <div class="timelapse-player-details" data-toast-avoid>
                         <div>
                           <strong id="timelapse-player-title">Latest Timelapse</strong>
                           <span id="timelapse-player-meta">Ready to watch after generation.</span>
@@ -1627,8 +1627,8 @@
                         </div>
                       </div>
                       <p id="timelapse-playback-buffer-status" class="timelapse-playback-buffer-status visually-hidden" role="status" aria-live="polite" aria-atomic="true"></p>
-                      <div id="timelapse-source-coverage" class="timelapse-source-coverage" role="region" aria-label="Video source coverage"></div>
-                      <div class="timelapse-saved-videos-row" id="timelapse-saved-videos-row">
+                      <div id="timelapse-source-coverage" class="timelapse-source-coverage" role="region" aria-label="Video source coverage" data-toast-avoid></div>
+                      <div class="timelapse-saved-videos-row" id="timelapse-saved-videos-row" data-toast-avoid>
                         <label for="timelapse-video-select" class="form-label">Saved Videos:</label>
                         <div class="timelapse-video-select-group">
                           <select id="timelapse-video-select" class="custom-select form-full-width" data-dirty-ignore="true" data-draft-policy="ignore">
@@ -1637,22 +1637,23 @@
                           <button type="button" id="btn-delete-timelapse" class="btn danger"><span class="icon ph ph-trash" aria-hidden="true"></span> Delete<span class="visually-hidden"> selected video</span></button>
                         </div>
                       </div>
-                      <div class="timelapse-player-actions">
+                      <div class="timelapse-player-actions" data-toast-avoid>
                         <a id="link-watch-timelapse" href="/timelapse.mp4" target="_blank" rel="noopener" class="btn secondary"><span class="icon ph ph-arrow-square-out" aria-hidden="true"></span> Open</a>
                         <a id="link-download-timelapse" href="/timelapse.mp4" download class="btn secondary"><span class="icon ph ph-download-simple" aria-hidden="true"></span> Download</a>
                         <button id="btn-reload-timelapse" type="button" class="btn secondary"><span class="icon ph ph-arrow-clockwise" aria-hidden="true"></span> Reload</button>
                       </div>
                     </div>
-                    <a id="link-ffmpeg-list" href="/api/timelapse-candidates/ffmpeg-list" class="btn secondary timelapse-ffmpeg-link" aria-describedby="timelapse-ffmpeg-note"><span class="icon ph ph-file-text" aria-hidden="true"></span> Download FFmpeg File List</a>
-                    <small id="timelapse-ffmpeg-note" class="section-desc">Only videos are stabilized. File lists use original photos.</small>
+                    <span id="timelapse-playback-status" class="timelapse-render-status" role="status" aria-atomic="true" data-toast-warning></span>
+                    <a id="link-ffmpeg-list" href="/api/timelapse-candidates/ffmpeg-list" class="btn secondary timelapse-ffmpeg-link" aria-describedby="timelapse-ffmpeg-note" data-toast-avoid><span class="icon ph ph-file-text" aria-hidden="true"></span> Download FFmpeg File List</a>
+                    <small id="timelapse-ffmpeg-note" class="section-desc" data-toast-before>Only videos are stabilized. File lists use original photos.</small>
                   </div>
-                  <div id="timelapse-troubleshoot-action" class="troubleshooter-launch-row" hidden>
+                  <div id="timelapse-troubleshoot-action" class="troubleshooter-launch-row" data-toast-before hidden>
                     <button type="button" id="btn-timelapse-troubleshoot" class="btn tertiary small">Troubleshoot in Reports</button>
                   </div>
                 </div>
               </div>
               <div id="timelapse-quality-cache" class="timelapse-quality-cache" role="group" aria-labelledby="timelapse-quality-cache-title" hidden>
-                <div class="timelapse-quality-cache-row">
+                <div class="timelapse-quality-cache-row" data-toast-clearance>
                   <div class="timelapse-quality-cache-copy">
                     <strong id="timelapse-quality-cache-title">Photo quality cache</strong>
                     <p id="timelapse-quality-cache-help">Photos and videos stay intact. The next filtered request rechecks quality.</p>
@@ -1686,15 +1687,15 @@
                   </div>
                 </div>
                 <div class="settings-capability-empty" id="resident-roster-topology-note">
-                  <strong>Editing the resident roster is coming soon</strong>
-                  <span>Adding, removing, and changing the primary resident isn't available yet. Profile, care, and photo details below stay fully editable.</span>
+                  <span>Adding or removing residents and changing the primary resident are unavailable.</span>
+                  <span data-resident-editable hidden>You can still edit profiles, care details and photos.</span>
                 </div>
-                <div id="resident-roster" class="resident-roster" aria-live="polite"></div>
-                <p id="resident-roster-status" class="section-desc resident-roster-status"></p>
+                <div id="resident-roster" class="resident-roster"></div>
+                <p id="resident-roster-status" class="section-desc resident-roster-status" role="status"></p>
                 <div class="resident-roster-archived-section" id="resident-roster-archived-section" hidden>
                   <h4>Archived residents</h4>
                   <p class="section-desc">Historical Timeline and Reports keep the correct resident for evidence recorded during their occupancy.</p>
-                  <div id="resident-roster-archived" class="resident-roster-archived" aria-live="polite"></div>
+                  <div id="resident-roster-archived" class="resident-roster-archived"></div>
                 </div>
               </div>
               <!-- Section: Care Sheet -->
@@ -2126,23 +2127,23 @@
                   </section>
                   <div id="backup-selective" class="backup-selective" data-draft-policy="ignore" aria-busy="false">
                      <div class="backup-selection-heading"><h4>Choose your backup <span class="experimental-badge">Experimental</span></h4><span class="backup-choice-tag">Portable · format 2</span></div>
-                    <p id="backup-options-status" class="section-desc" role="status" aria-live="polite">Loading backup choices…</p>
+                    <p id="backup-options-status" class="section-desc" role="status" aria-live="polite" tabindex="-1">Loading backup choices…</p>
                     <button type="button" id="backup-options-retry" class="btn secondary small" hidden>Retry backup choices</button>
-                    <fieldset id="backup-selection-fields" class="backup-selection-fields" disabled>
+                    <fieldset id="backup-selection-fields" class="backup-selection-fields" hidden disabled>
                       <legend class="visually-hidden">Backup selection</legend>
                       <div class="backup-selection-grid">
                         <fieldset class="backup-choice-group"><legend>Enclosures &amp; reference zones</legend><div id="backup-enclosures" class="backup-choice-list"></div></fieldset>
                         <fieldset class="backup-choice-group"><legend>Records to include</legend><div id="backup-categories" class="backup-choice-list"></div></fieldset>
                       </div>
                     </fieldset>
-                    <p id="backup-selection-summary" class="backup-selection-summary" role="status" aria-live="polite" aria-atomic="true">Backup choices are unavailable.</p>
+                    <p id="backup-selection-summary" class="backup-selection-summary" role="status" aria-live="polite" aria-atomic="true" tabindex="-1" hidden></p>
                     <details class="backup-coverage-details">
                       <summary>What stays outside this archive?</summary>
                       <p>Auth, accounts, credentials, setup tokens and local consent are never included. A plain ZIP is not encrypted; anyone with the file can read it. Managed encrypted ZIPs use only the explicitly selected active key. Keep that key’s separate plaintext recovery file available for restore.</p>
                       <p>Raw camera frames, raw videos and generated timelapses are excluded. Keep raw media separately; timelapses can be regenerated from it.</p>
                       <p>Protected archived-resident profiles and keeper continuity are separate export scopes, not part of this backup. Use the protected export in <a id="backup-protected-profile-link" href="?tab=tab-settings&amp;settings=residents-care">Residents &amp; Care</a> for archived profiles. Keeper continuity requires its separate export.</p>
                     </details>
-                    <p id="backup-size-limits" class="section-desc backup-size-limits"></p>
+                    <p id="backup-size-limits" class="section-desc backup-size-limits" hidden></p>
                     <fieldset id="backup-encryption-choice" class="backup-encryption-choice" data-draft-policy="ignore">
                       <legend>Encryption</legend>
                       <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="plain" data-dirty-ignore="true" checked><span><strong>Unencrypted ZIP</strong><small>Anyone with the ZIP can read it.</small></span></label>

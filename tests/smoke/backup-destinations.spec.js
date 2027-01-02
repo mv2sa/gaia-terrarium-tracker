@@ -608,6 +608,10 @@ test('MS-02, MS-12, MS-59: refuses competing backup attachment, invalidates stal
     // MS-59: prepare weight-habitat plain archive, acknowledge destination, then change scope -> invalidated
     await page.locator('#btn-prepare-backup-destination').click();
     await expect(page.locator('#backup-destination-source-status')).toContainText('Ready to copy');
+    await expect(page.locator('#backup-export-progress')).toContainText('Source ready');
+    await expect(page.locator('#backup-export-progress')).toHaveRole('status');
+    await expect(page.locator('#backup-destination-source-status')).not.toHaveRole('status');
+    await expect(page.locator('.toast.success').filter({ hasText: 'ready to copy' })).toHaveAttribute('aria-hidden', 'true');
     await expect(page.locator('#backup-destination-copy')).toContainText('(plain)');
     await expect(page.locator('#backup-destination-select')).toBeEnabled();
     await page.locator('#backup-destination-select').selectOption('synthetic-c09-archive');

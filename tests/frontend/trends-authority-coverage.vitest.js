@@ -64,6 +64,15 @@ it.each(['http', 'json', 'unavailable', 'ambiguous'])('does not publish stale ta
   expect(render).toHaveBeenCalled();
   expect(render.mock.calls[0][4].token.baselineAvailable).toBe(false);
 });
+it.each([['array', []], ['string', 'unknown'], ['missing data', { outcome: 'active' }],
+  ['unknown outcome', { outcome: 'unknown', data: {} }], ['empty active', { outcome: 'active', data: null }], ['redirect', {}]])(
+  'does not accept an unverified baseline: %s', async (fault, payload) => {
+    const original = fetch.getMockImplementation();
+    fetch.mockImplementation(url => url.includes('/api/baseline')
+      ? Promise.resolve({ ok: true, redirected: fault === 'redirect', json: async () => payload }) : original(url));
+    expect(await loadTrends(ctx)).not.toBe(true);
+    expect(render.mock.calls[0][4].token.baselineAvailable).toBe(false);
+  });
 it('handles invalid JSON authority and a throwing renderer with persistent error states', async () => {
   fetch.mockResolvedValueOnce({ ok: true, json: async () => { throw new Error('invalid JSON'); } });
   await loadTrends(ctx);

@@ -1,7 +1,7 @@
 import { appState } from '../../app-state.js';
 import * as sensorAssignment from '../../domain/sensor-assignment.js';
 import { bindLiveValidityClearing } from '../../core/form-validation.js';
-import { bindEditor, lockReviewControls, logicalMode, publishProjection, readFleetMaps, readProjection } from './sensors/editor-binding.js';
+import { bindEditor, legacyScan, lockReviewControls, logicalMode, publishProjection, readFleetMaps, readProjection, verifiedMap } from './sensors/editor-binding.js';
 import {
   confirmDiscardSettingsChanges,
   isSettingsFormDirty,
@@ -86,17 +86,17 @@ export function init(ctx) {
   return initSensorsState(ctx);
 }
 
-export async function loadSensorAssignment({ admit = false } = {}) {
+export async function loadSensorAssignment({ admit = false, verifyRestore = false } = {}) {
   const expectedEpoch = sensorsState.assignmentLoadEpoch + 1;
   const ctx = sensorsState.activeCtx;
   try {
-    return await loadSensorAssignmentCurrent({ admit });
+    return await loadSensorAssignmentCurrent({ admit, verifyRestore });
   } finally {
     if (sensorsState.activeCtx === ctx && sensorsState.assignmentLoadEpoch === expectedEpoch) sensorsState.assignmentLoading = false;
   }
 }
 
-async function resumePendingMove(receipt, current, maps) {
+async function resumePendingMove(receipt, current, maps, verifyResponse) {
   await Promise.all([sensorUi(), v10()]);
   if (!current()) return;
   const controller = await crossNodeController();
@@ -104,9 +104,36 @@ async function resumePendingMove(receipt, current, maps) {
   sensorsState.assignmentLoading = false;
   sensorsState.assignmentV8Active = true;
   controller.resume(receipt, maps, maps ? null : 'Could not check the move. Try again.');
+  if (!maps || !verifyResponse) return Boolean(maps);
+  // Validate against this map's headers without replacing the move view.
+  try {
+    await readProjection(verifyResponse, maps);
+    return current();
+  } catch { return false; }
 }
 
-async function loadSensorAssignmentCurrent({ admit }) {
+function unconfiguredSensors(body, actions) {
+  sensorsState.assignmentLoading = false;
+  sensorsState.assignmentV8Active = false;
+  setSettingsCapabilityEmpty('sensor-assignment-section', false, {
+    title: 'Sensors not configured',
+    message: `Sensors are not enabled for ${getTerrariumName()} yet. Enable sensors in Dashboard Configuration before assigning probes.`
+  });
+  body.innerHTML = '';
+  if (actions) actions.hidden = true;
+  resetSettingsDirtyTrackers(['sensorAssignment']);
+  return true;
+}
+
+function unconfiguredLegacyMap(resp, data) {
+  // getActiveTerrarium() also returns a neutral placeholder when lookup fails.
+  const registered = appState.terrariumsRegistry?.find(item => item.id === appState.activeTerrarium);
+  return resp.status === 503 && !resp.redirected && data?.code === 'PI_OFFLINE' &&
+    Boolean(appState.activeTerrarium) && registered?.has_sensors === false && getActiveTerrarium()?.has_sensors === false &&
+    ['Logical-Series', 'Assignment-Controls', 'Purpose-Edit'].every(name => resp.headers?.get(`X-Sensor-${name}`) === null);
+}
+
+async function loadSensorAssignmentCurrent({ admit, verifyRestore }) {
   const section = document.getElementById('sensor-assignment-section');
   const body = document.getElementById('sensor-assignment-body');
   const actions = document.getElementById('sensor-assignment-actions');
@@ -149,14 +176,21 @@ async function loadSensorAssignmentCurrent({ admit }) {
     const resp = await assignmentApi().fetchMap();
     if (!current()) return;
     if (!resp.ok) {
-      const data = await resp.json().catch(() => ({}));
-      throw new Error(data.code === 'PI_OFFLINE' ? '__offline__' : (data.error || data.code || 'Failed to load sensors'));
+      const data = await resp.json().catch(() => null);
+      if (!current()) return;
+      if (verifyRestore && !receipt && unconfiguredLegacyMap(resp, data)) return unconfiguredSensors(body, actions);
+      throw new Error(data?.code === 'PI_OFFLINE' ? '__offline__' : (data?.error || data?.code || 'Failed to load sensors'));
     }
     const capabilities = (await v10()).parseSensorMapCapabilities(resp.headers);
-    mapPayload = receipt ? await readFleetMaps(resp) : await resp.json();
+    mapPayload = receipt ? await readFleetMaps(resp) : await resp.json().catch(() => null);
     if (!current()) return;
+    if (resp.redirected || !verifiedMap(mapPayload, capabilities, verifyRestore)) {
+      body.textContent = 'Could not verify the sensor map. Try again.';
+      return false;
+    }
     sensorsState.assignmentCapabilities = capabilities;
     sensorsState.assignmentLogicalSeriesAvailable = logicalMode(capabilities);
+    if (receipt) return resumePendingMove(receipt, current, mapPayload, verifyRestore ? resp : null);
   } catch (err) {
     if (!current()) return;
     if (receipt) return resumePendingMove(receipt, current);
@@ -168,53 +202,41 @@ async function loadSensorAssignmentCurrent({ admit }) {
     return;
   }
 
-  if (receipt) return resumePendingMove(receipt, current, mapPayload);
   if (sensorAssignment.isV8SensorMapResponse(mapPayload)) {
     await sensorUi();
     if (!current()) return;
     sensorsState.assignmentLoading = false;
     loadAssignmentEditor(mapPayload);
-    if (sensorsState.assignmentLogicalSeriesAvailable) {
+    if (sensorsState.assignmentCapabilities.logicalSeriesAvailable) {
+      const projection = enrichAssignmentLogicalSeries(mapPayload, epoch);
+      // The annotation timeout bounds ordinary rendering only. The restored
+      // editor must have a current, valid projection before editing resumes.
+      if (verifyRestore) return (await projection) === true && current();
       await Promise.race([
-        enrichAssignmentLogicalSeries(mapPayload, epoch),
+        projection,
         new Promise(resolve => setTimeout(resolve, LOGICAL_SERIES_ANNOTATION_WAIT_MS))
       ]);
     }
-    return;
+    return current();
   }
 
   sensorsState.assignmentV8Active = false;
-  if (getActiveTerrarium().has_sensors === false) {
-    sensorsState.assignmentLoading = false;
-    setSettingsCapabilityEmpty('sensor-assignment-section', false, {
-      title: 'Sensors not configured',
-      message: `Sensors are not enabled for ${getTerrariumName()} yet. Enable sensors in Dashboard Configuration before assigning probes.`
-    });
-    body.innerHTML = '';
-    if (actions) actions.hidden = true;
-    resetSettingsDirtyTrackers(['sensorAssignment']);
-    return;
-  }
+  if (getActiveTerrarium().has_sensors === false) return unconfiguredSensors(body, actions);
 
   try {
     const resp = await fetch('/api/sensors/scan');
     if (!current()) return;
-    if (!resp.ok) {
-      const data = await resp.json().catch(() => ({}));
-      throw new Error(data.code === 'PI_OFFLINE' ? '__offline__' : (data.error || 'Failed to load sensors'));
-    }
-    const scan = await resp.json();
+    const data = await resp.json().catch(() => null);
     if (!current()) return;
-    // A newer or incomplete scan must not silently clear a map hold.
-    if (Array.isArray(mapPayload?.probes) && Array.isArray(scan?.channels)) {
-      for (const probe of mapPayload.probes.filter(p => p?.requires_confirmation)) {
-        const row = scan.channels.find(r => r?.channel === probe.channel);
-        if (row) row.requires_confirmation = true;
-        else scan.channels.push({ ...probe, detected: false });
-      }
+    if (!resp.ok) throw new Error(data?.code === 'PI_OFFLINE' ? '__offline__' : (data?.error || 'Failed to load sensors'));
+    const scan = legacyScan(mapPayload.probes, data);
+    if (resp.redirected || !scan) {
+      body.textContent = 'Could not verify probe detection against the sensor map. Try again.';
+      return false;
     }
     sensorsState.assignmentLoading = false;
     await renderSensorAssignment(scan, context);
+    return current();
   } catch (err) {
     if (!current()) return;
     sensorsState.assignmentLoading = false;
@@ -232,7 +254,7 @@ async function enrichAssignmentLogicalSeries(mapPayload, epoch) {
     if (format === 'v2') sensorsState.assignmentProjectionState = 'loading';
     const logicalResp = await assignmentApi().fetchLogicalSeries(format);
     if (!sensorContextIsCurrent(context)) return;
-    if (!logicalResp.ok) {
+    if (!logicalResp.ok || logicalResp.redirected) {
       if (format === 'v2') {
         sensorsState.assignmentProjectionState = 'invalid';
         if (epoch === sensorsState.assignmentLoadEpoch && !isSettingsFormDirty('sensorAssignment')) renderAssignmentFull();
@@ -263,6 +285,7 @@ async function enrichAssignmentLogicalSeries(mapPayload, epoch) {
       contract_version: 'sensor-logical-series-browser-v2', series: parsed.series
     } : logicalSeriesPayload);
     renderAssignmentFull();
+    return parsed.valid && sensorContextIsCurrent(context);
   } catch (_) {
     if (epoch !== sensorsState.assignmentLoadEpoch || !sensorContextIsCurrent(context)) return;
     if (sensorsState.assignmentCapabilities?.requestedFormat !== 'v2') return;

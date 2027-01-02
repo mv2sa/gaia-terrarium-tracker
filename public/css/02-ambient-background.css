@@ -1,4 +1,10 @@
 /* Dynamic ambient backgrounds */
+@media (prefers-reduced-motion: reduce) {
+  .glass-bg .sunlight-system,
+  .glass-bg .sunbeam-ray,
+  .glass-bg .cloud-shadow { animation: none; }
+}
+
 .glass-bg {
   position: fixed;
   top: 0;

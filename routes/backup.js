@@ -122,8 +122,8 @@ function createBackupRouter(deps) {
     destinationJournal: deps.backupDestinationJournal
   });
 
-  const { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState } =
-    initializeRestoreJobsInfrastructure(deps, { notesDir });
+  const restoreState = initializeRestoreJobsInfrastructure(deps, { notesDir });
+  const { restoreStagingDir, restoreApplyEngine, restoreLockState, restoreReload } = restoreState;
 
   function backupExportJobTtlMs() {
     const configured = Number(env.BACKUP_EXPORT_JOB_TTL_MS);
@@ -623,7 +623,7 @@ function createBackupRouter(deps) {
   });
 
 
-  operation('post', '/api/backup/restore/apply', parseRestoreArchiveUpload, async (req, res) => {
+  operation('post', '/api/backup/restore/apply', parseRestoreArchiveUpload, restoreReload.track(async (req, res) => {
     const requireJob = () => res.status(409).json({ code: 'RESTORE_JOB_REQUIRED', files_written: [], partial_apply: false,
       error: 'Start a fresh preview with an upload-once restore job so camera cleanup can be resumed safely.' });
     const mode = req.body?.mode || 'additive';
@@ -639,7 +639,7 @@ function createBackupRouter(deps) {
       if (detected.kind === 'unsupported') return res.status(409).json({ error: 'Backup manifest is unsupported.', code: detected.code || 'UNSUPPORTED_MANIFEST' });
     const readRestoreLockImpl = typeof deps.readRestoreLockFn === 'function' ? deps.readRestoreLockFn : readRestoreLock;
     const existingLock = readRestoreLockImpl(restoreLockPath(restoreStagingDir));
-    const heldBy = restoreLockState.activeJobId || existingLock?.jobId;
+    const heldBy = restoreLockState.activeJobId || existingLock?.jobId || restoreState.releaseFence.running() || restoreState.releaseFence.blocker();
     if (heldBy) {
       return res.status(409).json({
         error: `A restore apply is already in progress or was interrupted (job ${heldBy}).`,
@@ -672,7 +672,7 @@ function createBackupRouter(deps) {
       }
       throw lockReadErr;
     }
-    const postFenceHeldBy = restoreLockState.activeJobId || postFenceLock?.jobId;
+    const postFenceHeldBy = restoreLockState.activeJobId || postFenceLock?.jobId || restoreState.releaseFence.running() || restoreState.releaseFence.blocker();
     if (postFenceHeldBy) {
       try { stagingFence.close(); } catch (_) { /* best effort */ }
       return res.status(409).json({
@@ -682,6 +682,7 @@ function createBackupRouter(deps) {
       });
     }
     const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
+    const relinquish = restoreState.releaseFence.claim(legacyRestoreId);
     restoreLockState.activeJobId = legacyRestoreId;
     let wroteFiles = false;
     let ordinaryWriteRefused = false;
@@ -863,7 +864,8 @@ function createBackupRouter(deps) {
       logger.error('[backup/restore/apply] Failed to apply restore:', safe || 'RESTORE_APPLY_FAILED');
       res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });
     } finally {
-      restoreLockState.activeJobId = null;
+      if (restoreLockState.activeJobId === legacyRestoreId) restoreLockState.activeJobId = null;
+      relinquish();
       stagingFence.close();
     }
     } catch (err) {
@@ -873,7 +875,7 @@ function createBackupRouter(deps) {
       logger.error('[backup/restore/apply] Failed to decode or classify restore:', err.message);
       return res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });
     }
-  });
+  }));
 
   attachBackupExportProperties(router, {
     backupExportJobs,
@@ -885,7 +887,7 @@ function createBackupRouter(deps) {
      backupExportArtifacts
   });
 
-  attachRestoreJobRoutes(router, deps, { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState });
+  attachRestoreJobRoutes(router, deps, restoreState);
 
   return router;
 }

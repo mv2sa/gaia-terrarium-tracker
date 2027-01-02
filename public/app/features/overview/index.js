@@ -65,6 +65,10 @@ function targetMarkup(ctx, targets = {}) {
   return `<details class="overview-targets" data-overview-detail="targets"><summary>Saved target ranges</summary><p class="evidence-meta">Keeper-saved context, not a welfare assessment. ${e(sourceLabel(targets.status))} · ${e(sourceLabel(targets.source))}</p>${rows.length ? `<dl>${rows.join('')}</dl>` : '<p class="evidence-meta">No saved ranges available.</p>'}</details>`;
 }
 
+function sourceReadFailed(item) {
+  return [item.sensors, item.camera, item.targets].some(source => ['error', 'unavailable', 'partial'].includes(source?.status));
+}
+
 export function overviewCard(ctx, item, timezone) {
   const enclosure = item.terrarium;
   const sensors = item.sensors || {};
@@ -74,7 +78,7 @@ export function overviewCard(ctx, item, timezone) {
   const reportQuery = new URLSearchParams({ tab: 'tab-reports', terrarium: enclosure.id, date: ctx.state.selectedDate });
   const cameraTime = factualTime(camera.source_time, camera.timestamp_basis, timezone);
   const theme = THEMES.has(enclosure.theme) ? enclosure.theme : 'tropical';
-  const failed = [sensors, camera, item.targets].some(source => ['error', 'unavailable', 'partial'].includes(source?.status));
+  const failed = sourceReadFailed(item);
   // IR-03 live view is offered only on enclosures with a stored live-camera configuration
   // (`has_live_camera`), never in Demo scope. The registry's FTP `has_camera` flag is a separate
   // file-ingestion capability, so a live-configured enclosure is offered the control even when
@@ -171,7 +175,7 @@ async function readFleet(ctx, page, deadline, depth) {
   return fleet;
 }
 
-export async function loadOverview(ctx, { append = false, background = false } = {}) {
+export async function loadOverview(ctx, { append = false, background = false, verifyRestore = false } = {}) {
   const doc = ctx.deps.document;
   const root = doc.getElementById('overview-grid');
   if (!root || ctx.state.experimentalFeatures?.scopeChanged) return;
@@ -318,6 +322,10 @@ export async function loadOverview(ctx, { append = false, background = false } =
     if (!background || doc.getElementById('overview-status')?.getAttribute('role') === 'alert') {
       evidenceStatus(doc, 'overview', 'Enclosures loaded.');
     }
+    // An unavailable probe selection alone can just mean no readings.
+    return !verifyRestore || view.items.every(item => [item.sensors, item.camera, item.targets].every(source =>
+      ['available', 'ok', 'empty', 'missing', 'not_configured'].includes(source?.status)) &&
+      item.sensors.overview?.error?.code !== 'OVERVIEW_CONFIG_UNAVAILABLE');
   } catch (error) {
     if (!current()) return;
     if (append && error.expired) view.cursor = null;
@@ -330,6 +338,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
     // An ordinary append failure does not cancel the independently resumed summary jobs/frames.
     if (retainCards && !append) settleOverviewSummaryRefresh(ctx, root);
     reportFailure(error.message);
+    if (verifyRestore) return false;
   } finally {
     deadline.finish();
     if (current()) {

@@ -112,35 +112,49 @@ describe('logical sensor assignment flows', () => {
     expect(reassignBody.source).toEqual({ terrarium: 'primary', label: 'recorded-warm' });
   });
 
-  it('uses current names in exact unique accessible names after rename metadata loads', async () => {
+  it.each([
+    ['embedded', ['Primary', 'Secondary']],
+    ['advertised', ['Sensor node 1, channel 0', 'Sensor node 2, channel 2']]
+  ])('uses current names in unique accessible names with %s rename metadata', async (source, identities) => {
     const twoSeries = { ...logical, series: [
       logical.series[0],
       { ...logical.series[0], series_id: 'series-b', terrarium_id: 'secondary', recorded_label: 'recorded-cool', name: 'Upper ledge', name_version: 1 }
     ] };
+    const advertised = source === 'advertised';
+    const headers = advertised ? {
+      'X-Sensor-Logical-Series': 'available', 'X-Sensor-Assignment-Controls': 'enabled', 'X-Sensor-Purpose-Edit': 'unavailable'
+    } : {};
+    const maps = twoSeries.series.map((series, index) => ({
+      node_id: `node-${index + 1}`, node_version: index ? 'b'.repeat(64) : HASH,
+      probes: [{ channel: index * 2, terrarium: series.terrarium_id, label: series.recorded_label,
+        ...(!advertised && { series_id: series.series_id, name: series.name, name_version: series.name_version }) }],
+      unresolved_operation: null
+    }));
+    const reads = vi.fn(() => response(twoSeries));
     vi.stubGlobal('fetch', vi.fn(url => {
       const path = String(url);
-      if (path === '/api/sensors/map') return response([
-        { node_id: 'node-1', node_version: HASH, probes: [{ channel: 0, terrarium: 'primary', label: 'recorded-warm' }], unresolved_operation: null },
-        { node_id: 'node-2', node_version: 'b'.repeat(64), probes: [{ channel: 2, terrarium: 'secondary', label: 'recorded-cool' }], unresolved_operation: null }
-      ]);
-      if (path === '/api/sensors/logical-series') return response(twoSeries);
+      if (path === '/api/sensors/map') return response(maps, true, 200, headers);
+      if (path === '/api/sensors/logical-series') return reads();
       return response({ channels: [] });
     }));
 
     await loadSensorAssignment();
     const labels = [];
-    for (const nodeId of ['node-1', 'node-2']) {
+    for (const index of [0, 1]) {
       const node = document.getElementById('sensor-canary-node');
-      node.value = nodeId;
+      node.value = Array.from(node.options).filter(option => !option.disabled)[index].value;
       node.dispatchEvent(new Event('change', { bubbles: true }));
       await flush();
-      labels.push(document.querySelector('[data-assignment-action="rename"]').getAttribute('aria-label'));
+      const rename = document.querySelector('[data-assignment-action="rename"]');
+      expect(rename.hidden).toBe(!advertised);
+      labels.push(rename.getAttribute('aria-label'));
     }
+    expect(reads).toHaveBeenCalledTimes(Number(advertised));
     expect(labels).toHaveLength(2);
     expect(labels.every(label => label.includes('Upper ledge'))).toBe(true);
     expect(labels.every(label => !label.includes('recorded-'))).toBe(true);
-    expect(labels[0]).toContain('Primary');
-    expect(labels[1]).toContain('Secondary');
+    expect(labels[0]).toContain(identities[0]);
+    expect(labels[1]).toContain(identities[1]);
     expect(new Set(labels).size).toBe(labels.length);
   });
 

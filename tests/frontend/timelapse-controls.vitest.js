@@ -6,6 +6,8 @@ import {
   syncFilterControls
 } from '../../public/app/features/core/timelapse-controls.js';
 import { blockingReasons } from '../../public/app/core/unload-guard.js';
+import { showToast } from '../../public/app/core/ui-primitives.js';
+import { init as initRenderStatus } from '../../public/app/features/core/render-status.js';
 import { init as initPlayer, updateTimelapsePlayer } from '../../public/app/features/core/timelapse-player.js';
 
 describe('features/core/timelapse-controls', () => {
@@ -51,12 +53,13 @@ describe('features/core/timelapse-controls', () => {
         <button id="btn-cancel-timelapse">⏹️ Cancel Generation</button>
         <button id="btn-reload-timelapse">🔄 Reload Player</button>
         <span id="timelapse-render-status" hidden></span>
+        <span id="timelapse-playback-status" role="status"></span>
 
         <button class="timelapse-speed-btn" data-speed="1">1x</button>
         <button class="timelapse-speed-btn" data-speed="2">2x</button>
         <button class="timelapse-speed-btn" data-speed="0">0x</button>
 
-        <video id="timelapse-player"></video>
+        <video id="timelapse-player" src="/synthetic.mp4"></video>
       </div>
     `;
   }
@@ -254,6 +257,48 @@ describe('features/core/timelapse-controls', () => {
 
     expect(document.querySelector('.field-error').textContent).toBe('Start date must be on or before the end date.');
     expect(ports.showToast).toHaveBeenCalledWith('Check the highlighted range fields.', 'error');
+  });
+
+  it('keeps the focused date clear of a non-overflowing alert stack until expiry', async () => {
+    const ui = await import('../../public/app/core/ui-primitives.js');
+    const hub = document.createElement('div');
+    hub.id = 'toast-container';
+    document.body.append(hub);
+    ui.init(ctx);
+    bindTimelapseControls(ctx, { ...ports, showToast: ui.showToast }, { signal: abortController.signal });
+    const start = document.getElementById('timelapse-start-date');
+    const end = document.getElementById('timelapse-end-date');
+    start.value = '2026-10-05';
+    end.value = '2026-10-01';
+    const stack = new DOMRect(34, 365, 266, 375);
+    hub.getBoundingClientRect = () => stack;
+    for (const key of ['scrollHeight', 'clientHeight']) Object.defineProperty(hub, key, { value: stack.height });
+    for (const field of [start, end]) field.style.setProperty('--space-2', '8px');
+    start.getBoundingClientRect = () => new DOMRect(57, 430, 206, 44);
+    end.getBoundingClientRect = () => new DOMRect(57, 556, 206, 44);
+    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      document.getElementById('btn-generate-timelapse').click();
+      Object.defineProperty(hub.lastElementChild, 'offsetHeight', { value: 45 });
+      expect(document.activeElement).toBe(start);
+      for (const field of [start, end, start]) {
+        field.focus();
+        vi.advanceTimersToNextFrame();
+        const space = stack.bottom - field.getBoundingClientRect().bottom - 8;
+        expect(hub.style.maxBlockSize).toContain(`${space}px`);
+        expect(hub.querySelectorAll('[role=alert]')).toHaveLength(1);
+        expect(document.activeElement).toBe(field);
+      }
+      vi.advanceTimersByTime(4300);
+      expect(hub.childElementCount).toBe(0);
+      expect(hub.style.maxBlockSize).toBe('');
+      expect(start.getAttribute('aria-invalid')).toBe('true');
+      expect(document.activeElement).toBe(start);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('validates start and end times', async () => {
@@ -488,9 +533,9 @@ describe('features/core/timelapse-controls', () => {
     document.getElementById('btn-generate-timelapse').click();
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
     const body = JSON.parse(fetch.mock.calls[0][1].body);
-    for (const [key, value] of Object.entries(listSelection)) {
-      if (key !== 'terrarium') expect(String(body[key])).toBe(value);
-    }
+    const { terrarium, ...selection } = listSelection;
+    expect(terrarium).toBe('tank-1');
+    expect(Object.fromEntries(Object.keys(selection).map(key => [key, String(body[key])]))).toEqual(selection);
     // A new scope and programmatic poll edits still refresh at activation, before navigation.
     ctx.state.activeTerrarium = 'custom-tank';
     document.getElementById('timelapse-crossfade').checked = true;
@@ -575,19 +620,108 @@ describe('features/core/timelapse-controls', () => {
 
     // Without error code
     player.dispatchEvent(new Event('error'));
-    expect(ports.showToast).toHaveBeenCalledWith('Video playback failed in this browser. Try Open or Download.', 'error');
-    const statusEl = document.getElementById('timelapse-render-status');
-    expect(statusEl.textContent).toBe('Video playback failed in this browser. Try Open or Download.');
+    expect(ports.showToast).not.toHaveBeenCalled();
+    const statusEl = document.getElementById('timelapse-playback-status');
+    expect(statusEl.textContent).toBe('Video playback failed in this browser. Try Open or Download for this video.');
 
     // With error code
     Object.defineProperty(player, 'error', { configurable: true, value: { code: 3 } });
     player.dispatchEvent(new Event('error'));
-    expect(ports.showToast).toHaveBeenCalledWith('Video playback failed in this browser (media error 3). Try Open or Download.', 'error');
+    expect(statusEl.textContent).toBe('Video playback failed in this browser (media error 3). Try Open or Download for this video.');
+    expect(ports.showToast).not.toHaveBeenCalled();
 
     // Without status element
     statusEl.remove();
     player.dispatchEvent(new Event('error'));
-    expect(ports.showToast).toHaveBeenCalledWith('Video playback failed in this browser (media error 3). Try Open or Download.', 'error');
+    expect(ports.showToast).toHaveBeenCalledWith('Video playback failed in this browser (media error 3). Try Open or Download for this video.', 'error');
+  });
+
+  it('primes saved video status before load and preserves one owner across errors and retries', () => {
+    setupPriorClip();
+    ports.showToast = showToast;
+    const options = { signal: abortController.signal };
+    initRenderStatus(ctx, ports, options);
+    bindTimelapseControls(ctx, ports, options);
+    const player = document.getElementById('timelapse-player');
+    const local = document.getElementById('timelapse-playback-status');
+    local.setAttribute('role', 'status');
+    local.textContent = 'Earlier result';
+    const atLoad = [];
+    player.load.mockImplementation(() => atLoad.push([local.hidden, local.textContent]));
+    const choose = () => document.getElementById('timelapse-video-select').dispatchEvent(new Event('change'));
+    choose();
+    expect(document.getElementById('timelapse-player-title').textContent).toBe('Saved Timelapse');
+    expect(atLoad).toEqual([[false, '']]);
+    player.dispatchEvent(new Event('error'));
+    const failure = local.firstChild;
+    expect(local.textContent).toContain('Video playback failed');
+    player.dispatchEvent(new Event('error'));
+    expect(local.firstChild).toBe(failure);
+    expect(document.querySelector('.toast')).toBeNull();
+    document.getElementById('btn-reload-timelapse').click();
+    expect(local.textContent).toBe('');
+    player.dispatchEvent(new Event('error'));
+    expect(local.firstChild).not.toBe(failure);
+    expect(local.textContent).toContain('Try Open or Download');
+    choose();
+    expect(local.textContent).toBe('');
+    player.dispatchEvent(new Event('error'));
+    player.dispatchEvent(new Event('loadedmetadata'));
+    expect(local.textContent).toBe('');
+    const generation = document.getElementById('timelapse-render-status');
+    generation.textContent = 'Another render';
+    player.dispatchEvent(new Event('loadedmetadata'));
+    expect(generation.textContent).toBe('Another render');
+    expect(document.querySelector('.toast[role="alert"]')).toBeNull();
+  });
+
+  it.each(['current', 'retry', 'recovered', 'scope', 'aborted', 'source', 'replaced'])('holds early playback failure until first paint: %s', async outcome => {
+    document.body.insertAdjacentHTML('afterbegin', '<section id="app-loading-splash"></section>');
+    bindTimelapseControls(ctx, ports, { signal: abortController.signal });
+    const player = document.getElementById('timelapse-player');
+    const status = document.getElementById('timelapse-playback-status');
+    player.dispatchEvent(new Event('error'));
+    expect(status.textContent).toBe('');
+    expect(ports.showToast).not.toHaveBeenCalled();
+    if (outcome === 'retry') document.getElementById('btn-reload-timelapse').click();
+    if (outcome === 'recovered') player.dispatchEvent(new Event('loadedmetadata'));
+    if (outcome === 'scope') ctx.state.activeTerrarium = 'other';
+    if (outcome === 'source') player.src = '/other.mp4';
+    if (outcome === 'replaced') player.replaceWith(player.cloneNode());
+    if (outcome === 'aborted') abortController.abort();
+    document.getElementById('app-loading-splash').hidden = true;
+    await Promise.resolve();
+    expect(status.textContent.includes('Video playback failed')).toBe(outcome === 'current');
+    expect(ports.showToast.mock.calls.filter(([, type]) => type === 'error')).toHaveLength(0);
+  });
+
+  it('falls back to the toast while playback status has no live role or its original node is retired', async () => {
+    ports.showToast = showToast;
+    bindTimelapseControls(ctx, ports, { signal: abortController.signal });
+    const player = document.getElementById('timelapse-player');
+    const local = document.getElementById('timelapse-playback-status');
+    local.removeAttribute('role');
+    player.dispatchEvent(new Event('error'));
+    expect(document.querySelector('.toast').role).toBe('alert');
+    expect(local.textContent).toBe('');
+    player.dispatchEvent(new Event('error'));
+    expect(document.querySelectorAll('.toast')).toHaveLength(1);
+    local.setAttribute('role', 'status');
+    player.dispatchEvent(new Event('error'));
+    expect(local.textContent).toContain('Try Open or Download');
+    expect(document.querySelector('.toast')).toBeNull();
+    const response = Promise.withResolvers();
+    vi.stubGlobal('fetch', vi.fn(() => response.promise));
+    document.getElementById('btn-generate-timelapse').click();
+    const render = document.getElementById('timelapse-render-status');
+    render.setAttribute('role', 'status');
+    const replacement = render.cloneNode(false);
+    replacement.textContent = 'Later work';
+    render.replaceWith(replacement);
+    response.resolve({ ok: false, json: async () => ({ message: 'Queue unavailable' }) });
+    await vi.waitFor(() => expect(document.querySelector('.toast:last-child').textContent).toBe('Queue unavailable'));
+    expect(document.querySelector('.toast:last-child').role).toBe('alert');
+    expect(replacement.textContent).toBe('Later work');
   });
 
   it('coordinates unload guard with timelapseRendering state', () => {

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '../../public/app/app-state.js';
+import { showToast } from '../../public/app/core/ui-primitives.js';
 import { currentRole } from '../../public/app/features/auth/role.js';
 import { createSelectiveExportController } from '../../public/app/features/backup-restore/selective-export.js';
 import { exportProgress } from '../../public/app/features/backup-restore/selective-view.js';
@@ -10,7 +11,7 @@ import { createBackupKeyOwnerWorkflow } from '../../public/app/features/backup-r
 import {
   ATTEMPT_ID, BYTES, CONFIG_REVISION, DESTINATION_ID, IDEMPOTENCY_KEY, RISK, SHA, SOURCE_ID,
   attempt, catalog, cleanupDestinationsTest, createDestinationController, destination,
-  installDestinationCrypto, jsonResponse, mountDestinationDom, ownerState,
+  flushDestinationMicrotasks, installDestinationCrypto, jsonResponse, mountDestinationDom, ownerState,
   registerDestinationDisposer, source
 } from './backup-destinations-test-fixtures.js';
 
@@ -80,6 +81,7 @@ function mockZipDownload(fetchMock, shaHeader = SHA) {
 
 function mountSelectiveWithDestinations({
   state = ownerState(),
+  toast = vi.fn(),
   exportFetchImpl,
   destinationFetchImpl = async () => jsonResponse(catalog()),
   managedSelection = () => null,
@@ -108,7 +110,7 @@ function mountSelectiveWithDestinations({
     currentRole,
     fetch: exportFetch,
     isExperimentalEnabled: () => true,
-    showToast: vi.fn(),
+    showToast: toast,
     isRestoreActive: () => false,
     syncRestore: vi.fn(),
     navigateProtectedProfile: vi.fn(),
@@ -400,6 +402,41 @@ describe('MS-14 · honest destination preparation reason states (clean install, 
 });
 
 describe('MS-59 · frozen source naming, obsolete selection invalidation, and changed risk re-confirmation', () => {
+  it('publishes a single live result through real destination attachment, retry and selection', async () => {
+    const h = mountSelectiveWithDestinations({ toast: showToast });
+    await h.selective.load();
+    await vi.waitFor(() => expect(h.destinations.model.catalogFreshness).toBe('fresh'));
+    const byId = id => document.getElementById(`backup-${id}`);
+    const progress = byId('export-progress'), summary = byId('destination-source-status');
+    const messages = [];
+    const observer = new MutationObserver(records => {
+      for (const change of records) {
+        if (!change.target.matches('[role=status], [aria-live=polite]')) continue;
+        for (const node of change.addedNodes) messages.push(node.textContent);
+      }
+    });
+    for (const el of [progress, summary]) observer.observe(el, { childList: true });
+    try {
+      h.exportFetch.mockResolvedValueOnce(jsonResponse({}, { ok: false }));
+      await h.selective.prepareForDestination();
+      expect(progress.textContent).toContain('Backup unavailable');
+      expect(document.querySelector('.toast.error').getAttribute('aria-hidden')).toBe('true');
+      await vi.waitFor(() => expect(h.destinations.model.catalogFreshness).toBe('fresh'));
+      await prepareEastAndAcknowledge(h);
+      expect(summary.textContent).toContain('Ready to copy · East enclosure');
+      expect(byId('destination-source-hash').textContent).toBe(SHA);
+      expect(progress.textContent).toContain('No browser download was started');
+      expect(document.querySelector('.toast.success').getAttribute('aria-hidden')).toBe('true');
+      expect(byId('destination-copy').disabled).toBe(false);
+      document.querySelector('[data-backup-terrarium="west"]').click();
+      await flushDestinationMicrotasks();
+      expect(byId('destination-copy').disabled).toBe(true);
+      expect(byId('destination-risk-ack').checked).toBe(false);
+      expect(summary.textContent).not.toContain('Ready to copy');
+      expect(h.destinationFetch.mock.calls.some(([url]) => url.includes('/deliveries'))).toBe(false);
+      expect(messages.filter(text => /Ready to (download|copy)|Source ready/.test(text))).toEqual([expect.stringContaining('Source ready')]);
+    } finally { observer.disconnect(); }
+  });
   async function prepareEastAndAcknowledge(h, encryption) {
     await h.selective.load();
     await vi.waitFor(() => expect(h.destinations.model.catalogFreshness).toBe('fresh'));

@@ -179,7 +179,20 @@ describe('Live staged and protected restore draft completion (#969)', () => {
     expect(hasUnsavedDrafts()).toBe(true);
   });
 
-  it('commits canceled selection on explicit abort and does not clear unrelated drafts', async () => {
+  const jobs = '/api/backup/restore/jobs';
+  const staged = `${jobs}/${job().id}`;
+  const statusRead = ['GET', staged];
+  const cancelSequence = [
+    ['POST', jobs], ['POST', `${staged}/preview`], ['POST', `${staged}/abort`], statusRead
+  ];
+  const requests = f => f.ports.fetch.mock.calls.map(([url, { method = 'GET' }]) => [method, url]);
+  const aborted = { id: job().id, status: 'aborted' };
+  const unusedStatus = () => response(job({
+    ...aborted, mode: null, restore_scope: 'selective', recovery_required: false,
+    files_written_count: 0, live_writes_performed: false
+  }));
+
+  async function stageWithUnrelatedDraft() {
     const f = setupStagedFixture();
 
     // Unrelated draft outside
@@ -192,16 +205,59 @@ describe('Live staged and protected restore draft completion (#969)', () => {
       .mockResolvedValueOnce(response(job({ status: 'uploaded' })))
       .mockResolvedValueOnce(response(job({ preview })));
     await f.controller.preview();
+    return { f, unrelated };
+  }
 
+  it('commits canceled selection on explicit abort and does not clear unrelated drafts', async () => {
+    const { f, unrelated } = await stageWithUnrelatedDraft();
     expect(hasUnsavedDrafts()).toBe(true);
+    expect(hasUnsavedDrafts({ owner: 'backup-restore' })).toBe(true);
 
-    // User cancels staged restore
-    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' }));
+    // Only the status read can confirm that the canceled archive wrote nothing.
+    f.ports.fetch.mockResolvedValueOnce(response(aborted)).mockResolvedValueOnce(unusedStatus());
     await f.controller.cancel();
+    expect(requests(f)).toEqual(cancelSequence);
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(hasUnsavedDrafts({ owner: 'backup-restore' })).toBe(false);
 
     // Restore fields are released/cleaned; unrelated draft remains protected
     expect(hasUnsavedDrafts()).toBe(true);
 
+    unrelated.value = 'initial';
+    unrelated.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(hasUnsavedDrafts()).toBe(false);
+  });
+
+  it('keeps the selection after an unavailable status and preserves a newer draft during the read-only retry', async () => {
+    const { f, unrelated } = await stageWithUnrelatedDraft();
+    f.ports.fetch.mockResolvedValueOnce(response(aborted)).mockRejectedValueOnce(new Error('offline'));
+    await f.controller.cancel();
+    expect(requests(f)).toEqual(cancelSequence);
+
+    unrelated.value = 'initial';
+    unrelated.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(hasUnsavedDrafts({ owner: 'settings' })).toBe(false);
+    expect(hasUnsavedDrafts({ owner: 'backup-restore' })).toBe(true);
+    expect(f.controller.active()).toBe(true);
+
+    const read = Promise.withResolvers();
+    f.ports.fetch.mockReturnValueOnce(read.promise);
+    const refresh = f.controller.refresh();
+    expect(f.fileInput.disabled).toBe(true);
+    expect(f.modeSelect.disabled).toBe(true);
+    expect(hasUnsavedDrafts({ owner: 'backup-restore' })).toBe(true);
+    unrelated.focus();
+    unrelated.value = 'edited during refresh';
+    unrelated.dispatchEvent(new Event('input', { bubbles: true }));
+    read.resolve(unusedStatus());
+    await refresh;
+
+    expect(requests(f)).toEqual([...cancelSequence, statusRead]);
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(f.controller.active()).toBe(false);
+    expect(hasUnsavedDrafts({ owner: 'backup-restore' })).toBe(false);
+    expect(unrelated.value).toBe('edited during refresh');
+    expect(hasUnsavedDrafts({ owner: 'settings' })).toBe(true);
     unrelated.value = 'initial';
     unrelated.dispatchEvent(new Event('input', { bubbles: true }));
     expect(hasUnsavedDrafts()).toBe(false);

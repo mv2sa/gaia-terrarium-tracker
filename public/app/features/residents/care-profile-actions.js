@@ -33,6 +33,7 @@ function message(card, text, reload = false) {
 }
 
 function ready(ctx, card, refresh) {
+  if (card.closest('[inert]') || ctx.deps.document.getElementById('baseline-form')?.hasAttribute('inert')) return false;
   if (!refresh && isSettingsFormDirty('enclosureBaseline')) {
     const reloadRequired = ctx.state.baselineFormTerrarium !== ctx.state.activeTerrarium;
     message(card, reloadRequired

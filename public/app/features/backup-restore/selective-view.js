@@ -14,6 +14,8 @@ const CATEGORY_HELP = Object.freeze({
   sensor_cache: 'Local readings only, not canonical history.'
 });
 
+export const UNVERIFIED_CHOICES = 'Backup choices could not be verified. Retry before creating an archive.';
+
 export function validateOptions(data) {
   const unique = list => new Set(list.map(item => item?.id)).size === list.length;
   const ids = Object.keys(CATEGORY_LABELS);
@@ -24,13 +26,14 @@ export function validateOptions(data) {
       || typeof c.mandatory !== 'boolean' || typeof c.selected_by_default !== 'boolean')
     || !data.categories.some(c => c.id === 'core' && c.available && c.mandatory)
     || !data.limits || ['max_entries', 'max_entry_bytes', 'max_total_bytes'].some(key => !Number.isSafeInteger(data.limits[key]) || data.limits[key] <= 0)) {
-    throw new Error('Backup choices could not be verified. Retry before creating an archive.');
+    throw new Error(UNVERIFIED_CHOICES);
   }
   return data;
 }
 
 export function renderChoices(el, model) {
   const { metadata, terrariums, categories } = model;
+  el.enclosures.closest('.backup-choice-group').hidden = !metadata.terrariums.length;
   el.enclosures.innerHTML = metadata.terrariums.map((t, index) => `<label class="backup-choice" for="backup-enclosure-${index}">
     <input id="backup-enclosure-${index}" type="checkbox" data-backup-terrarium="${escapeAttr(t.id)}" ${terrariums.has(t.id) ? 'checked' : ''}>
     <span><strong>${escapeHtml(t.name)}</strong>${t.role === 'reference' || t.role === 'ambient' ? '<small>Room Reference · ambient records</small>' : ''}</span>
@@ -44,7 +47,7 @@ export function renderChoices(el, model) {
 }
 
 export function selectionSummary(model) {
-  if (!model.metadata) return 'Backup choices are unavailable.';
+  if (!model.metadata?.terrariums.length) return '';
   const selected = model.terrariums.size;
   const authority = authoritySelectionSummary(model);
   if (!selected) return `Select at least one enclosure or reference zone to continue.${authority}`;

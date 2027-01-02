@@ -4,6 +4,272 @@ const { overviewSensorSummaryKey } = require('../../lib/overview-sensor-selectio
 const SUMMARY_DAY_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_HALF_DAY_MS = SUMMARY_DAY_MS / 2;
 
+test('the newest toast stays visible over a short stack without stealing range focus', async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 568, height: 240 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?tab=tab-settings&settings=timelapse-capture');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const visible = el => {
+    const rect = el.getBoundingClientRect(), stack = el.parentElement.getBoundingClientRect();
+    return rect.top >= stack.top - 0.5 && rect.bottom <= stack.bottom + 0.5;
+  };
+  const hub = page.locator('#toast-container');
+  const latest = hub.getByRole('status').last();
+  await page.locator('#btn-reload-timelapse').evaluate(button => {
+    for (let i = 0; i < 6; i++) button.click();
+  });
+  await expect(latest).toHaveText('Timelapse player reloaded.');
+  expect(await latest.evaluate(visible)).toBe(true);
+  await page.evaluate(() => {
+    const el = id => document.getElementById(id);
+    el('btn-reload-timelapse').click();
+    el('timelapse-start-date').value = '2026-10-02';
+    el('timelapse-end-date').value = '2026-10-01';
+    el('btn-generate-timelapse').click();
+  });
+  const error = hub.getByRole('alert');
+  await expect(error).toHaveText('Check the highlighted range fields.');
+  await expect(latest).toHaveText('Timelapse player reloaded.');
+  expect(await hub.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+  expect(await error.evaluate(visible)).toBe(true);
+  await expect(page.locator('#timelapse-start-date')).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.locator('#timelapse-start-date').evaluate(field => {
+    field.scrollIntoView({ block: 'center' });
+    for (let i = 0; i < 8; i++) document.getElementById('btn-reload-timelapse').click();
+    document.getElementById('btn-generate-timelapse').click();
+  });
+  await expect(latest).toHaveText('Timelapse player reloaded.');
+  expect(await error.last().evaluate(visible)).toBe(true);
+  expect(await page.locator('#timelapse-start-date').evaluate(field => {
+    const box = field.getBoundingClientRect();
+    return field.matches(':focus-visible') && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === field &&
+      box.bottom + 4 <= document.getElementById('toast-container').getBoundingClientRect().top;
+  })).toBe(true);
+});
+
+for (const [width, height] of [[320, 760], [390, 844], [568, 240], [1280, 900]]) {
+  test(`fresh notifications clear the active range control at ${width}px`, async ({ page }) => {
+    await fixture(page);
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const hub = page.locator('#toast-container');
+    const start = page.locator('#timelapse-start-date');
+    const end = page.locator('#timelapse-end-date');
+    const reload = async count => {
+      await page.locator('#btn-reload-timelapse').evaluate((button, n) => {
+        for (let i = 0; i < n; i++) button.click();
+      }, count);
+      await expect(hub.getByRole('status').last()).toHaveText('Timelapse player reloaded.');
+    };
+    const check = async field => {
+      await expect(field).toBeFocused();
+      expect(await field.evaluate(async el => {
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const hub = document.getElementById('toast-container'), stack = hub.getBoundingClientRect();
+        const box = el.getBoundingClientRect(), label = el.closest('label').getBoundingClientRect();
+        const notice = hub.lastElementChild.getBoundingClientRect(), style = getComputedStyle(el);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        return document.activeElement === el && notice.top >= stack.top - 0.5 && notice.bottom <= stack.bottom + 0.5 &&
+          (box.right + ring <= stack.left || box.bottom + ring <= stack.top || box.top - ring >= stack.bottom) &&
+          (label.right <= stack.left || label.bottom <= stack.top || label.top >= stack.bottom) &&
+          [0.01, 0.25, 0.5, 0.75, 0.99].every(x => document.elementFromPoint(box.left + x * box.width, box.top + box.height / 2) === el);
+      })).toBe(true);
+    };
+    for (const count of [1, 6, 18]) {
+      await page.goto('/?tab=tab-settings&settings=timelapse-capture');
+      await expect(page.locator('#app-loading-splash')).toBeHidden();
+      await expect(hub.locator('.toast')).toHaveCount(0);
+      for (let left = count; left > 0; left -= 6) await reload(Math.min(6, left));
+      await page.evaluate(() => {
+        document.getElementById('timelapse-start-date').value = '2026-10-02';
+        document.getElementById('timelapse-end-date').value = '2026-10-01';
+        document.getElementById('btn-generate-timelapse').click();
+      });
+      await expect(hub.getByRole('status')).toHaveCount(count);
+      await expect(hub.getByRole('alert')).toHaveText('Check the highlighted range fields.');
+      await expect(start).toHaveAttribute('aria-invalid', 'true');
+      await expect(start.locator('..')).toContainText('Start date must be on or before the end date.');
+      await check(start);
+      if (count !== 6) continue;
+      await reload(1);
+      await check(start);
+      for (let i = 0; i < 5 && await start.evaluate(el => document.activeElement === el); i++) await page.keyboard.press('Tab');
+      await check(end);
+      await page.keyboard.press('Shift+Tab');
+      await check(start);
+    }
+  });
+}
+
+// Measure text and focus before any locator action can scroll the dialog on our behalf.
+async function visibleReviewContent(locator, line = null) {
+  return locator.evaluate((node, line) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rect = line === null ? node.getBoundingClientRect() : [...range.getClientRects()].at(line);
+    if (!rect?.width || !rect.height) return false;
+    let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
+    for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+      const box = parent.getBoundingClientRect();
+      const style = getComputedStyle(parent);
+      if (style.overflowY !== 'visible') {
+        top = Math.max(top, box.top + parent.clientTop);
+        bottom = Math.min(bottom, box.top + parent.clientTop + parent.clientHeight);
+      }
+      if (style.overflowX !== 'visible') {
+        left = Math.max(left, box.left + parent.clientLeft);
+        right = Math.min(right, box.left + parent.clientLeft + parent.clientWidth);
+      }
+      // The fixed overlay is clipped to the viewport, independent of the scrolled page beneath it.
+      if (style.position === 'fixed') break;
+    }
+    const style = getComputedStyle(node);
+    const ring = node.matches(':focus-visible') ? parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset) : 0;
+    return rect.top - ring >= top - 0.5 && rect.bottom + ring <= bottom + 0.5 &&
+      rect.left - ring >= left - 0.5 && rect.right + ring <= right + 0.5 &&
+      node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  }, line);
+}
+
+async function prepareStagedReview(page, width, height, scale, enabled = true) {
+  const { seedTrendsWorkspace } = require('./trends-loading-helpers');
+  seedTrendsWorkspace();
+  await page.setViewportSize({ width, height });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const job = { id: '40000000-0000-4000-8000-000000000001', sha256: 'a'.repeat(64), mode: 'overwrite' };
+  const path = `/api/backup/restore/jobs/${job.id}`;
+  const preview = { archive_scope: 'selective', checksum_verified: true, files: [],
+    selection: { terrariums: ['fern'], categories: ['core'] }, categories: [{ id: 'core', status: 'included' }],
+    terrariums: [{ id: 'fern', name: 'Synthetic enclosure', action: 'merge' }] };
+  const writes = [];
+  await page.route('https://**', route => route.abort());
+  await page.route('**/api/auth/status*', route => route.fulfill({ json: {
+    enabled: true, authenticated: true, user: { role: 'owner', id: 'synthetic-owner' }
+  } }));
+  await page.route('**/api/demo/status*', route => route.fulfill({ json: { provisioned: false } }));
+  await page.route('**/api/sensors/scan*', route => route.fulfill({ json: { channels: [] } }));
+  await page.route('**/api/keeper-ai/**', route => route.fulfill({ json: { enabled: false, configured: false } }));
+  await page.route('**/api/experimental-features*', route => route.fulfill({ json: { features: { blue_whale: enabled, keeper_ai: false } } }));
+  await page.addInitScript(record => localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify(record)), job);
+  await page.route('**/api/backup/**', route => {
+    const request = route.request(), url = new URL(request.url()).pathname;
+    if (request.method() !== 'GET') writes.push(url);
+    if (url === path) return route.fulfill({ json: { ...job, status: 'uploaded' } });
+    if (url === `${path}/preview`) return route.fulfill({ json: { ...job, status: 'previewed', preview } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/?tab=tab-settings&settings=data-support&section=data-protection-section');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, scale);
+  const review = page.locator('#btn-restore-dry-run');
+  await expect(review).toBeEnabled();
+  const apply = page.locator('#btn-restore-apply');
+  return { apply, writes, path, job, previewButton: review };
+}
+
+for (const [width, height, scale] of [[568, 240, 100], [390, 844, 200], [320, 760, 100], [1280, 900, 100]]) {
+  test(`staged restore keeps its review and actions readable at ${width}x${height} ${scale}%`, async ({ page }, info) => {
+    const { apply, writes, path, job, previewButton } = await prepareStagedReview(page, width, height, scale);
+    await previewButton.click();
+    await expect(apply).toBeEnabled();
+    await apply.press('Enter');
+    const review = page.getByRole('region', { name: 'Restore confirmation details' });
+    const text = review.locator('p');
+    const checkFocus = async (target, stage) => {
+      await expect(target).toBeFocused();
+      await expect(target).toHaveCSS('outline-style', 'solid');
+      await info.attach(stage, { body: await page.screenshot(), contentType: 'image/png' });
+      await expect.poll(() => visibleReviewContent(target)).toBe(true);
+    };
+    await checkFocus(review, 'Review');
+    await expect(text).toContainText(`Archive confirmation: ${job.sha256}`);
+    expect(await review.evaluate(el => el.clientHeight >= parseFloat(getComputedStyle(el.firstElementChild).lineHeight) &&
+      el.scrollTop === 0 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect.poll(() => visibleReviewContent(text, 0)).toBe(true);
+    await page.keyboard.press('End');
+    await expect.poll(() => review.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    await expect.poll(() => visibleReviewContent(text, -1)).toBe(true);
+    await checkFocus(review, 'Last line');
+    for (const id of ['cancel', 'confirm']) {
+      await page.keyboard.press('Tab');
+      const button = page.locator(`#system-dialog-${id}`);
+      await checkFocus(button, id);
+      expect(await button.evaluate(el => el.offsetHeight >= 44 && el.offsetWidth >= 44)).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(apply).toBeFocused();
+    await expect(apply).toBeEnabled();
+    expect(writes).toEqual([`${path}/preview`]);
+  });
+}
+
+for (const [enabled, destination] of [[true, 'Overview'], [false, 'Overview'], [true, 'Setup'], [true, 'Setup with draft']]) {
+  test(`Forward retires staged restore consent on reaching ${destination}, backup enabled: ${enabled}`, async ({ page }) => {
+    const { apply, writes, path, job, previewButton } = await prepareStagedReview(page, enabled ? 1280 : 390, enabled ? 900 : 844, 100, enabled);
+    const overview = destination === 'Overview';
+    if (overview) {
+      await page.locator('.tab-btn[data-tab="tab-overview"]').click();
+      await page.waitForURL(/tab=tab-overview/);
+    } else {
+      await page.evaluate(() => {
+        const url = new URL(location.href);
+        url.searchParams.set('settings', 'setup-hardware');
+        url.searchParams.delete('section');
+        history.pushState(null, '', url);
+      });
+    }
+    await page.goBack();
+    await expect(page.locator('#tab-settings')).toHaveClass(/active/);
+    // Publish after Back so the notice is current at the start of Forward.
+    await previewButton.click();
+    await expect(apply).toBeEnabled();
+    const preview = page.locator('#toast-container .toast.success').filter({ hasText: 'Restore preview ready. Review it before applying.' });
+    await expect(preview).toBeVisible();
+    const dirty = destination === 'Setup with draft';
+    const field = page.locator('#enc-dim');
+    const draft = await field.inputValue() + 'A';
+    if (dirty) await field.evaluate((el, value) => {
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, draft);
+    await apply.press('Enter');
+    await expect(page.locator('#system-dialog-message')).toBeFocused();
+    const confirm = page.locator('#system-dialog-confirm');
+    if (dirty) await confirm.click();
+    await expect(confirm).toHaveText(dirty ? 'Discard changes' : 'Apply restore');
+    const old = await confirm.elementHandle();
+    await page.evaluate(async () => {
+      const { showToast } = await import('/app/core/ui-primitives.js');
+      showToast('Independent result', 'info');
+    });
+    const other = page.locator('#toast-container [role="status"]').filter({ hasText: 'Independent result' });
+    await expect(other).toBeVisible();
+    expect(await preview.isVisible()).toBe(true);
+    await page.goForward();
+    // A refused exit leaves Settings active. Require the destination before checking consent.
+    const target = overview ? '.tab-btn[data-tab="tab-overview"]' : '#settings-subpage-chip-setup-hardware';
+    await expect(page.locator(target)).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    // Sample immediately. Waiting for disappearance could just observe ordinary expiry.
+    expect(await preview.count()).toBe(0);
+    expect(await other.isVisible()).toBe(true);
+    await old.evaluate(el => el.click());
+    await page.goBack();
+    await expect(apply).toBeEnabled();
+    await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('terrarium_selective_restore_job_v2')))).toMatchObject(job);
+    await apply.press('Enter');
+    await expect(page.locator('#system-dialog-message')).toBeFocused();
+    await expect(confirm).toHaveText('Apply restore');
+    await page.keyboard.press('Escape');
+    await expect(apply).toBeFocused();
+    expect(writes).toEqual([`${path}/preview`]);
+    expect(await field.inputValue() === draft).toBe(dirty);
+  });
+}
+
 function historicalSummary(selection, selectionKey) {
   const [upper, lower] = selection.meanProbes;
   const contributor = (pair, value, supportedMs) => ({
@@ -203,11 +469,104 @@ test('setup retest toast and refreshed row agree on warning, unavailable and OK 
     const before = refreshed;
     await row.getByRole('button', { name: 'Retest', exact: true }).click();
     await expect(page.locator('#toast-container')).toContainText(`Sensors: ${label}`);
+    const toast = page.locator('#toast-container [role="status"]').filter({ hasText: `Sensors: ${label}` });
+    await expect(toast).toHaveCount(1);
+    await expect(toast).toHaveClass(new RegExp(`\\b${tone === 'warning' ? 'warning' : 'info'}\\b`));
     await expect.poll(() => refreshed).toBeGreaterThan(before);
     await expect(row.locator('.setup-check-badge')).toHaveText(label);
     await expect(row).toHaveClass(new RegExp(`\\b${tone}\\b`));
+    const focus = status === 'ok'
+      ? page.locator('.setup-passed-checks').filter({ has: row }).locator('summary')
+      : row.getByRole('button', { name: 'Retest' });
+    await expect(focus).toBeFocused();
   }
 });
+
+test('failed Retest leaves recovery local; a delayed retry cannot announce another enclosure', async ({ page }) => {
+  await fixture(page);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let attempts = 0;
+  await page.route('**/api/setup-checks**', async route => {
+    const url = new URL(route.request().url());
+    const id = url.searchParams.get('terrarium');
+    const check = { id: 'sensors', label: `Sensors ${id}`, status: 'warning', check_state: 'available', summary: 'Check the connection.' };
+    if (url.pathname.endsWith('/retest')) {
+      attempts++;
+      if (attempts === 1) return route.fulfill({ status: 503, json: { error: 'Retest unavailable.' } });
+      if (attempts === 2) await held;
+      return route.fulfill({ json: check });
+    }
+    return route.fulfill({ json: { overall_status: 'warning', global_checks: [],
+      terrariums: [{ terrarium_id: id, name: id, status: 'warning', capability_checks: [check] }] } });
+  });
+  await page.goto('/?terrarium=example-treebark&tab=tab-settings&section=setup-validation-section');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const retry = page.locator('[data-setup-check-id="sensors"] [data-action="setup-retest"]');
+  const hub = page.locator('#toast-container');
+  await retry.press('Enter');
+  await expect(hub.getByRole('alert')).toHaveText('Retest unavailable.');
+  await expect(retry).toBeEnabled();
+  await retry.press('Enter');
+  await expect(retry).toBeDisabled();
+  await expect(page.locator('#btn-refresh-setup-validation')).toBeFocused();
+  await page.locator('#terrarium-switcher').selectOption('example-wetlands', { force: true });
+  await expect(retry).toHaveAttribute('data-terrarium-id', 'example-wetlands');
+  const settled = page.waitForResponse(response => response.url().includes('/setup-checks/retest'));
+  release();
+  await settled;
+  await retry.press('Enter');
+  await expect(hub.getByRole('status').filter({ hasText: 'Sensors example-wetlands: Needs review' })).toHaveCount(1);
+  await expect(retry).toBeFocused();
+  await expect(hub).not.toContainText('Sensors example-treebark');
+  expect(attempts).toBe(3);
+});
+
+for (const [width, reducedMotion] of [[320, 'reduce'], [390, 'no-preference']]) {
+  test(`shared feedback wraps and announces each message once at ${width}px and doubled text`, async ({ page }, info) => {
+    await fixture(page);
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion });
+    await page.goto('/');
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    const warning = 'Connection cancelled. Monitoring remains interrupted until you reconnect the probe.';
+    const error = `Could not save. ${'W'.repeat(32)}`;
+    await page.evaluate(async ({ warning, error }) => {
+      document.documentElement.style.fontSize = '200%';
+      const { showToast } = await import('/app/core/ui-primitives.js');
+      showToast(warning, 'warning');
+      showToast(error, 'danger');
+    }, { warning, error });
+    const hub = page.locator('#toast-container');
+    await expect(hub.locator('.toast')).toHaveCount(2);
+    await expect(hub).not.toHaveAttribute('aria-live');
+    await expect(hub).not.toHaveAttribute('role');
+    await expect(hub.getByRole('status')).toHaveText(warning);
+    await expect(hub.getByRole('alert')).toHaveText(error);
+    await expect(hub.locator('[role], [aria-live]')).toHaveCount(2);
+    if (reducedMotion === 'reduce') {
+      await expect(page.locator('.sunlight-system')).toHaveCSS('animation-name', 'none');
+      await expect(hub.locator('.toast.warning')).toHaveCSS('animation-name', 'none');
+    } else await expect(hub.locator('.toast.warning')).toHaveCSS('animation-name', 'slideIn');
+    const metrics = await hub.evaluate(async el => {
+      await Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished));
+      return [...el.children].map(node => {
+        const rect = node.getBoundingClientRect();
+        const tone = node.classList.contains('error') ? '--accent-danger' : '--accent-warning';
+        const style = getComputedStyle(node);
+        const sample = document.createElement('div');
+        sample.style.color = style.getPropertyValue(tone);
+        el.append(sample);
+        const matches = getComputedStyle(sample).color === style.borderLeftColor;
+        sample.remove();
+        return { matches, fits: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight && node.scrollWidth <= node.clientWidth };
+      });
+    });
+    expect(metrics).toEqual(Array(2).fill({ matches: true, fits: true }));
+    await info.attach(`Stacked messages ${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+    await expect(hub.locator('.toast')).toHaveCount(0, { timeout: 6000 });
+  });
+}
 
 for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 844, height: 390 }, { width: 1440, height: 900 }]) {
   test(`feedback themed photo provenance and clock controls ${viewport.width}x${viewport.height}`, async ({ page }, info) => {

@@ -1,5 +1,6 @@
 import { requirePorts } from '../../core/ports.js';
-import { validateOptions, renderChoices, selectionSummary, exportProgress, limitFailureSummary } from './selective-view.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
+import { UNVERIFIED_CHOICES, validateOptions, renderChoices, selectionSummary, exportProgress, limitFailureSummary } from './selective-view.js';
 import { authoritySelectionValid, syncAuthorityChoice } from './sensor-authority-view.js';
 import { validateDestinationSource } from './destinations-view.js';
 import { fetchVerifiedArchive } from './download-verification.js';
@@ -172,6 +173,22 @@ export function createSelectiveExportController(ctx, capabilities) {
     return buildSelectionFingerprint(model.terrariums, model.categories, mode, mode === 'managed-key' ? ports.getManagedSelection() : null);
   }
 
+  function renderSelection(busy) {
+    const summary = selectionSummary(model);
+    const unavailable = !model.metadata;
+    // The settings observer also watches hidden attributes. Only publish transitions.
+    for (const [node, hidden] of [[el.choices, unavailable], [el.limits, unavailable],
+      [el.summary, !summary], [el.retry, model.status !== 'error']]) {
+      if (node.hidden !== hidden) node.hidden = hidden;
+    }
+    el.choices.disabled = unavailable || busy;
+    el.retry.disabled = busy;
+    if (el.summary.textContent !== summary) el.summary.textContent = summary;
+    syncAuthorityChoice(el.categories, model);
+    const empty = Boolean(summary && (!model.terrariums.size || !authoritySelectionValid(model)));
+    if (el.summary.classList.contains('backup-selection-empty') !== empty) el.summary.classList.toggle('backup-selection-empty', empty);
+  }
+
   function render() {
     const busy = Boolean(model.operation || ctx.state.dataProtectionBusy || ctx.state.retentionWriteBusy) || ports.isRestoreActive();
     const encryptionMode = currentEncryptionMode();
@@ -182,13 +199,15 @@ export function createSelectiveExportController(ctx, capabilities) {
     if (managedRadio) managedRadio.disabled = !managedAvailable || busy;
     if (el.encryptionSummary) {
       const keySummary = ports.getManagedSelectionSummary();
+      let description;
       if (encryptionMode === 'managed-key') {
-        el.encryptionSummary.textContent = managedSelection && keySummary
+        description = managedSelection && keySummary
           ? `Selected: encrypted ZIP · key generation ${keySummary.generation} · fingerprint ${keySummary.fingerprint} · key state revision ${managedSelection.expectedRevision}. No other key or plaintext fallback will be used.`
           : 'Managed encryption is selected but no current acknowledged active key is available. No request will be sent and the backup will not fall back to plaintext. Refresh key status or explicitly choose unencrypted export.';
       } else {
-        el.encryptionSummary.textContent = `Selected: unencrypted ZIP · anyone with the file can read it.${managedAvailable && keySummary ? ` Managed encryption is also available with active key generation ${keySummary.generation}; choose it explicitly if desired.` : ' Managed encryption is unavailable until an acknowledged active key is ready.'}`;
+        description = `Selected: unencrypted ZIP · anyone with the file can read it.${managedAvailable && keySummary ? ` Managed encryption is also available with active key generation ${keySummary.generation}; choose it explicitly if desired.` : ' Managed encryption is unavailable until an acknowledged active key is ready.'}`;
       }
+      if (el.encryptionSummary.textContent !== description) el.encryptionSummary.textContent = description;
     }
     el.button.disabled = !ports.isExperimentalEnabled() || !allowed() || !model.metadata || !model.terrariums.size || !authoritySelectionValid(model) || busy || (encryptionMode === 'managed-key' && !managedSelection);
     const sensorHistorySelected = model.categories.has('sensor_authority');
@@ -198,15 +217,8 @@ export function createSelectiveExportController(ctx, capabilities) {
     if (el.prepareHelp) {
       el.prepareHelp.textContent = destinationPreparationHelpCopy({ sensorHistorySelected, preparationState });
     }
-    el.choices.disabled = !model.metadata || busy;
     el.root.setAttribute('aria-busy', String(model.status === 'loading' || model.operation === 'export' || model.operation === 'destination-export'));
-    el.summary.textContent = selectionSummary(model);
-    syncAuthorityChoice(el.categories, model);
-    const empty = Boolean(model.metadata && (!model.terrariums.size || !authoritySelectionValid(model)));
-    if (el.summary.classList.contains('backup-selection-empty') !== empty) el.summary.classList.toggle('backup-selection-empty', empty);
-    const hideRetry = model.status !== 'error';
-    if (el.retry.hidden !== hideRetry) el.retry.hidden = hideRetry;
-    el.retry.disabled = busy;
+    renderSelection(busy);
     // Both Owner status callbacks, registry resets, reloaded choices and form
     // controls converge here. Publish before notifying: the destination panel
     // can synchronously call sync() while it clears the old acknowledgement.
@@ -216,6 +228,15 @@ export function createSelectiveExportController(ctx, capabilities) {
       selectionRevision++;
       ports.onSelectionChanged?.({ reason: 'selection', fingerprint });
     }
+  }
+
+  function setActionLabel(button, label) {
+    if (!button) return;
+    // Keep legacy text-node shells usable without replacing their child elements.
+    const slot = button.querySelector('[data-backup-action-label]');
+    if (slot) slot.textContent = label;
+    else if (button.firstChild?.nodeType === Node.TEXT_NODE) button.firstChild.textContent = `${label} `;
+    else button.prepend(`${label} `);
   }
 
   function reset({ loading = false } = {}) {
@@ -228,15 +249,18 @@ export function createSelectiveExportController(ctx, capabilities) {
     model.status = loading ? 'loading' : 'idle';
     model.terrariums.clear(); model.categories.clear();
     model.registry = ctx.state.terrariumsRegistry;
+    const keepFocus = loading && (d.activeElement === el.retry || el.choices.contains(d.activeElement));
+    el.status.hidden = false;
+    el.status.classList.remove('backup-status-error');
+    el.status.textContent = 'Loading backup choices…';
+    if (keepFocus) el.status.focus();
     el.enclosures.replaceChildren(); el.categories.replaceChildren();
     el.limits.textContent = '';
-    el.status.hidden = false;
-    el.status.textContent = 'Loading backup choices…';
     if (model.operation === 'export' || model.operation === 'destination-export') ctx.state.dataProtectionBusy = false;
     model.operation = null;
-    el.button.textContent = 'Create & download backup';
+    setActionLabel(el.button, 'Create & download backup');
     if (interruptedPreparation) {
-      if (el.prepare) el.prepare.textContent = 'Prepare for a registered destination';
+      setActionLabel(el.prepare, 'Prepare for a registered destination');
       ports.onDestinationPreparationState?.('unavailable');
     }
     el.progress.hidden = true;
@@ -248,35 +272,43 @@ export function createSelectiveExportController(ctx, capabilities) {
     reset({ loading: true });
     const generation = model.generation;
     controller = new AbortController();
-    render();
+    let failure = 'Backup choices are unavailable. Retry to load the registered enclosures.';
+    let data;
     try {
       const response = await ports.fetch('/api/backup/export/options', { cache: 'no-store', signal: controller.signal });
-      if (!response.ok) throw new Error('Backup choices are unavailable. Retry to load the registered enclosures.');
-      const data = validateOptions(await response.json());
-      if (!current(generation)) return;
-      model.metadata = data;
-      model.terrariums = new Set(data.terrariums.map(t => t.id));
-      model.categories = new Set(data.categories.filter(c => c.available && (c.mandatory || c.selected_by_default)).map(c => c.id));
-      model.status = 'ready';
-      renderChoices(el, model);
-      if (data.terrariums.length) {
-        el.status.textContent = '';
-        el.status.hidden = true;
-      } else {
-        el.status.hidden = false;
-        el.status.textContent = 'No registered enclosures or reference zones are available.';
-      }
-      el.status.classList.remove('backup-status-error');
-    } catch (error) {
+      if (!response.ok) throw new Error(failure);
+      failure = UNVERIFIED_CHOICES;
+      data = validateOptions(await response.json());
+    } catch {
       if (!current(generation)) return;
       model.status = 'error';
-      el.status.hidden = false;
-      el.status.textContent = error.message;
+      el.status.textContent = failure;
       el.status.classList.add('backup-status-error');
-    } finally { if (current(generation)) render(); }
+      render();
+      return;
+    }
+    if (!current(generation)) return;
+    model.metadata = data;
+    model.terrariums = new Set(data.terrariums.map(t => t.id));
+    model.categories = new Set(data.categories.filter(c => c.available && (c.mandatory || c.selected_by_default)).map(c => c.id));
+    model.status = 'ready';
+    renderChoices(el, model);
+    render();
+    if (!current(generation)) return;
+    if (!model.metadata.terrariums.length) {
+      el.status.textContent = 'No registered enclosures or reference zones are available.';
+      return;
+    }
+    if (d.activeElement === el.status) {
+      const target = el.choices.disabled ? el.summary : el.enclosures.querySelector('input');
+      target.focus();
+    }
+    el.status.textContent = '';
+    el.status.hidden = true;
   }
 
   function sync() {
+    if (disposed) return;
     if (!surfaceAllowed() || model.registry !== ctx.state.terrariumsRegistry) {
       if (model.metadata || model.status !== 'idle' || model.operation) reset();
     }
@@ -351,8 +383,8 @@ export function createSelectiveExportController(ctx, capabilities) {
     }
     el.progress.classList.remove('backup-status-error');
     el.progress.hidden = false; el.progress.textContent = 'Starting selected backup…';
-    if (forDestination) el.prepare.textContent = 'Preparing source…';
-    else el.button.textContent = 'Preparing backup…';
+    if (forDestination) setActionLabel(el.prepare, 'Preparing source…');
+    else setActionLabel(el.button, 'Preparing backup…');
     render();
     ports.syncRestore();
     try {
@@ -383,8 +415,8 @@ export function createSelectiveExportController(ctx, capabilities) {
           throw new Error('The server returned a different backup job than requested. No file was downloaded.');
         }
         if (job.status === 'failed' || job.phase === 'failed') throw Object.assign(new Error(safeExportError(job.error?.code, job.error?.status)), { code: job.error?.code, details: job.error?.details });
-        el.progress.textContent = exportProgress({ ...job, error: safeJobError(job) });
         if (job.status === 'ready') break;
+        el.progress.textContent = exportProgress({ ...job, error: safeJobError(job) });
         await pause(signal);
         job = await read(await ports.fetch(`/api/backup/export/jobs/${encodeURIComponent(acceptedJobId)}`, { signal }));
       }
@@ -403,35 +435,40 @@ export function createSelectiveExportController(ctx, capabilities) {
         const custodyLine = source.encryption === 'managed'
           ? 'Encrypted with the selected managed key. Keep its separate recovery file available for restore.'
           : 'This archive is unencrypted; anyone with the ZIP can read it.';
-        el.progress.textContent = `${exportProgress({ ...job, error: safeJobError(job) })}\n${custodyLine}\nSource ready for one registered destination. No browser download was started.`;
-        ports.showToast('A settled archive is ready to copy to one registered destination.', 'success');
+        reportResult(`${exportProgress({ ...job, error: safeJobError(job) })}\n${custodyLine}\nSource ready for one registered destination. No browser download was started.`,
+          'A settled archive is ready to copy to one registered destination.', 'success');
       } else {
         verifyReadyExportJob(job, request, acceptedJobId);
-        el.button.textContent = 'Downloading…';
+        setActionLabel(el.button, 'Downloading…');
         await download(job, signal, generation);
         if (!current(generation)) return;
-        el.progress.textContent = exportProgress({ ...job, error: safeJobError(job) }, true);
-        ports.showToast(job.encryption?.mode === 'managed-key' ? 'Encrypted backup download started.' : 'Backup download started.', 'success');
+        reportResult(exportProgress({ ...job, error: safeJobError(job) }, true),
+          job.encryption?.mode === 'managed-key' ? 'Encrypted backup download started.' : 'Backup download started.', 'success');
       }
     } catch (error) {
       if (!current(generation)) return;
       if (forDestination) ports.onDestinationPreparationState('unavailable');
-      el.progress.textContent = error.code === 'BACKUP_V2_LIMIT_EXCEEDED'
+      const detail = error.code === 'BACKUP_V2_LIMIT_EXCEEDED'
         ? limitFailureSummary(error.details, model.metadata, model.categories)
         : `Backup unavailable. ${error?.message && !String(error.message).includes('/') ? error.message : 'Refresh key status and try again. No plaintext fallback was attempted.'}`;
       el.progress.classList.add('backup-status-error');
-      ports.showToast('Backup could not be downloaded. Review the backup status.', 'error');
+      reportResult(detail, 'Backup could not be downloaded. Review the backup status.', 'error');
     } finally {
       if (current(generation)) {
         model.operation = null; ctx.state.dataProtectionBusy = false;
-        el.button.textContent = 'Create & download backup'; render();
-        if (el.prepare) el.prepare.textContent = 'Prepare for a registered destination';
+        setActionLabel(el.button, 'Create & download backup');
+        setActionLabel(el.prepare, 'Prepare for a registered destination');
+        render();
         ports.syncRestore();
       }
     }
   }
 
   function prepareForDestination() { return start({ forDestination: true }); }
+
+  function reportResult(detail, message, type) {
+    showStatusToast(ports.showToast, el.progress, message, type, () => { el.progress.textContent = detail; });
+  }
 
   function bind({ signal } = {}) {
     bindings.get(el.root)?.dispose();
@@ -457,7 +494,14 @@ export function createSelectiveExportController(ctx, capabilities) {
     el.encryption?.addEventListener('change', render, options);
     observer = new ports.window.MutationObserver(sync);
     observer.observe(d.getElementById('tab-settings') || el.root.parentElement, { attributes: true, attributeFilter: ['hidden', 'class'], subtree: true });
-    const dispose = () => { disposed = true; reset(); binding.abort(); observer.disconnect(); bindings.delete(el.root); };
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      reset();
+      binding.abort();
+      observer.disconnect();
+      bindings.delete(el.root);
+    };
     bindings.set(el.root, { dispose });
     signal?.addEventListener('abort', dispose, { once: true });
     if (signal?.aborted) dispose(); else sync();

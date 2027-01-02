@@ -248,19 +248,56 @@ describe('app-control-binding composition root contract', () => {
     const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
     document.body.innerHTML = bodyMatch ? bodyMatch[1] : '';
 
-    const toastSpy = vi.spyOn(uiPrimitives, 'showToast').mockImplementation(() => {});
+    const original = Object.getOwnPropertyDescriptor(window, 'showToast');
+    vi.useFakeTimers();
+    try {
+      delete window.showToast;
+      expect(appContext.actions.showToast).toBe(uiPrimitives.showToast);
+      bindAppControls(appContext, { signal: testController.signal });
+      bindAppControls(appContext, { signal: testController.signal });
 
-    // Bind TWICE using testController signal
-    bindAppControls(appContext, { signal: testController.signal });
-    bindAppControls(appContext, { signal: testController.signal });
+      const btnReload = document.getElementById('btn-reload-timelapse');
+      expect(btnReload).toBeTruthy();
+      const message = 'Timelapse player reloaded.';
+      const reloadToasts = () => [...document.querySelectorAll('#toast-container .toast')]
+        .filter(node => node.textContent === message);
+      expect(reloadToasts()).toHaveLength(0);
+      btnReload.click();
+      const hub = document.getElementById('toast-container');
+      expect(hub.querySelectorAll('.toast')).toHaveLength(1);
+      const toast = hub.querySelector('.toast');
+      expect(toast.isConnected).toBe(true);
+      expect(toast.textContent).toBe('');
+      expect(toast.getAttribute('role')).toBe('status');
+      expect(toast.closest('[hidden], [aria-hidden="true"], [inert]')).toBeNull();
+      expect(getComputedStyle(toast).display).not.toBe('none');
+      expect(getComputedStyle(toast).visibility).not.toBe('hidden');
+      const observer = new MutationObserver(() => {});
+      observer.observe(toast, { childList: true, characterData: true, subtree: true });
+      vi.advanceTimersToNextFrame();
+      expect(toast.textContent).toBe('');
+      vi.advanceTimersToNextFrame();
+      expect(reloadToasts()).toHaveLength(1);
+      expect(reloadToasts()[0]).toBe(toast);
+      expect(observer.takeRecords()).toHaveLength(1);
 
-    // 1. One reload toast: click #btn-reload-timelapse
-    const btnReload = document.getElementById('btn-reload-timelapse');
-    expect(btnReload).toBeTruthy();
-    btnReload.click();
-
-    const reloadToasts = toastSpy.mock.calls.filter(call => call[0] === 'Timelapse player reloaded.');
-    expect(reloadToasts).toHaveLength(1);
+      const override = vi.fn();
+      window.showToast = override;
+      btnReload.click();
+      expect(override).toHaveBeenCalledExactlyOnceWith(message, 'info');
+      vi.advanceTimersToNextFrame();
+      vi.advanceTimersToNextFrame();
+      expect(observer.takeRecords()).toHaveLength(0);
+      observer.disconnect();
+      expect(hub.querySelectorAll('.toast')).toHaveLength(1);
+      expect(override).toHaveBeenCalledExactlyOnceWith(message, 'info');
+      expect(reloadToasts()).toEqual([toast]);
+    } finally {
+      if (original) Object.defineProperty(window, 'showToast', original);
+      else delete window.showToast;
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
 
     // 2. One modal open: click #btn-caretaker-toggle
     const btnCaretaker = document.getElementById('btn-caretaker-toggle');

@@ -248,6 +248,7 @@
 .backup-selection-fields { border: 0; padding: 0; margin: var(--space-3) 0; min-width: 0; }
 .backup-selection-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.5fr); gap: var(--space-4); }
 .backup-choice-group { border: 0; padding: 0; margin: 0; min-width: 0; }
+.backup-choice-group[hidden] + .backup-choice-group { grid-column: 1 / -1; }
 .backup-choice-group legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--text-secondary); }
 .backup-choice-list { display: grid; gap: var(--space-2); }
 .backup-choice {
@@ -475,13 +476,13 @@
 .backup-key-ack-row[hidden],
 .restore-material-panel[hidden] { display: none; }
 .backup-key-confirmation h5 { margin: 0; color: var(--section-heading-color); font-size: var(--text-md); }
-.backup-key-confirmation > p { margin: 0; }
+.backup-key-confirmation > p { margin: 0; overflow-wrap: anywhere; }
 .backup-key-confirmation .form-group { margin: 0; }
 .backup-key-ack-row { align-items: flex-start; min-width: 0; color: var(--text-primary); line-height: 1.5; }
 .backup-key-ack-row input { flex: 0 0 auto; margin-top: var(--space-fine); }
 .backup-key-confirmation-error { color: var(--accent-danger); font-size: var(--text-sm); line-height: 1.5; }
 .backup-key-confirmation-actions { justify-content: flex-start; flex-wrap: wrap; }
-.backup-key-confirmation-actions .btn { min-width: 10rem; }
+.backup-key-confirmation-actions .btn { min-width: min(100%, 10rem); }
 
 .restore-material-fields {
   display: grid;

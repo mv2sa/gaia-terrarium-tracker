@@ -1,5 +1,7 @@
 import { appState as defaultAppState } from '../../app-state.js';
 import { requirePorts } from '../../core/ports.js';
+import { exposedLiveRegion, showScopedToast, showStatusToast } from '../../core/ui-primitives.js';
+import { whenShellVisible } from '../../core/loading-splash.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { applyFieldValidity } from '../../core/form-validation.js';
 import { captureRecordActor, recordWriteReady } from '../evidence/record-actor.js';
@@ -45,6 +47,52 @@ const RENDER_INPUT_IDS = [
 ];
 
 const MEDIA_ERR_ABORTED = 1;
+let cancelPendingFailure;
+let playbackFailure;
+
+function publishPlaybackFailure(player, message, toast) {
+  const local = document.getElementById('timelapse-playback-status');
+  if (local) local.hidden = false;
+  const exposed = exposedLiveRegion(local);
+  if (playbackFailure?.player === player && playbackFailure.source === player.src &&
+      playbackFailure.local === local && playbackFailure.message === message &&
+      playbackFailure.exposed === exposed && (!exposed || local.textContent === message)) return;
+  playbackFailure?.dismiss?.();
+  const failure = { player, source: player.src, local, message, exposed };
+  playbackFailure = failure;
+  if (exposed || local?.matches('[role="status"]')) {
+    local.style.color = 'var(--accent-danger)';
+    local.textContent = message;
+    if (exposed) return;
+  }
+  // An unavailable live region must not swallow the failure. Own only this
+  // fallback, so replacing the clip never removes an unrelated warning.
+  const fallback = local?.matches('[role="status"]') ? 'Check video playback in Timelapse & Capture.' : message;
+  const dismiss = showScopedToast(toast, fallback, 'error', () => playbackFailure === failure);
+  if (typeof dismiss === 'function') failure.dismiss = dismiss;
+}
+
+// Keep playback mounted even when Generate is busy or the player is changing sources.
+export function clearPlaybackStatus() {
+  cancelPendingFailure?.();
+  cancelPendingFailure = null;
+  playbackFailure?.dismiss?.();
+  playbackFailure = null;
+  const status = document.getElementById('timelapse-playback-status');
+  if (status) {
+    status.textContent = '';
+    status.hidden = false;
+  }
+}
+
+function reportMediaError(toast, status, message, { warning = false, summary = message } = {}) {
+  showStatusToast(toast, status, summary, 'error', () => {
+    if (!status) return;
+    status.hidden = false;
+    status.style.color = warning ? 'var(--accent-warning)' : 'var(--accent-danger)';
+    status.textContent = message;
+  });
+}
 
 function selectionOptions() {
   const value = id => document.getElementById(id)?.value;
@@ -244,6 +292,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
         if (!sameActor() || !isCurrentScope(currentActiveTerrarium) || request !== renderRequest) return;
 
         if (res.ok) {
+          clearPlaybackStatus();
           setTimelapsePlayerVisible(false);
           const videoSelect = document.getElementById('timelapse-video-select');
           if (videoSelect) videoSelect.value = '';
@@ -258,25 +307,15 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
           const message = fieldError ? RANGE_NOTICE : data.storage
             ? showTimelapseStorageRecovery(data.storage, ctx?.state || defaultAppState) || 'Timelapse storage could not be assessed. Ask the server operator to check storage.'
             : data.message || 'Failed to start rendering';
-          services.showToast(message, 'error');
-          if (renderStatusEl) {
-            renderStatusEl.hidden = false;
-            renderStatusEl.style.color = data.storage ? 'var(--accent-warning)' : 'var(--accent-danger)';
-            renderStatusEl.textContent = message;
-          }
+          reportMediaError(services.showToast, renderStatusEl, message, { warning: data.storage });
           if (data.code === 'TIMELAPSE_BUSY') services.checkRenderStatus();
           btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
         }
       } catch (err) {
         if (!sameActor() || !isCurrentScope(currentActiveTerrarium) || request !== renderRequest) return;
         console.error('Failed to trigger render:', err);
-        services.showToast('Error starting timelapse render', 'error');
-        const renderStatusEl = document.getElementById('timelapse-render-status');
-        if (renderStatusEl) {
-          renderStatusEl.hidden = false;
-          renderStatusEl.style.color = 'var(--accent-danger)';
-          renderStatusEl.textContent = 'Error starting timelapse render.';
-        }
+        reportMediaError(services.showToast, document.getElementById('timelapse-render-status'),
+          'Error starting timelapse render.', { summary: 'Error starting timelapse render' });
         btnGenerateTimelapse.disabled = false;
         setTimelapseControlsLocked(false, ctx?.state);
         btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
@@ -392,6 +431,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
   const btnReloadTimelapse = document.getElementById('btn-reload-timelapse');
   if (btnReloadTimelapse) {
     btnReloadTimelapse.addEventListener('click', () => {
+      clearPlaybackStatus();
       services.reloadTimelapsePlayer();
       services.showToast('Timelapse player reloaded.', 'info');
     }, listenerOptions);
@@ -420,23 +460,26 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
     syncSpeed();
     timelapsePlayer.addEventListener('ratechange', syncSpeed, listenerOptions);
     timelapsePlayer.addEventListener('loadedmetadata', syncSpeed, listenerOptions);
+    timelapsePlayer.addEventListener('loadedmetadata', clearPlaybackStatus, listenerOptions);
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', () => { pageTearingDown = true; retireCancel(); clearTimelapseStorageRecovery(ctx?.state || defaultAppState); }, listenerOptions);
       window.addEventListener('pageshow', () => { pageTearingDown = false; }, listenerOptions);
     }
     timelapsePlayer.addEventListener('error', () => {
       const errorCode = timelapsePlayer.error?.code;
-      if (pageTearingDown || errorCode === MEDIA_ERR_ABORTED) return;
-      const message = errorCode
-        ? `Video playback failed in this browser (media error ${errorCode}). Try Open or Download.`
-        : 'Video playback failed in this browser. Try Open or Download.';
-      const renderStatusEl = document.getElementById('timelapse-render-status');
-      if (renderStatusEl) {
-        renderStatusEl.hidden = false;
-        renderStatusEl.style.color = 'var(--accent-danger)';
-        renderStatusEl.textContent = message;
-      }
-      services.showToast(message, 'error');
+      if (pageTearingDown || errorCode === MEDIA_ERR_ABORTED || !timelapsePlayer.getAttribute('src')) return;
+      const detail = errorCode ? ` (media error ${errorCode})` : '';
+      const message = `Video playback failed in this browser${detail}. Try Open or Download for this video.`;
+      const source = timelapsePlayer.src;
+      const terrarium = ctx.state.activeTerrarium;
+      const sameActor = captureRecordActor(ctx);
+      cancelPendingFailure?.();
+      cancelPendingFailure = whenShellVisible(() => {
+        cancelPendingFailure = null;
+        if (pageTearingDown || !isCurrentScope(terrarium) || !sameActor() || source !== timelapsePlayer.src ||
+            timelapsePlayer !== document.getElementById('timelapse-player')) return;
+        publishPlaybackFailure(timelapsePlayer, message, services.showToast);
+      });
     }, listenerOptions);
   }
 }

@@ -4,6 +4,7 @@ import {
   experimentalRecoveryAuthorityVerified, experimentalLocalOwner, hasProtectedRecoveryPointer, hasSelectiveRestoreRecoveryPointer
 } from '../core/experimental-access.js';
 import { syncBuzz } from './buzz/index.js';
+import { hasRestoreResult, preserveRestoreFocus, syncRestoreHelp } from './backup-restore/restore-notice.js';
 import { syncLiveCameraAccess } from './overview/live-camera.js';
 import { initializeSmartPlugSync, syncSmartPlugSync } from './settings/smart-plug-sync.js';
 import { syncHardwareCardsSurface } from './settings/hardware-cards.js';
@@ -33,6 +34,7 @@ function isOwner(ctx) {
 const state = ctx => ctx.state[EXPERIMENTAL_STATE_KEY];
 const doc = ctx => ctx.deps?.document || globalThis.document;
 const node = (ctx, id) => doc(ctx)?.getElementById(id);
+const UPLOADS_UNAVAILABLE = 'New backups and uploads are unavailable.';
 
 function addRecoveryNotice(section, message) {
   const notices = [...section.querySelectorAll('[data-experimental-recovery-notice]')];
@@ -46,12 +48,16 @@ function addRecoveryNotice(section, message) {
     notice.setAttribute('role', 'status');
     (section.querySelector(':scope > .settings-section-content') || section).prepend(notice);
   }
-  if (notice.textContent !== message) notice.textContent = message;
+  if (notice.textContent !== message) {
+    notice.toggleAttribute('data-uploads-unavailable', message === UPLOADS_UNAVAILABLE);
+    notice.hidden = message === UPLOADS_UNAVAILABLE && section.hasAttribute('data-restore-notice');
+    notice.textContent = message;
+  }
 }
 
-function paintSurface(section, eligible, enabled, recoveryMessage) {
+function paintSurface(section, eligible, enabled, recoveryMessage, result = false) {
   if (!section) return;
-  const recovery = eligible && !enabled && Boolean(recoveryMessage);
+  const recovery = eligible && !enabled && Boolean(recoveryMessage || result);
   section.hidden = !eligible || (!enabled && !recovery);
   section.dataset.experimentalState = recovery ? 'recovery-only' : enabled ? 'on' : 'off';
   addRecoveryNotice(section, recovery ? recoveryMessage : '');
@@ -60,9 +66,9 @@ function paintSurface(section, eligible, enabled, recoveryMessage) {
 function backupRecoveryMessage(ctx, work) {
   const protectedJob = work?.protectedRecoveryOnly || hasProtectedRecoveryPointer(ctx);
   const stagedJob = work?.selectiveRecoveryOnly || hasSelectiveRestoreRecoveryPointer(ctx);
-  if (protectedJob && stagedJob) return 'Already-started protected and staged restores remain available. No new upload or backup can start.';
-  if (protectedJob) return 'The already-started protected restore remains available to resume or cancel. No new upload or backup can start.';
-  if (stagedJob) return 'The already-staged archive remains available to review, finish, resume or cancel. No new upload or restore job can start.';
+  if (protectedJob && stagedJob) return 'Protected and staged restores have separate status checks. New backups and uploads are unavailable.';
+  if (protectedJob) return 'Check the protected restore panel for recovery options. New backups and uploads are unavailable.';
+  if (stagedJob) return UPLOADS_UNAVAILABLE;
   return work?.active ? 'Current backup or destination work can finish or be checked. No new jobs can start while this setting is off or unverified.' : '';
 }
 
@@ -78,7 +84,9 @@ function renderSurfaces(ctx, work) {
   syncSmartPlugSync(ctx);
   syncBuzz(ctx, { checking: Boolean(s.needsRefresh || (s.request && !s.request.feature)) });
   const backupRecovery = owner && !backup ? backupRecoveryMessage(ctx, work.blue_whale) : '';
-  paintSurface(node(ctx, 'data-protection-section'), owner, backup, backupRecovery);
+  const section = node(ctx, 'data-protection-section');
+  paintSurface(section, owner, backup, backupRecovery, hasRestoreResult(ctx));
+  syncRestoreHelp(section, backup);
   paintSurface(node(ctx, 'keeper-ai-settings-section'), owner, keeper, work.keeper_ai?.settings
     ? 'Current Keeper AI setup work and edits are kept. No new setup action can start while this setting is off or unverified.' : '');
   paintSurface(node(ctx, 'keeper-review'), eligible, keeper, work.keeper_ai?.review
@@ -145,6 +153,10 @@ function workStatus(ctx) {
 }
 
 function render(ctx) {
+  const section = node(ctx, 'data-protection-section');
+  if (section?.dataset.experimentalState === 'recovery-only' && isOwner(ctx) && experimentalFeatureEnabled(ctx, 'blue_whale')) {
+    preserveRestoreFocus(ctx, section);
+  }
   renderControls(ctx);
   renderSurfaces(ctx, workStatus(ctx));
   renderAccountCheck(ctx);

@@ -305,7 +305,8 @@ it.each(['update', 'refetch'])('Purpose %s body reads stay protected after reset
 });
 
 it('declining node-switch discard retains the selected node and exact draft', async () => {
-  const maps = [...map, { ...map[0], node_id: 'node-other', node_version: 'b'.repeat(64) }];
+  const maps = [...map, { ...map[0], node_id: 'node-other', node_version: 'b'.repeat(64),
+    probes: [{ channel: 0, terrarium: 'synthetic', label: 'other' }] }];
   vi.stubGlobal('fetch', vi.fn(async url => String(url).endsWith('/map') ? response(maps, { 'X-Sensor-Logical-Series': 'unavailable' }) : response({ channels: [] })));
   await loadSensorAssignment();
   let selector = document.querySelector('[data-canary-role="node-select"]');

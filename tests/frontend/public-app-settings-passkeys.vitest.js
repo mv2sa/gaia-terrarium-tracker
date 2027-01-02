@@ -204,6 +204,25 @@ describe('settings passkeys enrollment card', () => {
     expect(btn.textContent).toContain('Enroll a passkey');
   });
 
+  it('keeps the injected result local when visible and falls back to the toast when hidden', async () => {
+    await boot('?terrarium=gaia');
+    const panel = document.getElementById('passkeys-enroll-panel');
+    const result = document.getElementById('passkeys-enroll-result');
+    result.setAttribute('role', 'status');
+    global.startRegistration = vi.fn().mockResolvedValue({ id: 'synthetic' });
+    for (const hidden of [false, true]) {
+      panel.hidden = hidden;
+      lastLoadedFetchMock
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ options: { challenge: 'c' }, ceremonyHandle: 'h1' }) })
+        .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ registered: true }) });
+      await passkeysModule.enrollPasskeyFromSettings();
+      expect(result.textContent).toContain('Passkey enrolled on this device');
+      const toast = document.querySelector('.toast.success');
+      expect.soft(toast.getAttribute('role')).toBe(hidden ? 'status' : null);
+      toast.remove();
+    }
+  });
+
   it('surfaces a sanitized failure and re-enables the button when the ceremony/verify fails', async () => {
     await boot('?terrarium=gaia');
     const fetchMock = lastLoadedFetchMock;

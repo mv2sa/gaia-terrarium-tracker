@@ -1,6 +1,7 @@
 import { appState } from '../app-state.js';
 import { renderIcon } from '../../components.js';
 import * as lightboxCore from '../features/core/lightbox.js';
+import { captureRecordActor } from '../features/evidence/record-actor.js';
 import { bindLightboxRecovery, hideLightboxFailure, prepareLightboxMedia } from './lightbox-recovery.js';
 
 let activeCtx = null;
@@ -8,8 +9,13 @@ let lightbox = null;
 let lightboxImg = null;
 let lightboxCaption = null;
 let toastContainer = null;
+let toastLayout;
+const pendingNotices = new Set();
+const MAX_PENDING_NOTICES = 8;
 
 export function init(ctx) {
+  toastLayout?.dispose();
+  for (const retire of pendingNotices) retire();
   activeCtx = ctx;
   lightbox = document.getElementById('lightbox');
   lightboxImg = document.getElementById('lightbox-img');
@@ -36,14 +42,98 @@ function state() {
   return activeCtx?.state || appState;
 }
 
-function showToast(message, type = 'info') {
+function toastOverride() {
   const override = typeof window !== 'undefined' ? window.showToast : null;
-  const registeredAction = activeCtx?.actions?.showToast;
-  if (typeof override === 'function' && override !== showToast && override !== registeredAction) {
-    return override(message, type);
+  if (typeof override === 'function' && override !== showToast && override !== action('showToast')) return override;
+}
+
+function showToast(message, type = 'info') {
+  const override = toastOverride();
+  if (override) return override(message, type);
+  renderToast(message, type, true);
+}
+
+// A job can be replaced without changing accounts or enclosures. Check its
+// ownership in addition to the normal notice scope on both pending frames.
+export function showScopedToast(port, message, type, current) {
+  if (!current()) return;
+  if (port !== showToast || toastOverride()) return port?.(message, type);
+  return renderToast(message, type, true, current);
+}
+
+export function exposedLiveRegion(status) {
+  if (!status?.isConnected || status.ownerDocument !== document ||
+      !status.matches('[role="status"], [role="alert"], [aria-live="polite"], [aria-live="assertive"]') ||
+      status.closest('[hidden], [inert], [aria-hidden="true"], [aria-live="off"]')) return false;
+  for (let el = status; el; el = el.parentElement) {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.contentVisibility === 'hidden' || style.opacity === '0') return false;
   }
+  return status.checkVisibility?.() !== false;
+}
+
+// The caller pairs two presentations of one result. Only a fresh local
+// publication can own the announcement; never deduplicate unrelated messages.
+export function showStatusToast(port, status, message, type, publish) {
+  const previous = status?.lastChild;
+  publish();
+  if (port !== showToast || toastOverride()) { port?.(message, type); return; }
+  const local = status?.lastChild !== previous && status?.textContent.trim() && exposedLiveRegion(status);
+  // The publisher can retire just this message if its action becomes invalid.
+  return renderToast(message, type, !local);
+}
+
+function captureNoticeScope() {
+  const ctx = activeCtx;
+  const sameActor = captureRecordActor(ctx);
+  const enclosure = ctx?.state?.activeTerrarium;
+  const epoch = ctx?.state?.evidenceEpoch;
+  return () => sameActor() && enclosure === ctx?.state?.activeTerrarium && epoch === ctx?.state?.evidenceEpoch;
+}
+
+// Allow a rendering opportunity with an empty status before its first polite
+// update. Each pending toast owns its frames. Alerts have native initial-content
+// announcement semantics and bypass the queue.
+function publishPoliteToast(toast, text, message, ownsResult = () => true) {
+  const hub = toast.parentElement;
+  const sameScope = captureNoticeScope();
+  let frame;
+  function current() {
+    return pendingNotices.has(retire) && toast.parentElement === hub && text.parentElement === toast &&
+      !text.hasChildNodes() && sameScope() && ownsResult() && exposedLiveRegion(toast);
+  }
+  function retire() {
+    cancelAnimationFrame(frame);
+    pendingNotices.delete(retire);
+    removeToast(toast, hub);
+  }
+  // Hidden tabs may suspend frames indefinitely. Only unpublished polite
+  // notices compete for these slots; never shorten a displayed result.
+  if (pendingNotices.size >= MAX_PENDING_NOTICES) pendingNotices.values().next().value();
+  pendingNotices.add(retire);
+  frame = requestAnimationFrame(() => {
+    if (!current()) return retire();
+    frame = requestAnimationFrame(() => {
+      if (!current()) return retire();
+      pendingNotices.delete(retire);
+      publishToast(toast, text, message);
+    });
+  });
+  return retire;
+}
+
+function renderToast(message, type, announce, ownsResult) {
+  if (!toastContainer?.isConnected) toastContainer = document.getElementById('toast-container');
+  if (!toastContainer) {
+    toastContainer = document.createElement('div');
+    toastContainer.id = toastContainer.className = 'toast-container';
+    document.body.append(toastContainer);
+  }
+  if (type === 'danger') type = 'error';
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
+  if (announce) toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  else toast.setAttribute('aria-hidden', 'true');
 
   let iconName = 'info';
   if (type === 'success') iconName = 'check-circle';
@@ -52,14 +142,191 @@ function showToast(message, type = 'info') {
   const icon = document.createElement('span');
   icon.innerHTML = renderIcon(iconName);
   const text = document.createElement('span');
-  text.textContent = String(message || '');
   toast.append(icon, text);
   toastContainer.appendChild(toast);
+  watchToastFocus(toastContainer);
+  const value = String(message || '');
+  if (value && announce && type !== 'error') {
+    revealNewestToast(toastContainer);
+    return publishPoliteToast(toast, text, value, ownsResult);
+  }
+  const hub = toastContainer;
+  publishToast(toast, text, value);
+  return () => removeToast(toast, hub);
+}
 
-  // Auto remove toast
+function toastOverlap(target, hub, field = target) {
+  const box = target.getBoundingClientRect(), stack = hub.getBoundingClientRect();
+  const style = getComputedStyle(field);
+  const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset) || 0);
+  if (box.right + ring <= stack.left || box.left >= stack.right + ring ||
+      box.top >= stack.bottom + ring || box.bottom + ring <= stack.top) return 0;
+  const gap = Math.max(ring, parseFloat(style.getPropertyValue('--space-2')) || 0);
+  return Math.max(0, Math.ceil(box.bottom + gap - stack.top));
+}
+
+function resetToastSpace(hub) {
+  hub.style.removeProperty('max-block-size');
+  hub.style.removeProperty('bottom');
+  hub.style.removeProperty('inline-size');
+  hub.style.removeProperty('inset-inline-end');
+  hub.removeAttribute('data-toast-docked');
+}
+
+// Walk up from the bottom of the viewport to the first free interval
+// that can show the newest item. Older notices scroll inside that interval.
+function toastInterval(boxes, top, bottom, gap, newest) {
+  for (const box of boxes.filter(rect => rect.height).sort((a, b) => b.bottom - a.bottom)) {
+    if (box.top - gap >= bottom) continue;
+    const start = Math.max(top, box.bottom + gap);
+    if (bottom - start >= newest) return { start, bottom };
+    bottom = Math.min(bottom, box.top - gap);
+  }
+  if (bottom - top >= newest) return { start: top, bottom };
+}
+
+function alignPanelToast(hub, row, field) {
+  const bounds = row.getBoundingClientRect();
+  if (!bounds.width) return false;
+  const style = getComputedStyle(hub);
+  hub.style.inlineSize = `${bounds.width}px`;
+  hub.style.insetInlineEnd = style.direction === 'rtl' ? `${bounds.left}px` : `calc(100% - ${bounds.right}px)`;
+  const before = [...document.querySelectorAll('[data-toast-before]')].map(el => el.getBoundingClientRect());
+  if (!before.some(box => box.height)) return false;
+  const edge = Math.max(...before.map(box => box.bottom));
+  const rowStyle = getComputedStyle(row);
+  const gap = parseFloat(rowStyle.getPropertyValue('--space-2')) || 0;
+  const minimum = parseFloat(rowStyle.getPropertyValue('--space-1')) || gap;
+  const margin = parseFloat(style.getPropertyValue('--space-5')) || 0;
+  const height = () => Math.max(hub.lastElementChild.offsetHeight, Math.ceil(hub.lastElementChild.getBoundingClientRect().height));
+  const bottom = window.innerHeight - margin;
+  const top = Math.max(margin, ...[...document.querySelectorAll('.app-header, .control-panel')]
+    .filter(el => getComputedStyle(el).position === 'sticky').map(el => el.getBoundingClientRect().bottom + gap));
+  const focus = field && !hub.contains(field) ? [(field.closest('label') || field).getBoundingClientRect()] : [];
+  const warnings = [...document.querySelectorAll('[data-toast-warning]')].map(el => el.getBoundingClientRect());
+  const controls = [...document.querySelectorAll('[data-toast-avoid]')].map(el => el.getBoundingClientRect());
+  const priority = [...focus, row.parentElement.getBoundingClientRect(), ...warnings];
+  // Constraining a stack can introduce a classic scrollbar and wrap
+  // the last line. Refit once with the narrower measured text column.
+  function place(newest) {
+    const inset = Math.max(minimum, Math.min(gap, (bounds.top - edge - newest) / 2));
+    const end = Math.min(bottom, bounds.top - inset);
+    const start = Math.max(top, edge + inset);
+    const dock = end - start >= newest && focus.every(box => box.bottom + gap <= start || box.top - gap >= end);
+    const space = dock ? { start, bottom: end } :
+      toastInterval([...priority, ...before, ...controls], top, bottom, gap, newest) ||
+      toastInterval([...priority, ...before], top, bottom, gap, newest) ||
+      toastInterval(priority, top, bottom, gap, newest);
+    if (!space) return false;
+    hub.toggleAttribute('data-toast-docked', dock);
+    hub.style.bottom = `calc(100dvh - ${space.bottom}px)`;
+    hub.style.maxBlockSize = `${space.bottom - space.start}px`;
+    return true;
+  }
+  if (!place(height())) return false;
+  const wrapped = height();
+  if (wrapped <= hub.clientHeight || place(wrapped)) return true;
+  resetToastSpace(hub);
+  return false;
+}
+
+function fitToastSpace(hub, field) {
+  const target = field.closest('label') || field;
+  const overlap = toastOverlap(target, hub, field);
+  if (!overlap) return;
+  const below = hub.clientHeight - overlap;
+  const newest = hub.lastElementChild.offsetHeight;
+  if (below >= newest) {
+    hub.style.maxBlockSize = `min(${below}px, calc(100dvh - 2 * var(--space-5)))`;
+    return;
+  }
+  // A single notice may cover a control near the bottom. Move the stack
+  // above it instead of moving the page, an editor or the user's focus.
+  const gap = parseFloat(getComputedStyle(field).getPropertyValue('--space-2')) || 0;
+  const edge = Math.floor(target.getBoundingClientRect().top - gap);
+  const above = edge - parseFloat(getComputedStyle(hub).bottom);
+  if (above >= newest) {
+    hub.style.bottom = `calc(100dvh - ${edge}px)`;
+    hub.style.maxBlockSize = `${above}px`;
+  }
+}
+
+// Native date inputs can delegate reverse Tab to their picker button without
+// matching :focus-visible on the input itself.
+function keyboardTarget(field) {
+  return field?.matches(':focus-visible, input[type="date"]');
+}
+
+// Scroll just the stack. Keep the newest arrival in view on publication,
+// but preserve a deliberate scroll to older notices during focus changes.
+function revealNewestToast(hub, focusChanged = false) {
+  const older = focusChanged && hub.scrollHeight - hub.clientHeight - hub.scrollTop > 1;
+  const position = hub.scrollTop;
+  resetToastSpace(hub);
+  const field = document.activeElement;
+  const avoid = document.querySelector('[data-toast-clearance]');
+  if (avoid && !avoid.closest('[hidden]') && !alignPanelToast(hub, avoid, field === document.body ? null : field)) {
+    fitToastSpace(hub, avoid);
+  }
+  if (keyboardTarget(field) && !hub.contains(field) && toastOverlap(field.closest('label') || field, hub, field)) {
+    // Keyboard access takes priority if both regions cannot fit.
+    resetToastSpace(hub);
+    fitToastSpace(hub, field);
+  }
+  hub.scrollTop = older ? position : hub.scrollHeight - Math.max(hub.clientHeight, hub.lastElementChild.offsetHeight);
+}
+
+function watchToastFocus(hub) {
+  if (toastLayout?.hub === hub && toastLayout.current()) return;
+  toastLayout?.dispose();
+  const current = captureNoticeScope();
+  const row = document.querySelector('[data-toast-clearance]');
+  const observer = row && window.ResizeObserver ? new ResizeObserver(onReflow) : null;
+  if (observer) observer.observe(row.parentElement.parentElement);
+  let frame;
+  function dispose() {
+    observer?.disconnect();
+    cancelAnimationFrame(frame);
+    document.removeEventListener('focusin', onFocus);
+    window.removeEventListener('resize', onReflow);
+    window.removeEventListener('scroll', onReflow);
+    resetToastSpace(hub);
+    toastLayout = null;
+  }
+  function onReflow() {
+    if (!current() || !hub.isConnected || !hub.childElementCount) return dispose();
+    revealNewestToast(hub, true);
+  }
+  function onFocus({ target }) {
+    cancelAnimationFrame(frame);
+    if (hub.contains(target)) return;
+    frame = requestAnimationFrame(() => {
+      if (toastLayout?.dispose !== dispose) return;
+      if (!current() || !hub.isConnected || !hub.childElementCount) return dispose();
+      if (document.activeElement === target && keyboardTarget(target)) {
+        revealNewestToast(hub, true);
+      }
+    });
+  }
+  toastLayout = { hub, current, dispose };
+  document.addEventListener('focusin', onFocus);
+  window.addEventListener('resize', onReflow);
+  window.addEventListener('scroll', onReflow);
+}
+
+function removeToast(toast, hub) {
+  toast.remove();
+  if (toastLayout?.hub === hub && (!hub.isConnected || !hub.childElementCount)) toastLayout.dispose();
+}
+
+function publishToast(toast, text, value) {
+  text.textContent = value;
+  const hub = toast.parentElement;
+  revealNewestToast(hub);
   setTimeout(() => {
+    if (!toast.isConnected || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return removeToast(toast, hub);
     toast.style.animation = 'slideIn 0.3s reverse forwards';
-    setTimeout(() => toast.remove(), 300);
+    setTimeout(() => removeToast(toast, hub), 300);
   }, 4000);
 }
 

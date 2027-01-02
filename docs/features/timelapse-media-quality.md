@@ -71,6 +71,20 @@ Older saved videos say their photo range, selected count and encoded count are u
 clears the latest video's poster, generation metadata and results. Switching enclosures clears the
 player and selector before loading the new scoped status; stale responses cannot repaint them.
 
+When a clip has no poster, say “No preview image for this video.” This describes only the
+image. Playback, camera availability, generation details and source coverage are independent.
+Keep playback failures beside the player actions for both the latest and a selected saved video.
+Direct recovery to Open or Download for that video. Download FFmpeg File List uses the current
+source-photo filters independently of the selected video.
+Keep generation, cancellation and storage feedback beside **Generate**. An idle refresh or a
+temporary status outage must preserve the current clip, its links and its playback guidance.
+**Reload**, a successful metadata load or a source change clears the playback failure. Retire
+stale media on loss of access or enclosure scope. If a failure occurs during startup, announce
+it only when the page is visible and the same source still needs attention. The exposed player
+status owns the result. Keep Open, Download and Reload available. Repeat events for the same
+failure leave the region intact. A new attempt can announce the same failure again. Use a
+[fallback alert](ui-feedback-refinements.md#transient-results) if the status cannot announce.
+
 The optional custom range retains #916's native, initially collapsed disclosure and 44px targets.
 Its summary centers the label inside that minimum target, grows for wrapped/scaled text, and keeps
 the native marker and Space/Enter behavior. The closed card never stretches with render-state rows

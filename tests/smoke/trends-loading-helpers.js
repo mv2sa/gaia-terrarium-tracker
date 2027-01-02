@@ -103,7 +103,7 @@ function seedDownloadWorkspace() {
 async function stubExternalAssets(context) {
   await context.route('**/api/sensors/map', route => route.fulfill({
     contentType: 'application/json',
-    body: JSON.stringify({ probes: [{ id: 'warm', name: 'Warm Side' }, { id: 'cool', name: 'Cool Side' }] })
+    body: JSON.stringify({ probes: [{ channel: 0, id: 'warm', name: 'Warm Side' }, { channel: 1, id: 'cool', name: 'Cool Side' }] })
   }));
   await context.route('https://fonts.googleapis.com/**', route => route.fulfill({
     contentType: 'text/css',

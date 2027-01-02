@@ -57,6 +57,15 @@ function v8MapResponse(body) {
   return Promise.resolve({ ok: true, status: 200, headers: { get: name => name === 'X-Sensor-Logical-Series' ? 'unavailable' : null }, json: () => Promise.resolve(body) });
 }
 
+function v9MapResponse(body) {
+  const headers = new Headers({
+    'X-Sensor-Logical-Series': 'available',
+    'X-Sensor-Assignment-Controls': 'enabled',
+    'X-Sensor-Purpose-Edit': 'unavailable'
+  });
+  return Promise.resolve({ ok: true, status: 200, headers, json: () => Promise.resolve(body) });
+}
+
 // Phase E's editable rows keep a probe's label/terrarium in real <input>/<select> VALUES, never as
 // a text node — `Element.textContent` does not include form-control values, so any check for a
 // specific label/terrarium must read the field's `.value` instead of `body.textContent`.
@@ -111,7 +120,7 @@ describe('Settings sensor assignment: V8 Owner canary (BW-07 PR5b)', () => {
     const calls = [];
     const fetchMock = vi.fn(url => {
       calls.push(String(url));
-      if (String(url).includes('/api/sensors/map')) return jsonResponse([nodeMap()]);
+      if (String(url).includes('/api/sensors/map')) return v9MapResponse([nodeMap()]);
       if (String(url).includes('/api/sensors/scan')) return jsonResponse({ channels: [] });
       return jsonResponse({});
     });
@@ -365,7 +374,7 @@ describe('Settings sensor assignment: V8 Owner canary (BW-07 PR5b)', () => {
   it('keeps routine Start fresh unreachable while scan remains annotation-only', async () => {
     const fetchMock = vi.fn(url => {
       const path = String(url);
-      if (path.includes('/api/sensors/map')) return jsonResponse([nodeMap()]);
+      if (path.includes('/api/sensors/map')) return v9MapResponse([nodeMap()]);
       if (path.includes('/api/sensors/logical-series')) return jsonResponse({
         contract_version: 'sensor-logical-series-browser-v1',
         series: [{ series_id: 'series-a', terrarium_id: 'primary', recorded_label: 'Warm Side', name: 'Warm Side', purpose: 'Warm Side', name_version: 1, status: 'active' }]
@@ -378,7 +387,9 @@ describe('Settings sensor assignment: V8 Owner canary (BW-07 PR5b)', () => {
     await loadSensorAssignment();
 
     const body = document.getElementById('sensor-assignment-body');
-    expect(editableLabelValues(body)).toContain('Warm Side');
+    expect(body.querySelector('.sensor-series-name .sensor-series-value').textContent).toBe('Warm Side');
+    expect(body.querySelector('.sensor-technical-series').textContent).toContain('Warm Side');
+    expect(editableLabelValues(body)).toEqual([]);
     expect(body.textContent).not.toContain('Attacker label');
     expect(body.querySelector('[data-canary-action="start-fresh"]')).toBeNull();
     expect(body.querySelector('[data-assignment-action="rename"]')).toBeTruthy();

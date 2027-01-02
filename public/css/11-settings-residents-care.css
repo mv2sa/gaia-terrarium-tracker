@@ -46,6 +46,18 @@
   gap: var(--space-4);
 }
 
+.resident-roster .error-state {
+  overflow-wrap: anywhere;
+}
+
+.resident-roster .error-state .btn {
+  margin-block-start: var(--space-4);
+  min-inline-size: var(--touch-target-min);
+  min-block-size: var(--touch-target-min);
+  max-inline-size: 100%;
+  white-space: normal;
+}
+
 .resident-card {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-lg);
@@ -97,6 +109,7 @@
 }
 
 .resident-roster-status {
+  position: relative;
   margin-top: var(--space-3);
 }
 
