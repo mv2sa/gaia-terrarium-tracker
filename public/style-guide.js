@@ -43,19 +43,7 @@ document.getElementById('style-guide-error').innerHTML = renderErrorState({
 function renderBackupStates() {
   const card = document.querySelector('[data-style-guide-backup="normal"]');
   const [enclosures, categories] = card.querySelectorAll('.backup-choice-list');
-  // Keep the public examples independent of authenticated application modules.
-  for (const [index, label] of card.querySelectorAll('.backup-choice').entries()) {
-    const id = `sg-choice-${index}`;
-    label.htmlFor = id;
-    label.querySelector('strong').id = `${id}-name`;
-    const help = label.querySelector('small');
-    if (help) help.id = `${id}-help`;
-    label.querySelector('strong').insertAdjacentHTML('afterend', `<span class="switch-control">
-      <input id="${id}" type="checkbox" class="switch-input" role="switch" aria-labelledby="${id}-name"
-        ${help ? `aria-describedby="${id}-help"` : ''} ${label.classList.contains('backup-choice-unavailable') ? '' : 'checked'}
-        ${label.hasAttribute('data-locked') ? 'disabled' : ''}>
-      <span class="switch-state" aria-hidden="true"></span></span>`);
-  }
+  for (const label of card.querySelectorAll('.backup-choice')) label.htmlFor = label.control.id;
   const row = card.querySelector('[data-guide-action]');
   const select = card.querySelector('select');
   const examples = [
@@ -83,6 +71,8 @@ function renderBackupStates() {
     card.querySelector('.backup-destination-preparation-help').textContent = state === 'source'
       ? 'Preparing the archive. No destination copy has started.' : 'Prepare without downloading, then choose one destination.';
     progress.hidden = state !== 'restored';
+    if (progress.hidden) progress.removeAttribute('tabindex');
+    else progress.tabIndex = 0;
   }
   card.addEventListener('change', render);
   render();

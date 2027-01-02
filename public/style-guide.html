@@ -366,16 +366,16 @@
         </div>
         <div class="backup-selection-fields" role="group" aria-labelledby="sg-backup-scope"><div class="backup-selection-grid">
           <fieldset class="backup-choice-group"><legend>Enclosures &amp; reference zones</legend><div class="backup-choice-list">
-            <label class="backup-choice"><strong>Fern enclosure</strong></label>
-            <label class="backup-choice"><strong>Room Reference</strong><small>Ambient records</small></label>
+            <label class="backup-choice"><strong id="sg-choice-0-name">Fern enclosure</strong><span class="switch-control"><input id="sg-choice-0" type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-choice-0-name" checked><span class="switch-state" aria-hidden="true"></span></span></label>
+            <label class="backup-choice"><strong id="sg-choice-1-name">Room Reference</strong><span class="switch-control"><input id="sg-choice-1" type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-choice-1-name" aria-describedby="sg-choice-1-help" checked><span class="switch-state" aria-hidden="true"></span></span><small id="sg-choice-1-help">Ambient records</small></label>
           </div></fieldset>
           <fieldset class="backup-choice-group"><legend>Records</legend><div class="backup-choice-list">
-            <label class="backup-choice" data-locked><strong>Enclosure records</strong><small><b>Required · </b>Settings, measurements, care profiles and resident reference photos, even if uploads are off.</small></label>
-            <label class="backup-choice"><strong>Observations</strong><small>Daily logs, caretaker and resident notes. Excludes classified pending sightings.</small></label>
-            <label class="backup-choice"><strong>Historical reports</strong><small>Originals only. Nothing regenerated.</small></label>
-            <label class="backup-choice"><strong>Uploaded photos</strong><small>Includes enclosures without cameras.</small></label>
-            <label class="backup-choice"><strong>Sensor cache</strong><small>Local readings only.</small></label>
-            <label class="backup-choice backup-choice-unavailable" data-locked><strong>Canonical sensor history</strong><small><b>Unavailable in this version · </b>Cache does not include canonical history.</small></label>
+            <label class="backup-choice" data-locked><strong id="sg-choice-2-name">Enclosure records</strong><span class="switch-control"><input id="sg-choice-2" type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-choice-2-name" aria-describedby="sg-choice-2-help" checked disabled><span class="switch-state" aria-hidden="true"></span></span><small id="sg-choice-2-help"><b>Required · </b>Settings, measurements, care profiles and resident reference photos, even if uploads are off.</small></label>
+            <label class="backup-choice"><strong id="sg-choice-3-name">Observations</strong><span class="switch-control"><input id="sg-choice-3" type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-choice-3-name" aria-describedby="sg-choice-3-help" checked><span class="switch-state" aria-hidden="true"></span></span><small id="sg-choice-3-help">Daily logs, caretaker and resident notes. Excludes classified pending sightings.</small></label>
+            <label class="backup-choice"><strong id="sg-choice-4-name">Historical reports</strong><span class="switch-control"><input id="sg-choice-4" type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-choice-4-name" aria-describedby="sg-choice-4-help" checked><span class="switch-state" aria-hidden="true"></span></span><small id="sg-choice-4-help">Originals only. Nothing regenerated.</small></label>
+            <label class="backup-choice"><strong id="sg-choice-5-name">Uploaded photos</strong><span class="switch-control"><input id="sg-choice-5" type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-choice-5-name" aria-describedby="sg-choice-5-help" checked><span class="switch-state" aria-hidden="true"></span></span><small id="sg-choice-5-help">Includes enclosures without cameras.</small></label>
+            <label class="backup-choice"><strong id="sg-choice-6-name">Sensor cache</strong><span class="switch-control"><input id="sg-choice-6" type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-choice-6-name" aria-describedby="sg-choice-6-help" checked><span class="switch-state" aria-hidden="true"></span></span><small id="sg-choice-6-help">Local readings only.</small></label>
+            <label class="backup-choice backup-choice-unavailable" data-locked><strong id="sg-choice-7-name">Canonical sensor history</strong><span class="switch-control"><input id="sg-choice-7" type="checkbox" class="switch-input" role="switch" aria-labelledby="sg-choice-7-name" aria-describedby="sg-choice-7-help" disabled><span class="switch-state" aria-hidden="true"></span></span><small id="sg-choice-7-help"><b>Unavailable in this version · </b>Cache does not include canonical history.</small></label>
           </div></fieldset>
         </div></div>
         <p id="sg-backup-selection-summary" class="backup-selection-summary" role="status"></p>
@@ -388,7 +388,7 @@
           <span class="section-desc">Source records stay unchanged.</span>
         </div>
         <p id="sg-backup-preparation-help" class="backup-destination-preparation-help">Prepare without downloading, then choose one destination.</p>
-        <pre id="sg-backup-export-progress" class="restore-preview-output backup-status-error" role="status" aria-live="polite" tabindex="0" hidden>Backup unavailable. Too many requests. Try again later.</pre>
+        <pre id="sg-backup-export-progress" class="restore-preview-output backup-status-error" role="status" aria-live="polite" hidden>Backup unavailable. Too many requests. Try again later.</pre>
       </div>
       <div class="backup-selective" data-style-guide-backup="error"><h4>Backup choices unavailable</h4><p class="backup-status-error" role="status">Retry to verify your choices before export.</p><button type="button" class="btn secondary small">Retry backup choices</button></div>
       <div class="backup-selective" data-style-guide-backup="empty"><h4>No zones selected <span class="experimental-badge" id="sg-empty-experiment">Experimental</span></h4><p class="backup-selection-summary backup-selection-empty">Select at least one enclosure or reference zone.</p><div class="backup-selection-actions"><button type="button" class="btn primary" aria-describedby="sg-empty-experiment" disabled><span data-backup-action-label>Create &amp; download</span></button></div></div>

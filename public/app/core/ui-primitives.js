@@ -593,7 +593,7 @@ function revealPhotoLauncher(element, trigger, waitForBack) {
     if (!hub?.childElementCount) return;
     resetToastSpace(hub);
     const correction = toastOverlap(element, hub);
-    const topInset = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const topInset = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
     if (correction && element.getBoundingClientRect().top - correction > topInset) {
       window.scrollBy({ top: correction, behavior: 'instant' });
     }

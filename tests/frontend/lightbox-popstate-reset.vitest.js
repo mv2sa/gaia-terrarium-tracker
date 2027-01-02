@@ -194,9 +194,9 @@ describe('lightbox popstate media reset', () => {
       vi.useFakeTimers();
       const ctx = setupContext();
       for (const deferred of [false, true]) {
-        const prompt = deferred && showConfirmDialog();
+        const prompt = deferred ? showConfirmDialog() : null;
         forward('/private.jpg', source);
-        if (prompt) {
+        if (deferred) {
           document.getElementById('system-dialog-cancel').click();
           await prompt;
           vi.runAllTimers();

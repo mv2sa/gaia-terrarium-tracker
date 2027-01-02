@@ -270,7 +270,7 @@ describe('installation-wide experimental switches', () => {
     expect(keeper.enabled.checked).toBe(false);
     expect(keeper.status.textContent).toBe('Saving…');
     ctx.state.demoModeActive = true;
-    syncExperimentalIdentity(ctx);
+    await syncExperimentalIdentity(ctx);
     release(decision(true, true));
     await vi.waitFor(() => expect(ctx.state.experimentalFeatures.request).toBeNull());
     expect(byId('experimental-features-section').hidden).toBe(true);
