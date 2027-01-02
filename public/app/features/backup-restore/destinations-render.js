@@ -33,8 +33,9 @@ function setAttemptDetails(elements, attempt) {
   elements.attemptReceipt.textContent = receiptCopy(attempt);
 }
 
-function renderDestinationSource(elements, model) {
-  elements.sourceStatus.textContent = sourceStatusCopy(model.sourceState, model.source);
+function renderDestinationSource(elements, model, preparationAvailable) {
+  const summary = sourceStatusCopy(model.sourceState, model.source, { preparationAvailable, sourceScope: model.sourceScope });
+  if (elements.sourceStatus.textContent !== summary) elements.sourceStatus.textContent = summary;
   setHidden(elements.sourceDetails, !model.source);
   if (!model.source) {
     elements.sourceDetails.open = false;
@@ -58,13 +59,14 @@ export function renderDestinationPanel(documentRef, elements, model, callbacks) 
   const binding = callbacks.currentReconciliationBinding();
   const blockedCopy = binding
     ? destinationReconciliationBlockedCopy(binding, model.catalog, model.catalogFreshness) : '';
-  elements.status.textContent = model.notice || blockedCopy || catalogStatusCopy(model.catalog, model.catalogFreshness);
+  const status = model.notice || blockedCopy || catalogStatusCopy(model.catalog, model.catalogFreshness);
+  if (elements.status.textContent !== status) elements.status.textContent = status;
   const warning = model.catalog?.state === 'disabled' || model.catalog?.state === 'invalid-configuration'
     || model.catalogFreshness === 'unavailable' || Boolean(model.notice);
   if (elements.status.dataset.tone !== (warning ? 'warning' : 'info')) {
     elements.status.dataset.tone = warning ? 'warning' : 'info';
   }
-  renderDestinationSource(elements, model);
+  renderDestinationSource(elements, model, callbacks.preparationAvailable);
   renderDestinationOptions(documentRef, elements.destinations, model.catalog?.destinations || [], model.selectedId);
   const risk = callbacks.currentRisk();
   elements.risk.textContent = destinationRiskCopy(risk);

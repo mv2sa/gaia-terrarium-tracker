@@ -47,6 +47,7 @@ An Owner’s change starts a request for that feature. Wait for confirmation bef
 new setting. Another browser may still show its previous reading until it refreshes. A confirmed
 Off row shows its switch and Off state without helper copy or reserved helper space. Checking,
 saving and unresolved feedback stay visible and accessible beside the affected switch.
+Keep recovery notices with the affected feature.
 
 Experimental markers should be discreet, compact inline labels rather than control-sized pills.
 Keep the label readable and accessible; reducing a noninteractive marker must not reduce the touch

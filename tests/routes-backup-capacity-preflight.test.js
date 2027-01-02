@@ -9,6 +9,7 @@ const {
   fs,
   testDir,
   notesDir,
+  resolveExportStagingDir,
   cleanTestDir,
   resetFixtures,
   mountedBackup
@@ -212,9 +213,11 @@ describe('routes/backup capacity preflight (BW-C08)', () => {
       expect(res1.body.capacity.reason).toBe('statfs execution failed');
 
       // 2. target lstatSync throws error with secret path
+      const exportDir = resolveExportStagingDir({ notesDir });
       const secretLstatFs = {
         ...fs,
-        lstatSync: jest.fn(() => {
+        lstatSync: jest.fn((file, options) => {
+          if (file !== exportDir) return fs.lstatSync(file, options);
           const err = new Error('/classified/admin/secret-lstat.db');
           err.code = 'EACCES';
           throw err;
@@ -227,12 +230,13 @@ describe('routes/backup capacity preflight (BW-C08)', () => {
       expect(JSON.stringify(res2.body)).not.toContain('/classified/admin/secret-lstat.db');
       expect(res2.body.capacity.reason).toBe('Permission denied on target path');
 
-      // 3. ancestor statSync throws error with secret path during ENOENT traversal
+      // 3. ancestor lstatSync throws error with secret path during ENOENT traversal
       const missingDir = path.join(testDir, 'missing-secret-ancestor-test');
       const secretAncestorFs = {
         ...fs,
-        lstatSync: p => {
+        lstatSync: (p, options) => {
           if (p === missingDir) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+          if (p !== path.dirname(missingDir)) return fs.lstatSync(p, options);
           const err = new Error('/root/sensitive/ancestor-secret.conf');
           err.code = 'EACCES';
           throw err;

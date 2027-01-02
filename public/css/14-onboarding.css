@@ -348,6 +348,30 @@ body.modal-open {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Native file inputs have a wide intrinsic size at enlarged text. Keep both
+   the ZIP group and the nested recovery picker within the dialog. */
+.onboarding-restore-section,
+.onboarding-restore-section .restore-material-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.onboarding-restore-section .custom-file-input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--touch-target-min);
+}
+
+.onboarding-restore-section .custom-file-input::file-selector-button {
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+}
+
+/* The scrollport has only enough inline padding for the ring itself. */
+.onboarding-restore-pane :focus-visible {
+  outline-offset: 0;
 }
 
 .onboarding-restore-review-card,

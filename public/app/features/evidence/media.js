@@ -50,13 +50,13 @@ export function probeStatusText(at, liveBasis, timezone) {
   return `${label} · last reading ${time}`;
 }
 
-export function mediaMarkup(media, caption, label, { overview = false } = {}) {
+export function mediaMarkup(media, caption, label, { overview = false, photoEpoch = 0 } = {}) {
   const thumbnail = localMediaUrl(media?.thumbnail_url);
   const original = localMediaUrl(media?.original_url);
   const content = `${thumbnail ? `<img${overview ? ' data-overview-preview' : ''} src="${escapeAttr(thumbnail)}" alt="${escapeAttr(label)}" loading="lazy" decoding="async">` : ''}${overview && thumbnail ? '<span class="overview-preview-placeholder" data-overview-preview-placeholder aria-hidden="true">Loading preview…</span>' : ''}<span class="evidence-thumbnail-error"${thumbnail ? ' hidden' : ''}>${original ? 'Preview unavailable · Open photo' : 'Photo unavailable'}</span>`;
   const state = overview ? ` data-overview-preview-state="${thumbnail ? 'loading' : 'unavailable'}" aria-busy="${!!thumbnail}"` : '';
   return original
-    ? `<button type="button" class="evidence-media evidence-image-button"${state} data-evidence-original="${escapeAttr(original)}" data-caption="${escapeAttr(caption)}" aria-label="Open photo: ${escapeAttr(label)} · ${escapeAttr(caption)}">${content}</button>`
+    ? `<button type="button" class="evidence-media evidence-image-button"${state} data-photo-epoch="${photoEpoch}" data-evidence-original="${escapeAttr(original)}" data-caption="${escapeAttr(caption)}" aria-label="Open photo: ${escapeAttr(label)} · ${escapeAttr(caption)}">${content}</button>`
     : `<div class="evidence-media"${state}>${content}</div>`;
 }
 
@@ -74,7 +74,9 @@ export function bindEvidenceMedia(ctx, root) {
   }, true);
   root.addEventListener('click', event => {
     const button = event.target.closest('[data-evidence-original]');
-    if (button) ctx.actions.openImageLightbox(button.dataset.evidenceOriginal, button.dataset.caption);
+    if (button?.dataset.photoEpoch === String(ctx.state.photoAccessEpoch || 0)) {
+      ctx.actions.openImageLightbox(button.dataset.evidenceOriginal, button.dataset.caption);
+    }
   });
 }
 

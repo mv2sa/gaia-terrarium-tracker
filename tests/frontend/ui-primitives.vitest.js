@@ -3,6 +3,7 @@ import { createInitialAppState } from '../../public/app/app-state.js';
 import { openModal, closeModal } from '../../public/components.js';
 import {
   init,
+  deferPhotoReturn,
   showToast,
   showStatusToast,
   lockBodyScroll,
@@ -96,6 +97,68 @@ describe('core/ui-primitives', () => {
     expect(document.querySelectorAll('.toast')).toHaveLength(0);
   });
 
+  it('starts the full lifetime at publication even when both frames are suspended', () => {
+    vi.useFakeTimers();
+    const frames = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+    showToast('Download started.', 'success');
+    const toast = document.querySelector('.toast[role=status]');
+    for (let i = 0; i < 2; i++) {
+      vi.advanceTimersByTime(6000);
+      expect(toast.isConnected).toBe(true);
+      expect(toast.textContent).toBe('');
+      frames.shift()();
+    }
+    expect(toast.textContent).toBe('Download started.');
+    vi.advanceTimersByTime(3999);
+    expect(toast.style.animation).toBe('');
+    vi.advanceTimersByTime(1);
+    expect(toast.style.animation).toContain('reverse');
+    vi.advanceTimersByTime(300);
+    expect(toast.isConnected).toBe(false);
+  });
+
+  it('bounds stalled polite notices without evicting an active alert or replaying a prior enclosure', () => {
+    vi.useFakeTimers();
+    const ctx = setupUiContext();
+    showToast('Failure', 'error');
+    for (let i = 0; i < 40; i++) showToast(`Reload ${i}`);
+    const hub = document.getElementById('toast-container');
+    expect(hub.querySelectorAll('[role=status]')).toHaveLength(8);
+    expect(hub.querySelector('[role=alert]').textContent).toBe('Failure');
+    vi.advanceTimersToNextFrame();
+    ctx.state.evidenceEpoch++;
+    showToast('Current');
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
+    expect(hub.querySelectorAll('[role=status]')).toHaveLength(1);
+    expect(hub.querySelector('[role=status]').textContent).toBe('Current');
+  });
+
+  it.each(['expired', 'rebound', 'detached', 'account', 'epoch', 'enclosure'])(
+    'retires a scheduled stack adjustment on %s', cause => {
+      vi.useFakeTimers();
+      const ctx = setupUiContext();
+      const hub = document.getElementById('toast-container');
+      const off = vi.spyOn(document, 'removeEventListener');
+      const field = document.createElement('input');
+      field.type = 'date';
+      document.body.append(field);
+      showToast('Failed', 'error');
+      const measure = vi.spyOn(field, 'getBoundingClientRect');
+      if (cause === 'expired') vi.advanceTimersByTime(4300);
+      field.focus();
+      if (cause === 'rebound') init(ctx);
+      if (cause === 'detached') hub.remove();
+      if (cause === 'account') ctx.state.auth = { role: 'keeper', userId: 'different' };
+      if (cause === 'epoch') ctx.state.evidenceEpoch++;
+      if (cause === 'enclosure') ctx.state.activeTerrarium = 'different';
+      vi.advanceTimersToNextFrame();
+      expect(measure).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(field);
+      expect(off).toHaveBeenCalledWith('focusin', expect.any(Function));
+    });
+
   it('delegates toast calls to an external window override without recursing through the registered action', () => {
     vi.useFakeTimers();
     const ctx = setupUiContext();
@@ -185,7 +248,7 @@ describe('core/ui-primitives', () => {
     expect(hub.textContent).toBe('Current');
   });
 
-  it.each(['missing', 'hidden', 'css', 'inert', 'aria-hidden', 'silent', 'off', 'empty', 'stale', 'replaced'])(
+  it.each(['missing', 'hidden', 'revealed', 'concealed', 'css', 'inert', 'aria-hidden', 'silent', 'off', 'empty', 'stale', 'replaced'])(
     'announces through the toast when the paired output is %s', mode => {
       const parent = document.createElement('section');
       const local = document.createElement('p');
@@ -196,7 +259,10 @@ describe('core/ui-primitives', () => {
       if (mode === 'off') local.setAttribute('aria-live', 'off');
       if (['inert', 'aria-hidden', 'hidden'].includes(mode)) parent.setAttribute(mode, 'true');
       if (mode === 'css') parent.style.display = 'none';
+      if (mode === 'revealed') parent.hidden = true;
       showStatusToast(showToast, mode === 'missing' ? null : local, 'Try again.', 'error', () => {
+        if (mode === 'revealed') parent.hidden = false;
+        if (mode === 'concealed') parent.hidden = true;
         if (mode === 'replaced') local.replaceWith(local.cloneNode(true));
         if (!['missing', 'stale'].includes(mode)) local.textContent = mode === 'empty' ? '' : 'Try again.';
       });
@@ -233,6 +299,9 @@ describe('core/ui-primitives', () => {
     expect(hub.querySelector('.warning .ph-warning')).not.toBeNull();
     expect(hub.querySelector('.error .ph-x-circle')).not.toBeNull();
     expect(hub.querySelector('.error').textContent).toBe('<failed>');
+    vi.advanceTimersToNextFrame();
+    vi.advanceTimersToNextFrame();
+    expect(hub.querySelector('.success').textContent).toBe('Ready');
     vi.advanceTimersByTime(4300);
     expect(hub.childElementCount).toBe(0);
   });
@@ -441,6 +510,29 @@ describe('core/ui-primitives', () => {
     expect(status.hidden).toBe(true);
   });
 
+  it.each(['prepare', 'settle'])('moves focus to Close when %s hides a focused recovery action', phase => {
+    setupUiContext({ deps: { getActiveTabId: () => 'tab-timeline' } });
+    openImageLightbox('/original.jpg', 'Original');
+    const image = document.getElementById('lightbox-img');
+    image.dispatchEvent(new Event('error'));
+    const refresh = document.getElementById('lightbox-refresh-source');
+    refresh.focus();
+    expect(document.activeElement).toBe(refresh);
+    if (phase === 'prepare') setLightboxMedia('/other.jpg');
+    else image.dispatchEvent(new Event('load'));
+    expect(document.activeElement.id).toBe('close-lightbox');
+    expect(refresh.hidden).toBe(true);
+  });
+
+  it('does not reissue a retired reference through the compatibility opener', () => {
+    const ctx = setupUiContext();
+    ctx.state.photoAccessEpoch = 1;
+    openImageLightbox('/revoked.jpg', 'Old');
+    expect(ctx.actions.openModal).not.toHaveBeenCalled();
+    expect(document.getElementById('lightbox-img').hasAttribute('src')).toBe(false);
+    expect(history.state).toBeNull();
+  });
+
   it('lets a healthy current load clear failure text raised by a superseded error', () => {
     setupUiContext();
     vi.spyOn(history, 'back').mockImplementation(() => {});
@@ -533,6 +625,115 @@ describe('core/ui-primitives', () => {
     expect(document.activeElement).not.toBe(field);
     expect(document.activeElement === title).toBe(state === 'redacted');
     expect(document.activeElement.id === 'next').toBe(state === 'replacement');
+  });
+
+  it.each([
+    ['resident-notes-modal', 'notes-title', 'disabled'],
+    ['resident-weight-modal', 'weight-title', 'hidden'],
+    ['resident-lifecycle-modal', 'resident-lifecycle-modal-close', 'removed'],
+    ['caretaker-modal', 'caretaker-modal-title', 'absent'],
+    ['legacy-profile-modal', 'legacy-profile-modal-close', 'css']
+  ])('recovers focus inside %s when a photo opener is no longer usable', (id, fallback, condition) => {
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    const editor = document.createElement('div');
+    editor.id = id;
+    editor.setAttribute('role', 'dialog');
+    editor.innerHTML = `<button id="${fallback}">Return</button><input>`;
+    document.body.append(editor);
+    const field = editor.querySelector('input');
+    if (condition !== 'absent') field.focus();
+    openImageLightbox('/photo.jpg', 'Synthetic original');
+    if (condition === 'removed') field.remove();
+    if (condition === 'disabled') field.disabled = true;
+    if (condition === 'hidden') field.hidden = true;
+    if (condition === 'css') field.style.display = 'none';
+    closeImageLightbox();
+    expect(document.activeElement.id).toBe(fallback);
+  });
+
+  it.each(['overview', 'full roster'])('reveals the mounted view when the original launcher disappears: %s', situation => {
+    vi.useFakeTimers();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    document.body.insertAdjacentHTML('beforeend', `<button class="tab-btn active" data-tab="tab-settings">Settings</button>
+      <button id="btn-add-resident" disabled>Add</button>`);
+    const tab = document.querySelector('.tab-btn');
+    const opener = document.getElementById('image-opener');
+    let target = tab;
+    if (situation === 'overview') {
+      tab.dataset.tab = 'tab-overview';
+      document.body.insertAdjacentHTML('beforeend', '<h2 id="tab-overview-heading" tabindex="-1">Overview</h2>');
+      target = document.getElementById('tab-overview-heading');
+    } else {
+      document.body.insertAdjacentHTML('beforeend', '<div id="resident-lifecycle-modal"><button>Reactivate</button></div>');
+    }
+    const editor = document.getElementById('resident-lifecycle-modal');
+    target.scrollIntoView = vi.fn();
+    (editor?.firstChild || opener).focus();
+    openImageLightbox('/original.jpg', 'Original');
+    opener.remove();
+    if (editor) {
+      editor.hidden = true;
+      expect(deferPhotoReturn(editor, opener)).toBe(true);
+    } else expect(target.id).toBe('tab-overview-heading');
+    closeImageLightbox();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    vi.advanceTimersToNextFrame();
+    expect(document.activeElement).toBe(target);
+    expect(target.scrollIntoView).toHaveBeenCalledOnce();
+  });
+
+  it.each(['current', 'disabled', 'stale'])('uses only a current eligible lifecycle launcher: %s', condition => {
+    vi.useFakeTimers();
+    const ctx = setupUiContext();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    document.body.insertAdjacentHTML('beforeend', `<button id="launcher">Archive</button><button id="btn-add-resident">Add</button>
+      <div id="resident-lifecycle-modal" role="dialog"><button>Save</button></div>`);
+    const launcher = document.getElementById('launcher');
+    const editor = document.getElementById('resident-lifecycle-modal');
+    editor.querySelector('button').focus();
+    openImageLightbox('/original.jpg', 'Original');
+    editor.hidden = true;
+    launcher.disabled = condition === 'disabled';
+    if (condition === 'stale') ctx.state.evidenceEpoch++;
+    expect(deferPhotoReturn(editor, launcher)).toBe(true);
+    closeImageLightbox();
+    expect(document.activeElement === launcher).toBe(condition === 'current');
+    expect(document.activeElement.id === 'btn-add-resident').toBe(condition === 'disabled');
+    expect(deferPhotoReturn(editor, launcher)).toBe(false);
+  });
+
+  it.each([
+    'covered', 'clear', 'focus moved', 'scope changed', 'retired', 'wheel', 'pointerdown', 'touchstart', 'keydown', 'rebound'
+  ])('adjusts only a covered current launcher: %s', condition => {
+    vi.useFakeTimers();
+    const ctx = setupUiContext();
+    vi.spyOn(history, 'back').mockImplementation(() => {});
+    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    document.body.insertAdjacentHTML('beforeend', '<div id="legacy-profile-modal"><button>Save</button></div>');
+    const launcher = document.getElementById('image-opener');
+    const editor = document.getElementById('legacy-profile-modal');
+    const hub = document.getElementById('toast-container');
+    hub.append(document.createElement('div'));
+    hub.getBoundingClientRect = () => new DOMRect(condition === 'clear' ? 400 : 20, 700, 300, 80);
+    launcher.getBoundingClientRect = () => new DOMRect(30, 710, 270, 44);
+    editor.firstChild.focus();
+    openImageLightbox('/original.jpg', 'Original');
+    editor.hidden = true;
+    deferPhotoReturn(editor, launcher);
+    closeImageLightbox();
+    expect(document.activeElement).toBe(launcher);
+    vi.advanceTimersToNextFrame();
+    expect(scroll).not.toHaveBeenCalled();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    if (condition === 'focus moved') document.getElementById('close-lightbox').focus();
+    if (condition === 'scope changed') ctx.state.evidenceEpoch++;
+    if (condition === 'retired') launcher.disabled = true;
+    if (condition === 'rebound') init(ctx);
+    if (['wheel', 'pointerdown', 'touchstart', 'keydown'].includes(condition)) window.dispatchEvent(new Event(condition));
+    const current = document.activeElement;
+    vi.advanceTimersToNextFrame();
+    expect(scroll).toHaveBeenCalledTimes(condition === 'covered' ? 1 : 0);
+    expect(document.activeElement).toBe(current);
   });
 
   it('records source history before fixing the body and focusing the lightbox', () => {

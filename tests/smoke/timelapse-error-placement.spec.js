@@ -51,25 +51,44 @@ test('saved playback retains its announcement owner across idle refresh and reen
   await page.goto('/?tab=tab-settings&settings=timelapse-capture');
   const select = page.locator('#timelapse-video-select');
   const player = page.locator('#timelapse-player');
-  const status = page.locator('#timelapse-render-status');
+  const status = page.locator('#timelapse-playback-status');
+  const generation = page.locator('#timelapse-render-status');
   const saved = 'timelapse_2026-10-01.mp4';
   await select.selectOption(saved);
   await expect.poll(() => player.evaluate(el => el.readyState)).toBeGreaterThan(0);
-  const reenter = async () => {
+  const src = await player.getAttribute('src');
+  const reenter = async (response, message) => {
     const option = await select.locator('option:checked').elementHandle();
     await page.locator('#settings-subpage-chip-data-support').click();
+    await page.route('**/api/timelapse/render-status*', route => route.fulfill(response), { times: 1 });
     await page.locator('#settings-subpage-chip-timelapse-capture').click();
-    await expect.poll(() => option.evaluate(el => el.isConnected)).toBe(false);
+    if (!response.status) await page.waitForFunction(el => !el.isConnected, option);
+    await expect(generation).toHaveText(message);
     await expect(select).toHaveValue(saved);
+    await expect(player).toBeVisible();
+    await expect(player).toHaveAttribute('src', src);
+    for (const id of ['watch', 'download']) await expect(page.locator(`#link-${id}-timelapse`)).toHaveAttribute('href', src);
+    await expect(page.locator('#btn-reload-timelapse')).toBeEnabled();
     await expect(status).toHaveJSProperty('hidden', false);
     await expect(status).toHaveRole('status');
   };
-  await reenter();
+  const idle = { status: 'idle', videoExists: true, videoUrl: '/saved-timelapse.mp4' };
+  await reenter({ json: idle }, '');
   await player.dispatchEvent('error');
   await expect(status).toContainText('Video playback failed');
   const failure = await status.evaluateHandle(el => el.firstChild);
-  await reenter();
-  expect(await status.evaluate((el, node) => el.firstChild === node, failure)).toBe(true);
+  for (const [response, message] of [
+    [{ json: idle }, ''],
+    [{ json: { ...idle, status: 'error', error: 'Encoder stopped' } }, 'Error: Encoder stopped'],
+    [{ json: { ...idle, status: 'cancelled' } }, /Generation cancelled/],
+    [{ status: 503, json: {} }, /Render status unavailable/],
+    [{ json: idle }, '']
+  ]) {
+    await reenter(response, message);
+    expect(await status.evaluate((el, node) => el.firstChild === node, failure)).toBe(true);
+    await expect(status).toBeVisible();
+    await expect(status).toContainText('Try Open or Download');
+  }
   await status.evaluate(el => { el.hidden = true; });
   const reload = page.locator('#btn-reload-timelapse');
   const loading = Promise.withResolvers();

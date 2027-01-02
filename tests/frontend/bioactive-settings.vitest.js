@@ -9,6 +9,7 @@ import { baselinePatch, savedSettings } from '../../public/app/features/settings
 import * as settings from '../../public/app/features/settings/state.js';
 import { initHardwareCards, syncHardwareCardsSurface } from '../../public/app/features/settings/hardware-cards.js';
 import { renderErrorState } from '../../public/components.js';
+import { showToast } from '../../public/app/core/ui-primitives.js';
 
 const html = ['09-tab-settings-shell-setup-dashboard.html', '12-tab-settings-residents-hardware-camera-soil.html', '13-tab-settings-environment-schedules-crew.html', '14-tab-settings-data-protection-support-manage.html']
   .map(file => fs.readFileSync(`public/html/${file}`, 'utf8')).join('');
@@ -75,6 +76,34 @@ async function load(data, version = revision) {
 }
 
 describe('Settings save contract', () => {
+  it.each(['visible', 'hidden', 'missing'])('one owner owns the announcement across client validation and server rejection: %s', async mode => {
+    ctx.deps.showToast = showToast;
+    const mock = await load(empty);
+    const live = field('baseline-validation-error');
+    if (mode === 'hidden') live.hidden = true;
+    if (mode === 'missing') live.remove();
+    const expected = mode === 'visible' ? null : 'alert';
+    const toast = () => document.querySelector('#toast-container .toast.error:last-child');
+    const humidity = field('target-humidity-min');
+    humidity.value = '101';
+    await baseline.saveBaseline();
+    expect(mock).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(humidity);
+    expect.soft(toast().getAttribute('role')).toBe(expected);
+    humidity.value = '40';
+    for (const refusal of [
+      { code: 'BASELINE_TARGET_INVALID', field: 'environment_targets.temperature_day.min_c', error: 'Check the minimum.' },
+      { code: 'BASELINE_TOPOLOGY_CONFLICT', reason: 'resident_identity' },
+      { code: 'BASELINE_SCHEDULE_AMBIGUOUS' }
+    ]) {
+      mock.mockResolvedValueOnce({ ok: false, status: 400, json: async () => refusal });
+      await baseline.saveBaseline();
+      expect.soft(toast().getAttribute('role')).toBe(expected);
+      expect.soft(toast().textContent).toEqual(mode === 'missing' ? expect.any(String) : live.textContent);
+      expect(settings.isSettingsFormDirty('enclosureBaseline')).toBe(true);
+    }
+    expect(mock).toHaveBeenCalledTimes(3);
+  });
   it('holds the submitted editor through response parsing without offering to discard a sent save', async () => {
     const mock = await load(empty);
     const form = field('baseline-form');

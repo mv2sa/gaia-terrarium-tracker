@@ -61,12 +61,16 @@
     align-self: start;
     border-right: 0;
     border-bottom: 1px solid var(--card-border);
-    padding: var(--space-2);
+    /* Keep the strip and its focus padding on the header axis. Back the
+       measured sticky gap with the same opaque canvas as the header. */
+    margin-inline: var(--space-2);
+    padding: var(--space-2) 0;
     background: var(--nav-surface-bg);
-    border-radius: var(--radius-card);
+    border-radius: 0 0 var(--radius-card) var(--radius-card);
+    box-shadow: 0 calc(-1 * var(--space-2)) var(--theme-surface-canvas);
   }
   .control-panel .sidebar-logo { border-bottom: 0; }
-  .control-panel .sidebar-nav { flex: 1; }
+  .control-panel .sidebar-nav { flex: 1; box-shadow: none; }
 }
 
 .sidebar-logo h1 {

@@ -199,7 +199,7 @@ function renderErrorState({ icon = 'x-circle', title = 'Something went wrong', m
   `;
 }
 
-function canFocus(el) {
+export function canFocus(el) {
   // Busy triggers such as Clear quality cache use aria-disabled to stay keyboard focusable.
   if (!el?.isConnected || el.ownerDocument !== document || typeof el.focus !== 'function' ||
       el.matches(':disabled, input[type="hidden"]') ||
@@ -450,9 +450,12 @@ function showSystemDialog({
     cancelBtn.addEventListener('click', onCancel);
     modal.addEventListener('click', onBackdrop);
     document.addEventListener('keydown', onKeydown, true);
+    // A replacement can reuse the focused action. Start its review at the text,
+    // but respect a move to another control after the new prompt opened.
+    const carriedFocus = scrollable && modal.contains(document.activeElement) ? document.activeElement : null;
     const focusTimer = setTimeout(() => {
       const items = focusableElements(card);
-      if (items.includes(document.activeElement)) return;
+      if (document.activeElement !== carriedFocus && items.includes(document.activeElement)) return;
       // An overflowing ordinary warning has just one scrollport. Start there
       // so keyboard users can read it before tabbing to consent or actions.
       if (!scrollable && card.scrollHeight > card.clientHeight && canFocus(card)) {

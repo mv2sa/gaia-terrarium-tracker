@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { init as initUiPrimitives, lockBodyScroll, unlockBodyScroll, openImageLightbox, setLightboxMedia } from '../../public/app/core/ui-primitives.js';
 import { bindShellListeners } from '../../public/app/features/core/event-listeners.js';
 import { showConfirmDialog } from '../../public/components.js';
+import { caretakerAuthorityLost } from '../../public/app/features/observations/caretaker-note.js';
+import { measurementRequest } from '../../public/app/features/weights/measurements/history.js';
 
 // Browser back/forward closes the viewer without going through closeImageLightbox. That path must
 // still run the same media reset, or the last original stays decoded in the hidden modal, the
@@ -72,7 +74,7 @@ function setupContext() {
   };
   binding = new AbortController();
   bindShellListeners(ctx, shellPorts, { signal: binding.signal });
-  return ctx;
+  return { ...ctx, shellPorts };
 }
 
 describe('lightbox popstate media reset', () => {
@@ -86,8 +88,9 @@ describe('lightbox popstate media reset', () => {
     document.body.removeAttribute('style');
   });
 
-  function forward(url = '/photo.jpg') {
-    const entry = { lightboxOpen: true, lightboxUrl: url, lightboxCaption: 'Synthetic', evidenceEpoch: 0 };
+  function forward(url = '/photo.jpg', source = {}) {
+    const entry = { date: '2026-07-08', tab: 'tab-timeline', terrarium: 'gaia', photoAccessEpoch: 0,
+      lightboxOpen: true, lightboxUrl: url, lightboxCaption: 'Synthetic', evidenceEpoch: 0, ...source };
     history.replaceState(entry, '');
     window.dispatchEvent(new PopStateEvent('popstate', { state: entry }));
   }
@@ -152,7 +155,7 @@ describe('lightbox popstate media reset', () => {
       cancel.abort();
       await expect(confirmation).resolves.toBe(false);
       if (cause === 'Back') window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
-      if (cause === 'replaced entry') history.replaceState(null, '');
+      if (cause === 'replaced entry') history.replaceState({ lightboxOpen: true, lightboxUrl: '/replacement.jpg' }, '');
       if (cause === 'binding abort') binding.abort();
       if (cause === 'date') ctx.state.selectedDate = '2026-07-09';
       if (cause === 'enclosure') ctx.state.activeTerrarium = 'other';
@@ -160,12 +163,113 @@ describe('lightbox popstate media reset', () => {
       if (cause === 'identity') ctx.state.auth = { role: 'keeper', userId: 'other' };
       if (cause === 'Demo') ctx.state.demoModeActive = true;
       if (cause === 'access loss') ctx.state.experimentalFeatures = { scopeChanged: true };
+      const before = history.state;
       vi.runAllTimers();
+      const superseded = ['Back', 'replaced entry', 'binding abort'].includes(cause);
+      expect(history.state === before).toBe(superseded);
+      expect(history.state).toEqual(superseded ? before : { date: ctx.state.selectedDate, tab: 'tab-timeline', terrarium: ctx.state.activeTerrarium });
       expect(ctx.deps.openModal).not.toHaveBeenCalled();
       expect(ctx.state.modalLocks.size).toBe(0);
       expect(document.getElementById('lightbox-img').hasAttribute('src')).toBe(false);
       expect(document.getElementById('lightbox-caption').textContent).toBe('');
     });
+
+  it('retires the current stale history photo without jumping back or exposing its caption', async () => {
+    vi.useFakeTimers();
+    const ctx = setupContext();
+    const back = vi.spyOn(history, 'back');
+    const prompt = showConfirmDialog();
+    forward();
+    ctx.state.evidenceEpoch++;
+    document.getElementById('system-dialog-cancel').click();
+    await prompt;
+    vi.advanceTimersByTime(0);
+    expect(history.state).toEqual({ date: '2026-07-08', tab: 'tab-timeline', terrarium: 'gaia' });
+    expect(ctx.deps.openModal).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it.each([{ tab: 'tab-settings' }, { date: '2026-07-07' }, { terrarium: 'other' }, { terrarium: undefined }])(
+    'rejects a mismatched photo source immediately and behind a prompt: %j', async source => {
+      vi.useFakeTimers();
+      const ctx = setupContext();
+      for (const deferred of [false, true]) {
+        const prompt = deferred && showConfirmDialog();
+        forward('/private.jpg', source);
+        if (prompt) {
+          document.getElementById('system-dialog-cancel').click();
+          await prompt;
+          vi.runAllTimers();
+        }
+        expect(ctx.shellPorts.syncStateToUrl).toHaveBeenCalledWith('2026-07-08', 'tab-timeline', 'gaia', { replace: true });
+        expect(history.state).toEqual({ tab: 'tab-timeline', date: '2026-07-08', terrarium: 'gaia' });
+        expect(ctx.deps.openModal).not.toHaveBeenCalled();
+      }
+    });
+
+  it('accepts a normalized legacy Timeline tab alias', () => {
+    const ctx = setupContext();
+    forward('/current.jpg', { tab: 'tab-uploads' });
+    expect(ctx.shellPorts.setLightboxMedia).toHaveBeenCalledWith('/current.jpg');
+  });
+
+  it.each([401, 403])('retires deferred media on a local Measurements %i before prompt dismissal', async status => {
+    vi.useFakeTimers();
+    const ctx = setupContext();
+    const prompt = showConfirmDialog();
+    forward('/private.jpg');
+    ctx.deps.fetch = async () => ({ status });
+    const view = { controllers: new Set() };
+    const invalidate = vi.fn();
+    await expect(measurementRequest({ ctx, view, current: () => true, scope: {}, invalidate }, '/measurements')).rejects.toThrow('Access');
+    expect(invalidate).toHaveBeenCalledOnce();
+    document.getElementById('system-dialog-cancel').click();
+    await prompt;
+    vi.runAllTimers();
+    expect(ctx.deps.openModal).not.toHaveBeenCalled();
+    expect(history.state.lightboxUrl).toBeUndefined();
+    forward('/private.jpg');
+    expect(ctx.shellPorts.setLightboxMedia).not.toHaveBeenCalled();
+  });
+
+  it('clears the active original on Caretaker denial and keeps a late load from revealing it', () => {
+    const ctx = setupContext();
+    forward();
+    const img = document.getElementById('lightbox-img');
+    const load = img.onload;
+    caretakerAuthorityLost(ctx);
+    expect(img.hasAttribute('src')).toBe(false);
+    expect(document.getElementById('lightbox-caption').textContent).toBe('');
+    expect(document.getElementById('lightbox').dataset.imageUrl).toBe('');
+    load();
+    expect(img.hidden).toBe(true);
+    expect(document.getElementById('lightbox-media-status').hidden).toBe(false);
+  });
+
+  it.each([true, false])('restores an editor after losing the photo opener, prompt closes first: %s', async promptFirst => {
+    vi.useFakeTimers();
+    const ctx = setupContext();
+    const photo = document.getElementById('lightbox');
+    const close = document.getElementById('close-lightbox');
+    photo.append(close);
+    document.body.insertAdjacentHTML('beforeend', '<div id="caretaker-modal" role="dialog"><h3 tabindex="-1" id="caretaker-modal-title">Day log</h3><input id="field"></div>');
+    const field = document.getElementById('field');
+    field.focus();
+    lockBodyScroll('caretaker-log');
+    forward();
+    const prompt = showConfirmDialog();
+    vi.advanceTimersByTime(0);
+    field.hidden = true;
+    const back = () => window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    if (!promptFirst) back();
+    expect(document.activeElement.id).toBe('system-dialog-confirm');
+    document.getElementById('system-dialog-cancel').click();
+    await prompt;
+    expect(document.activeElement).toBe(promptFirst ? close : document.getElementById('caretaker-modal-title'));
+    if (promptFirst) back();
+    expect(document.activeElement.id).toBe('caretaker-modal-title');
+    expect([...ctx.state.modalLocks]).toEqual(['caretaker-log']);
+  });
 
   it.each(['benchmark-modal', 'onboarding-overlay'])('does not focus or lock a photo below a higher %s', className => {
     const ctx = setupContext();

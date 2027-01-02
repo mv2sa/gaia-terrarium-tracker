@@ -1,4 +1,44 @@
 
+.form-check-span-2 {
+  grid-column: span 2;
+}
+
+.form-inline-status {
+  margin-left: var(--space-2-5);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.form-full-width {
+  width: 100%;
+}
+
+/* Azure connection fields keep their .form-control styling with or without an explicit text type. */
+.form-group input[type="text"]:not(:where(#keeper-azure-resource, #keeper-azure-deployment, #sg-keeper-azure-resource, #sg-keeper-azure-deployment)),
+.form-group input[type="date"],
+.form-group input[type="number"],
+.form-group textarea,
+.form-group .custom-select {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-input);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  transition: border-color var(--duration-fast) var(--ease-basic), box-shadow var(--duration-fast) var(--ease-basic);
+  width: 100%;
+}
+
+.form-group input[type="text"]:not(:where(#keeper-azure-resource, #keeper-azure-deployment, #sg-keeper-azure-resource, #sg-keeper-azure-deployment)):focus,
+.form-group input[type="date"]:focus,
+.form-group input[type="number"]:focus,
+.form-group textarea:focus,
+.form-group .custom-select:focus {
+  border-color: var(--control-focus-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--control-focus-color) 15%, transparent);
+}
+
 /* PB-02c follow-up: single-line Settings form controls truncate over-long values with an
    ellipsis instead of hard-clipping mid-word. Scoped to input/select elements only, so
    textareas and multi-line description fields (which share the `.form-group textarea` rule and

@@ -9,7 +9,7 @@
 // It covers:
 //   - selective apply decorates the result with archive_scope/selection/categories/omissions/
 //     exclusions_summary/unclassified_counts/preview at the pipeline's terminal persist;
-//   - a terminal persist failure keeps the job `applied`, releases the lock, and returns the applied
+//   - a terminal persist failure keeps the job `applied`, retains the lock, and returns the applied
 //     result with an explicit RESTORE_APPLY_PERSIST_FAILED recovery marker;
 //   - an idempotent re-POST of the same hash/mode replays the cached result (no recomputation, no
 //     duplicate publication);
@@ -203,6 +203,62 @@ function failTerminalAppliedPersist(recordPath) {
 }
 
 describe('selective apply terminal-state integrity (M1)', () => {
+  test('a delayed Cancel cannot retire a published restore awaiting Finish', async () => {
+    // Startup checks unlocked records against wall time, even with an injected route clock.
+    const mount = () => mountedBackup({ nowFn: Date.now });
+    const { client, router } = mount();
+    const { id, sha256 } = await uploadPreviewedSelective(client);
+    const url = `/api/backup/restore/jobs/${id}`;
+    const { recordPath, uploadPath } = restoreJobPaths(router.restoreStagingDir, id);
+    const lock = restoreLockPath(router.restoreStagingDir);
+    const unrelated = path.join(notesDir, 'primary', 'unrelated.jsonl');
+    fs.writeFileSync(unrelated, 'untouched\r\n\n');
+    const file = path.join(notesDir, 'primary', 'observations', '2026-10-01-observations.jsonl');
+    const cancel = client.post(`${url}/abort`).send({});
+    const spy = failTerminalAppliedPersist(recordPath);
+    try {
+      const apply = await client.post(`${url}/apply`).send({ sha256, mode: 'overwrite' });
+      expect(apply.body.persistence_warning?.code).toBe('RESTORE_APPLY_PERSIST_FAILED');
+    } finally {
+      spy.mockRestore();
+    }
+    const job = router.restoreJobs.get(id);
+    const snapshot = paths => paths.map(p => [fs.statSync(p).ino, sha256Hex(fs.readFileSync(p))]);
+    const evidence = [file, unrelated, recordPath, uploadPath, lock];
+    const before = snapshot(evidence);
+    const refusal = await cancel;
+    expect(refusal.status).toBe(409);
+    expect(refusal.body.code).toBe('RESTORE_JOB_ALREADY_APPLIED');
+    expect(router.restoreJobs.get(id)).toBe(job);
+    expect(job.status).toBe('applied');
+    expect(job.completionPersistPending).toBe(true);
+    expect(router.restoreLockState.activeJobId).toBe(id);
+    expect(snapshot(evidence)).toEqual(before);
+    const pending = await client.get(url).expect(200);
+    expect(pending.body).toMatchObject({ id, sha256, status: 'applied', mode: 'overwrite', completion_pending: true });
+    const contrary = await client.post(`${url}/apply`).send({ sha256, mode: 'additive', completion_only: true }).expect(409);
+    expect(contrary.body.code).toBe('RESTORE_JOB_MODE_MISMATCH');
+    expect(snapshot(evidence)).toEqual(before);
+    const finish = async api => {
+      const result = await api.post(`${url}/apply`).send({ sha256, mode: 'overwrite', completion_only: true });
+      expect(result.status).toBe(200);
+      expect(result.body.idempotent_replay).toBe(true);
+      expect(result.body.persistence_warning).toBeUndefined();
+      expect(snapshot([file, unrelated])).toEqual(before.slice(0, 2));
+      expect(fs.readFileSync(unrelated, 'utf8')).toBe('untouched\r\n\n');
+    };
+    await finish(client);
+    expect(fs.existsSync(lock)).toBe(false);
+    const settled = await client.get(url).expect(200);
+    expect(settled.body).toMatchObject({ id, sha256, status: 'applied', mode: 'overwrite' });
+    expect(settled.body.completion_pending).toBeUndefined();
+    expect(JSON.parse(fs.readFileSync(recordPath, 'utf8')).status).toBe('applied');
+    await finish(client);
+    const restarted = mount();
+    expect(restarted.router.restoreJobs.get(id)).toMatchObject({ status: 'applied', sha256 });
+    await finish(restarted.client);
+  });
+
   test('rebuilding an interrupted selective preview preserves the original authorization preimages', async () => {
     const { client, router } = mountedBackup();
     const { id } = await uploadPreviewedSelective(client);
@@ -213,12 +269,22 @@ describe('selective apply terminal-state integrity (M1)', () => {
     job.status = 'interrupted';
     delete job.selectivePlan;
     delete job.selectivePublicPreview;
+    const { acquireRestoreLock, writeRestoreJobRecord } = require('../lib/restore-jobs');
+    const { recordPath } = restoreJobPaths(router.restoreStagingDir, id);
+    acquireRestoreLock(restoreLockPath(router.restoreStagingDir), id);
+    router.restoreLockState.activeJobId = id;
+    writeRestoreJobRecord(recordPath, job);
     const rebuilt = await client.post(`/api/backup/restore/jobs/${id}/preview`);
     expect(rebuilt.status).toBe(200);
     expect(job.status).toBe('interrupted');
     expect(job.careFileSnapshots).toBe(care);
     expect(job.baselineJsonSnapshots).toBe(baselines);
     expect(job.observationBaselines).toBe(observations);
+    const saved = fs.readFileSync(recordPath);
+    expect(JSON.parse(saved)).toEqual(JSON.parse(JSON.stringify(job)));
+    const status = await client.get(`/api/backup/restore/jobs/${id}`).expect(200);
+    expect(status.body).toMatchObject({ status: 'interrupted', restore_scope: 'selective', recovery_required: true });
+    expect(fs.readFileSync(recordPath)).toEqual(saved);
   });
 
   test('an applied response backstop preserves terminal state when result metadata is unavailable', async () => {
@@ -503,4 +569,547 @@ describe('decorateApplyResult defensive contract (M1)', () => {
     expect(decorateApplyResult(() => undefined, { id: 'j1' }, base)).toBe(base);
     expect(decorateApplyResult(() => null, { id: 'j1' }, base)).toBe(base);
   });
+});
+
+test('an in-memory interruption with both review fields removed cannot replace the contrary previewed record', async () => {
+  const { client, router } = mountedBackup();
+  const { id } = await uploadPreviewedSelective(client);
+  const job = router.restoreJobs.get(id);
+  const care = job.careFileSnapshots;
+  const baselines = job.baselineJsonSnapshots;
+  const observations = job.observationBaselines;
+  const { recordPath } = restoreJobPaths(router.restoreStagingDir, id);
+  const before = fs.readFileSync(recordPath);
+  job.status = 'interrupted';
+  delete job.selectivePlan;
+  delete job.selectivePublicPreview;
+  const rebuilt = await client.post(`/api/backup/restore/jobs/${id}/preview`);
+  expect(rebuilt.status).toBe(500);
+  expect(rebuilt.body.code).toBe('RESTORE_PREVIEW_FAILED');
+  expect(job.status).toBe('interrupted');
+  expect(job.careFileSnapshots).toBe(care);
+  expect(job.baselineJsonSnapshots).toBe(baselines);
+  expect(job.observationBaselines).toBe(observations);
+  expect([job.selectivePlan, job.selectivePublicPreview]).toEqual([undefined, undefined]);
+  const url = `/api/backup/restore/jobs/${id}`;
+  await client.get(url).expect(409);
+  await client.post(`${url}/apply`).send({ mode: 'overwrite', sha256: job.sha256, review_id: job.reviewId }).expect(409);
+  await client.post(`${url}/abort`).send({}).expect(409);
+  expect(fs.readFileSync(recordPath)).toEqual(before);
+  expect(fs.existsSync(restoreLockPath(router.restoreStagingDir))).toBe(false);
+});
+
+describe('a selective peer advances during', () => {
+  async function preparePeer(phase) {
+    const { acquireRestoreStagingSharedFenceAsync } = require('../lib/backup-retention-fences');
+    let advance;
+    const origin = mountedBackup({ nowFn: Date.now,
+      acquireRestoreFenceFn: async options => {
+        const fence = await acquireRestoreStagingSharedFenceAsync(options);
+        if (advance && phase === 'Apply') await advance();
+        return fence;
+      },
+      lifecycleRestoreHooks: { abandonRestore: async () => { if (phase === 'Abort') await advance(); } }
+    });
+    const { router, client } = origin;
+    const { id, sha256 } = await uploadPreviewedSelective(client);
+    const sibling = await uploadPreviewedSelective(client);
+    const dir = router.restoreStagingDir;
+    const { recordPath, uploadPath } = restoreJobPaths(dir, id);
+    const lock = restoreLockPath(dir);
+    const url = `/api/backup/restore/jobs/${id}`;
+    const job = router.restoreJobs.get(id);
+    const keys = ['careFileSnapshots', 'baselineJsonSnapshots', 'observationBaselines'];
+    const originals = keys.map(key => job[key]);
+    const before = JSON.stringify(job);
+    const snapshot = files => files.map(file => fs.existsSync(file) ? [fs.statSync(file).ino, sha256Hex(fs.readFileSync(file))] : null);
+    const siblingFiles = Object.values(restoreJobPaths(dir, sibling.id));
+    const untouched = snapshot(siblingFiles);
+    const evidence = () => snapshot([recordPath, uploadPath, lock, path.join(notesDir, 'terrariums.json'),
+      path.join(notesDir, 'primary', 'observations', '2026-10-01-observations.jsonl')]);
+    const peer = mountedBackup({ nowFn: Date.now });
+    const body = { mode: 'overwrite', sha256, review_id: job.reviewId };
+    const apply = actor => actor.post(`${url}/apply`).send(body);
+    let installed;
+    advance = async () => {
+      const spy = phase === 'Finish' ? failTerminalAppliedPersist(recordPath) : null;
+      let reply;
+      try { reply = await apply(peer.client); } finally { spy?.mockRestore(); }
+      expect(reply.status).toBe(200);
+      expect(Boolean(reply.body.persistence_warning)).toBe(phase === 'Finish');
+      installed = evidence();
+    };
+
+    async function expectStaleReview(status) {
+      expect(installed).toBeDefined();
+      await client.get(url).expect(409);
+      await apply(client).expect(409);
+      await client.post(`${url}/abort`).expect(409);
+      router.restoreOperationInFlight.add(sibling.id);
+      try { await router.cleanupRestoreJobs(Number.MAX_SAFE_INTEGER); }
+      finally { router.restoreOperationInFlight.delete(sibling.id); }
+      expect(router.restoreJobs.get(id)).toBe(job);
+      expect(JSON.stringify(job)).toBe(before);
+      keys.forEach((key, i) => expect(job[key]).toBe(originals[i]));
+      const next = mountedBackup({ nowFn: Date.now });
+      expect((await next.client.get(url).expect(200)).body.status).toBe(status);
+      expect(evidence()).toEqual(installed);
+    }
+
+    async function expectReplay() {
+      expect((await apply(mountedBackup({ nowFn: Date.now }).client).expect(200)).body.idempotent_replay).toBe(true);
+      expect(fs.existsSync(lock)).toBe(false);
+      expect(snapshot(siblingFiles)).toEqual(untouched);
+    }
+
+    return { client, peer, url, body, uploadPath, apply, advance, expectStaleReview, expectReplay };
+  }
+
+  test('Apply; the old review cannot decide cleanup', async () => {
+    const { client, apply, expectStaleReview, expectReplay } = await preparePeer('Apply');
+    await apply(client).expect(409);
+    await expectStaleReview('applied');
+    await expectReplay();
+  });
+
+  test('Abort; the old review cannot decide cleanup', async () => {
+    const { client, url, expectStaleReview, expectReplay } = await preparePeer('Abort');
+    await client.post(`${url}/abort`).expect(409);
+    await expectStaleReview('applied');
+    await expectReplay();
+  });
+
+  test('failure; the old review cannot decide cleanup', async () => {
+    const { client, url, uploadPath, advance, expectStaleReview, expectReplay } = await preparePeer('failure');
+    const { PassThrough } = require('node:stream');
+    const { createReadStream } = fs;
+    let publishing;
+    const stream = jest.spyOn(fs, 'createReadStream').mockImplementation((file, ...args) => {
+      if (file !== uploadPath || publishing) return createReadStream(file, ...args);
+      const delayed = new PassThrough();
+      publishing = advance().finally(() => delayed.destroy(new Error('synthetic unavailable upload')));
+      return delayed;
+    });
+    try { await client.post(`${url}/preview`).expect(410); await publishing; } finally { stream.mockRestore(); }
+    await expectStaleReview('applied');
+    await expectReplay();
+  });
+
+  test('expiry; the old review cannot decide cleanup', async () => {
+    const { advance, expectStaleReview, expectReplay } = await preparePeer('expiry');
+    await advance();
+    await expectStaleReview('applied');
+    await expectReplay();
+  });
+
+  test('Finish; the old review cannot decide cleanup', async () => {
+    const { peer, url, body, advance, expectStaleReview, expectReplay } = await preparePeer('Finish');
+    await advance();
+    await expectStaleReview('interrupted');
+    expect((await peer.client.get(url).expect(200)).body.completion_pending).toBe(true);
+    await peer.client.post(`${url}/apply`).send({ ...body, completion_only: true }).expect(200);
+    await expectReplay();
+  });
+});
+
+describe('selective publication across mounted routers', () => {
+  const mount = () => mountedBackup({ nowFn: Date.now });
+  async function stage(origin = mount()) {
+    const { router, client } = origin;
+    const { id, sha256 } = await uploadPreviewedSelective(client);
+    const sibling = await uploadPreviewedSelective(client);
+    const dir = router.restoreStagingDir;
+    const url = `/api/backup/restore/jobs/${id}`;
+    const { recordPath, uploadPath } = restoreJobPaths(dir, id);
+    const lock = restoreLockPath(dir);
+    const job = router.restoreJobs.get(id);
+    const body = { sha256, mode: 'overwrite', review_id: job.reviewId };
+    const apply = (api, extra) => api.post(`${url}/apply`).send({ ...body, ...extra });
+    const snapshot = files => files.map(file => fs.existsSync(file) ? [fs.statSync(file).ino, sha256Hex(fs.readFileSync(file))] : null);
+    const targets = () => snapshot([path.join(notesDir, 'terrariums.json'),
+      path.join(notesDir, 'primary', 'observations', '2026-10-01-observations.jsonl'), ...Object.values(restoreJobPaths(dir, sibling.id))]);
+    const evidence = () => [...snapshot([recordPath, uploadPath, lock]), ...targets()];
+    return { origin, id, sibling, job, apply, url, recordPath, uploadPath, lock, targets, evidence };
+  }
+
+  async function deferTerminal(t, phase) {
+    const { readFileSync, renameSync } = fs;
+    let failed = false;
+    const read = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+      if (phase === 'read' && !failed && file === t.recordPath && t.job.status === 'applied') {
+        failed = true;
+        throw new Error('terminal predecessor temporarily unavailable');
+      }
+      return readFileSync(file, ...args);
+    });
+    const rename = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (phase !== 'read' && to === t.recordPath && t.job.status === 'applied') {
+        if (phase === 'installed') renameSync(from, to);
+        failed = true;
+        throw new Error('terminal acknowledgement unavailable');
+      }
+      return renameSync(from, to);
+    });
+    let response;
+    try { response = await t.apply(t.origin.client); }
+    finally { rename.mockRestore(); read.mockRestore(); }
+    expect([failed, response.status, response.body.persistence_warning?.code]).toEqual([true, 200, 'RESTORE_APPLY_PERSIST_FAILED']);
+    expect(t.job.completionPersistPending).toBe(true);
+    return JSON.parse(JSON.stringify(t.job));
+  }
+
+  test.each(['origin', 'peer', 'installed', 'read'])('only confirmed Finish discharges %s completion', async phase => {
+    const t = await stage();
+    const expected = await deferTerminal(t, phase);
+    const before = t.evidence();
+    const peer = mount();
+    const other = mount();
+    const view = peer.router.restoreJobs.get(t.id);
+    const reference = view.observationBaselines;
+    expect((await peer.client.get(t.url).expect(200)).body.status).toBe(phase === 'installed' ? 'applied' : 'interrupted');
+    expect((await t.origin.client.get(t.url).expect(200)).body.completion_pending).toBe(true);
+    await peer.client.post(`${t.url}/abort`).expect(409);
+    await t.apply(peer.client, { completion_only: true, mode: 'additive' }).expect(409);
+    await t.apply(peer.client, { sha256: '0'.repeat(64) }).expect(409);
+    expect(t.evidence()).toEqual(before);
+    other.router.restoreLockState.activeJobId = t.sibling.id;
+    const actor = phase === 'origin' ? t.origin.client : peer.client;
+    const finish = await t.apply(actor, { completion_only: true }).expect(200);
+    expect(finish.body).toEqual({ ...expected.result, idempotent_replay: true });
+    expect(JSON.parse(fs.readFileSync(t.recordPath))).toEqual(expected);
+    expect(t.targets()).toEqual(before.slice(3));
+    expect([view.observationBaselines, fs.existsSync(t.lock)]).toEqual([reference, false]);
+    expect(view.observationBaselines).toBe(reference);
+    expect(other.router.restoreLockState.activeJobId).toBe(t.sibling.id);
+    other.router.restoreLockState.activeJobId = null;
+    for (const instance of [t.origin, peer, other, mount()]) {
+      const status = (await instance.client.get(t.url).expect(200)).body;
+      expect([status.status, status.completion_pending, instance.router.restoreBlocked()]).toEqual(['applied', undefined, false]);
+      expect(instance.router.restoreJobs.get(t.id)).toEqual(expected);
+    }
+  });
+
+  test('terminal settlement preserves a newer interrupted reference and rejects contrary durable evidence', async () => {
+    const t = await stage();
+    const expected = await deferTerminal(t, 'peer');
+    const peer = mount();
+    const view = peer.router.restoreJobs.get(t.id);
+    const changed = { ...view.observationBaselines };
+    view.observationBaselines = changed;
+    const original = t.job.targetSnapshots;
+    t.job.targetSnapshots = { ...original };
+    const held = t.evidence();
+    try { await t.apply(t.origin.client, { completion_only: true }).expect(409); }
+    finally { t.job.targetSnapshots = original; }
+    expect(t.evidence()).toEqual(held);
+    const previous = fs.readFileSync(t.recordPath);
+    const record = JSON.parse(previous);
+    fs.writeFileSync(t.recordPath, JSON.stringify({ ...record, createdAt: record.createdAt + 1 }));
+    const contrary = t.evidence();
+    await t.apply(t.origin.client, { completion_only: true }).expect(409);
+    await peer.client.post(`${t.url}/abort`).expect(409);
+    expect(t.evidence()).toEqual(contrary);
+    fs.writeFileSync(t.recordPath, previous);
+    await t.apply(t.origin.client, { completion_only: true }).expect(200);
+    expect(JSON.parse(fs.readFileSync(t.recordPath))).toEqual(expected);
+    expect(view.observationBaselines).toBe(changed);
+    expect([view.status, peer.router.restoreBlocked(), t.origin.router.restoreBlocked()]).toEqual(['interrupted', true, false]);
+  });
+
+  test('a missing locked upload retains only authenticated Abort authority', async () => {
+    const t = await stage();
+    require('../lib/restore-jobs').acquireRestoreLock(t.lock, t.id);
+    fs.unlinkSync(t.uploadPath);
+    const { client, router } = mount();
+    const before = t.evidence();
+    expect((await client.get(t.url).expect(200)).body).toMatchObject({ status: 'interrupted', cancel_required: true });
+    expect((await t.apply(client).expect(409)).body.code).toBe('RESTORE_JOB_RECOVERY_ABORT_REQUIRED');
+    await client.post(`${t.url}/preview`).expect(409);
+    router.restoreOperationInFlight.add(t.sibling.id);
+    try { await router.cleanupRestoreJobs(Number.MAX_SAFE_INTEGER); } finally { router.restoreOperationInFlight.delete(t.sibling.id); }
+    expect(t.evidence()).toEqual(before);
+    fs.renameSync(t.lock, `${t.lock}.original`);
+    fs.copyFileSync(`${t.lock}.original`, t.lock);
+    try { await client.post(`${t.url}/abort`).expect(409); } finally { fs.renameSync(`${t.lock}.original`, t.lock); }
+    expect(t.evidence()).toEqual(before);
+    await client.post(`${t.url}/abort`).expect(200);
+    expect(t.evidence()).toEqual([null, null, null, ...before.slice(3)]);
+    expect(router.restoreBlocked()).toBe(false);
+  });
+
+  test('a diagnostic survives a transient predecessor read and allows explicit cleanup', async () => {
+    const t = await stage();
+    fs.unlinkSync(t.uploadPath);
+    const before = t.evidence();
+    const { readFileSync } = fs;
+    let missed = false;
+    const read = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+      if (file === t.recordPath && t.job.status === 'failed') { missed = true; throw new Error('diagnostic read'); }
+      return readFileSync(file, ...args);
+    });
+    try { await t.origin.client.post(`${t.url}/preview`).expect(410); } finally { read.mockRestore(); }
+    expect([missed, t.evidence()]).toEqual([true, before]);
+    expect((await t.origin.client.get(t.url).expect(200)).body.status).toBe('failed');
+    await t.origin.client.post(`${t.url}/abort`).expect(200);
+    expect(t.evidence()).toEqual([null, null, null, ...before.slice(3)]);
+  });
+
+  test.each(['Apply', 'Abort'])('a returned claim can be verified after initial inspection fails: %s', async action => {
+    const t = await stage();
+    const { openSync } = fs;
+    let missed = false;
+    const open = jest.spyOn(fs, 'openSync').mockImplementation((file, flags, ...args) => {
+      if (file === t.lock && (flags & fs.constants.O_NONBLOCK)) { missed = true; throw new Error('inspection unavailable'); }
+      return openSync(file, flags, ...args);
+    });
+    try { await t.apply(t.origin.client).expect(500); } finally { open.mockRestore(); }
+    expect([missed, fs.existsSync(t.lock), t.origin.router.restoreBlocked()]).toEqual([true, true, true]);
+    const before = t.evidence();
+    fs.renameSync(t.lock, `${t.lock}.original`);
+    fs.copyFileSync(`${t.lock}.original`, t.lock);
+    try { await t.origin.client.post(`${t.url}/abort`).expect(409); } finally { fs.renameSync(`${t.lock}.original`, t.lock); }
+    expect(t.evidence()).toEqual(before);
+    const request = action === 'Abort' ? t.origin.client.post(`${t.url}/abort`) : t.apply(t.origin.client);
+    await request.expect(200);
+    expect([fs.existsSync(t.lock), t.job.status, t.origin.router.restoreBlocked()]).toEqual([false, action === 'Abort' ? 'aborted' : 'applied', false]);
+    expect(t.targets().slice(2)).toEqual(before.slice(5));
+  });
+
+  test('an exact interrupted mirror follows all verified selective checkpoints to release', async () => {
+    const t = await stage();
+    let peer;
+    const { renameSync } = fs;
+    const rename = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      renameSync(from, to);
+      if (!peer && to === t.recordPath && t.job.status === 'applying') peer = mount();
+    });
+    let result;
+    try { result = await t.apply(t.origin.client); } finally { rename.mockRestore(); }
+    expect(result.status).toBe(200);
+    const saved = JSON.parse(fs.readFileSync(t.recordPath));
+    expect(saved.result).toEqual(result.body);
+    expect(peer.router.restoreJobs.get(t.id)).toEqual(saved);
+    expect(peer.router.restoreBlocked()).toBe(false);
+    const before = t.evidence();
+    expect((await t.apply(peer.client).expect(200)).body.idempotent_replay).toBe(true);
+    expect(t.evidence()).toEqual(before);
+  });
+
+  test.each(['unlink', 'sync'])('an installed terminal receipt requires explicit settlement after failed %s', async phase => {
+    const t = await stage();
+    const renamed = `${t.lock}.releasing-${t.id}-${process.pid}`;
+    const { unlinkSync, fsyncSync } = fs;
+    let removed = false;
+    let syncFailed = false;
+    const unlink = jest.spyOn(fs, 'unlinkSync').mockImplementation(file => {
+      if (file === renamed && phase === 'unlink') throw new Error('synthetic pending lock removal');
+      unlinkSync(file);
+      if (file === renamed) removed = true;
+    });
+    const sync = jest.spyOn(fs, 'fsyncSync').mockImplementation(fd => {
+      if (removed && !syncFailed && fs.fstatSync(fd).isDirectory()) {
+        syncFailed = true;
+        throw new Error('synthetic pending directory flush');
+      }
+      fsyncSync(fd);
+    });
+    let result;
+    try { result = await t.apply(t.origin.client); } finally { sync.mockRestore(); unlink.mockRestore(); }
+    expect([removed, syncFailed]).toEqual([phase === 'sync', phase === 'sync']);
+    expect(result.body.persistence_warning?.code).toBe('RESTORE_APPLY_PERSIST_FAILED');
+    const before = t.evidence();
+    const peer = mount();
+    expect((await peer.client.get(t.url).expect(200)).body.completion_pending).toBe(true);
+    await peer.client.post(`${t.url}/abort`).expect(409);
+    expect([fs.existsSync(renamed), peer.router.restoreBlocked(), t.evidence()]).toEqual([phase === 'unlink', true, before]);
+    await t.apply(peer.client, { completion_only: true }).expect(200);
+    expect([fs.existsSync(renamed), t.origin.router.restoreBlocked(), peer.router.restoreBlocked()]).toEqual([false, false, false]);
+    expect(t.evidence()).toEqual(before);
+  });
+
+  async function pauseRelease(t, phase, action) {
+    const renamed = `${t.lock}.releasing-${t.id}-${process.pid}`;
+    const { renameSync, unlinkSync, fsyncSync } = fs;
+    let removed = false;
+    let stopped = false;
+    const interrupt = () => {
+      stopped = true;
+      throw new Error('synthetic release interruption');
+    };
+    const rename = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === t.recordPath && JSON.parse(fs.readFileSync(from)).status === 'applying') throw new Error('preflight');
+      renameSync(from, to);
+      if (to === renamed && phase === 'rename') interrupt();
+    });
+    const unlink = jest.spyOn(fs, 'unlinkSync').mockImplementation(file => {
+      if (file === renamed && phase === 'unlink') interrupt();
+      unlinkSync(file);
+      if (file === renamed) removed = true;
+    });
+    const sync = jest.spyOn(fs, 'fsyncSync').mockImplementation(fd => {
+      if (removed && fs.fstatSync(fd).isDirectory()) interrupt();
+      fsyncSync(fd);
+    });
+    let reply;
+    try { reply = await action(); }
+    finally { sync.mockRestore(); unlink.mockRestore(); rename.mockRestore(); }
+    expect([stopped, removed, fs.existsSync(renamed), fs.existsSync(t.lock)]).toEqual([true, phase === 'sync', phase !== 'sync', false]);
+    expect(reply.status).toBeGreaterThanOrEqual(400);
+    return renamed;
+  }
+
+  async function pauseAbort(phase) {
+    const t = await stage();
+    require('../lib/restore-jobs').acquireRestoreLock(t.lock, t.id);
+    const actor = mount();
+    const peer = mount();
+    const changed = mount();
+    const stale = changed.router.restoreJobs.get(t.id);
+    const references = { ...stale.targetSnapshots };
+    stale.targetSnapshots = references;
+    const before = t.evidence();
+    const abort = api => api.post(`${t.url}/abort`).send({});
+    const renamed = await pauseRelease(t, phase, () => abort(actor.client));
+    const next = mount();
+    const state = t.evidence();
+    return { t, actor, peer, changed, stale, references, before, abort, renamed, next, state };
+  }
+
+  test.each(['rename', 'unlink'])('Abort resumes after %s only with verified release evidence', async phase => {
+    const { t, actor, peer, changed, stale, references, before, abort, renamed, next, state } = await pauseAbort(phase);
+    expect(state).toEqual([...before.slice(0, 2), null, ...before.slice(3)]);
+    await t.apply(next.client).expect(409);
+    const held = `${t.lock}.held`;
+    fs.renameSync(renamed, held);
+    try { await abort(peer.client).expect(409); }
+    finally { fs.renameSync(held, renamed); }
+    expect([t.evidence(), peer.router.restoreBlocked(), next.router.restoreBlocked()]).toEqual([state, true, true]);
+    await abort(next.client).expect(200);
+    for (const instance of [actor, peer, next]) {
+      expect([(await instance.client.get(t.url).expect(200)).body.status, instance.router.restoreBlocked()]).toEqual(['aborted', false]);
+    }
+    expect([stale.status, changed.router.restoreBlocked(), fs.existsSync(renamed)]).toEqual(['interrupted', true, false]);
+    expect(stale.targetSnapshots).toBe(references);
+    expect(t.evidence()).toEqual([null, null, null, ...before.slice(3)]);
+  });
+
+  test('Abort resumes after sync only with verified release evidence', async () => {
+    const { t, actor, peer, changed, stale, references, before, abort, renamed, next, state } = await pauseAbort('sync');
+    expect(state).toEqual([...before.slice(0, 2), null, ...before.slice(3)]);
+    await t.apply(next.client).expect(409);
+    expect([t.evidence(), peer.router.restoreBlocked(), next.router.restoreBlocked()]).toEqual([state, true, true]);
+    await abort(next.client).expect(200);
+    for (const instance of [actor, peer, next]) {
+      expect([(await instance.client.get(t.url).expect(200)).body.status, instance.router.restoreBlocked()]).toEqual(['aborted', false]);
+    }
+    expect([stale.status, changed.router.restoreBlocked(), fs.existsSync(renamed)]).toEqual(['interrupted', true, false]);
+    expect(stale.targetSnapshots).toBe(references);
+    expect(t.evidence()).toEqual([null, null, null, ...before.slice(3)]);
+  });
+
+  test.each(['rename', 'unlink', 'sync'])('clean preflight release resumes after %s before explicit Cancel', async phase => {
+    const t = await stage();
+    const before = t.evidence();
+    const renamed = await pauseRelease(t, phase, () => t.apply(t.origin.client));
+    const peer = mount();
+    const other = mount();
+    other.router.restoreLockState.activeJobId = t.sibling.id;
+    expect([peer.router.restoreBlocked(), t.origin.router.restoreBlocked(), t.evidence()]).toEqual([true, true, before]);
+    await t.apply(peer.client, { completion_only: true }).expect(409);
+    await peer.client.post(`${t.url}/preview`).expect(409);
+    expect(t.evidence()).toEqual(before);
+    await peer.client.post(`${t.url}/abort`).expect(200);
+    expect([peer.router.restoreBlocked(), t.origin.router.restoreBlocked(), fs.existsSync(renamed)]).toEqual([false, false, false]);
+    expect(other.router.restoreLockState.activeJobId).toBe(t.sibling.id);
+    expect([t.job.status, t.evidence()]).toEqual(['aborted', [null, null, null, ...before.slice(3)]]);
+  });
+
+  test('immediate descriptor capture retains the claim when both path stats are unavailable', async () => {
+    const t = await stage();
+    const { statSync, lstatSync } = fs;
+    const unavailable = original => (file, options) => {
+      if (file === t.lock && options?.bigint) throw new Error('synthetic lock metadata unavailable');
+      return original(file, options);
+    };
+    const stat = jest.spyOn(fs, 'statSync').mockImplementation(unavailable(statSync));
+    const lstat = jest.spyOn(fs, 'lstatSync').mockImplementation(unavailable(lstatSync));
+    try { await t.apply(t.origin.client).expect(500); }
+    finally { lstat.mockRestore(); stat.mockRestore(); }
+    const peer = mount();
+    const before = t.evidence();
+    fs.renameSync(t.lock, `${t.lock}.saved`);
+    fs.copyFileSync(`${t.lock}.saved`, t.lock);
+    try { await peer.client.post(`${t.url}/abort`).expect(409); }
+    finally { fs.renameSync(`${t.lock}.saved`, t.lock); }
+    expect([t.evidence(), t.origin.router.restoreBlocked()]).toEqual([before, true]);
+    await peer.client.post(`${t.url}/abort`).expect(200);
+    expect([t.job.status, peer.router.restoreBlocked(), t.origin.router.restoreBlocked()]).toEqual(['aborted', false, false]);
+    expect(t.evidence()).toEqual([null, null, null, ...before.slice(3)]);
+  });
+
+  test('a clean preflight failure publishes its diagnostic to the exact mounted interruption', async () => {
+    const t = await stage();
+    const before = t.targets();
+    const { renameSync } = fs;
+    let peer;
+    const rename = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === t.recordPath && JSON.parse(fs.readFileSync(from)).status === 'applying') {
+        peer = mount();
+        throw new Error('synthetic initialization failure');
+      }
+      renameSync(from, to);
+    });
+    try { await t.apply(t.origin.client).expect(500); } finally { rename.mockRestore(); }
+    const record = JSON.parse(fs.readFileSync(t.recordPath));
+    expect(record).toMatchObject({ status: 'failed', filesWritten: [], mode: 'overwrite' });
+    expect(peer.router.restoreJobs.get(t.id)).toEqual(record);
+    expect([peer.router.restoreBlocked(), t.origin.router.restoreBlocked(), fs.existsSync(t.lock)]).toEqual([false, false, false]);
+    expect((await peer.client.get(t.url).expect(200)).body.status).toBe('failed');
+    await peer.client.post(`${t.url}/abort`).expect(200);
+    expect(t.targets()).toEqual(before);
+  });
+
+  test('a returned logical claim alone cannot authenticate a later mount', async () => {
+    const t = await stage();
+    const { statSync, lstatSync, openSync } = fs;
+    // Keep the original no-proof control: the exclusive descriptor is now
+    // another possible source, so deny its metadata through both vetoes.
+    const { fstatSync } = fs;
+    let creator;
+    const metadata = jest.spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+      if (fd === creator && options?.bigint) throw new Error('synthetic creator metadata unavailable');
+      return fstatSync(fd, options);
+    });
+    const unavailable = original => (file, options) => {
+      if (file === t.lock && options?.bigint) throw new Error('synthetic lock metadata unavailable');
+      return original(file, options);
+    };
+    const stat = jest.spyOn(fs, 'statSync').mockImplementation(unavailable(statSync));
+    const lstat = jest.spyOn(fs, 'lstatSync').mockImplementation(unavailable(lstatSync));
+    const open = jest.spyOn(fs, 'openSync').mockImplementation((file, flags, ...args) => {
+      if (file === t.lock && (flags & fs.constants.O_NONBLOCK)) throw new Error('synthetic descriptor unavailable');
+      if (file === t.lock && (flags & fs.constants.O_EXCL)) {
+        creator = openSync(file, flags, ...args);
+        return creator;
+      }
+      return openSync(file, flags, ...args);
+    });
+    let peer;
+    try {
+      try { await t.apply(t.origin.client).expect(500); }
+      finally { open.mockRestore(); lstat.mockRestore(); stat.mockRestore(); }
+      const before = t.evidence();
+      peer = mount();
+      await t.apply(peer.client).expect(409);
+      await peer.client.post(`${t.url}/abort`).expect(409);
+      await t.origin.client.post(`${t.url}/abort`).expect(409);
+      expect([fs.existsSync(t.lock), t.evidence(), peer.router.restoreBlocked()]).toEqual([true, before, true]);
+      expect(fstatSync(creator).ino).toBe(statSync(t.lock).ino);
+    } finally { metadata.mockRestore(); }
+    await peer.client.post(`${t.url}/abort`).expect(200);
+    expect([t.job.status, t.origin.router.restoreBlocked(), peer.router.restoreBlocked()]).toEqual(['aborted', false, false]);
+  });
+
+  const registerCreationTests = require('./helpers/restore-selective-creation-tests');
+  registerCreationTests({ fs, stage, mount, mountedBackup });
 });

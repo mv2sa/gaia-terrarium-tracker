@@ -274,8 +274,20 @@ function updateResidentRosterControls(lifecycleReady = false, primaryId = null) 
   const note = document.getElementById(RESIDENT_TOPOLOGY_LOCK_NOTE_ID);
   const add = document.getElementById('btn-add-resident');
   const status = document.getElementById('resident-roster-status');
-  const count = rows.length ? `${rows.length}/${MAX_ACTIVE_RESIDENTS} active residents configured.` : 'No active residents configured.';
-  if (status && status.textContent !== count) status.textContent = count;
+  const count = `${rows.length}/${MAX_ACTIVE_RESIDENTS} active residents configured.`;
+  if (status && status.textContent !== count) {
+    if (rows.length) status.textContent = count;
+    else {
+      // The empty card already names the visible state. Announce the count
+      // through the same mounted region used by faults and populated rosters.
+      const notice = document.createElement('span');
+      notice.className = 'visually-hidden';
+      notice.textContent = count;
+      status.replaceChildren(notice);
+    }
+  }
+  const editable = note?.querySelector('[data-resident-editable]');
+  if (editable) editable.hidden = !rows.length;
   if (lifecycleReady) {
     if (note) note.hidden = true;
     if (add) {

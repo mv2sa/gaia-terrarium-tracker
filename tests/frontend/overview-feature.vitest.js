@@ -8,6 +8,48 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const page = (items, next_cursor = null) => ({ scope: 'installation', checked_at: stamp, timezone: 'UTC', items, next_cursor });
 
 describe('fleet overview', () => {
+  it.each(['sensors', 'camera', 'targets'])('requires an explicit recognized %s status only on recovery', async source => {
+    const ctx = evidenceFixture();
+    for (const value of [undefined, null, {}, [], { status: '' }, { status: 'future' }, { status: ['ok'] }]) {
+      const sibling = enclosure('sibling-zone');
+      sibling[source] = value;
+      ctx.deps.fetch.mockResolvedValue(response(page([enclosure(), sibling])));
+      expect(await loadOverview(ctx)).toBe(source === 'targets' && value === null ? undefined : true);
+      expect(await loadOverview(ctx, { verifyRestore: true })).toBe(false);
+    }
+    const ready = enclosure();
+    ready[source].status = 'available';
+    ctx.deps.fetch.mockResolvedValue(response(page([ready])));
+    expect(await loadOverview(ctx, { verifyRestore: true })).toBe(true);
+  });
+
+  it.each(['sensors', 'camera', 'targets', 'config'])('requires a complete sibling %s read only for verified restore', async source => {
+    const ctx = evidenceFixture();
+    const sibling = enclosure('sibling-zone');
+    if (source === 'config') sibling.sensors.overview = { status: 'unavailable', error: { code: 'OVERVIEW_CONFIG_UNAVAILABLE' } };
+    else sibling[source] = { status: source === 'targets' ? 'partial' : source === 'camera' ? 'unavailable' : 'error' };
+    ctx.deps.fetch.mockResolvedValue(response(page([enclosure(), sibling])));
+    expect(await loadOverview(ctx)).toBe(true);
+    expect(await loadOverview(ctx, { verifyRestore: true })).toBe(false);
+    expect(document.querySelectorAll('.overview-card')).toHaveLength(2);
+    expect(document.querySelector('[data-overview-source-retry]') !== null).toBe(source !== 'config');
+    ctx.deps.fetch.mockResolvedValue(response(page([enclosure(), enclosure('sibling-zone')])));
+    expect(await loadOverview(ctx, { verifyRestore: true })).toBe(true);
+    expect(document.querySelector('[data-overview-source-retry]')).toBeNull();
+  });
+
+  it('accepts legitimately empty or unconfigured fleet evidence during verified restore', async () => {
+    const ctx = evidenceFixture();
+    const item = enclosure();
+    item.sensors = { status: 'not_configured', probes: [] };
+    item.targets = { status: 'empty' };
+    item.camera = { status: 'missing' };
+    ctx.deps.fetch.mockResolvedValue(response(page([item])));
+    expect(await loadOverview(ctx, { verifyRestore: true })).toBe(true);
+    ctx.deps.fetch.mockResolvedValue(response(page([])));
+    expect(await loadOverview(ctx, { verifyRestore: true })).toBe(true);
+  });
+
   it('keeps stale and missing camera evidence visible without a replacement metadata disclosure', () => {
     const ctx = evidenceFixture();
     const item = enclosure();

@@ -12,6 +12,7 @@ import { escapeAttr } from '../../domain/html-escape.js';
 import { renderIcon } from '../../../components.js';
 import { isAppIdle } from '../../core/idle-return.js';
 import { displayClockOptions } from '../../core/clock-preference.js';
+import { revokePhotoAccess } from '../../core/lightbox-recovery.js';
 
 // Bounded cadence: one frame at a time (a frame is only requested after the previous one settled),
 // so a table full of cards cannot overlap requests and a phone on cellular cannot hammer the camera.
@@ -195,7 +196,7 @@ function parts(ctx, id, card = findCard(ctx, id)) {
 function renderSession(ctx, session, card) {
   const el = parts(ctx, session.id, card);
   if (!el) return;
-  const showing = Boolean(session.showingLive && session.objectUrl);
+  const showing = Boolean(session.showingLive && session.objectUrl && session.photoEpoch === ctx.state.photoAccessEpoch);
   const settingsVisible = session.settingsVisible && isOwner(ctx);
   const focused = docOf(ctx)?.activeElement;
 
@@ -246,10 +247,16 @@ function renderSession(ctx, session, card) {
     el.image.src = session.objectUrl;
     el.image.hidden = false;
     const error = el.liveFrame?.querySelector('.evidence-thumbnail-error');
-    if (error) error.hidden = true;
+    if (error) {
+      error.hidden = true;
+      error.textContent = 'Live frame unavailable · Open photo';
+    }
   }
   if (el.imageButton) {
     if (showing && session.frameUrl) {
+      el.imageButton.removeAttribute('aria-disabled');
+      el.imageButton.setAttribute('aria-label', `${session.title} live camera frame`);
+      el.imageButton.dataset.photoEpoch = String(session.photoEpoch || 0);
       el.imageButton.dataset.evidenceOriginal = session.frameUrl;
       el.imageButton.dataset.caption = `${session.title} live camera · ${session.timeText}`;
     } else {
@@ -394,6 +401,7 @@ async function fetchFrame(ctx, session) {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   session.controller = controller;
   const frame = ++session.frameCount;
+  const access = ctx.state.photoAccessEpoch;
   const url = `/api/cameras/${encodeURIComponent(session.id)}/live?frame=${frame}`;
   const win = winOf(ctx);
   let frameTimeoutTimer = null;
@@ -415,6 +423,7 @@ async function fetchFrame(ctx, session) {
     if (!session.active) return;
     if (!findCard(ctx, session.id)) { stopSession(ctx, session.id, {}); return; }
     if (!response.ok) {
+      if ([401, 403].includes(response.status)) revokePhotoAccess(ctx);
       let payload = {};
       try { payload = await response.json(); } catch (_) { /* Non-JSON error body. */ }
       if (!session.active) return;
@@ -428,6 +437,10 @@ async function fetchFrame(ctx, session) {
     // Keep the old frame until the browser has decoded the replacement. The
     // camera proxy can reject a bad header but cannot verify the entire JPEG.
     const decoded = objectUrl && !timedOut && await decodeFrame(objectUrl, controller?.signal);
+    if (access !== ctx.state.photoAccessEpoch && session.active) {
+      revokeObjectUrl(objectUrl);
+      return stopSession(ctx, session.id, {});
+    }
     if (!decoded || !session.active || !canStream(ctx) || !findCard(ctx, session.id)) {
       revokeObjectUrl(objectUrl);
       if (!session.active) return;
@@ -441,6 +454,7 @@ async function fetchFrame(ctx, session) {
     // then does the old URL become unreferenced and safe to revoke.
     const previousUrl = session.objectUrl;
     session.objectUrl = objectUrl;
+    session.photoEpoch = access;
     session.frameUrl = url;
     const wasLive = session.showingLive;
     session.showingLive = true;

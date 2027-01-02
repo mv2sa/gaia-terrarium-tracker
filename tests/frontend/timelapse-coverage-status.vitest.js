@@ -43,6 +43,51 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it.each(['missing status', 'unknown state', 'missing existence', 'redirect', 'missing list', 'invalid entry', 'list redirect'])(
+  'keeps restore verification pending on %s', async fault => {
+    expect(await checkRenderStatus({ verifyRestore: true })).toBe(true);
+    const select = document.getElementById('timelapse-video-select');
+    expect(select.options).toHaveLength(2);
+    const before = select.innerHTML;
+    if (fault === 'missing status') status = {};
+    if (fault === 'missing existence') delete status.videoExists;
+    if (fault === 'unknown state') status.status = 'unknown';
+    fetch.mockImplementation(async url => {
+      const list = url.includes('/videos');
+      return { ok: true, redirected: fault === (list ? 'list redirect' : 'redirect'),
+        json: async () => list ? fault === 'missing list' ? {} : { videos: [{}] } : status };
+    });
+    expect(await checkRenderStatus({ verifyRestore: true })).toBe(false);
+    expect(select.innerHTML).toBe(before);
+  });
+
+it('keeps poster availability independent of coverage and the two download destinations', async () => {
+  const notice = () => document.querySelector('.timelapse-poster-unavailable');
+  const video = document.getElementById('timelapse-player');
+  const download = document.getElementById('link-download-timelapse');
+  const list = document.getElementById('link-ffmpeg-list');
+  expect(await checkRenderStatus({ verifyRestore: true })).toBe(true);
+  expect(notice()).toBeNull();
+  const originals = list.href;
+  expect(originals).toContain('/api/timelapse-candidates/ffmpeg-list');
+  status.posterUrl = null;
+  expect(await checkRenderStatus({ verifyRestore: true })).toBe(true);
+  expect(notice().textContent).toBe('No preview image for this video.');
+  expect(panel().textContent).toContain('5 of 120');
+  expect(download.href).toBe(video.src);
+  const select = document.getElementById('timelapse-video-select');
+  select.value = 'timelapse_older.mp4';
+  expect(select.value).toBe('timelapse_older.mp4');
+  select.dispatchEvent(new Event('change'));
+  expect(document.querySelectorAll('.timelapse-poster-unavailable')).toHaveLength(1);
+  expect(notice().textContent).toBe('No preview image for this video.');
+  expect(panel().textContent).toContain('Source coverage unavailable');
+  expect(video.src).toContain('/older.mp4');
+  expect(download.href).toBe(video.src);
+  expect(download.download).toBe(select.value);
+  expect(list.href).toBe(originals);
+});
+
 it('renders published photo bounds, observed inventory, separate output count and honest accounting', async () => {
   await checkRenderStatus();
   expect([...panel().querySelectorAll('.timelapse-coverage-metrics dd')].map(el => el.textContent)).toEqual(['5 of 120', '300']);

@@ -151,7 +151,7 @@ async function resolveEnvironmentPayload(eventsResp, trendWindow, signal, isCurr
 }
 
 async function resolveBaselineData(ctx, baselineResp, signal, isCurrent) {
-  if (!baselineResp || !baselineResp.ok) {
+  if (!baselineResp || !baselineResp.ok || baselineResp.redirected) {
     return { baseline: ctx.state.currentBaseline, residentAuthorityKnown: false, baselineAvailable: false };
   }
   const baselinePayload = await baselineResp.json().catch((err) => {
@@ -160,11 +160,14 @@ async function resolveBaselineData(ctx, baselineResp, signal, isCurrent) {
   });
   if (!isCurrent()) return null;
   const classified = classifyResidentContext(baselinePayload);
-  if (!baselinePayload || classified?.outcome === 'unavailable' || classified?.outcome === 'ambiguous') {
+  const baseline = classified ? classified.data : baselinePayload;
+  if (!baselinePayload || (!classified && Object.hasOwn(baselinePayload, 'outcome')) ||
+      (!(classified?.outcome === 'not_applicable' && baseline === null) && (!baseline || typeof baseline !== 'object' || Array.isArray(baseline))) ||
+      classified?.outcome === 'unavailable' || classified?.outcome === 'ambiguous') {
     return { baseline: ctx.state.currentBaseline, residentAuthorityKnown: false, baselineAvailable: false };
   }
   return {
-    baseline: unwrapBaselineResponse(baselinePayload, ctx.state.currentBaseline),
+    baseline,
     residentAuthorityKnown: true,
     baselineAvailable: true
   };
@@ -196,7 +199,7 @@ async function loadTrendContext({ ctx, token, trendPayload, trendWindow, signal,
 }
 
 async function runSensorDomain({ ctx, token, trendWindow, trendPayload, config, canLoadSensors, contextPromise, isCurrent }) {
-  if (!canLoadSensors) return;
+  if (!canLoadSensors) return true;
 
   if (!isCurrent()) return;
 
@@ -233,6 +236,7 @@ async function runSensorDomain({ ctx, token, trendWindow, trendPayload, config, 
       token: sensorToken,
       config
     });
+    return isCurrent();
   } catch {
     if (!isCurrent()) return;
     setDomainError(ctx, sensorToken, 'sensor', {
@@ -292,7 +296,10 @@ async function loadTrends(ctx, options = {}) {
   });
 
   try {
-    await Promise.all([sensorTask, contextPromise]);
+    const [rendered, context] = await Promise.all([sensorTask, contextPromise]);
+    return rendered === true && isCurrent() && ctx.state.currentTrendWindow === trendWindow &&
+      Array.isArray(trendPayload.buckets) && context?.baselineAvailable === true &&
+      Array.isArray(context.envPayload?.events) && !context.envPayload.unavailable && !context.envPayload.error;
   } catch {
     renderSensorError(ctx, null, token);
   }

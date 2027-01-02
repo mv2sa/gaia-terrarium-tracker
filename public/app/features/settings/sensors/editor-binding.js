@@ -33,10 +33,62 @@ export function logicalMode(capabilities) {
 
 export async function readFleetMaps(response) {
   if (!response.ok || response.redirected) throw new Error('Could not check the sensor nodes. Try again.');
-  const maps = await response.json();
-  if (!Array.isArray(maps) || !maps.every(map => isValidCanaryNodeMap(map) && map.probes.every(p => p && typeof p === 'object')) ||
-      new Set(maps.map(m => m.node_id)).size !== maps.length) throw new Error('Could not verify the sensor maps. Try again.');
+  const maps = await response.json().catch(() => null);
+  if (!validFleet(maps)) throw new Error('Could not verify the sensor maps. Try again.');
   return maps;
+}
+
+function byChannel(rows) {
+  if (!Array.isArray(rows)) return null;
+  const index = new Map();
+  for (const row of rows) {
+    const channel = row?.channel;
+    if (!Number.isInteger(channel) || channel < 0 || channel > 7 || index.has(channel)) return null;
+    index.set(channel, row);
+  }
+  return index;
+}
+
+function validProbes(probes, identities, legacy = false) {
+  if (!byChannel(probes)) return false;
+  for (const { terrarium, label, requires_confirmation } of probes) {
+    if ((terrarium == null || terrarium === '') && (label == null || label === '')) continue;
+    if (typeof terrarium !== 'string' || !terrarium.trim() || typeof label !== 'string' || !label.trim()) return false;
+    const key = JSON.stringify([terrarium, label]);
+    // Legacy calibration collisions deliberately retain both paused rows.
+    const held = legacy && requires_confirmation === true;
+    if (identities.has(key) && !(held && identities.get(key))) return false;
+    identities.set(key, held);
+  }
+  return true;
+}
+
+// Legacy Save replaces the complete map from these rows. Detection alone
+// cannot establish that an assignment was removed or a hold was cleared.
+export function legacyScan(probes, scan) {
+  const rows = byChannel(scan?.channels);
+  if (!rows) return null;
+  for (const probe of probes) {
+    const row = rows.get(probe.channel);
+    if (probe.requires_confirmation === true) {
+      rows.set(probe.channel, { ...probe, detected: row?.detected === true });
+    } else if (probe.terrarium && (row?.terrarium !== probe.terrarium || row.label !== probe.label)) return null;
+  }
+  return { channels: [...rows.values()] };
+}
+
+function validFleet(maps) {
+  const identities = new Map();
+  return Array.isArray(maps) && maps.every(map => isValidCanaryNodeMap(map) && map.node_id.trim() && map.node_version.trim() &&
+    validProbes(map.probes, identities)) && new Set(maps.map(m => m.node_id)).size === maps.length;
+}
+
+export function verifiedMap(body, { logicalHeader, controlsHeader, purposeHeader, malformed }, verifyRestore = true) {
+  if (!Array.isArray(body) && [logicalHeader, controlsHeader, purposeHeader].every(value => value === null)) {
+    return validProbes(body?.probes, new Map(), true);
+  }
+  return validFleet(body) && (!verifyRestore || (!malformed && [null, 'enabled', 'disabled'].includes(controlsHeader) &&
+    [null, 'enabled', 'disabled', 'unavailable'].includes(purposeHeader)));
 }
 
 // Nothing is published until the caller rechecks the editor generation. Each
@@ -50,7 +102,7 @@ export async function readProjection(response, mapPayload) {
   if (!mapCapabilities.logicalSeriesAvailable) return { maps, mapCapabilities, projection: null };
   const format = mapCapabilities.requestedFormat;
   const resp = await assignmentApi().fetchLogicalSeries(format);
-  if (!resp.ok) throw new Error('Sensor details unavailable');
+  if (!resp.ok || resp.redirected) throw new Error('Sensor details unavailable');
   const payload = await resp.json();
   const projection = sensorsState.sensorV10.parseLogicalSeriesProjection(payload, {
     format, mapCapabilities, responseHeaders: resp.headers

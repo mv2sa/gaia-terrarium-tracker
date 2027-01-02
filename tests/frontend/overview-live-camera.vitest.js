@@ -296,6 +296,19 @@ describe('overview live camera — activate and stop', () => {
     expect(ctx.deps.fetch.liveCalls()).toBe(callsBefore);
   });
 
+  it('does not publish a pending frame after photo access is lost', async () => {
+    const frame = Promise.withResolvers();
+    const ctx = liveFixture({ live: () => frame.promise });
+    await activate(ctx);
+    ctx.state.photoAccessEpoch = 1;
+    frame.resolve(okFrame());
+    const card = cardFor('arbitrary-a');
+    await vi.waitFor(() => expect(card.querySelector('[data-overview-live]').getAttribute('aria-pressed')).toBe('false'));
+    expect(card.querySelector('[data-overview-live-frame] [data-evidence-original]')).toBeNull();
+    card.querySelector('[data-overview-snapshot-frame] button').click();
+    expect(ctx.actions.openImageLightbox).not.toHaveBeenCalled();
+  });
+
   it('reuses the shared lightbox for full-size live viewing with no competing CTA', async () => {
     const ctx = liveFixture({ intervalMs: 1000 });
     await activate(ctx);

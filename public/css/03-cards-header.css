@@ -44,7 +44,8 @@ h3, h4 {
   gap: var(--space-3) var(--header-column-gap);
   align-items: center;
   padding: var(--space-3-5) var(--header-padding-inline);
-  background: color-mix(in srgb, var(--theme-surface-canvas) 60%, transparent);
+  /* Keep the subtitle readable even over bright preview frames. */
+  background: color-mix(in srgb, var(--theme-surface-canvas) 80%, transparent);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid color-mix(in srgb, var(--forest-light) 10%, transparent);
   --header-position: sticky;
@@ -54,7 +55,11 @@ h3, h4 {
 }
 
 @media (min-width: 1025px) {
-  .app-header { --header-nav-inset: var(--space-2); }
+  .app-header {
+    --header-nav-inset: var(--space-2);
+    background: var(--theme-surface-canvas);
+    backdrop-filter: none;
+  }
 }
 
 .logo-container {

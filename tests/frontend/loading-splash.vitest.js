@@ -78,6 +78,24 @@ describe('app loading splash handoff', () => {
     expect(deps.autoEnterDemoSandboxForDemoRole).toHaveBeenCalledBefore(deps.fetchTerrariums);
   });
 
+  it.each(['visible', 'cancelled', 'failed'])('exposes pending feedback only on a visible shell: %s', async outcome => {
+    const { whenShellVisible } = await import('../../public/app/core/loading-splash.js');
+    const splash = document.createElement('section');
+    splash.id = 'app-loading-splash';
+    document.body.prepend(splash);
+    const publish = vi.fn();
+    try {
+      const cancel = whenShellVisible(publish);
+      expect(publish).not.toHaveBeenCalled();
+      if (outcome === 'cancelled') cancel();
+      if (outcome === 'failed') splash.dataset.state = 'failed';
+      await Promise.resolve();
+      splash.hidden = true;
+      await Promise.resolve();
+      expect(publish).toHaveBeenCalledTimes(outcome === 'visible' ? 1 : 0);
+    } finally { splash.remove(); }
+  });
+
   it('emits only one terminal handoff event', async () => {
     vi.resetModules();
     const ready = vi.fn();

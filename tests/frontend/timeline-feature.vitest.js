@@ -7,6 +7,31 @@ import { cameraEvent, deferred, evidenceFixture, response, stamp, timelinePage }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('scoped timeline', () => {
+  it.each(['ready', 'note replaced', 'note failed', 'source missing', 'expired', 'cancelled', 'scope changed', 'unexpected status'])(
+    'keeps a verified preparation retry on the original page and caretaker note: %s', async fault => {
+      vi.useFakeTimers();
+      const ctx = evidenceFixture();
+      const gate = deferred();
+      fetch.mockReturnValueOnce(gate.promise);
+      ctx.deps.fetch.mockResolvedValueOnce(response({ code: 'TIMELINE_PREPARING' }, 202))
+        .mockResolvedValueOnce(response(timelinePage([], fault === 'source missing' ? { sources: {} } : {}), fault === 'unexpected status' ? 201 : 200));
+      const done = vi.fn();
+      const result = loadTimeline(ctx, { verifyRestore: true, refresh: true }).then(value => { done(value); return value; });
+      await vi.advanceTimersByTimeAsync(10);
+      const generation = ctx.state.timelineView.generation;
+      if (fault === 'scope changed') ctx.state.selectedDate = '2026-07-12';
+      if (fault === 'cancelled') invalidateEvidenceViews(ctx);
+      if (fault === 'note replaced') ctx.state.caretakerNoteGeneration++;
+      await vi.advanceTimersByTimeAsync(fault === 'expired' ? 30000 : 1000);
+      const retry = !['scope changed', 'cancelled'].includes(fault);
+      expect(ctx.deps.fetch).toHaveBeenCalledTimes(retry ? 2 : 1);
+      expect(ctx.deps.fetch.mock.calls.at(-1)[0].includes('refresh=true')).toBe(!retry);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(done).toHaveBeenCalledTimes(Number(['expired', 'cancelled', 'scope changed', 'unexpected status'].includes(fault)));
+      gate.resolve(response({ note: '' }, fault === 'note failed' ? 503 : 200));
+      expect(await result).toBe(fault === 'ready');
+      expect(ctx.state.timelineView.generation === generation).toBe(!['expired', 'cancelled'].includes(fault));
+    });
   it.each([{ terrarium: 'other' }, { date: '2026-07-11' }, { epoch: 2 }])('a superseded refresh changes nothing for %j', async changed => {
     const ctx = evidenceFixture();
     const root = document.getElementById('timeline-list');

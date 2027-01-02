@@ -356,14 +356,14 @@ async function applyRestoreArchive() {
   return applyRestoreArchiveFeature();
 }
 
-async function fetchData() {
-  if (getActiveTabId() === 'tab-timeline') return loadTimeline(appContext);
-  if (getActiveTabId() === 'tab-overview') return loadOverview();
+async function fetchData(options) {
+  if (getActiveTabId() === 'tab-timeline') return loadTimeline(appContext, { verifyRestore: options?.verifyRestore });
+  if (getActiveTabId() === 'tab-overview') return loadOverview({ verifyRestore: options?.verifyRestore });
 }
 
-function loadOverview() {
+function loadOverview({ verifyRestore } = {}) {
   if (experimentalFeatureEnabled(appContext, 'keeper_ai')) void keeperWeeklyBadges.refreshBadges({ surface: 'overview' });
-  return loadOverviewFeature(appContext);
+  return loadOverviewFeature(appContext, { verifyRestore });
 }
 function startOverviewLivePoll() { return startOverviewLivePollFeature(appContext); }
 function stopOverviewLivePoll() {

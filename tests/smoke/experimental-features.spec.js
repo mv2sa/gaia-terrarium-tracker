@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { expect, test, getSmokeNotesDir } = require('./smoke-server-fixture');
+const { checkRecoveryLayout, checkRecoveryWork } = require('./restore-recovery-layout');
 const { seedTrendsWorkspace, seedDownloadWorkspace, createSmokePage } = require('./trends-loading-helpers');
 
 function resetExperimentalState() {
@@ -376,7 +377,9 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await open(page, `${DATA_SUPPORT}&section=data-protection-section`);
       await expect(page.locator('#data-protection-section')).toBeVisible();
       await expect(page.locator('#btn-restore-apply')).toHaveText('Finish restore');
-      await expect(page.locator('#backup-selective')).toBeVisible();
+      await expect(page.locator('#backup-export-progress')).toBeHidden();
+      await expect(page.locator('#backup-destinations')).toBeHidden();
+      await expect(page.locator('#backup-selective')).toBeHidden();
       await expect(page.locator('#backup-selection-fields')).toBeHidden();
       await expect(page.locator('#restore-archive-file')).toBeHidden();
       const notice = page.locator('#data-protection-section [data-experimental-recovery-notice]');
@@ -406,6 +409,206 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     } finally {
       await cleanup();
     }
+  });
+}
+
+for (const touch of [false, true]) {
+  test.describe(`missing Finish on ${touch ? 'touch' : 'desktop'}`, () => {
+    test.use({ hasTouch: touch, reducedMotion: 'reduce', viewport: touch ? { width: 390, height: 844 } : { width: 1280, height: 900 } });
+    test('keeps one reachable recovery path through disclosure, retry and reload', async ({ page }) => {
+      seedTrendsWorkspace();
+      resetExperimentalState();
+      await page.route('https://**', route => route.abort());
+      await page.route('**/api/sensors/scan*', route => route.fulfill({ json: { channels: [] } }));
+      await open(page, SETTINGS);
+      await expectPair(page, false, false);
+      const key = 'terrarium_selective_restore_job_v2';
+      const job = { id: 'synthetic-missing-finish', sha256: 'a'.repeat(64), mode: 'overwrite', completion_pending: true };
+      const reads = [];
+      await page.route('**/api/backup/**', route => {
+        reads.push([route.request().method(), pathOf(route.request())]);
+        return route.fulfill({ status: 404, json: { error: 'Restore job not found.', code: 'RESTORE_JOB_NOT_FOUND' } });
+      });
+      await page.evaluate(([k, value]) => localStorage.setItem(k, JSON.stringify(value)), [key, job]);
+      const url = `${DATA_SUPPORT}&section=data-protection-section`;
+      await open(page, url);
+      await checkRecoveryLayout(page, touch);
+      await open(page, url);
+      await expect(page.locator('#restore-preview-output')).toContainText('Do not reapply');
+      await expect(page.locator('#baseline-form')).toHaveJSProperty('inert', true);
+      expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)), key)).toEqual(job);
+      expect(reads).toEqual(Array(3).fill(['GET', `/api/backup/restore/jobs/${job.id}`]));
+      await checkRecoveryWork(page);
+    });
+  });
+}
+
+for (const enabled of [false, true]) {
+  test(`cold restore alerts the Owner after startup, backup enabled: ${enabled}`, async ({}, info) => {
+    const { page, cleanup, requests } = await prepareExperimentalPage(info, { width: 390, height: 844 });
+    const key = 'terrarium_selective_restore_job_v2';
+    const record = { id: 'synthetic-startup', sha256: 'a'.repeat(64), mode: 'overwrite', completion_pending: true };
+    try {
+      await open(page, SETTINGS);
+      const setup = enabled ? await page.request.put(FLAGS, { data: { feature: 'blue_whale', enabled: true } }) : await page.request.get(FLAGS);
+      expect(setup.ok()).toBe(true);
+      expect((await (await page.request.get(FLAGS)).json()).features.blue_whale).toBe(enabled);
+      await page.evaluate(({ key, record }) => localStorage.setItem(key, JSON.stringify(record)), { key, record });
+      const path = `/api/backup/restore/jobs/${record.id}`;
+      await page.route(`**${path}`, route => route.fulfill({ json: { ...record, status: 'applied' } }));
+      const start = requests.length;
+      await open(page, '/?tab=tab-overview');
+      const warning = page.getByRole('status').filter({ hasText: 'A staged restore is waiting' });
+      await expect(warning).toBeVisible();
+      await expect(page.locator('#baseline-form')).toHaveJSProperty('inert', true);
+      expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k)), key)).toEqual(record);
+      expect(requests.slice(start).filter(r => pathOf(r).startsWith('/api/backup/restore')).map(r => [r.method(), pathOf(r)]))
+        .toEqual([['GET', path]]);
+    } finally { await cleanup(); }
+  });
+}
+
+for (const pointer of ['missing', 'corrupt', 'unavailable']) {
+  test(`Backup off keeps a detached restore safe with ${pointer} storage`, async ({}, info) => {
+    const { page, cleanup, requests } = await prepareExperimentalPage(info, { width: 390, height: 844 });
+    const key = 'terrarium_selective_restore_job_v2';
+    const job = { id: 'detached-check', sha256: 'a'.repeat(64), mode: 'overwrite' };
+    const release = Promise.withResolvers();
+    try {
+      await page.route(`**${FLAGS}`, async route => {
+        await page.evaluate(async ({ key, job }) => {
+          const { appContext } = await import('/app/runtime-context.js');
+          const { bindBackupRestoreControls } = await import('/app/features/backup-restore/index.js');
+          window.bindRestore = () => {
+            window.restoreBinding = new AbortController();
+            bindBackupRestoreControls(appContext, {}, { signal: window.restoreBinding.signal });
+          };
+          window.bindRestore();
+          localStorage.setItem(key, JSON.stringify(job));
+          document.getElementById('config-form').inert = true;
+        }, { key, job });
+        await route.continue();
+      });
+      await page.route(`**/api/backup/restore/jobs/${job.id}`, async route => {
+        await release.promise;
+        await route.fulfill({ json: { ...job, status: 'applied', completion_pending: false } });
+      });
+      await open(page, '/?tab=tab-settings&settings=environmental-setup&section=settings-hardware-section');
+      await page.evaluate(async () => {
+        const { appContext } = await import('/app/runtime-context.js');
+        window.readRegistry = appContext.deps.fetchTerrariums;
+        appContext.deps.fetchTerrariums = async () => ({ stale: true });
+      });
+      release.resolve();
+      await expect(page.locator('#restore-preview-output')).toContainText('workspace could not reload');
+      await page.evaluate(async ({ pointer, key }) => {
+        const { appContext } = await import('/app/runtime-context.js');
+        window.restoreBinding.abort();
+        if (pointer === 'missing') localStorage.removeItem(key);
+        if (pointer === 'corrupt') localStorage.setItem(key, '{');
+        if (pointer === 'unavailable') {
+          const read = Storage.prototype.getItem;
+          Storage.prototype.getItem = function (k) {
+            if (k === key) throw new DOMException('Synthetic storage refusal', 'SecurityError');
+            return read.call(this, k);
+          };
+        }
+        window.bindRestore();
+        await appContext.actions.syncExperimentalIdentity();
+      }, { pointer, key });
+      const baseline = page.locator('#baseline-form');
+      await expect(baseline).toHaveJSProperty('inert', true);
+      await expect(page.locator('#data-protection-section')).toBeHidden();
+      const notice = page.locator('[data-restore-editor-hold]');
+      await expect(notice).toBeVisible();
+      await expect(notice).toContainText('Reload the page');
+      await page.evaluate(async () => {
+        const { appContext } = await import('/app/runtime-context.js');
+        appContext.deps.fetchTerrariums = window.readRegistry;
+        appContext.actions.syncExperimentalBackupAvailability(false);
+      });
+      await expect(baseline).toHaveJSProperty('inert', false);
+      await expect(notice).toHaveCount(0);
+      await expect(page.locator('#config-form')).toHaveJSProperty('inert', true);
+      await page.locator('#enc-dim').focus();
+      await expect(page.locator('#enc-dim')).toBeFocused();
+      expect(requests.filter(r => pathOf(r).startsWith('/api/backup/restore')).map(r => r.method())).toEqual(['GET']);
+      expect(requests.filter(r => !['GET', 'HEAD'].includes(r.method()))).toEqual([]);
+    } finally { release.resolve(); await cleanup(); }
+  });
+}
+
+test('interrupted managed restore keeps the complete Owner confirmation inside the phone', async ({}, info) => {
+  const { page, cleanup, requests } = await prepareExperimentalPage(info, { width: 320, height: 760 });
+  const job = { id: '40000000-0000-4000-8000-000000000001', sha256: 'd'.repeat(64), mode: 'overwrite' };
+  const modelId = '10000000-0000-4000-8000-000000000001', keyId = '20000000-0000-4000-8000-000000000001';
+  const fingerprint = 'a'.repeat(64);
+  try {
+    await page.route('**/api/auth/status', r => r.fulfill({ json: { enabled: true, authenticated: true, user: { role: 'owner', id: 'synthetic-owner' } } }));
+    await page.route('**/api/demo/status', r => r.fulfill({ json: { provisioned: false } }));
+    await page.route('**/api/backup/keys/status', r => r.fulfill({ json: {
+      enabled: true, state: 'ready', modelId, revision: 8, operations: [], recoveryRequired: false,
+      keys: [{ keyId, fingerprint, generation: 1, role: 'active', reason: null }],
+      exports: [{ modelId, purpose: 'portable-backup', keyId, fingerprint, keyGeneration: 1, exportGeneration: 1,
+        exportId: '30000000-0000-4000-8000-000000000001', descriptorVersion: 1, descriptorSha256: 'c'.repeat(64), status: 'acknowledged' }]
+    } }));
+    await page.route(`**/api/backup/restore/jobs/${job.id}`, r => r.fulfill({ json: { ...job, status: 'interrupted' } }));
+    await page.addInitScript(record => localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify(record)), job);
+    await open(page, `${DATA_SUPPORT}&section=data-protection-section`);
+    await page.locator('[name="restore-material-source"][value="managed-key"]').check();
+    await page.locator('#restore-managed-key').selectOption(keyId);
+    await page.locator('#btn-restore-dry-run').click();
+    await expect(page.locator('#backup-key-password')).toBeFocused();
+    await expect(page.locator('#backup-key-confirmation-copy')).toContainText(fingerprint);
+    const form = page.locator('#backup-key-confirmation');
+    expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    await page.locator('#backup-key-confirm-cancel').click();
+    await expect(page.locator('#restore-preview-output')).toContainText('Owner confirmation was cancelled');
+    expect(requests.filter(r => r.method() !== 'GET' && pathOf(r).startsWith('/api/backup/'))).toEqual([]);
+  } finally { await cleanup(); }
+});
+
+for (const timing of ['late registry', 'exposed shell']) {
+  test(`startup restore publishes once with ${timing}`, async ({}, info) => {
+    const { page, cleanup, requests } = await prepareExperimentalPage(info, { width: 390, height: 844 });
+    const job = { id: 'ordered-recovery', sha256: 'd'.repeat(64), mode: 'overwrite', completion_pending: true };
+    const path = `/api/backup/restore/jobs/${job.id}`;
+    const late = timing === 'late registry';
+    const release = Promise.withResolvers();
+    try {
+      await page.addInitScript(record => {
+        localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify(record));
+        window.restorePublications = [];
+        new MutationObserver(changes => {
+          for (const change of changes) {
+            const region = change.target.closest?.('#restore-preview-output, .toast[role="status"]');
+            if (!region || !change.addedNodes.length || !/completion is not recorded|A staged restore is waiting/.test(region.textContent)) continue;
+            window.restorePublications.push({ hidden: document.getElementById('app-loading-splash').hidden,
+              visible: region.checkVisibility({ visibilityProperty: true }) && !region.closest('[aria-hidden="true"], [inert], [hidden]') });
+          }
+        }).observe(document, { childList: true, subtree: true });
+      }, job);
+      await page.route('**/api/terrariums', async route => {
+        if (late) await release.promise;
+        await route.continue();
+      });
+      await page.route(`**${path}`, async route => {
+        if (!late) await release.promise;
+        await route.fulfill({ json: { ...job, status: 'applied' } });
+      });
+      await page.goto(late ? '/?tab=tab-overview' : `${DATA_SUPPORT}&section=data-protection-section`, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(holdRegistry => holdRegistry ? window.restorePublications.length > 0 :
+        document.body.classList.contains('app-shell-ready') && document.getElementById('restore-preview-output').checkVisibility({ visibilityProperty: true, opacityProperty: true }), late);
+      release.resolve();
+      await expect(page.locator('#app-loading-splash')).toBeHidden();
+      await settleTextLayout(page);
+      await expect(page.locator('#baseline-form')).toHaveJSProperty('inert', true);
+      const publications = await page.evaluate(() => window.restorePublications);
+      expect(publications[0]).toEqual({ hidden: false, visible: !late });
+      expect(publications.filter(item => item.visible)).toHaveLength(1);
+      expect(requests.filter(r => pathOf(r).startsWith('/api/backup/restore')).map(r => [r.method(), pathOf(r)]))
+        .toEqual([['GET', path]]);
+    } finally { release.resolve(); await cleanup(); }
   });
 }
 

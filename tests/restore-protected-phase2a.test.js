@@ -376,7 +376,7 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
     expect(router.restoreLockState.activeJobId).toBeNull();
   });
 
-  test('job preview persists bounded immutable plan but returns only keeper-safe preview', async () => {
+  async function stageProtected(withProof = false, acquireRestoreFenceFn) {
     const archive = await protectedArchive();
     const baseline = targetAuthority();
     fixtures.writeRegistry({ default_terrarium: 'forest-1', terrariums: [{ id: 'forest-1', role: 'animal', name: 'Forest' }] });
@@ -389,16 +389,36 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
     const profileService = createResidentProfileAuthorityService({ profileRoot, notesDir: fixtures.notesDir,
       loadAuthority: () => JSON.parse(fs.readFileSync(tPaths.baselineJsonFile)), tPathsFor: () => tPaths,
       withBaselineMutationLock: (_lock, callback) => callback() });
-    const { client, router } = fixtures.mountedBackup({
-      registryFile: path.join(fixtures.notesDir, 'terrariums.json'),
-      getTerrariumPathsStrict: id => id === 'forest-1' ? tPaths : null,
-      generateBaselineMarkdown: value => `# ${value.primary_resident_id || 'No active residents'}\n`,
-      persistBaseline: ({ jsonFile, markdownFile, jsonContent, markdown }) => { fs.writeFileSync(jsonFile, jsonContent); fs.writeFileSync(markdownFile, markdown); },
-      protectedResidentProfileGroup: { profileService, mediaService: {}, exportService: {} }
-    });
+    const mount = () => {
+      const readRegistryPublicationState = () => null;
+      const readRegistrySnapshot = () => ({ registry: fixtures.loadRegistry(), sha256: sha256Hex(fs.readFileSync(path.join(fixtures.notesDir, 'terrariums.json'))) });
+      const options = withProof ? {
+        nowFn: Date.now, readRegistryPublicationState, readRestoreRegistrySnapshot: readRegistrySnapshot,
+        reportRestoreFence: { epoch: () => 0, isBlocked: () => instance.router.restoreBlocked() },
+        registryRestoreRecovery: require('../lib/restore-job/registry-recovery').createRegistryRestoreRecovery({
+          stagingDir: require('../lib/restore-jobs').resolveRestoreStagingDir({ notesDir: fixtures.notesDir, env: {} }),
+          notesDir: fixtures.notesDir, readRegistryPublicationState, readRegistrySnapshot
+        })
+      } : {};
+      const instance = fixtures.mountedBackup({
+        ...options, acquireRestoreFenceFn,
+        registryFile: path.join(fixtures.notesDir, 'terrariums.json'),
+        getTerrariumPathsStrict: id => id === 'forest-1' ? tPaths : null,
+        generateBaselineMarkdown: value => `# ${value.primary_resident_id || 'No active residents'}\n`,
+        persistBaseline: ({ jsonFile, markdownFile, jsonContent, markdown }) => { fs.writeFileSync(jsonFile, jsonContent); fs.writeFileSync(markdownFile, markdown); },
+        protectedResidentProfileGroup: { profileService, mediaService: {}, exportService: {} }
+      });
+      return instance;
+    };
+    const { client, router } = mount();
     const upload = await client.post('/api/backup/restore/jobs').attach('archive', archive.buffer, 'protected.zip');
     const response = await client.post(`/api/backup/restore/jobs/${upload.body.id}/preview`).send({});
     expect(response.status).toBe(200);
+    return { client, router, upload, response, mount, tPaths };
+  }
+
+  test('job preview persists bounded immutable plan but returns only keeper-safe preview', async () => {
+    const { response, upload, router } = await stageProtected();
     expect(response.body.preview).toMatchObject({ confirmation_hash: upload.body.sha256, action: 'add_archived_resident' });
     expect(response.body.preview).not.toHaveProperty('preimages');
     expect(response.body.preview).not.toHaveProperty('plan_hash');
@@ -408,6 +428,69 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
     expect(JSON.stringify(job.protectedPlan)).not.toContain('merged_baseline_bytes');
     const record = JSON.parse(fs.readFileSync(restoreJobPaths(router.restoreStagingDir, upload.body.id).recordPath));
     expect(record.protectedPlan).toEqual(job.protectedPlan);
+  });
+
+  test.each(['clean', 'removal', 'removal and marker'])('peer restore proof after protected abort: %s', async fault => {
+    const fails = fault !== 'clean';
+    const { router, client, upload, mount, tPaths } = await stageProtected(true);
+    const { id } = upload.body;
+    const { recordPath, uploadPath } = restoreJobPaths(router.restoreStagingDir, id);
+    const sidecar = path.join(router.restoreStagingDir, `restore-protected-${id}.d`);
+    const baseline = fs.readFileSync(tPaths.baselineJsonFile);
+    const sibling = path.join(fixtures.notesDir, 'primary/photos/keeper.jpg');
+    const base = '/api/backup/restore/jobs';
+    const missing = require('node:crypto').randomUUID();
+    const header = 'X-Restore-Reload';
+    const proof = async current => {
+      const app = require('express')();
+      app.use((req, res, next) => {
+        req.auth = { user: { id: 'synthetic', role: 'owner' }, session: { id: 'fixture' } };
+        next();
+      });
+      app.use(current);
+      const result = await fixtures.request(app).get(`${base}/${missing}`).set(header,
+        encodeURIComponent(JSON.stringify(['b'.repeat(32), 'synthetic', 'forest-1', 'a'.repeat(64), 'overwrite']))).expect(404);
+      return result.headers[header.toLowerCase()];
+    };
+    expect(await proof(router)).toBeDefined();
+    expect(fs.existsSync(sidecar)).toBe(true);
+    expect(router.restoreJobs.get(id).protectedCheckpoint).toBeFalsy();
+    const remove = fs.rmSync;
+    const write = fs.writeFileSync;
+    const disk = jest.spyOn(fs, 'writeFileSync').mockImplementation((name, bytes, options) => {
+      if (fault === 'removal and marker' && String(name).startsWith(`${recordPath}.`) && JSON.parse(bytes).cleanupPending) {
+        throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      }
+      return write(name, bytes, options);
+    });
+    const spy = jest.spyOn(fs, 'rmSync').mockImplementation((name, options) => {
+      if (fails && name === sidecar) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return remove(name, options);
+    });
+    try {
+      const result = await client.post(`${base}/${id}/abort`).expect(200);
+      expect(result.body.status).toBe('aborted');
+    } finally { spy.mockRestore(); disk.mockRestore(); }
+    const stamps = [];
+    let current = router;
+    for (let i = 0; i < 3; i++) {
+      if (i) current = mount().router;
+      for (const name of [recordPath, uploadPath, sidecar]) expect(fs.existsSync(name)).toBe(fails);
+      if (fails) {
+        const record = JSON.parse(fs.readFileSync(recordPath));
+        expect(record.status).toBe('aborted');
+        expect(Boolean(record.cleanupPending)).toBe(fault === 'removal');
+        expect(Boolean(current.restoreJobs.get(id).cleanupPending)).toBe(!i || fault === 'removal');
+      } else expect(current.restoreJobs.get(id)?.cleanupPending).toBeUndefined();
+      expect(current.restoreBlocked()).toBe(false);
+      stamps.push(await proof(current), await proof(current));
+    }
+    await current.cleanupRestoreJobs(Date.now() + require('../lib/restore-jobs').restoreJobTtlMs({}));
+    for (const name of [recordPath, uploadPath, sidecar]) expect(fs.existsSync(name)).toBe(false);
+    expect(await proof(current)).toBeDefined();
+    expect(fs.readFileSync(tPaths.baselineJsonFile)).toEqual(baseline);
+    expect(fs.readFileSync(sibling, 'utf8')).toBe('photo');
+    expect(stamps).toEqual(Array(6).fill(fails ? undefined : expect.any(String)));
   });
 
   test.each([
@@ -492,4 +575,73 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
     expect(resumed).toMatchObject({ status: 200, body: { success: true } });
     expect(resumeRouter.router.restoreJobs.get(upload.body.id)).toMatchObject({ status: 'applied' });
   });
+
+  test.each(['before', 'during'])('clean release %s protected admission prevents even the operation token', async when => {
+    const { acquireRestoreStagingSharedFenceAsync } = require('../lib/backup-retention-fences');
+    const { createKeeperContinuityService } = require('../lib/services/keeper-continuity');
+    const { buildKeeperContinuityArchiveForEvents } = require('../lib/continuity-archive');
+    let interrupt;
+    const acquire = jest.fn(async options => {
+      const fence = await acquireRestoreStagingSharedFenceAsync(options);
+      if (interrupt) await interrupt();
+      return fence;
+    });
+    const { client, router, upload, tPaths } = await stageProtected(true, acquire);
+    const { id, sha256 } = upload.body;
+    const base = '/api/backup/restore/jobs';
+    const apply = () => client.post(`${base}/${id}/apply`).send({ sha256, mode: 'additive' });
+    const dir = router.restoreStagingDir;
+    const lock = require('../lib/restore-jobs').restoreLockPath(dir);
+    const { recordPath, uploadPath } = restoreJobPaths(dir, id);
+    const evidence = () => [recordPath, uploadPath, tPaths.baselineJsonFile].map(file => fs.readFileSync(file));
+    const original = evidence();
+    const source = createKeeperContinuityService({ notesDir: path.join(fixtures.testDir, 'source') });
+    const event = { event_id: '550e8400-e29b-41d4-a716-446655440000', timestamp: '2026-08-14T11:59:00.000Z',
+      transition: 'self_owner_demoted', actor_label: 'Keeper', subject_label: 'Keeper' };
+    await source.applyMerge([event]);
+    const archive = await buildKeeperContinuityArchiveForEvents({ continuityService: source,
+      eventIds: [event.event_id], generatedAt: GENERATED_AT });
+    const continuityService = createKeeperContinuityService({ notesDir: fixtures.notesDir });
+    const writer = fixtures.mountedBackup({ continuityService, crypto: require('node:crypto'), nowFn: Date.now });
+    const other = (await writer.client.post(base).attach('archive', archive.buffer, 'synthetic.zip').expect(201)).body;
+    const url = `${base}/${other.id}`;
+    const intent = restoreJobPaths(dir, other.id).recordPath;
+    await writer.client.post(`${url}/preview`).send({}).expect(200);
+    const publishDebt = async () => {
+      const { writeFileSync, unlinkSync, fsyncSync } = fs;
+      const directory = fs.statSync(dir);
+      let unlinked = false;
+      const write = jest.spyOn(fs, 'writeFileSync').mockImplementation((file, data, ...args) => {
+        if (require('./helpers/restore-write-target')(file).startsWith(`${intent}.`) && JSON.parse(data).status === 'applying') throw new Error('checkpoint');
+        return writeFileSync(file, data, ...args);
+      });
+      const unlink = jest.spyOn(fs, 'unlinkSync').mockImplementation(file => {
+        unlinkSync(file);
+        if (String(file).startsWith(`${lock}.releasing-${other.id}-`)) unlinked = true;
+      });
+      const sync = jest.spyOn(fs, 'fsyncSync').mockImplementation(fd => {
+        if (unlinked && fs.fstatSync(fd).ino === directory.ino) throw new Error('release sync');
+        return fsyncSync(fd);
+      });
+      let rejected;
+      try { rejected = await writer.client.post(`${url}/apply`).send({ sha256: other.sha256, mode: 'additive' }); }
+      finally { sync.mockRestore(); unlink.mockRestore(); write.mockRestore(); }
+      expect([unlinked, rejected.status >= 400, JSON.parse(fs.readFileSync(intent)).continuityRelease.binding.length])
+        .toEqual([true, true, 64]);
+    };
+    if (when === 'before') await publishDebt();
+    else interrupt = publishDebt;
+    acquire.mockClear();
+    const response = await apply();
+    interrupt = null;
+    expect(response).toMatchObject({ status: 409, body: { code: 'RESTORE_LOCKED', held_by: other.id } });
+    expect(acquire).toHaveBeenCalledTimes(when === 'before' ? 0 : 1);
+    expect([router.restoreBlocked(), fs.existsSync(lock), evidence(), router.restoreJobs.get(id).protectedOperationToken])
+      .toEqual([true, false, original, undefined]);
+    await writer.client.post(`${url}/preview`).send({}).expect(200);
+    expect([router.restoreBlocked(), writer.router.restoreBlocked(), (await continuityService.snapshot()).events])
+      .toEqual([false, false, []]);
+    expect((await apply().expect(200)).body.success).toBe(true);
+    expect(JSON.parse(fs.readFileSync(recordPath)).status).toBe('applied');
+  }, 15000);
 });

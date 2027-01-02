@@ -30,7 +30,25 @@ const REQUIRED_PORTS = [
   'closeImageLightbox'
 ];
 
+function matchesPhotoSource(ctx, ports, entry) {
+  return entry.tab && tabUrlState.resolveTargetTab(entry.tab) === ports.getActiveTabId() &&
+    tabUrlState.resolveSelectedDate(entry.date, null) === ctx.state.selectedDate &&
+    entry.terrarium === ctx.state.activeTerrarium;
+}
+
+function retireHistoryPhoto(ctx, ports) {
+  const { selectedDate, activeTerrarium } = ctx.state;
+  const tab = ports.getActiveTabId();
+  // syncStateToUrl skips identical URLs. Always strip the retired media first.
+  history.replaceState({ date: selectedDate, tab, terrarium: activeTerrarium }, '');
+  ports.syncStateToUrl(selectedDate, tab, activeTerrarium, { replace: true });
+}
+
 function revealHistoryPhoto(ctx, ports, entry) {
+  if (!matchesPhotoSource(ctx, ports, entry) || entry.photoAccessEpoch !== (ctx.state.photoAccessEpoch || 0)) {
+    retireHistoryPhoto(ctx, ports);
+    return;
+  }
   // The wizard and account dialogs paint above the viewer and own their
   // own capture listeners. Never put focus or a new lock behind them.
   if (document.querySelector('.onboarding-overlay:not([hidden]), .benchmark-modal:not([hidden])')) return;
@@ -72,15 +90,20 @@ function deferHistoryPhoto(ctx, ports, entry, dialog, signal, release) {
         return;
       }
       cancel();
-      if (signal?.aborted || !dialog.isConnected || history.state !== original ||
-          window.location.href !== destination || !currentScope() || tab !== ports.getActiveTabId() ||
-          entry.evidenceEpoch !== (ctx.state.evidenceEpoch || 0)) return;
+      if (signal?.aborted || history.state !== original || window.location.href !== destination) return;
+      if (!dialog.isConnected || !currentScope() || tab !== ports.getActiveTabId() ||
+          entry.evidenceEpoch !== (ctx.state.evidenceEpoch || 0)) {
+        // Retire only this still-current entry. Never replay stale media or
+        // traverse past the editor on behalf of a superseded request.
+        if (original?.lightboxOpen) retireHistoryPhoto(ctx, ports);
+        return;
+      }
       revealHistoryPhoto(ctx, ports, entry);
     }, 0);
   }
   dialog.addEventListener('system-dialog-closed', onClose, { once: true });
   signal?.addEventListener('abort', cancel, { once: true });
-  return { cancel, destination };
+  return { cancel, destination, entry };
 }
 
 export function bindShellListeners(ctx, ports, { signal } = {}) {
@@ -186,7 +209,10 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
       return;
     }
     // Back from the unshown entry returns to the same mounted editor.
-    if (pending?.destination === window.location.href) return;
+    if (pending?.destination === window.location.href) {
+      if (!matchesPhotoSource(ctx, boundPorts, pending.entry)) retireHistoryPhoto(ctx, boundPorts);
+      return;
+    }
 
     const nextDate = readHeaderDate(ctx);
     const destination = window.location.href;

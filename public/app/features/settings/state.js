@@ -1,5 +1,6 @@
 /* v8 ignore start -- Settings DOM/state orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
+import { holdEditor } from './editor-hold.js';
 import * as dirtyTracking from '../../domain/dirty-tracking.js';
 import { setupEnclosureSave, setEnclosureSaveLabel } from '../../../components.js';
 import * as tabUrlState from '../core/tab-url-state.js';
@@ -47,15 +48,15 @@ function baselineUpdatePending() {
 // Profile actions and the shared Settings save can both replace this editor. Lock the
 // subtree, including newly rendered controls, without changing any field's disabled state.
 export function lockBaselineForm(form) {
-  const lock = baselineLocks.get(form) || { count: 0, inert: form.inert };
-  lock.count += 1;
-  baselineLocks.set(form, lock);
-  form.inert = true;
+  const locks = baselineLocks.get(form) || new Set();
+  const release = holdEditor(form);
+  locks.add(release);
+  baselineLocks.set(form, locks);
   updateSettingsDirtyIndicator();
   return () => {
-    lock.count -= 1;
-    if (!lock.count) {
-      form.inert = lock.inert;
+    if (!locks.delete(release)) return;
+    release();
+    if (!locks.size) {
       baselineLocks.delete(form);
       updateSettingsDirtyIndicator();
     }
@@ -109,6 +110,8 @@ function call(name, ...args) {
 }
 
 export function init(ctx) {
+  rosterRetry?.cancel();
+  retryFocus?.abort();
   activeCtx = ctx;
   call('resetLiveMonitorModeSetting');
   appState.settingsDirtyTrackers = dirtyTracking.createDirtyTrackerRegistry(Object.keys(SETTINGS_DIRTY_CONTAINER_IDS));
@@ -252,15 +255,16 @@ export function settingsBlockDetails(keys = Object.keys(SETTINGS_DIRTY_CONTAINER
 
 // A notification may finish its account check after the keeper answers the
 // prompt. Compare the actual drafts, including row operations without input events.
-function deferredDiscard(keys) {
-  const generation = appState.settingsFormGeneration;
-  const drafts = () => keys.filter(isSettingsFormDirty).map(key => [key, currentDirtySnapshot(key)]);
+export function deferredDiscard(state = appState, keys = Object.keys(SETTINGS_DIRTY_CONTAINER_IDS)) {
+  const generation = state.settingsFormGeneration;
+  const drafts = () => [state.timelapseInputRevision ?? 0, timelapseDraft(),
+    keys.filter(isSettingsFormDirty).map(key => [key, currentDirtySnapshot(key)])];
   const shown = dirtyTracking.canonicalize(drafts());
-  return () => generation === appState.settingsFormGeneration && !hasPendingSettingsWrite()
+  return () => generation === state.settingsFormGeneration && !hasPendingSettingsWrite()
     && !settingsDirtyContainer('dashboardConfig')?.dataset.saving && dirtyTracking.snapshotsEqual(shown, drafts());
 }
 
-export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true, deferReset, keepTimelapse = false } = {}) {
+export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true, deferReset, keepTimelapse = false, signal } = {}) {
   const explicit = Array.isArray(dirtyKeys) && dirtyKeys.length;
   const keys = explicit ? dirtyKeys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS).filter(key =>
     !(key === 'dashboardConfig' && settingsDirtyContainer(key)?.dataset.saving));
@@ -280,7 +284,7 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
   // Same-enclosure tab navigation keeps the mounted render controls. A scope
   // change retires them, including an unsaved choice to keep a dated copy.
   const discardRender = !explicit && !keepTimelapse && timelapseDraft();
-  const valid = deferReset && deferredDiscard(explicit ? keys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS));
+  const valid = (deferReset || (!resetOnConfirm && !explicit && !keepTimelapse)) && deferredDiscard(appState, explicit ? keys : undefined);
   if (!activeDirtyKeys.length && !discardRender) {
     if (deferReset) deferReset(valid);
     return true;
@@ -302,6 +306,7 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
   const source = appState.activeTerrarium;
   try {
     const discard = await call('showConfirmDialog', {
+      ...(signal ? { signal } : {}),
       title: 'Discard unsaved Settings changes?',
       message,
       icon: '⚠️',
@@ -322,6 +327,7 @@ export async function confirmDiscardSettingsChanges({ reason = 'leave Settings',
       }
       return true;
     };
+    if (discard && !resetOnConfirm && valid && !valid()) return false;
     if (discard && resetOnConfirm) {
       if (deferReset) deferReset(reset);
       else reset();
@@ -370,10 +376,13 @@ export function updateSettingsDirtyIndicator() {
   const pending = baselineUpdatePending();
   const keys = Object.keys(SETTINGS_DIRTY_CONTAINER_IDS).filter(key => !pending || key !== 'enclosureBaseline');
   const labels = dirtySettingsLabels(keys);
+  // The pause notice may be hidden or detached while the editors remain held.
+  const held = keys.some(key => settingsDirtyContainer(key)?.matches('[data-restore-held][inert]'));
   status.hidden = !pending && !labels.length;
   const text = [
     pending && 'Updating enclosure settings…',
-    labels.length > 0 && `Unsaved changes in ${labels.join(', ')}. Save before leaving Settings.`
+    labels.length > 0 && `Unsaved changes in ${labels.join(', ')}.`,
+    labels.length > 0 && !held && 'Save before leaving Settings.'
   ].filter(Boolean).join(' ');
   if (status.textContent !== text) status.textContent = text;
   const summary = document.getElementById('baseline-save-summary');
@@ -413,9 +422,169 @@ function baselineLoadingLabel(subPageId = appState.activeSettingsSubPage) {
   return `Loading ${baselineSaveLabelForSubPage(subPageId).replace(/^Save /, '')}...`;
 }
 
+let rosterRetry;
+let retryFocus;
+
+// A focused fault can move outside the viewport without losing focus. Track
+// only this button, and yield to any subsequent navigation or scroll intent.
+export function trackRosterRetryFocus(target, current) {
+  retryFocus?.abort();
+  const controller = new AbortController();
+  retryFocus = controller;
+  const { signal } = controller;
+  const cancel = () => controller.abort();
+  const section = appState.activeSettingsSection;
+  const viewport = () => `${window.innerWidth}:${window.innerHeight}`;
+  let settled = viewport();
+  let y = window.scrollY;
+  let pending = false;
+  function owned() {
+    if (signal.aborted || !current() || document.hidden || document.activeElement !== target ||
+        !target.isConnected || target.disabled || !target.matches(':focus-visible') ||
+        target.closest('[hidden], [inert]') || document.querySelector('#app-loading-splash:not([hidden])') ||
+        appState.activeSettingsSubPage !== 'residents-care' || appState.activeSettingsSection !== section) {
+      cancel();
+      return false;
+    }
+    // Native focus and the browser clamping a shorter page can also scroll.
+    // A move away from the button otherwise retires the pending reveal.
+    if (y !== window.scrollY && rosterGeometry(target).delta) {
+      const page = document.scrollingElement;
+      const clamped = viewport() !== settled && y > window.scrollY && page &&
+        window.scrollY + window.innerHeight >= page.scrollHeight;
+      if (!clamped) cancel();
+    }
+    y = window.scrollY;
+    return !signal.aborted;
+  }
+  function finish() {
+    settled = viewport();
+    y = window.scrollY;
+    pending = false;
+  }
+  onSettingsSectionExit('settings-residents-section', cancel, signal);
+  for (const type of ['wheel', 'touchmove', 'pointerdown', 'pagehide', 'blur']) {
+    window.addEventListener(type, cancel, { signal, passive: true });
+  }
+  target.addEventListener('blur', cancel, { signal });
+  document.addEventListener('visibilitychange', cancel, { signal });
+  window.addEventListener('scroll', owned, { signal });
+  window.addEventListener('resize', () => {
+    if (pending || viewport() === settled || !owned()) return;
+    pending = true;
+    settleRosterFocus(target, () => pending && owned(), finish);
+  }, { signal });
+  // The layout viewport can already have changed when the key arrives,
+  // before resize or the next frame. Leave the native activation untouched.
+  function reveal(event) {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.key !== 'Enter' && event.key !== ' ') {
+      if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) cancel();
+      return;
+    }
+    if ((!pending && viewport() === settled) || !owned()) return;
+    revealRosterGeometry(rosterGeometry(target));
+    // Space activates on release. Keep tracking the reflow until it has
+    // actually settled, even if its first frame was already visible.
+    y = window.scrollY;
+  }
+  target.addEventListener('keydown', reveal, { signal });
+  target.addEventListener('keyup', event => { if (event.key === ' ') reveal(event); }, { signal });
+}
+
+// Only the inline Retry owns this handoff. Keep the live count separate from
+// the compact, visible focus target, even when a resident card spans many screens.
+function followRosterRetry(status, current) {
+  if (!status || status.closest('[hidden], [inert]') || appState.activeSettingsSubPage !== 'residents-care' ||
+      document.querySelector('#app-loading-splash:not([hidden])')) return;
+  focusSettingsElement(status);
+  if (document.activeElement !== status) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const cancel = () => {
+    controller.abort();
+    // A cancelled retry still suppresses the ordinary heading return while
+    // loading has focus. Retire it as soon as that handoff is over.
+    if (rosterRetry?.finish === finish && document.activeElement !== status) rosterRetry = null;
+  };
+  const section = appState.activeSettingsSection;
+  const owned = () => !signal.aborted && current() && !document.hidden &&
+    appState.activeSettingsSubPage === 'residents-care' && appState.activeSettingsSection === section;
+  onSettingsSectionExit('settings-residents-section', cancel, signal);
+  for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown', 'pagehide', 'blur']) {
+    window.addEventListener(type, cancel, { signal, passive: true });
+  }
+  document.addEventListener('visibilitychange', cancel, { signal });
+  // Hiding the full form can clamp the page. Sample after that layout so
+  // its queued scroll event cannot be mistaken for a later user scroll.
+  let y = window.scrollY;
+  window.addEventListener('scroll', () => { if (window.scrollY !== y) cancel(); }, { signal });
+  const leave = () => { if (!status.hidden) cancel(); };
+  status.addEventListener('blur', leave, { once: true });
+  function finish(form) {
+    status.removeEventListener('blur', leave);
+    const target = form.querySelector('#resident-roster')?.querySelector('.error-state button, .empty-state h3, .resident-card-title > span');
+    if (!owned() || !target || target.closest('[hidden], [inert]') || form.inert ||
+        document.querySelector('#app-loading-splash:not([hidden])')) return cancel();
+    focusSettingsElement(target);
+    y = window.scrollY;
+    target.addEventListener('blur', cancel, { signal });
+    settleRosterFocus(target, () => owned() && window.scrollY === y && document.activeElement === target, cancel);
+  }
+  rosterRetry = { status, cancel, finish, scrolled: () => window.scrollY !== y };
+}
+
+function rosterGeometry(target) {
+  const box = target.getBoundingClientRect();
+  const style = getComputedStyle(target);
+  // Keep at least the global keyboard inset and respect larger user outlines.
+  const ring = Math.max(parseFloat(style.getPropertyValue('--space-1')) || 4,
+    parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset) || 0);
+  let top = 0;
+  for (const bar of document.querySelectorAll('.app-header, .control-panel, #demo-mode-ribbon')) {
+    if (!['sticky', 'fixed'].includes(getComputedStyle(bar).position)) continue;
+    const rect = bar.getBoundingClientRect();
+    if (rect.left < box.right && rect.right > box.left && rect.top < window.innerHeight) top = Math.max(top, rect.bottom);
+  }
+  const height = window.innerHeight;
+  const geometry = [top, height, box.top, box.bottom, ring].join(',');
+  if (!box.height || top >= height) return { geometry, delta: 0 };
+  const start = box.top - ring - top;
+  const end = box.bottom + ring - height;
+  // For an oversized result expose its beginning, never skip to its end.
+  const delta = start < 0 || box.height + 2 * ring > height - top ? Math.floor(start) : Math.max(0, Math.ceil(end));
+  return { geometry, delta };
+}
+
+function revealRosterGeometry({ delta }) {
+  if (delta) window.scrollBy({ top: delta, behavior: 'instant' });
+}
+
+function settleRosterFocus(target, current, finish) {
+  let previous;
+  let frames = 0;
+  function measure() {
+    if (!current() || !target.isConnected || target.closest('[hidden], [inert]') ||
+        document.querySelector('#app-loading-splash:not([hidden])')) return finish();
+    const placement = rosterGeometry(target);
+    if (++frames < 12 && placement.geometry !== previous) {
+      previous = placement.geometry;
+      requestAnimationFrame(measure);
+      return;
+    }
+    revealRosterGeometry(placement);
+    finish();
+  }
+  requestAnimationFrame(measure);
+}
+
 // Loading state lives outside the shared editor, so Retry stays keyboard accessible
 // even during a failed read of a different enclosure or a text-only restore.
-export function settingsReadStatus(source, message = '') {
+export function settingsReadStatus(source, message = '', retryCurrent) {
+  if (source === 'baseline' && !message) {
+    retryFocus?.abort();
+    rosterRetry?.cancel();
+  }
   const status = document.getElementById('baseline-load-status');
   if (status) status.dataset[source] = message;
   if (source === 'config') {
@@ -423,6 +592,7 @@ export function settingsReadStatus(source, message = '') {
     if (retry) retry.hidden = !message;
   }
   syncBaselineVisibility();
+  if (retryCurrent) followRosterRetry(status, retryCurrent);
 }
 
 function syncBaselineVisibility() {
@@ -437,6 +607,8 @@ function syncBaselineVisibility() {
   if (notice) notice.hidden = !visible || !markdown;
   const error = status.dataset.baseline || status.dataset.config;
   const restoreFocus = status.contains(document.activeElement);
+  const retry = rosterRetry?.status === status && document.activeElement === status ? rosterRetry : null;
+  if (retry?.scrolled()) retry.cancel();
   const wasHidden = form.hidden;
   // The cleared roster contains only the fault and Retry. Keep the rest of
   // the editor, including the previous care profiles, hidden until reloaded.
@@ -460,6 +632,9 @@ function syncBaselineVisibility() {
     if (text.textContent !== message) text.textContent = message;
     status.querySelector('button').hidden = !error;
     if (restoreFocus) focusSettingsElement(status);
+  } else if (retry) {
+    retry.finish(form);
+    if (document.activeElement === status) rosterRetry = null;
   } else if (restoreFocus && visible) {
     focusSettingsElement(rosterOnly ? form.querySelector('#resident-roster .error-state button') : document.getElementById('baseline-settings-title'));
   }
@@ -489,6 +664,7 @@ export function setBaselineFormSaveReady(isReady, label = activeBaselineSaveLabe
 }
 
 export function invalidateSettingsForms(options = {}) {
+  retryFocus?.abort();
   const resetOverviewReading = options?.resetOverviewReading === true;
   call('resetOverviewReading', { scopeChanged: resetOverviewReading });
   call('resetCameraLiveConfig');
@@ -568,6 +744,25 @@ export async function resumeMissingSettingsLoads(terrariumId) {
   await Promise.allSettled(work);
 }
 
+// Only mounted Owner controls participate. Overview reading also requires its
+// panel to be open; opening it later already starts its own discovery.
+async function reloadRestoreSettings() {
+  if (currentRole() !== 'owner' || appState.demoModeActive) return true;
+  const mounted = id => document.getElementById(id);
+  const reading = mounted('overview-reading-form');
+  const requests = [
+    [mounted('setup-validation-body'), 'loadSetupValidation'],
+    [mounted('sensor-assignment-body'), 'loadSensorAssignment'],
+    [reading && !reading.closest('[hidden]'), 'loadOverviewReading'],
+    [mounted('timelapse-render-status'), 'checkRenderStatus'],
+    [mounted('live-camera-section'), 'loadCameraLiveConfig'],
+    [mounted('live-monitor-mode-form'), 'loadLiveMonitorModeSetting']
+  ];
+  const results = await Promise.allSettled(requests.filter(([enabled]) => enabled)
+    .map(async ([, name]) => call(name, { verifyRestore: true })));
+  return results.every(result => result.status === 'fulfilled' && result.value === true);
+}
+
 export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDirty = true, verifyRestore = false } = {}) {
   if (appState.activeTerrarium !== terrariumId || hasPendingSettingsWrite(terrariumId)) return false;
   if (confirmDirty && anySettingsFormDirty()) {
@@ -584,7 +779,7 @@ export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDir
   let markdownOnly = false;
   const ready = () => activeSettingsFormsAreReady() || (markdownOnly && !hasPendingSettingsWrite(terrariumId) &&
     appState.currentConfigTerrarium === terrariumId && document.getElementById('baseline-form')?.dataset.markdownOnly === terrariumId);
-  const config = call('fetchConfig');
+  const config = verifyRestore ? call('fetchConfig', { verifyRestore }) : call('fetchConfig');
   if (verifyRestore) {
     // These loaders can settle normally after a failed or superseded request. Require evidence
     // of the actual form publication, not just completion of the two promises.
@@ -595,10 +790,14 @@ export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDir
     if (!current() || (!markdownOnly && loaded !== true) || !ready()) return false;
   }
   if (call('getActiveTabId') === 'tab-settings') {
-    if (!verifyRestore) call('loadBaseline');
-    const otherLoads = [call('loadSetupValidation'), call('loadSensorAssignment'), call('loadOverviewReading'),
-      call('checkRenderStatus'), call('loadCameraLiveConfig'), call('loadLiveMonitorModeSetting')];
-    if (verifyRestore) await Promise.all(otherLoads);
+    if (verifyRestore) return await reloadRestoreSettings() && current() && ready();
+    call('loadBaseline');
+    call('loadSetupValidation');
+    call('loadSensorAssignment');
+    call('loadOverviewReading');
+    call('checkRenderStatus');
+    call('loadCameraLiveConfig');
+    call('loadLiveMonitorModeSetting');
   }
   return !verifyRestore || (current() && ready());
 }

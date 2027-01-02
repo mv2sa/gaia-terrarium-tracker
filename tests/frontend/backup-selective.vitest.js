@@ -27,6 +27,35 @@ afterEach(() => {
 });
 
 describe('selective backup choices and scope', () => {
+  it.each([
+    ['primary', 'btn-download-backup', true],
+    ['secondary', 'btn-prepare-backup-destination', true],
+    ['primary', 'btn-download-backup', false],
+    ['secondary', 'btn-prepare-backup-destination', false]
+  ])('uses the shared %s button style for %s (disabled: %s)', async (role, id, disabled) => {
+    const { controller } = fixture();
+    await controller.load();
+    if (disabled) document.querySelectorAll('[data-backup-terrarium]').forEach(input => input.click());
+
+    const action = document.getElementById(id);
+    expect(action.matches(`.backup-selection-actions button.btn.${role}`)).toBe(true);
+    expect(action.disabled).toBe(disabled);
+    const style = document.createElement('style');
+    style.textContent = fs.readFileSync('public/index.css', 'utf8');
+    const reference = document.createElement('button');
+    reference.className = `btn ${role}`;
+    reference.disabled = disabled;
+    document.body.append(style, reference);
+
+    const shared = getComputedStyle(reference);
+    const actual = getComputedStyle(action);
+    expect(actual.cursor).toBe(disabled ? 'not-allowed' : 'pointer');
+    expect(actual.opacity).toBe(disabled ? '0.5' : shared.opacity);
+    for (const property of ['backgroundColor', 'color', 'borderTopStyle', 'borderTopWidth', 'borderTopColor']) {
+      expect(actual[property], property).toBe(shared[property]);
+    }
+  });
+
   it('blocks both export paths until a retention write settles', async () => {
     const { ctx, controller, ports, button } = fixture();
     await controller.load();
@@ -136,6 +165,112 @@ describe('selective backup choices and scope', () => {
     await controller.load(); ctx.state.backupAvailabilityKnown = true; ctx.state.demoModeActive = true;
     await controller.load(); expect(ports.fetch).not.toHaveBeenCalled();
   });
+  it('keeps both legends, summary and limits out of the initial and failed options states', async () => {
+    document.body.innerHTML = source;
+    const fields = document.getElementById('backup-selection-fields');
+    expect(fields.hidden).toBe(true);
+    expect(document.getElementById('backup-selection-summary').textContent).toBe('');
+    const { ports, controller, button, status } = fixture({});
+    await controller.load();
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.textContent).toContain('could not be verified');
+    expect(status.hidden).toBe(false);
+    for (const id of ['backup-selection-fields', 'backup-selection-summary', 'backup-size-limits']) {
+      expect(document.getElementById(id).hidden).toBe(true);
+    }
+    expect(document.getElementById('backup-options-retry').disabled).toBe(false);
+    expect(document.getElementById('backup-encryption-choice').hidden).toBe(false);
+    expect(document.getElementById('backup-encryption-choice').textContent).toContain('Anyone with the ZIP can read it.');
+    expect(document.getElementById('backup-selective').textContent).not.toContain('Backup choices are unavailable.');
+    expect(document.getElementById('btn-prepare-backup-destination').disabled).toBe(true);
+    expect(button.disabled).toBe(true);
+    expect(ports.showToast).not.toHaveBeenCalled();
+  });
+
+  it('owns focus during Retry, repeats failure once and restores the verified selection without a POST', async () => {
+    const { ports, controller, button, status, ctx } = fixture();
+    document.getElementById('data-protection-section').hidden = false;
+    const retry = document.getElementById('backup-options-retry');
+    const root = document.getElementById('backup-selective');
+    const summary = document.getElementById('backup-selection-summary');
+    const encryption = document.getElementById('backup-encryption-summary').firstChild;
+    ports.fetch.mockResolvedValueOnce(response({})).mockResolvedValueOnce(response({}));
+    await controller.load();
+    ctx.state.retentionWriteBusy = true;
+    controller.sync();
+    retry.click();
+    expect(ports.fetch).toHaveBeenCalledTimes(1);
+    ctx.state.retentionWriteBusy = false;
+    controller.sync();
+    retry.focus();
+    retry.click();
+    expect(document.activeElement).toBe(status);
+    expect(root.getAttribute('aria-busy')).toBe('true');
+    expect(status.classList.contains('backup-status-error')).toBe(false);
+    expect(status.textContent).toBe('Loading backup choices…');
+    expect(summary.textContent).toBe('');
+    expect(retry.hidden).toBe(true);
+    await flush();
+    expect(root.getAttribute('aria-busy')).toBe('false');
+    expect(status.textContent).toContain('could not be verified');
+    expect(retry.hidden).toBe(false);
+    retry.focus();
+    retry.click();
+    await flush();
+    expect(document.activeElement).toBe(document.querySelector('[data-backup-terrarium]'));
+    expect(status.hidden).toBe(true);
+    expect(summary.hidden).toBe(false);
+    expect(summary.textContent).toContain('2 of 2');
+    expect(document.getElementById('backup-encryption-summary').firstChild).toBe(encryption);
+    expect(document.getElementById('backup-selection-fields').hidden).toBe(false);
+    expect(document.getElementById('backup-size-limits').hidden).toBe(false);
+    expect(document.getElementById('btn-prepare-backup-destination').disabled).toBe(false);
+    expect(button.disabled).toBe(false);
+    expect(ports.fetch.mock.calls.map(([url]) => url)).toEqual(Array(3).fill('/api/backup/export/options'));
+    expect(ports.showToast).not.toHaveBeenCalled();
+  });
+
+  it('clears stale selections during reload and leaves focus where the keeper moved it', async () => {
+    const { ports, controller, status } = fixture();
+    document.getElementById('data-protection-section').hidden = false;
+    await controller.load();
+    const fields = document.getElementById('backup-selection-fields');
+    const summary = document.getElementById('backup-selection-summary');
+    fields.querySelector('input').focus();
+    let settle;
+    ports.fetch.mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+    const pending = controller.load();
+    expect(fields.hidden).toBe(true);
+    expect(fields.querySelector('input')).toBeNull();
+    expect(summary.textContent).toBe('');
+    expect(document.activeElement).toBe(status);
+    const plain = document.querySelector('[name="backup-encryption-mode"][value="plain"]');
+    plain.focus();
+    settle(response(options()));
+    await pending;
+    expect(document.activeElement).toBe(plain);
+    expect(fields.hidden).toBe(false);
+    expect(summary.hidden).toBe(false);
+  });
+
+  it('keeps a replacement intact after late failure and repeated teardown of the old binding', async () => {
+    const { ctx, ports, controller } = fixture();
+    const releaseOld = dispose;
+    let settle;
+    ports.fetch.mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
+    const pending = controller.load();
+    const other = createSelectiveExportController(ctx, ports);
+    dispose = other.bind();
+    await other.load();
+    settle(response({}));
+    await pending;
+    releaseOld();
+    controller.sync();
+    expect(document.getElementById('backup-options-status').hidden).toBe(true);
+    expect(document.getElementById('backup-selection-summary').textContent).toContain('2 of 2');
+    expect(document.querySelectorAll('[data-backup-terrarium]')).toHaveLength(2);
+  });
+
   it('surfaces malformed metadata and retries without inventing enclosure choices', async () => {
     const { ports, controller, button, status } = fixture();
     ports.fetch.mockResolvedValueOnce(response({})); await controller.load();
@@ -149,6 +284,15 @@ describe('selective backup choices and scope', () => {
     ports.fetch.mockResolvedValueOnce(response({}, false)); await controller.load(); expect(status.textContent).toContain('unavailable');
     ports.fetch.mockResolvedValueOnce(response({ ...options(), terrariums: [] })); await controller.load();
     expect(status.textContent).toContain('No registered'); expect(button.disabled).toBe(true);
+    expect(document.getElementById('backup-enclosures').closest('fieldset').hidden).toBe(true);
+    expect(document.getElementById('backup-selection-summary').textContent).toBe('');
+    expect(document.getElementById('backup-options-retry').hidden).toBe(true);
+    expect(document.getElementById('backup-category-core').disabled).toBe(true);
+    expect(document.getElementById('backup-category-sensor_authority').disabled).toBe(true);
+    expect(document.getElementById('btn-prepare-backup-destination').disabled).toBe(true);
+    await controller.load();
+    expect(document.getElementById('backup-enclosures').closest('fieldset').hidden).toBe(false);
+    expect(button.disabled).toBe(false);
   });
   it('fences stale registry, reset, demo and retry completions', async () => {
     const { ctx, ports, controller } = fixture(); let complete;
@@ -217,8 +361,10 @@ describe('explicit format-2 export lifecycle', () => {
     const buttons = [button, prepare];
     const badge = document.querySelector('#backup-selective .backup-selection-heading .experimental-badge');
     const actions = buttons.map(action => ({ action, idle: action.textContent, description: action.getAttribute('aria-describedby') }));
+    expect(actions.map(({ idle }) => idle)).toEqual(['Create & download', 'Prepare to copy']);
     const verify = busy => {
       expect(button.parentElement.querySelectorAll('.primary')).toHaveLength(1);
+      expect(document.querySelectorAll('#backup-selective .backup-selection-heading .experimental-badge')).toHaveLength(1);
       expect(badge.isConnected).toBe(true);
       expect(badge.textContent).toBe('Experimental');
       expect(badge.closest('[aria-hidden="true"], button')).toBeNull();
@@ -253,8 +399,12 @@ describe('explicit format-2 export lifecycle', () => {
     expect(ports.fetch).toHaveBeenCalledTimes(2);
     ports.currentRole.mockReturnValue('owner');
     await controller.load();
-    ports.fetch.mockResolvedValueOnce(response({}, false));
-    await controller.start({ forDestination });
+    const refusal = Promise.withResolvers();
+    ports.fetch.mockReturnValueOnce(refusal.promise);
+    const rejected = controller.start({ forDestination });
+    verify(true);
+    refusal.resolve(response({}, false));
+    await rejected;
     verify(false);
     expect(document.getElementById('backup-export-progress').textContent).toContain('Backup unavailable');
     ports.fetch.mockResolvedValueOnce(response(ready({ job_id: '01234567-89ab-4cde-8f01-23456789abcd' })));
@@ -263,6 +413,19 @@ describe('explicit format-2 export lifecycle', () => {
     verify(false);
     expect(ports.onSettledDestinationSource).toHaveBeenCalledTimes(Number(forDestination));
     expect(ports.fetch.mock.calls.filter(([url]) => url.endsWith('/download'))).toHaveLength(Number(!forDestination));
+
+    const late = Promise.withResolvers();
+    ports.fetch.mockReturnValueOnce(late.promise);
+    const stale = controller.start({ forDestination });
+    verify(true);
+    controller.reset();
+    late.resolve(response(ready()));
+    await stale;
+    await controller.load();
+    verify(false);
+    expect(ports.onSettledDestinationSource).toHaveBeenCalledTimes(Number(forDestination));
+    expect(ports.fetch.mock.calls.filter(([url]) => url.endsWith('/download'))).toHaveLength(Number(!forDestination));
+    expect(ports.fetch.mock.calls.some(([url]) => url.includes('/deliveries'))).toBe(false);
   });
   it.each([undefined, 0, '13', 12, 14])('never offers a file for an invalid or mismatched job size (%s)', async archive => {
     const { ports, controller } = fixture(); await controller.load();

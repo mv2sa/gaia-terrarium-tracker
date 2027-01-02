@@ -46,7 +46,11 @@ describe('features/core/timelapse-player', () => {
 
     updateTimelapsePlayer('/timelapse.mp4', { size: 1024 }, false, null);
 
-    expect(document.querySelector('.timelapse-poster-unavailable')?.textContent).toBe('Camera preview unavailable.');
+    const player = document.getElementById('timelapse-player');
+    player.dispatchEvent(new Event('playing'));
+    expect(document.querySelector('.timelapse-poster-unavailable')?.textContent).toBe('No preview image for this video.');
+    expect(document.getElementById('link-download-timelapse').href).toBe(player.src);
+    expect(document.getElementById('link-watch-timelapse').href).toBe(player.src);
     expect(document.getElementById('timelapse-player').hasAttribute('poster')).toBe(false);
 
     setTimelapsePlayerVisible(false);

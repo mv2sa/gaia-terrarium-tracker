@@ -127,6 +127,56 @@ describe('shared system dialog acknowledgement gate (Evergreen EV-02)', () => {
     }
   });
 
+  it.each(['restore', 'action', 'fitted'])('starts a reused %s review at the beginning without a fixed height deduction', async kind => {
+    vi.useFakeTimers();
+    const ui = loadComponents();
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const options = { message: 'Check the archive before applying.', scrollable: true,
+      actionReview: kind !== 'restore', fitReview: kind === 'fitted' };
+    const old = ui.showConfirmDialog(options);
+    const card = document.querySelector('.system-dialog-card');
+    document.getElementById('system-dialog-cancel').focus();
+    card.scrollTop = 45;
+    document.getElementById('system-dialog-message').scrollTop = 120;
+    const current = ui.showConfirmDialog(options);
+    await expect(old).resolves.toBe(false);
+    try {
+      vi.runOnlyPendingTimers();
+      const review = document.getElementById('system-dialog-message');
+      expect(document.activeElement).toBe(review);
+      expect(review.style.maxBlockSize).toBe('');
+      expect([card.scrollTop, review.scrollTop]).toEqual([0, 0]);
+      expect(card.classList.contains('scroll-review')).toBe(kind === 'restore');
+      expect(review.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }))).toBe(false);
+    } finally {
+      document.getElementById('system-dialog-cancel').click();
+      opener.remove();
+    }
+    await expect(current).resolves.toBe(false);
+  });
+
+  it('keeps a deliberate move to Cancel after a fresh review opens', async () => {
+    vi.useFakeTimers();
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    const decision = loadComponents().showConfirmDialog({ scrollable: true, message: 'Review this change.' });
+    const cancel = document.getElementById('system-dialog-cancel');
+    try {
+      cancel.focus();
+      vi.runOnlyPendingTimers();
+      expect(document.activeElement).toBe(cancel);
+      cancel.click();
+      await expect(decision).resolves.toBe(false);
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      cancel.click();
+      opener.remove();
+    }
+  });
+
   it('isolates replaced review gates and cancels scheduled focus on abort', async () => {
     vi.useFakeTimers();
     const ui = loadComponents();

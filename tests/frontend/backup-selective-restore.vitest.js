@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
 import { experimentalIdentityKey } from '../../public/app/core/experimental-access.js';
@@ -43,6 +44,128 @@ async function stage(f, stagedPreview = preview) {
 afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 
 describe('upload-once staged restore', () => {
+  it.each(['declined', 'lost reference', 'interrupted', 'wrong mode', 'Finish'])(
+    'checks cancellation against the server mode when a new archive replaces this one: %s', async phase => {
+      const f = fixture();
+      const { state } = f.ctx;
+      Object.assign(state, { auth: { enabled: true, authenticated: true, role: 'owner', userId: 'owner' },
+        activeTerrarium: 'fern', terrariumsRegistry: [{ id: 'fern' }], registryRequestSequence: 1,
+        registryReadinessGeneration: 1, registryReadinessKnown: true, registryReadinessScope: 'real',
+        registryNeedsSetup: false, settingsFormGeneration: 1, evidenceEpoch: 0 });
+      Object.assign(state.experimentalFeatures, { authorityVerified: true, identity: experimentalIdentityKey(f.ctx) });
+      document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form><form id="config-form" inert></form>');
+      vi.spyOn(window, 'crypto', 'get').mockReturnValue(webcrypto);
+      await stage(f);
+      document.querySelector('input[value="recovery-file"]').click();
+      Object.defineProperty(document.getElementById('restore-recovery-file'), 'files', {
+        value: [{ size: 2, arrayBuffer: async () => new TextEncoder().encode('{}').buffer }]
+      });
+      await f.controller.apply();
+      expect(f.ports.confirmRestoreMaterial).toHaveBeenCalledOnce();
+      expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(localStorage.getItem(pointerKey))).toEqual(savedPointer());
+      const finish = phase === 'Finish';
+      const bound = phase === 'interrupted' || phase === 'wrong mode';
+      if (bound || finish) {
+        f.ports.fetch.mockResolvedValueOnce(response(job({ mode: 'additive', status: finish ? 'applied' : 'interrupted',
+          recovery_required: bound, completion_pending: finish })));
+        await f.controller.refresh();
+      }
+      if (phase === 'lost reference') {
+        localStorage.removeItem(pointerKey);
+        window.dispatchEvent(new Event('storage'));
+      }
+      const replacement = JSON.stringify({ id: 'new', sha256: 'b'.repeat(64) }, null, 2);
+      localStorage.setItem(pointerKey, replacement);
+      window.dispatchEvent(new Event('storage'));
+      const modes = [];
+      f.ports.fetch.mockClear().mockImplementation(async (_url, options) => {
+        const [challenge, , , , mode] = JSON.parse(decodeURIComponent(options.headers['X-Restore-Reload']));
+        modes.push(mode);
+        const headers = new Headers({ 'Cache-Control': 'private, no-store' });
+        if (bound || mode === 'unknown') headers.set('X-Restore-Reload', `${challenge}.${'a'.repeat(64)}`);
+        return { ...response(job({ status: 'aborted', mode: phase === 'interrupted' ? 'additive' : null })), headers };
+      });
+      f.ports.onApplied.mockImplementation(async (_result, current, replace) => {
+        state.registryRequestSequence++;
+        state.registryReadinessGeneration++;
+        state.evidenceEpoch++;
+        if (!current() || !replace()) return false;
+        state.settingsFormGeneration++;
+        return true;
+      });
+      const retry = document.querySelector('#staged-restore-recovery button');
+      expect(Boolean(retry)).toBe(!finish);
+      retry?.click();
+      await vi.waitFor(() => expect(state.dataProtectionBusy).toBe(false));
+      const blocked = finish || phase === 'wrong mode';
+      expect(modes).toEqual(finish ? [] : Array(blocked ? 1 : 2).fill(bound ? 'additive' : 'unknown'));
+      expect(f.ports.fetch.mock.calls.every(([url, options]) => url.endsWith('/restore-2') && !options.method)).toBe(true);
+      expect(f.ports.onApplied).toHaveBeenCalledTimes(Number(!blocked));
+      expect(document.getElementById('baseline-form').hasAttribute('inert')).toBe(blocked);
+      expect(document.getElementById('config-form').hasAttribute('inert')).toBe(true);
+      expect(localStorage.getItem(pointerKey)).toBe(replacement);
+    });
+
+  it.each(['before status', 'during consent'])('requires fresh permission to reload a dirty workspace after leaving %s', async boundary => {
+    const f = fixture();
+    await stage(f);
+    document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
+    const status = response(job({ status: 'applied', mode: 'additive', files_written_count: 1 }));
+    const result = Promise.withResolvers();
+    const consent = Promise.withResolvers();
+    f.ports.fetch.mockClear().mockReturnValueOnce(result.promise);
+    f.ports.anySettingsFormDirty.mockReturnValue(true);
+    f.ports.confirmDiscardSettingsChanges.mockReturnValueOnce(consent.promise);
+    const read = f.controller.refresh();
+    if (boundary === 'before status') {
+      settings.notifySettingsTabHidden();
+      expect(f.ports.fetch).toHaveBeenCalledOnce();
+      result.resolve(status);
+    } else {
+      result.resolve(status);
+      await vi.waitFor(() => expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenCalledOnce());
+      settings.notifySettingsTabHidden();
+      expect(f.ports.confirmDiscardSettingsChanges.mock.calls[0][0].signal.aborted).toBe(true);
+    }
+    consent.resolve(true);
+    await read;
+    expect(f.ports.confirmDiscardSettingsChanges).toHaveBeenCalledTimes(Number(boundary === 'during consent'));
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(document.getElementById('baseline-form').hasAttribute('inert')).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(status);
+    f.ports.confirmDiscardSettingsChanges.mockResolvedValueOnce(true);
+    await f.controller.refresh();
+    expect(f.ports.onApplied).toHaveBeenCalledOnce();
+    expect(f.ports.fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['GET', 'GET']);
+  });
+
+  it.each(['tab exit', 'pagehide'])('keeps a dispatched write paused after %s until status verifies it', async exit => {
+    const f = fixture();
+    await stage(f);
+    const form = document.createElement('form');
+    form.id = 'baseline-form';
+    document.body.append(form);
+    const reply = Promise.withResolvers();
+    f.ports.fetch.mockClear().mockReturnValueOnce(reply.promise);
+    const work = f.controller.apply();
+    await vi.waitFor(() => expect(f.ports.fetch).toHaveBeenCalledOnce());
+    expect(f.ports.fetch.mock.calls[0][0]).toMatch(/\/apply$/);
+    if (exit === 'pagehide') window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    else settings.notifySettingsTabHidden();
+    reply.resolve(response({ success: true, job_id: job().id, mode: 'additive', files_written: ['notes/fern/config.json'] }));
+    await work;
+    expect(form.hasAttribute('inert')).toBe(true);
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'applied', mode: 'additive', files_written_count: 1 })));
+    if (exit === 'pagehide') window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    else await f.controller.refresh();
+    await vi.waitFor(() => expect(form.hasAttribute('inert')).toBe(false));
+    expect(f.ports.fetch.mock.calls.map(([url]) => url)).toEqual([
+      `/api/backup/restore/jobs/${job().id}/apply`, `/api/backup/restore/jobs/${job().id}`
+    ]);
+  });
+
   it('releases the original editors on a settled, same-job failure with explicit proof of no writes', async () => {
     const f = fixture(); await stage(f);
     document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
@@ -123,7 +246,8 @@ describe('upload-once staged restore', () => {
     const editor = document.getElementById('baseline-form');
     f.ports.fetch.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(response(job({
       status: 'interrupted', mode: 'additive', files_written_count: 1, cancel_required: true
-    }))).mockResolvedValueOnce(response({ status: 'aborted', id: job().id }));
+    }))).mockResolvedValueOnce(response({ status: 'aborted', id: job().id }))
+      .mockResolvedValueOnce(response(job({ status: 'aborted', mode: 'additive', files_written_count: 1 })));
     f.ports.onApplied.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await f.controller.apply(); await f.controller.refresh(); await f.controller.cancel();
     expect(editor.hasAttribute('inert')).toBe(true);
@@ -137,7 +261,7 @@ describe('upload-once staged restore', () => {
     expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/abort'))).toHaveLength(1);
   });
 
-  it('warns about storage compatibility after dispatch and reloads before releasing an expired job', async () => {
+  it('keeps an uncertain dispatch paused across a missing job until a matching terminal result and reload', async () => {
     const f = fixture(); await stage(f);
     document.body.insertAdjacentHTML('beforeend', '<form id="baseline-form"></form>');
     const editor = document.getElementById('baseline-form');
@@ -147,8 +271,16 @@ describe('upload-once staged restore', () => {
     expect(editor.hasAttribute('inert')).toBe(true);
     expect(f.output.textContent).toMatch(/hard link support.*earlier files/i);
     await f.controller.refresh();
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(f.output.textContent).toContain('Refresh restore status');
+    expect(f.controller.active()).toBe(true);
+    expect(editor.hasAttribute('inert')).toBe(true);
+    expect(JSON.parse(localStorage.getItem(pointerKey)).id).toBe(job().id);
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'aborted', mode: 'additive' })));
+    await f.controller.refresh();
     expect(f.ports.onApplied).toHaveBeenCalledOnce();
-    expect(f.output.textContent).toContain('outcome could not be verified');
+    expect(f.output.textContent).toContain('Already-restored files remain');
+    expect(f.ports.fetch.mock.calls.filter(([url]) => url.endsWith('/apply'))).toHaveLength(1);
     expect(editor.hasAttribute('inert')).toBe(false);
     expect(f.controller.active()).toBe(false);
   });
@@ -479,9 +611,12 @@ describe('upload-once staged restore', () => {
     expect(f.controller.model.job.status).toBe('interrupted');
     expect(f.apply.textContent).toContain('Resume restore');
     expect(f.controller.model.job).not.toBeNull();
-    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' }));
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' }))
+      .mockResolvedValueOnce(response(job({ status: 'aborted', mode: 'overwrite', files_written_count: 0 })));
     await f.controller.cancel();
-    expect(f.ports.fetch.mock.calls.at(-1)[0]).toBe('/api/backup/restore/jobs/restore-2/abort');
+    expect(f.ports.fetch.mock.calls.slice(-2).map(([url]) => url)).toEqual([
+      '/api/backup/restore/jobs/restore-2/abort', '/api/backup/restore/jobs/restore-2'
+    ]);
     expect(f.controller.model.job).toBeNull();
   });
 
@@ -662,11 +797,14 @@ describe('restore recovery and failure', () => {
     f.ports.showConfirmDialog.mockResolvedValueOnce(false);
     await f.controller.cancel();
     expect(f.ports.fetch).toHaveBeenCalledTimes(4);
-    f.ports.fetch.mockResolvedValueOnce(response({ id: 'restore-2', status: 'aborted' }));
+    f.ports.fetch.mockResolvedValueOnce(response({ id: 'restore-2', status: 'aborted' }))
+      .mockResolvedValueOnce(response(job({ status: 'aborted', mode: 'additive', files_written_count: 0 })));
     await f.controller.cancel();
-    expect(f.ports.fetch).toHaveBeenCalledTimes(5);
-    expect(f.ports.fetch.mock.lastCall).toEqual(['/api/backup/restore/jobs/restore-2/abort',
+    expect(f.ports.fetch).toHaveBeenCalledTimes(6);
+    expect(f.ports.fetch.mock.calls[4]).toEqual(['/api/backup/restore/jobs/restore-2/abort',
       expect.objectContaining({ method: 'POST' })]);
+    expect(f.ports.fetch.mock.lastCall).toEqual(['/api/backup/restore/jobs/restore-2',
+      expect.objectContaining({ cache: 'no-store' })]);
     expect(window.localStorage.getItem('terrarium_selective_restore_job_v2')).toBeNull();
   });
 
@@ -765,7 +903,9 @@ describe('restore recovery and failure', () => {
     expect(document.body.textContent).not.toContain(privateMessage);
     expect(JSON.parse(window.localStorage.getItem(pointerKey))).toEqual(savedPointer());
     await f.controller.preview(); await f.controller.apply();
-    expect(f.ports.fetch.mock.calls).toEqual([['/api/backup/restore/jobs/restore-2', { signal: expect.any(AbortSignal) }]]);
+    expect(f.ports.fetch.mock.calls).toEqual([['/api/backup/restore/jobs/restore-2', {
+      signal: expect.any(AbortSignal), cache: 'no-store', redirect: 'error'
+    }]]);
   });
 
   it('does not rebind the saved mode or infer Resume from a contradictory descriptor', async () => {
@@ -933,19 +1073,101 @@ describe('restore recovery and failure', () => {
     expect(f.output.textContent).toContain('does not match the uploaded archive');
   });
   it('clears an authoritatively expired job instead of trapping the next upload', async () => {
-    const f = fixture(); await stage(f); f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_JOB_NOT_FOUND', error: 'Gone' }, false)); await f.controller.refresh();
+    const f = fixture();
+    const denied = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new Error('unavailable'); });
+    await stage(f);
+    f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_JOB_NOT_FOUND', error: 'Gone' }, false, 404));
+    await f.controller.refresh();
+    denied.mockRestore();
     expect(f.controller.active()).toBe(false); expect(f.output.textContent).toContain('expired'); expect(window.localStorage.length).toBe(0);
+  });
+  it('keeps a shared preview on a missing-job code with HTTP 409', async () => {
+    const f = fixture(); await stage(f);
+    const raw = window.localStorage.getItem(pointerKey);
+    expect(raw).not.toBeNull();
+    f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_JOB_NOT_FOUND', error: 'Gone' }, false, 409));
+    await f.controller.refresh();
+    expect(f.controller.active()).toBe(true);
+    expect(f.input.disabled).toBe(true);
+    expect(window.localStorage.getItem(pointerKey)).toBe(raw);
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(3);
   });
   it('makes cancellation explicit, does not pretend to roll back, and permits a new selection', async () => {
     const f = fixture(); await stage(f); f.ports.showConfirmDialog.mockResolvedValueOnce(false); await f.controller.cancel(); expect(f.ports.fetch).toHaveBeenCalledTimes(2);
-    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' })); await f.controller.cancel();
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' }))
+      .mockResolvedValueOnce(response(job({ status: 'aborted', mode: null, files_written_count: 0, live_writes_performed: false })));
+    await f.controller.cancel();
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
     expect(f.output.textContent).toContain('Already-restored files remain'); expect(f.controller.active()).toBe(false); expect(window.localStorage.length).toBe(0);
   });
   it('retains recovery on cancellation error and incomplete cancellation', async () => {
     const f = fixture(); await stage(f); f.ports.fetch.mockResolvedValueOnce(response({ error: 'Locked' }, false)); await f.controller.cancel();
-    expect(f.output.textContent).toContain('Refresh status before continuing'); expect(f.controller.active()).toBe(true);
-    f.ports.fetch.mockResolvedValueOnce(response({ status: 'interrupted' })); await f.controller.cancel(); expect(f.output.textContent).toContain('Cancellation is not complete');
+    const first = f.output.textContent;
+    expect(f.controller.active()).toBe(true);
+    await f.controller.cancel();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(3);
+    expect(f.apply.disabled).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response(job()));
+    await f.controller.refresh();
+    expect(f.apply.disabled).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'interrupted' }));
+    await f.controller.cancel();
+    expect(f.ports.fetch.mock.calls.slice(2).map(([, options]) => options.method || 'GET')).toEqual(['POST', 'GET', 'POST']);
+    expect([first, f.output.textContent]).toEqual(Array(2).fill('Cancellation could not be confirmed.'));
   });
+  it.each(['offline', 'wrong archive', 'malformed', 'unavailable', 'missing'])(
+    'keeps editing paused after an acknowledged Cancel with a delayed %s read', async failure => {
+      const f = fixture();
+      await stage(f);
+      const editor = document.createElement('form');
+      editor.id = 'baseline-form';
+      document.body.append(editor);
+      const read = Promise.withResolvers();
+      const settled = job({ status: 'aborted', mode: 'overwrite', files_written_count: 1 });
+      f.ports.fetch.mockClear().mockResolvedValueOnce(response({ id: settled.id, status: 'aborted' }))
+        .mockReturnValueOnce(read.promise).mockResolvedValueOnce(response(settled));
+      const cancel = f.controller.cancel();
+      await vi.waitFor(() => expect(f.ports.fetch).toHaveBeenCalledTimes(2));
+      expect(editor.hasAttribute('inert')).toBe(true);
+      expect(f.apply.disabled).toBe(true);
+      expect(f.ports.onApplied).not.toHaveBeenCalled();
+      if (failure === 'offline') read.reject(new Error(privateMessage));
+      else if (failure === 'wrong archive') read.resolve(response({ ...settled, sha256: 'b'.repeat(64) }));
+      else if (failure === 'malformed') read.resolve(response(null));
+      else if (failure === 'missing') read.resolve(response({ code: 'RESTORE_JOB_NOT_FOUND' }, false, 404));
+      else read.resolve(response({ code: 'RESTORE_JOB_ALREADY_APPLIED', error: privateMessage }, false));
+      await cancel;
+      const feedback = recoveryCopy(f);
+      expect(editor.hasAttribute('inert')).toBe(true);
+      expect(document.getElementById('btn-staged-restore-cancel').disabled).toBe(true);
+      await f.controller.refresh();
+      expect(f.ports.fetch.mock.calls.map(([, options]) => options.method || 'GET')).toEqual(['POST', 'GET', 'GET']);
+      expect(f.ports.onApplied).toHaveBeenCalledOnce();
+      expect(editor.hasAttribute('inert')).toBe(false);
+      expect(f.output.textContent).toContain('Already-restored files remain in place.');
+      expect(feedback).toContain(failure === 'missing' ? 'Restore outcome unknown.' : 'Cancellation could not be confirmed.');
+      expect(feedback.match(/Refresh restore status/g)).toHaveLength(1);
+      expect(feedback).not.toMatch(/could not be cancelled|could not be completed|already applied|Refresh status/i);
+      expect(feedback).not.toContain(privateMessage);
+    });
+  it.each(['unreadable', 'wrong job', 'unknown error', 'server error'])(
+    'does not infer an Abort refusal from %s', async failure => {
+      const f = fixture();
+      await stage(f);
+      const replies = {
+        unreadable: { ok: true, status: 200, json: async () => { throw new Error(privateMessage); } },
+        'wrong job': response({ id: 'other', status: 'aborted' }),
+        'unknown error': response({ code: 'UNKNOWN', error: privateMessage }, false),
+        'server error': response({ code: 'RESTORE_APPLY_FAILED', error: privateMessage }, false, 503)
+      };
+      f.ports.fetch.mockClear().mockResolvedValueOnce(replies[failure]);
+      await f.controller.cancel();
+      expect(f.ports.fetch).toHaveBeenCalledOnce();
+      expect(f.apply.disabled).toBe(true);
+      expect(f.output.textContent).toBe('Cancellation could not be confirmed.');
+      expect(recoveryCopy(f)).toContain('Refresh restore status');
+    });
   it('marks completion unverified on 409 RESTORE_JOB_NOT_APPLIED and refreshes into Review to prepare resume', async () => {
     const f = fixture(); await stage(f);
     f.ports.fetch.mockResolvedValueOnce(response({ success: true, job_id: job().id, mode: 'additive', files_written: [], persistence_warning: { code: 'RESTORE_APPLY_PERSIST_FAILED' } }));

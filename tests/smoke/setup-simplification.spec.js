@@ -174,6 +174,54 @@ test('a health-note edit submits only that override and preserves the others on 
   await expect(page.locator('[data-resident-field="override_diet"]')).toHaveValue('Supplement');
 });
 
+test('a roster failure announces once on the exposed status and Retry restores the count', async ({ page }) => {
+  seedTrendsWorkspace();
+  await page.route('**/api/baseline?*', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.goto(`/?terrarium=${oldId}&tab=tab-settings&settings=residents-care`);
+  const roster = page.locator('#resident-roster');
+  const status = page.locator('#resident-roster-status');
+  const retry = roster.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  await expect(page.locator('#baseline-load-status')).toBeHidden();
+  await expect(roster).not.toHaveAttribute('aria-live', /.+/);
+  await expect(status).toHaveRole('status');
+  await expect(status).toContainText('Baseline settings unavailable');
+  await expect(status.locator('.visually-hidden')).toBeVisible();
+  await expect(status).toMatchAriaSnapshot(`- status: /Baseline settings unavailable/`);
+  await retry.press('Enter');
+  await expect(status).toHaveText('1/5 active residents configured.');
+  await expect(status).not.toHaveClass(/visually-hidden/);
+  await expect(status.locator('.visually-hidden')).toHaveCount(0);
+  await expect(roster.locator('.error-state')).toHaveCount(0);
+});
+
+test('a server target refusal owns the announcement until a corrected save', async ({ page, request }) => {
+  seedTrendsWorkspace();
+  const before = fs.readFileSync(getOldFile());
+  await page.goto(`/?terrarium=${oldId}&tab=tab-settings&settings=environmental-setup&section=settings-environment-targets`);
+  const minimum = page.locator('#target-temp-day-min');
+  await minimum.fill('31');
+  await page.locator('#target-temp-day-max').fill('28');
+  await page.locator('#settings-subpage-chip-bioactive-inventory').click();
+  const rejected = page.waitForResponse(r => r.url().includes('/api/baseline?') && r.request().method() === 'POST');
+  await page.locator('#btn-save-baseline').click();
+  const response = await rejected;
+  expect(response.status()).toBe(400);
+  const { error, code } = await response.json();
+  expect(code).toBe('BASELINE_TARGET_INVALID');
+  await expect(minimum).toBeFocused();
+  await expect(minimum).toHaveValue('31');
+  await expect(page.locator('#baseline-validation-error')).toHaveText(error);
+  await expect(page.locator('.toast.error').filter({ hasText: error })).toHaveAttribute('aria-hidden', 'true');
+  expect(fs.readFileSync(getOldFile())).toEqual(before);
+  await minimum.fill('22');
+  await save(page);
+  await expect(page.locator('#baseline-validation-error')).toBeEmpty();
+  const fresh = await saved(request, oldId);
+  expect(fresh.environment_targets.temperature_day).toMatchObject({ min_c: 22, max_c: 28 });
+  expect(fresh.enclosure).toEqual(JSON.parse(before).enclosure);
+});
+
 test('delayed Settings receipt protects submitted dimensions and unlocks the next draft', async ({ page, request }) => {
   seedTrendsWorkspace();
   await page.goto(`/?terrarium=${oldId}&tab=tab-settings&settings=environmental-setup&section=settings-hardware-section`, { waitUntil: 'networkidle' });
@@ -216,6 +264,8 @@ test('delayed Settings receipt protects submitted dimensions and unlocks the nex
   await dimensions.fill('Keep on refusal');
   await button.click();
   await expect(page.locator('#target-temp-day-min')).toBeFocused();
+  await expect(page.locator('#baseline-validation-error')).toHaveText('Check the minimum.');
+  await expect(page.locator('.toast.error').filter({ hasText: 'Check the minimum.' })).toHaveAttribute('aria-hidden', 'true');
   await expect(dimensions).toHaveValue('Keep on refusal');
   await expect(page.locator('#settings-dirty-status')).toContainText('Unsaved changes');
 });
@@ -328,11 +378,13 @@ for (const width of [320, 1280]) {
     const previewResponse = page.waitForResponse(r => /\/api\/backup\/restore\/jobs\/[^/]+\/preview$/.test(new URL(r.url()).pathname));
     await page.locator('#btn-restore-dry-run').click();
     expect((await previewResponse).ok()).toBe(true);
+    await expect(page.locator('.toast.success').filter({ hasText: 'Restore preview ready' })).toHaveAttribute('aria-hidden', 'true');
     const applyResponse = page.waitForResponse(r => /\/api\/backup\/restore\/jobs\/[^/]+\/apply$/.test(new URL(r.url()).pathname));
     await page.locator('#btn-restore-apply').click();
     await page.locator('#system-dialog-confirm').click();
     expect((await applyResponse).ok()).toBe(true);
     await expect(page.locator('#restore-preview-output')).toContainText('Restore applied:');
+    await expect(page.locator('.toast.success').filter({ hasText: 'staged restore was applied' })).toHaveAttribute('aria-hidden', 'true');
     await openInventory(page, oldId);
     await expect(toggle).not.toBeChecked();
     expect(await saved(request, oldId)).toMatchObject({ bioactive: false, cleanup_crew: savedInventory.cleanup_crew, plants: inventory.plants });

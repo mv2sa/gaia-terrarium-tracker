@@ -75,6 +75,7 @@ it('does not report a media abort as a playback failure', () => {
   // that produced a "playback failed" toast at the start of every refresh.
   const { deps } = mountTimelapse('all');
   const player = document.getElementById('timelapse-player');
+  player.src = '/synthetic.mp4';
   Object.defineProperty(player, 'error', { configurable: true, value: { code: 1 } });
   player.dispatchEvent(new Event('error'));
   expect(deps.showToast).not.toHaveBeenCalled();
@@ -82,19 +83,22 @@ it('does not report a media abort as a playback failure', () => {
   // A genuine playback failure is still reported.
   Object.defineProperty(player, 'error', { configurable: true, value: { code: 4 } });
   player.dispatchEvent(new Event('error'));
-  expect(deps.showToast).toHaveBeenCalledWith(expect.stringContaining('Video playback failed'), 'error');
+  expect(document.getElementById('timelapse-playback-status').textContent).toContain('Video playback failed');
+  expect(deps.showToast).not.toHaveBeenCalled();
 });
 
 it('stays silent while the page is being torn down, and recovers after a back/forward restore', () => {
   const { deps } = mountTimelapse('all');
   const player = document.getElementById('timelapse-player');
+  player.src = '/synthetic.mp4';
   Object.defineProperty(player, 'error', { configurable: true, value: { code: 2 } });
   window.dispatchEvent(new Event('pagehide'));
   player.dispatchEvent(new Event('error'));
   expect(deps.showToast).not.toHaveBeenCalled();
   window.dispatchEvent(new Event('pageshow'));
   player.dispatchEvent(new Event('error'));
-  expect(deps.showToast).toHaveBeenCalledWith(expect.stringContaining('Video playback failed'), 'error');
+  expect(document.getElementById('timelapse-playback-status').textContent).toContain('Video playback failed');
+  expect(deps.showToast).not.toHaveBeenCalled();
 });
 
 it('shows the filter block, hides the note, and enables every filter by default in All Photos', () => {

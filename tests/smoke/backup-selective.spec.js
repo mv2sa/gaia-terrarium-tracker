@@ -67,6 +67,28 @@ async function openFirstRunRestore(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 
+async function checkFirstRunPickers(page) {
+  const viewport = page.viewportSize();
+  const rootSize = await page.evaluate(() => document.documentElement.style.fontSize);
+  const choice = value => page.locator(`[name="ob-restore-material-source"][value="${value}"]`);
+  try {
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await choice('recovery-file').check();
+    const body = page.locator('#onboarding-overlay .onboarding-body');
+    await expect(body.locator('input[type="file"]:visible')).toHaveCount(2);
+    expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    for (const picker of await body.locator('input[type="file"]:visible').all()) {
+      expect(await picker.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      expect(await picker.evaluate(el => parseFloat(getComputedStyle(el, '::file-selector-button').minHeight))).toBeGreaterThanOrEqual(44);
+    }
+  } finally {
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, rootSize);
+    await page.setViewportSize(viewport);
+    await choice('none').check();
+  }
+}
+
 async function finishFirstRun(page) {
   await expect(page.locator('[aria-label="Restore completed"]')).toContainText('Restored');
   await page.locator('#ob-restore-open-dashboard').click();
@@ -206,6 +228,7 @@ test(`${encrypted ? 'encrypted' : 'plain'} selective first-run restore with loca
     });
     await setupOwner(page, server.baseURL, nativeEnv.NOTES_DIR, ownerPassword);
     await openFirstRunRestore(page);
+    await checkFirstRunPickers(page);
     if (!encrypted) await rejectCorruptArchive(page, consoleErrors);
     await page.locator('#ob-restore-file').setInputFiles(dest);
     if (encrypted) {

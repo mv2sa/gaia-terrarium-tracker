@@ -777,6 +777,7 @@ describe('bindCaretakerControls', () => {
       saveBtn.click();
       await vi.waitFor(() => expect(noteInput.value).toBe(''));
 
+      expect(ctx.state.photoAccessEpoch).toBe(1);
       expect(noteInput.dataset.noteDirty).toBeUndefined();
       expect(ctx.state.caretakerNoteReady).toBe(false);
       expect(ctx.state.caretakerDrafts.size).toBe(0);
@@ -830,6 +831,22 @@ describe('bindCaretakerControls', () => {
   });
 
   describe('caretaker-modal core module', () => {
+    it.each(['final', 'intervening focus', 'scope change'])('hands a covered close back to the launcher only on final dismissal: %s', async condition => {
+      const prompt = document.getElementById('system-dialog-modal');
+      const launcher = document.getElementById('btn-caretaker-toggle');
+      const other = document.createElement('button');
+      document.body.append(other);
+      document.getElementById('caretaker-modal').hidden = false;
+      prompt.hidden = false;
+      await closeCaretakerModal(true, ctx);
+      expect(document.activeElement).not.toBe(launcher);
+      if (condition === 'intervening focus') other.focus();
+      if (condition === 'scope change') ctx.state.activeTerrarium = 'other';
+      prompt.hidden = true;
+      prompt.dispatchEvent(new Event('system-dialog-closed'));
+      expect(document.activeElement).toBe(condition === 'final' ? launcher : condition === 'scope change' ? document.body : other);
+    });
+
     it('returns undefined if modal does not exist in DOM', async () => {
       document.getElementById('caretaker-modal').remove();
       expect(await closeCaretakerModal()).toBeUndefined();

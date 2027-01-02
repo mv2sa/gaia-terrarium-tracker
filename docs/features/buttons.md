@@ -63,7 +63,7 @@ Text is consistent within a tier.
 | State | Treatment |
 | --- | --- |
 | Hover | Role-specific background shift; primary and danger add a soft glow. |
-| Focus-visible | The shared global `:focus-visible` ring (2px `--accent-neon`, 2px offset). Buttons rely on that one rule; they do not restyle focus or morph their corner radius while focused. Never remove visible focus. |
+| Focus-visible | Use the shared `:focus-visible` ring (2px `--accent-neon`, 2px offset). Timelapse Cancel draws the ring inside its button to avoid clipping. Keep the corner radius stable and never remove visible focus. |
 | Disabled | `opacity: 0.5` and `cursor: not-allowed`; hover styling does not apply. |
 | Capability-gated | `.btn.capability-disabled` is a still-clickable gated state at `opacity: 0.55`, deliberately distinct from `:disabled` (activating it opens the in-tab empty state). |
 | Active/pressed | Uses the role's hover treatment; no separate color. |
@@ -82,7 +82,8 @@ Disable both during either operation. The primary label progresses through **Pre
 and **Downloading…**. Preparing a destination source changes only the secondary label to
 **Preparing source…**. The later **Copy this archive** action belongs to the destination step.
 
-After a rejection, show **Backup unavailable.** and the reason in the local progress area.
+Show **Backup unavailable.** and the reason in the local progress area on failure. For an
+archive limit, show the specific limit and how to reduce the selection instead.
 Restore the original labels and check eligibility again. An empty selection, a changed role or
 an unavailable destination can still prevent an action. A restored label says nothing about
 whether a download completed or a copy exists.
@@ -137,7 +138,7 @@ the shared tokens and focus ring; their heights vary by control and are listed b
 | --- | --- | --- |
 | `.chart-range-chip` | Range/preset chip | Pill chip; 44px min-height (`--chart-legend-min-height`), 600 weight `--text-sm`; `.active` uses the forest accent. |
 | `.timelapse-speed-btn` | Segmented speed chip | Pill chip in a `role="group"`; small tier text scale, 36px on fine pointers and 44px on touch-class viewports. |
-| `.settings-subpage-chip` | Settings sub-page chip | Pill chip for Settings navigation; ~33px on fine pointers and 44px on touch-class viewports. |
+| `.settings-subpage-chip` | Settings sub-page chip | Native button with `aria-controls` and `aria-current="page"` on the active page; ~33px on fine pointers and 44px on touch-class viewports. |
 | `.tab-btn` | Navigation tab | App navigation, not an action. It keeps its own icon+label stack (48px) and is not part of the button tiers. |
 
 Chip controls must stay keyboard-operable, show the shared focus ring, and expose their state with

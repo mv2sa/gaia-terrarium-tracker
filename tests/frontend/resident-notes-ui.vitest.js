@@ -365,6 +365,7 @@ it.each([401, 403])('%s wipes notes, names and retry payloads before reading an 
   const { handlers, ctx } = open(history([item()])); await ready(); draft('Private <img onerror>'); const field = el('notes-text');
   const body = vi.fn(); handlers.post.mockResolvedValueOnce({ ok: false, status, json: body }); submit();
   await vi.waitFor(() => expect(feature.view.invalid).toBe(true)); expect(body).not.toHaveBeenCalled(); expect(field.value).toBe('');
+  expect(ctx.state.photoAccessEpoch).toBe(1);
   expect(el('resident-notes-modal').outerHTML).not.toMatch(/Fern|Synthetic note|Private|resident_id=/);
   expect(el('resident-notes-modal').querySelectorAll('input, textarea, [data-notes-edit]')).toHaveLength(0); expect(ctx.deps.showConfirmDialog).not.toHaveBeenCalled(); expect(feature.view.operation).toBeNull();
 });

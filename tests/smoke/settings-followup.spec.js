@@ -128,8 +128,8 @@ async function stabilizeCaptureOrigin(subject, phase, guideOnly = false) {
           return { x: r.width ? r.x - bounds.x : 0, y: r.height ? r.y - bounds.y : 0, width: r.width, height: r.height }; }) };
     };
     const restore = () => {
-      if (originalStyle === null) preceding.removeAttribute('style');
-      else preceding.setAttribute('style', originalStyle);
+      if (originalStyle !== null) preceding.setAttribute('style', originalStyle);
+      else if (preceding.hasAttribute('style')) preceding.removeAttribute('style');
     };
     try {
       const before = measure();
@@ -156,8 +156,9 @@ async function stabilizeCaptureOrigin(subject, phase, guideOnly = false) {
   return { evidence, restore: () => subject.evaluate(async (root, state) => {
     let preceding = root;
     for (let step = 0; step < state.siblingSteps; step++) preceding = preceding.previousElementSibling;
-    if (state.originalStyle === null) preceding.removeAttribute('style');
-    else preceding.setAttribute('style', state.originalStyle);
+    // Chromium can leave style="" unless the CSSOM write is reflected before removal.
+    if (state.originalStyle !== null) preceding.setAttribute('style', state.originalStyle);
+    else if (preceding.hasAttribute('style')) preceding.removeAttribute('style');
     await Promise.all(preceding.getAnimations().filter(animation => animation instanceof CSSTransition)
       .map(animation => animation.finished.catch(() => {})));
     const box = root.getBoundingClientRect();

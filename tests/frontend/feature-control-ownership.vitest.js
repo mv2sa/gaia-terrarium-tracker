@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState, createAppContext, createInitialAppState } from '../../public/app/app-state.js';
 import { bindSettingsControls } from '../../public/app/features/settings/index.js';
@@ -219,6 +220,25 @@ describe('feature control ownership and binding contracts', () => {
       const panel = document.getElementById('terrarium-picker-panel');
       trigger.click();
       expect(panel.hidden).toBe(true);
+    });
+
+    it('contains the desktop panel on the header axis without narrowing the inner tabs', () => {
+      const layout = readFileSync('public/css/04-layout-sidebar-controls.css', 'utf8');
+      const header = readFileSync('public/css/03-cards-header.css', 'utf8');
+      const panel = layout.match(/@media \(min-width: 1025px\) \{\s*\.control-panel \{([^}]+)\}/)[1];
+      expect(header).toContain('--header-nav-inset: var(--space-2)');
+      expect(panel).toContain('margin-inline: var(--space-2)');
+      expect(panel).toContain('padding: var(--space-2) 0');
+      expect(panel).not.toMatch(/overflow|clip-path/);
+      expect(readFileSync('public/css/05-tabs-report.css', 'utf8')).toMatch(/\.sidebar-nav \{[^}]*padding: var\(--space-1-5\)/);
+    });
+
+    it('paints the entire measured sticky gap while retaining static short-screen rules', () => {
+      const css = name => readFileSync(`public/css/${name}.css`, 'utf8');
+      expect(css('01-tokens-reset-base')).toContain('--navigation-sticky-top: calc(var(--app-header-height, 0px) + var(--space-2))');
+      expect(css('22-overview-timeline')).toMatch(/@media \(max-height: 500px\)[^@]*\.control-panel \{ position: static/);
+      expect(css('03-cards-header')).toMatch(/\.app-header \{[^}]*background: var\(--theme-surface-canvas\);/);
+      expect(css('04-layout-sidebar-controls')).toMatch(/\.control-panel \{[^}]*top: var\(--navigation-sticky-top\)[^}]*border-radius: 0 0 var\(--radius-card\) var\(--radius-card\)[^}]*box-shadow: 0 calc\(-1 \* var\(--space-2\)\) var\(--theme-surface-canvas\)/);
     });
 
     it('measures responsive header geometry for sticky navigation and releases its observer on abort', () => {

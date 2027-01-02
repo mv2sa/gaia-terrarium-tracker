@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect, getSmokeNotesDir } = require('./smoke-server-fixture');
 const { seedDownloadWorkspace } = require('./trends-loading-helpers');
+const { holdProfileSave } = require('./helpers/legacy-profile-save');
 const { contextEpoch } = require('../../lib/occupancy-authority');
 
 const first = 'smoke-enclosure';
@@ -224,36 +225,36 @@ test('Escape, refreshed profile versions, late typing and authorization loss pro
   await expect(page.locator('#system-dialog-modal')).toBeVisible();
   await page.locator('#system-dialog-cancel').click();
   const epoch = saved(first).context_epoch;
+  const sibling = fs.readFileSync(file('second'));
   const other = await request.post(`/api/baseline?terrarium=${first}`, { headers: { 'X-Baseline-Revision': epoch }, data: { enclosure: { door: 'Other' } } });
   expect(other.ok()).toBe(true);
+  const current = saved(first);
+  expect(current.context_epoch).not.toBe(epoch);
+  const profile = `/api/residents/${current.residents[0].id}/profile?terrarium=${first}`;
+  const writes = await holdProfileSave(page, profile, epoch, current.context_epoch);
   await save.click();
+  await expect(page.locator('#legacy-profile-conflict')).toBeVisible();
+  // Loading hides the whole editor while the old draft is still in the DOM.
+  const refreshed = page.waitForResponse(r => r.request().method() === 'GET' && r.url().endsWith(profile));
   await page.locator('#btn-legacy-profile-refresh').click();
+  expect((await refreshed).ok()).toBe(true);
+  await expect(story).toBeVisible();
   await expect(page.locator('#legacy-profile-conflict')).toBeHidden();
   await expect(story).toHaveValue('Draft');
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
-  let denied = false;
-  await page.route('**/api/residents/*/profile?*', async route => {
-    if (denied) return route.fulfill({ status: 403, json: {} });
-    expect(route.request().postDataJSON().context_epoch).toBe(saved(first).context_epoch);
-    const response = await route.fetch();
-    expect(response.ok()).toBe(true);
-    await gate;
-    await route.fulfill({ response });
-  });
-  await save.click();
-  await story.fill('Late edit');
-  release();
+  await writes.saveWithReplyHeld(save, () => story.fill('Late edit'));
   await expect(save).toBeEnabled();
   await expect(story).toHaveValue('Late edit');
   await expect(page.locator('#legacy-profile-save-state')).toContainText('Unsaved');
   await story.fill('Draft');
   await expect(page.locator('#legacy-profile-save-state')).not.toContainText('Unsaved');
-  denied = true;
+  writes.denyNextSave();
   await story.fill('Private');
   await save.click();
   await expect(page.locator('#legacy-profile-modal')).toBeHidden();
   await expect(story).toHaveValue('');
+  await writes.expectPersisted(request);
+  expect(saved(first)).toEqual(current);
+  expect(fs.readFileSync(file('second'))).toEqual(sibling);
 });
 
 test.beforeEach(async ({ page }) => {

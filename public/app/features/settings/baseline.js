@@ -1,5 +1,6 @@
 /* v8 ignore start -- Baseline Settings DOM orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
 import { appState } from '../../app-state.js';
+import { holdEditor } from './editor-hold.js';
 import * as environmentTargets from '../../domain/environment-targets.js';
 import * as scheduleTime from '../../domain/schedule-time.js';
 import { inventoryDraft, populateInventoryGroup, soilFields, crewFields, plantFields } from './inventory-editor.js';
@@ -8,6 +9,8 @@ import { classifyResidentContext, residentContextErrorCopy } from '../../domain/
 import { bindSettingsRoster } from '../residents/roster-scope.js';
 import { captureRecordActor, recordAccessChanged, recordWriteReady } from '../evidence/record-actor.js';
 import { blockingReasons } from '../../core/unload-guard.js';
+import { showStatusToast } from '../../core/ui-primitives.js';
+import { whenShellVisible } from '../../core/loading-splash.js';
 import { invalidateLifecycleDialog } from '../residents/lifecycle-dialogs.js';
 import {
   applyFieldValidity
@@ -29,6 +32,7 @@ import {
   refreshSettingsFormsForTerrarium,
   setBaselineFormSaveReady,
   settingsReadStatus,
+  trackRosterRetryFocus,
   settingsContextIsCurrent,
   settingsFormsNeedReloadForTerrarium,
   updateBaselineFormSaveAvailability,
@@ -103,6 +107,10 @@ function call(name, ...args) {
 
 function escapeAttr(...args) { return call('escapeAttr', ...args); }
 function showToast(...args) { return call('showToast', ...args); }
+function reportValidationError(message) {
+  showStatusToast(dep('showToast') || action('showToast'), document.getElementById('baseline-validation-error'),
+    message, 'error', () => announceBaselineError(message));
+}
 function renderErrorState(...args) { return call('renderErrorState', ...args) || ''; }
 function apiPathForTerrarium(...args) { return call('apiPathForTerrarium', ...args); }
 function getTerrariumName(...args) { return call('getTerrariumName', ...args); }
@@ -137,15 +145,13 @@ function clearResidentRosters() {
   }
 }
 
+const markdownHolds = new WeakMap();
 function markMarkdownOnly(terrariumId) {
   const form = document.getElementById('baseline-form');
   if (!form) return;
   loadedForms.delete(form);
   form.dataset.markdownOnly = terrariumId;
-  if (!form.hasAttribute('inert') || form.hasAttribute('data-restore-held')) {
-    form.setAttribute('inert', '');
-    form.dataset.markdownHold = '';
-  }
+  if (!markdownHolds.has(form)) markdownHolds.set(form, holdEditor(form));
   if (!document.getElementById('baseline-markdown-notice')) {
     const notice = document.createElement('p');
     notice.id = 'baseline-markdown-notice';
@@ -160,12 +166,12 @@ function markMarkdownOnly(terrariumId) {
 
 function releaseMarkdownHold(form) {
   if (!form) return;
-  if (form.hasAttribute('data-markdown-hold') && !form.hasAttribute('data-restore-held')) form.removeAttribute('inert');
-  delete form.dataset.markdownHold;
+  markdownHolds.get(form)?.();
+  markdownHolds.delete(form);
   delete form.dataset.markdownOnly;
 }
 
-export async function loadBaseline({ requireRevision = false } = {}) {
+export async function loadBaseline({ requireRevision = false, rosterRetry = false } = {}) {
   if (recordAccessChanged(activeCtx)) return;
   const sameActor = captureRecordActor(activeCtx);
   const ctx = captureSettingsContext(['terrarium']);
@@ -188,14 +194,15 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     appState.currentBaseline = null;
     appState.baselineFormTerrarium = null;
     releaseMarkdownHold(document.getElementById('baseline-form'));
-    settingsReadStatus('baseline');
+    settingsReadStatus('baseline', '', rosterRetry ? current : undefined);
     document.getElementById('baseline-schedule-error')?.remove();
     clearBaselineValidationError();
     setBaselineFormSaveReady(false);
     syncSmartPlugSync(activeCtx);
   }
   try {
-    const resp = await fetch(apiPathForTerrarium('/api/baseline', terrariumId));
+    const url = apiPathForTerrarium('/api/baseline', terrariumId);
+    const resp = requireRevision ? await fetch(url, { cache: 'no-store', redirect: 'error' }) : await fetch(url);
     // Read the body before branching on `resp.ok`: with the Evergreen cutover active, an
     // unavailable/ambiguous resident context is a typed 503 envelope
     // (`{ outcome, data: null, code, reason }`), not a bare error body. With the cutover off
@@ -223,11 +230,11 @@ export async function loadBaseline({ requireRevision = false } = {}) {
       renderBaselineContextError(classified);
       return;
     }
-    if (!resp.ok) throw new Error('Failed to fetch baseline configuration');
+    if (!resp.ok) throw new Error('Retry before editing or saving changes.');
     const data = classified ? classified.data : body;
     if (!data || typeof data !== 'object' || Array.isArray(data) ||
       (Object.hasOwn(data, 'bioactive') && typeof data.bioactive !== 'boolean')) {
-      throw new Error('Baseline configuration is unavailable or malformed. Reload before editing.');
+      throw new Error('The response was incomplete or invalid. Retry before editing.');
     }
     const revision = loadedRevision(resp, data);
     if ((requireRevision || data.context_epoch) && !revision) throw new Error('The saved Settings version could not be verified.');
@@ -244,7 +251,7 @@ export async function loadBaseline({ requireRevision = false } = {}) {
     appState.currentBaseline = null;
     appState.baselineFormTerrarium = null;
     updateBaselineFormSaveAvailability();
-    renderBaselineLoadError(`Baseline settings could not be loaded: ${err.message}`);
+    renderBaselineLoadError(err instanceof TypeError ? 'Check your connection and retry before editing.' : err.message);
   }
 }
 
@@ -271,17 +278,30 @@ function renderRosterError(title, message) {
   const roster = document.getElementById('resident-roster');
   if (roster) {
     roster.innerHTML = renderErrorState({ icon: '⚠️', title, message, retry: { label: 'Retry' } });
-    roster.querySelector('button')?.addEventListener('click', () => {
-      const status = document.getElementById('baseline-load-status');
-      if (status) {
-        status.hidden = false;
-        status.focus();
-      }
-      void loadBaseline();
+    const sameActor = captureRecordActor(activeCtx);
+    const terrarium = appState.activeTerrarium;
+    const retry = roster.querySelector('button');
+    const current = () => sameActor() && appState.activeTerrarium === terrarium;
+    retry?.addEventListener('focus', () => trackRosterRetryFocus(retry, current));
+    retry?.addEventListener('click', () => {
+      if (!retry.isConnected || !current()) return;
+      void loadBaseline({ rosterRetry: true });
     });
   }
   settingsReadStatus('baseline', `${title}. ${message}`);
   updateBaselineFormSaveAvailability();
+  // Give the newly revealed polite region a frame before publishing. A retry
+  // or enclosure change removes the failed card and retires its announcement.
+  const status = document.getElementById('resident-roster-status');
+  const fault = roster?.querySelector('.error-state');
+  if (status && fault) {
+    const notice = document.createElement('span');
+    notice.className = 'visually-hidden';
+    status.replaceChildren(notice);
+    whenShellVisible(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (notice.isConnected && fault.isConnected && roster.contains(fault)) notice.textContent = `${title}. ${message}`;
+    })));
+  }
 }
 
 export function sourceLabelForEnvironmentTargets(source) {
@@ -799,7 +819,8 @@ async function submitChanges(url, loaded, patch, ctx, sameActor) {
     if (confirmed && JSON.stringify(patch) === JSON.stringify(loaded.uncertain)) return confirmed;
     if (loadedRevision(read, body.data || body) !== loaded.revision) throw new Error(conflictingSave);
   }
-  if (!sameActor() || !settingsContextIsCurrent(ctx) || !recordWriteReady(activeCtx)) {
+  if (!sameActor() || !settingsContextIsCurrent(ctx) || !recordWriteReady(activeCtx) ||
+      document.querySelector('#baseline-form[data-restore-held], #baseline-form[data-markdown-only]')) {
     throw new Error('Check your account, then review the draft and save again.');
   }
   loaded.uncertain = patch;
@@ -837,7 +858,7 @@ function publishSave({ data, revision, enveloped, collapsedLighting }, terrarium
 }
 
 export async function saveBaseline() {
-  if (!recordWriteReady(activeCtx)) return;
+  if (!recordWriteReady(activeCtx) || document.getElementById('baseline-form')?.closest('[inert]')) return;
   const sameActor = captureRecordActor(activeCtx);
   const btnSave = document.getElementById('btn-save-baseline');
   const saveTerrarium = appState.activeTerrarium;
@@ -865,9 +886,8 @@ export async function saveBaseline() {
   }
   if (issues.length) {
     issues.forEach(({ field, message }) => applyFieldValidity(field, message));
-    announceBaselineError(issues[0].message);
     focusBaselineField(issues[0].field);
-    showToast(issues[0].message, 'error');
+    reportValidationError(issues[0].message);
     return;
   }
   if (!loaded || loaded.terrarium !== saveTerrarium) {
@@ -880,8 +900,7 @@ export async function saveBaseline() {
       applyFieldValidity(issue.field, issue.message);
       focusBaselineField(issue.field);
     }
-    announceBaselineError(issue.message);
-    showToast(issue.message, 'error');
+    reportValidationError(issue.message);
     return;
   }
   if (!Object.keys(patch).length && !loaded.uncertain) {
@@ -889,6 +908,7 @@ export async function saveBaseline() {
     return;
   }
   let refreshAfterStaleWrite = false;
+  let rejected = false;
   beginSettingsWrite(saveTerrarium);
   syncSmartPlugSync(activeCtx);
   const saveCtx = captureSettingsContext(['terrarium']);
@@ -902,7 +922,10 @@ export async function saveBaseline() {
     const receipt = await submitChanges(url, loaded, patch, saveCtx, sameActor).finally(unlock);
     if (!sameActor()) return;
     if (settingsContextIsCurrent(saveCtx)) {
-      if (receipt.rejected) rejectBaselineSave(receipt.body);
+      if (receipt.rejected) {
+        rejected = true;
+        rejectBaselineSave(receipt.body);
+      }
       // Invalidate the old observation before painting the newly saved hours.
       smartPlugScheduleSaved(activeCtx, saveTerrarium, patch, loaded.saved);
       publishSave(receipt, saveTerrarium);
@@ -915,7 +938,8 @@ export async function saveBaseline() {
       smartPlugScheduleUncertain(activeCtx, saveTerrarium, loaded.uncertain, loaded.saved);
     }
     if (settingsContextIsCurrent(saveCtx) || appState.activeTerrarium === saveTerrarium) {
-      showToast(err.message, 'error');
+      if (rejected) reportValidationError(err.message);
+      else showToast(err.message, 'error');
     }
     if (!settingsContextIsCurrent(saveCtx) && appState.activeTerrarium === saveTerrarium) {
       refreshAfterStaleWrite = true;

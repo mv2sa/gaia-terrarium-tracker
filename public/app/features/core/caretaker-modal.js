@@ -1,5 +1,5 @@
 import { appState as defaultAppState } from '../../app-state.js';
-import { unlockBodyScroll } from '../../core/ui-primitives.js';
+import { deferPhotoReturn, unlockBodyScroll } from '../../core/ui-primitives.js';
 
 let boundCtx = null;
 
@@ -20,6 +20,7 @@ export async function closeCaretakerModal(restoreFocus = false, context = boundC
   }
   modal.hidden = true;
   unlockBodyScroll('caretaker-log');
-  if (restoreFocus && wasOpen) document.getElementById('btn-caretaker-toggle')?.focus();
+  const launcher = document.getElementById('btn-caretaker-toggle');
+  if (restoreFocus && wasOpen && !deferPhotoReturn(modal, launcher, context)) launcher?.focus();
   return true;
 }

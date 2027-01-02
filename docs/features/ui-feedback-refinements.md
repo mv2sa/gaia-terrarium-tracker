@@ -5,6 +5,42 @@ This contract refines [Overview and Timeline](overview-timeline.md),
 [design guide](../../DESIGN.md). Delivery evidence belongs in the
 [UI Feedback Fixes tracker](../projects/project-ui-feedback-fixes.md).
 
+## Transient results
+
+For a result shown both beside an action and in a toast, announce it once. A newly published,
+nonempty result in an exposed live region takes precedence. Its visual toast is hidden from
+assistive technology. If the local result is absent, unchanged, hidden or inert, use the toast
+for the announcement. Keep separate attempts and independent warnings distinct, even when
+their wording matches. Leave recovery instructions beside the affected action.
+
+The notification container has no live role. Errors use `role="alert"`. Polite notices mount
+an empty `role="status"` and publish after two animation frames. Keep the eight most recent
+unpublished polite notices in arrival order. Discard stale notices when the account, enclosure
+or evidence context changes. The four-second display interval starts when the text appears.
+Reduced motion skips the exit animation.
+
+Wrap long notices and keep the newest result visible in the scrollable stack. On keyboard focus
+changes, make room for the active control and its label when a notice fits below or above them.
+Preserve a deliberate scroll to earlier notices where space permits. The stack must not take
+focus or scroll the underlying page.
+
+Align the Timelapse stack to the inline end of the cache content, using its full width on
+phones. When a notice fits between the file-list note and the cache controls, it takes the
+divider's place without moving either group. Otherwise use free viewport space, prioritizing
+the focused control and its label, playback warnings and cache controls. Recheck on scroll,
+resize and content reflow. Playback recovery stays beside the player without a matching toast.
+
+In Residents & Care, separate the fault explanation from the single Retry focus outline.
+Keep a keyboard-focused Retry and its outline in view after viewport changes. If Enter
+or Space arrives before resize settles, reveal it before native activation. Yield to
+intervening scroll intent, navigation and focus changes.
+Announce the settled roster count after a successful retry. Show the empty state once, and
+describe editable profiles only when active residents exist. Keep roster restrictions visible.
+When inline Retry still owns focus, move from the loading status to the empty heading, the
+first active resident title or the new Retry. Keep the outline clear of sticky navigation
+after reflow. If the result is taller than the available space, reveal its start. Leave
+background reads alone and respect intervening navigation, scrolling and focus changes.
+
 ## Responsive presentation
 
 Desktop-only defects use scoped wide-screen rules. Preserve existing mobile order, spacing,
@@ -16,7 +52,9 @@ capability/help/save regions may span the field row. Add / Remove Terrarium pane
 columns and stack consistently when narrow. A hidden panel stays hidden and does not reserve an
 empty column. Destructive distinction, Preserve data default and dirty confirmations are unchanged.
 
-Keep header/nav widths and page-centered copy. Beside-logo equal wings are default; when enlarged
+Keep header/nav widths and page-centered copy. On desktop, align both the outer navigation panel
+and the tab strip with the header edges. Paint the measured gap and header with the opaque theme
+canvas, leaving tab focus outlines clear. Beside-logo equal wings are default; when enlarged
 text crowds a narrow header, center the mark above full-width copy. Date stays full-width below.
 Shrink 72–88px mark/slot only where needed; compact phone emoji/caret/insets, not text or 44px targets.
 No status/empty date row; retain name access, picker, measured sticky/short-screen reflow; no nudges.

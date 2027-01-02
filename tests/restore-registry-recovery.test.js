@@ -39,6 +39,196 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
+test('a stable staging parent alias can read and seal the same private receipt, but cannot follow a retarget', () => {
+  const alias = path.join(root, 'alias');
+  fs.symlinkSync(root, alias);
+  const viaAlias = createRegistryRestoreRecovery({ stagingDir: path.join(alias, 'stage'), notesDir: notes,
+    readRegistryPublicationState, readRegistrySnapshot });
+  expect(viaAlias.probe().jobId).toBe(jobId);
+  viaAlias.sealReceipt(participant);
+  expect(viaAlias.readReceipt(jobId)).toEqual(recovery.readReceipt(jobId));
+  const other = path.join(root, 'other');
+  fs.mkdirSync(path.join(other, 'stage'), { recursive: true, mode: 0o700 });
+  fs.unlinkSync(alias);
+  fs.symlinkSync(other, alias);
+  expect(() => viaAlias.probe()).toThrow();
+  expect(() => viaAlias.sealReceipt(participant)).toThrow();
+  expect(fs.readdirSync(path.join(other, 'stage'))).toEqual([]);
+});
+
+test('root verification refuses staging inside notes through an alias and refuses a symlink leaf', () => {
+  const alias = path.join(root, 'alias');
+  fs.symlinkSync(notes, alias);
+  fs.mkdirSync(path.join(notes, 'staging'), { mode: 0o700 });
+  for (const stagingDir of [alias, path.join(alias, 'staging')]) {
+    expect(() => createRegistryRestoreRecovery({ stagingDir, notesDir: notes, readRegistryPublicationState, readRegistrySnapshot }).probe()).toThrow();
+  }
+});
+
+test('missing and untrusted staging never provide receipt or ordinary camera authority', () => {
+  expect(() => recovery.readReceipt('unknown')).toThrow();
+  expect(() => recovery.ordinaryCameraRestore()).toThrow();
+  fs.rmSync(stage, { recursive: true });
+  expect(recovery.readReceipt(jobId)).toBeNull();
+  expect(recovery.ordinaryCameraRestore()).toBeNull();
+  expect(() => recovery.sealReceipt(participant)).toThrow();
+  expect(() => recovery.assertEnrollmentReady()).toThrow();
+  const fresh = createRegistryRestoreRecovery({ stagingDir: stage, notesDir: notes, readRegistryPublicationState, readRegistrySnapshot });
+  expect(fresh.assertEnrollmentReady()).toBeUndefined();
+  expect(fs.existsSync(stage)).toBe(false);
+  expect(recovery.verifySettledTerminal(null)).toBe(false);
+  expect(recovery.verifySettledTerminal({ id: 'missing' })).toBe(false);
+});
+
+test('registry probes reject invalid dependencies and malformed synchronous publication evidence', () => {
+  const create = changes => createRegistryRestoreRecovery({ stagingDir: stage, notesDir: notes,
+    readRegistryPublicationState, readRegistrySnapshot, ...changes });
+  for (const changes of [{ protectedRoots: {} }, { stagingDir: 'relative' }, { stagingDir: '/' }, { readRegistrySnapshot: async () => null }]) {
+    expect(() => create(changes)).toThrow();
+  }
+  const asyncResult = create({ readRegistryPublicationState: () => Promise.resolve(null) });
+  expect(() => asyncResult.probe()).toThrow();
+  const missing = create({ protectedRoots: [path.join(root, 'absent')] });
+  expect(missing.probe().jobId).toBe(jobId);
+  for (const name of ['lstatSync', 'realpathSync', 'openSync']) {
+    const denied = () => create({ fsImpl: { ...fs, [name](file, ...args) {
+      if (file === notes || file === stage && name === 'lstatSync' || file.endsWith('restore.lock')) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return fs[name](file, ...args);
+    } } });
+    expect(() => denied().probe()).toThrow();
+  }
+});
+
+test('an ordinary camera resume needs a private valid lock, plan, and matching write record', () => {
+  delete job.registryRestoreAuth;
+  delete job.registryRestoreState;
+  const probe = () => recovery.ordinaryCameraRestore();
+  fs.unlinkSync(path.join(stage, 'restore.lock'));
+  expect(probe()).toBeNull();
+  for (const invalid of [null, { jobId }, { ...lock, token: 'bad' }]) {
+    write('restore.lock', invalid);
+    expect(probe).toThrow();
+  }
+  save();
+  for (const status of ['applied', 'aborted']) {
+    job.status = status;
+    save();
+    expect(probe()).toBeNull();
+  }
+  job.status = 'interrupted';
+  save();
+  expect(probe()).toBeNull();
+  job.registryPlan.publication.completed = true;
+  save();
+  expect(probe).toThrow();
+  job.registryPlan.publication.completed = false;
+  job.registryPublication = { completed: true };
+  save();
+  expect(probe).toThrow();
+  delete job.registryPublication;
+  job.registryChange = { registry: {} };
+  save();
+  expect(probe).toThrow();
+  job.registryChange.created = [];
+  save();
+  expect(probe()).toMatchObject({ plan: job.registryPlan, created: [], completed: false });
+  write('restore.lock', { jobId });
+  job.registryRestoreAuth = { version: 1, lockToken: lock.token, mode: 'additive' };
+  write(`restore-job-${jobId}.json`, job);
+  expect(() => recovery.probe()).toThrow();
+});
+
+test('job matching refuses partial, contradictory and malformed durable proof bindings', () => {
+  const proof = recovery.probe();
+  for (const patch of [{ id: null }, { sha256: null }, { registryRestoreState: undefined }, { registryRestoreAuth: null }]) {
+    expect(registryRestoreJobMatches({ ...proof, job: { ...job, ...patch } }, job, job.mode)).toBe(false);
+  }
+  for (const patch of [{ extra: 1 }, { repairSha256: '0'.repeat(64) }, { repairIntents: null },
+    { participant: { ...participant, archiveSha256: '0'.repeat(64) } }]) {
+    const durable = { ...job, registryRestoreState: { ...job.registryRestoreState, ...patch } };
+    expect(registryRestoreJobMatches({ ...proof, job: durable }, durable, job.mode)).toBe(false);
+  }
+  const missing = { ...job.registryRestoreState };
+  delete missing.repairIntents;
+  expect(registryRestoreJobMatches({ ...proof, job: { ...job, registryRestoreState: missing } }, job, job.mode)).toBe(false);
+});
+
+test('unchanged registry validation rejects duplicate, mismatched, and incomplete descriptors', () => {
+  unchangedFixture();
+  const plan = job.registryPlan, registry = { terrariums: [{ id: 'tank' }] };
+  for (const patch of [{ repairIds: null }, { repairIds: ['tank', 'tank'] }, { repairIds: ['..'] }, { expected: {} }, { target: {} }]) {
+    expect(registryMatchesUnchangedPlan({ ...plan, ...patch }, registry)).toBe(false);
+  }
+  for (const entry of [null, [], {}, { id: 'tank' }]) {
+    expect(registryMatchesUnchangedPlan(plan, { terrariums: [...registry.terrariums, entry] })).toBe(false);
+  }
+  for (const descriptor of [null, { exists: true }, { exists: true, value: undefined }, { exists: false, unexpected: true }]) {
+    plan.topLevel.default_terrarium = descriptor;
+    expect(registryMatchesUnchangedPlan(plan, registry)).toBe(false);
+  }
+});
+
+test.each([
+  [{ exists: true, value: 'tank' }, true], [{ exists: true }, false], [{ exists: false, value: null }, false],
+  [{ exists: false, other: true }, false], [{ exists: 1 }, false]
+])('settled receipts require valid unchanged default descriptors %j', (descriptor, valid) => {
+  unchangedFixture();
+  job.registryPlan.topLevel = { default_terrarium: descriptor, target: { default_terrarium: descriptor } };
+  const state = job.registryRestoreState;
+  state.planSha256 = registryPlanSha256(job.registryPlan);
+  state.cleanupAuthorization = { unchangedRegistrySha256: state.unchangedRegistrySha256, repairSha256: state.repairSha256 };
+  state.cleanupCompleted = true;
+  Object.assign(job, { status: 'applied', appliedAt: 2, result: { success: true, job_id: jobId } });
+  save();
+  fs.unlinkSync(path.join(stage, 'restore.lock'));
+  expect(recovery.verifySettledTerminal(job)).toBe(valid);
+  job.registryPlan.expected.tank = null;
+  state.planSha256 = registryPlanSha256(job.registryPlan);
+  write(`restore-job-${jobId}.json`, job);
+  expect(recovery.verifySettledTerminal(job)).toBe(false);
+});
+
+test('rejects partial intent, cleanup and unexpected authority state across registry mount', () => {
+  const original = job.registryRestoreState;
+  for (const change of [{ planSha256: 'bad' }, { extra: true }, { cleanupCompleted: true }]) {
+    job.registryRestoreState = { ...original, ...change };
+    save();
+    expect(() => recovery.probe()).toThrow();
+  }
+  job.registryRestoreState = { planSha256: original.planSha256, participant };
+  save();
+  expect(() => recovery.probe()).toThrow();
+  delete job.registryRestoreState;
+  delete job.registryPlan;
+  expect(registryRestoreJobMatches({ job, jobId, lockToken: lock.token, binding: {} }, job, job.mode)).toBe(false);
+});
+
+test('a changed physical root, an unreadable receipt or a malformed private file cannot sign a registry probe', () => {
+  const create = io => createRegistryRestoreRecovery({ stagingDir: stage, notesDir: notes, fsImpl: { ...fs, ...io },
+    readRegistryPublicationState, readRegistrySnapshot });
+  const guarded = create({ lstatSync(file, ...args) {
+    if (file.endsWith('.registry-receipt.json')) throw new Error('receipt denied');
+    return fs.lstatSync(file, ...args);
+  } });
+  expect(() => guarded.readReceipt(jobId)).toThrow();
+  const denied = create({ realpathSync(file) {
+    if (file === notes) throw new Error('notes unavailable');
+    return fs.realpathSync(file);
+  } });
+  expect(() => denied.probe()).toThrow();
+  const altered = create({ openSync(name, flags) {
+    const fd = fs.openSync(name, flags);
+    if (name === stage) fs.chmodSync(stage, 0o755);
+    return fd;
+  } });
+  expect(() => altered.probe()).toThrow();
+  fs.chmodSync(stage, 0o700);
+  fs.writeFileSync(path.join(stage, 'restore.lock'), Buffer.from([255]));
+  expect(() => recovery.probe()).toThrow();
+  fs.chmodSync(path.join(stage, 'restore.lock'), 0o644);
+  expect(() => recovery.probe()).toThrow();
+});
+
 test('joins persisted authority before WAL and pending preimage or target without writing', () => {
   expect(recovery.verifyAuthority(participant)).toBe(true);
   expect(recovery.probe().registryState).toBeNull();

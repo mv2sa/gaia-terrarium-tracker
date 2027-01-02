@@ -248,16 +248,12 @@ export function rejectBaselineSave(body) {
   if (body?.code === 'BASELINE_EPOCH_CONFLICT') throw new Error(conflictingSave);
   const message = body?.code === 'BASELINE_SCHEDULE_AMBIGUOUS' ? scheduleConflict
     : body?.code === 'BASELINE_TOPOLOGY_CONFLICT' && topologyMessages.get(body.reason);
-  if (message) {
-    announceBaselineError(message);
-    throw new Error(message);
-  }
+  if (message) throw new Error(message);
   if (body?.outcome === 'conflict') throw new Error('This roster no longer matches the server’s record. Reload Settings and try again.');
   if (body?.code === 'BASELINE_TARGET_INVALID') {
     const field = targetErrorField(body.field);
     if (field) {
       applyFieldValidity(field, body.error);
-      announceBaselineError(body.error);
       focusBaselineField(field);
     }
   }

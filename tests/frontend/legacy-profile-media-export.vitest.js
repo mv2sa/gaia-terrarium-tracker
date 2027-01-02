@@ -347,6 +347,22 @@ describe('Legacy profile media catalogue and protected export (Evergreen EV-02 P
     expect(document.querySelector('[data-media-id="resident-reference:profile"]').checked).toBe(true);
   });
 
+  it.each(['catalogue', 'create', 'poll'])('retires photo history when access to the current %s request is denied', async phase => {
+    const epoch = appState.photoAccessEpoch || 0;
+    if (phase === 'catalogue') {
+      fetchMock.mockImplementation(url => String(url).includes('/media-catalogue') ? jsonResponse(403, {}) : jsonResponse(200, { profile: null }));
+    }
+    await openModal();
+    if (phase !== 'catalogue') {
+      if (phase === 'poll') fetchMock.mockImplementationOnce(() => jsonResponse(202, { job_id: 'job-9' }));
+      fetchMock.mockImplementationOnce(() => jsonResponse(401, {}));
+      document.getElementById('btn-create-protected-export').click();
+    }
+    await flush();
+    expect(appState.photoAccessEpoch).toBe(epoch + 1);
+    expect(document.getElementById('legacy-profile-export-download').hidden).toBe(true);
+  });
+
   it('shows a retryable error state when the media catalogue fails to load', async () => {
     fetchMock.mockImplementation((url) => {
       if (String(url).includes('/media-catalogue')) return jsonResponse(500, { error: 'boom' });

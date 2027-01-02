@@ -4,6 +4,197 @@ const { overviewSensorSummaryKey } = require('../../lib/overview-sensor-selectio
 const SUMMARY_DAY_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_HALF_DAY_MS = SUMMARY_DAY_MS / 2;
 
+for (const covered of [false, true]) {
+  test(`Caretaker denial retires the original and keeps viewer keys, covered: ${covered}`, async ({ page }) => {
+    await fixture(page);
+    const release = Promise.withResolvers();
+    await page.route('**/api/caretaker-note?*', async route => {
+      await release.promise;
+      await route.fulfill({ status: 403, json: {} });
+    });
+    await page.route('**/assets/brand/gaia-full.svg', route => route.abort());
+    const close = page.locator('#close-lightbox');
+    const refresh = page.locator('#lightbox-refresh-source');
+    const opener = page.locator('#timeline-list .evidence-image-button').first();
+    try {
+      await page.goto('/?tab=tab-timeline&date=2026-11-01');
+      await expect(page.locator('#app-loading-splash')).toBeHidden();
+      await opener.press('Enter');
+      await expect(refresh).toBeVisible();
+      await page.keyboard.press('Tab');
+      await expect(refresh).toBeFocused();
+      if (covered) {
+        await page.evaluate(async () => {
+          const { showConfirmDialog } = await import('/components.js');
+          void showConfirmDialog({ title: 'Keep reviewing?' });
+        });
+        await expect(page.locator('#system-dialog-confirm')).toBeFocused();
+      } else await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    } finally { release.resolve(); }
+    await expect(refresh).toBeHidden();
+    if (covered) {
+      await expect(page.locator('#system-dialog-confirm')).toBeFocused();
+      await page.keyboard.press('Escape');
+    } else await expect(close).toBeFocused();
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await expect(close).toBeFocused();
+      await page.keyboard.press(key);
+      await expect(close).toBeFocused();
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#lightbox')).toBeHidden();
+    await opener.press('Enter');
+    await expect(page.locator('#lightbox')).toBeHidden();
+    await expect(page.locator('#lightbox-img')).not.toHaveAttribute('src');
+  });
+}
+
+test('a replaced Overview photo opener returns to its visible view heading', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/?tab=tab-overview&terrarium=example-treebark');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const photo = page.locator('#overview-grid .evidence-image-button').first();
+  await photo.press('Enter');
+  await expect(page.locator('#close-lightbox')).toBeFocused();
+  expect(await photo.evaluate(async previous => {
+    const { appContext } = await import('/app/runtime-context.js');
+    const { loadOverview } = await import('/app/features/overview/index.js');
+    await loadOverview(appContext, { background: true });
+    return previous.isConnected;
+  })).toBe(false);
+  await page.goBack();
+  const heading = page.locator('#tab-overview-heading');
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+});
+
+test('double Forward cannot open a Timeline photo after Stay in Settings', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/?tab=tab-settings&settings=setup-hardware&section=dashboard-config-section&date=2026-11-01&terrarium=example-treebark');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('.tab-btn[data-tab="tab-timeline"]').click();
+  await page.locator('#timeline-list .evidence-image-button').first().press('Enter');
+  await expect(page.locator('#close-lightbox')).toBeFocused();
+  await page.goBack();
+  await expect(page.locator('#lightbox')).toBeHidden();
+  await page.goBack();
+  const draft = page.locator('#terrarium-display-name');
+  await draft.fill('Keep my draft');
+  await page.goForward();
+  const stay = page.getByRole('button', { name: 'Stay in Settings' });
+  await expect(stay).toBeVisible();
+  await page.goForward();
+  expect(await page.evaluate(() => history.state.lightboxOpen)).toBe(true);
+  await stay.click();
+  await expect(page).toHaveURL(/tab=tab-settings/);
+  await expect(page.locator('#tab-settings')).toHaveClass(/active/);
+  await expect(draft).toHaveValue('Keep my draft');
+  await expect(page.locator('#lightbox')).toBeHidden();
+  await expect(page.locator('#lightbox-img')).not.toHaveAttribute('src');
+  expect(await page.evaluate(() => Object.keys(history.state).some(key => key.startsWith('lightbox')))).toBe(false);
+  await page.locator('.tab-btn[data-tab="tab-timeline"]').click();
+  await expect(stay).toBeVisible();
+});
+
+test('the newest toast stays visible over a short stack without stealing range focus', async ({ page }) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 568, height: 240 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?tab=tab-settings&settings=timelapse-capture');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const visible = el => {
+    const rect = el.getBoundingClientRect(), stack = el.parentElement.getBoundingClientRect();
+    return rect.top >= stack.top - 0.5 && rect.bottom <= stack.bottom + 0.5;
+  };
+  const hub = page.locator('#toast-container');
+  const latest = hub.getByRole('status').last();
+  await page.locator('#btn-reload-timelapse').evaluate(button => {
+    for (let i = 0; i < 6; i++) button.click();
+  });
+  await expect(latest).toHaveText('Timelapse player reloaded.');
+  expect(await latest.evaluate(visible)).toBe(true);
+  await page.evaluate(() => {
+    const el = id => document.getElementById(id);
+    el('btn-reload-timelapse').click();
+    el('timelapse-start-date').value = '2026-10-02';
+    el('timelapse-end-date').value = '2026-10-01';
+    el('btn-generate-timelapse').click();
+  });
+  const error = hub.getByRole('alert');
+  await expect(error).toHaveText('Check the highlighted range fields.');
+  await expect(latest).toHaveText('Timelapse player reloaded.');
+  expect(await hub.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+  expect(await error.evaluate(visible)).toBe(true);
+  await expect(page.locator('#timelapse-start-date')).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.locator('#timelapse-start-date').evaluate(field => {
+    field.scrollIntoView({ block: 'center' });
+    for (let i = 0; i < 8; i++) document.getElementById('btn-reload-timelapse').click();
+    document.getElementById('btn-generate-timelapse').click();
+  });
+  await expect(latest).toHaveText('Timelapse player reloaded.');
+  expect(await error.last().evaluate(visible)).toBe(true);
+  expect(await page.locator('#timelapse-start-date').evaluate(field => {
+    const box = field.getBoundingClientRect();
+    return field.matches(':focus-visible') && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === field &&
+      box.bottom + 4 <= document.getElementById('toast-container').getBoundingClientRect().top;
+  })).toBe(true);
+});
+
+for (const [width, height] of [[320, 760], [390, 844], [568, 240], [1280, 900]]) {
+  test(`fresh notifications clear the active range control at ${width}px`, async ({ page }) => {
+    await fixture(page);
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const hub = page.locator('#toast-container');
+    const start = page.locator('#timelapse-start-date');
+    const end = page.locator('#timelapse-end-date');
+    const reload = async count => {
+      await page.locator('#btn-reload-timelapse').evaluate((button, n) => {
+        for (let i = 0; i < n; i++) button.click();
+      }, count);
+      await expect(hub.getByRole('status').last()).toHaveText('Timelapse player reloaded.');
+    };
+    const check = async field => {
+      await expect(field).toBeFocused();
+      expect(await field.evaluate(async el => {
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const hub = document.getElementById('toast-container'), stack = hub.getBoundingClientRect();
+        const box = el.getBoundingClientRect(), label = el.closest('label').getBoundingClientRect();
+        const notice = hub.lastElementChild.getBoundingClientRect(), style = getComputedStyle(el);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        return document.activeElement === el && notice.top >= stack.top - 0.5 && notice.bottom <= stack.bottom + 0.5 &&
+          (box.right + ring <= stack.left || box.bottom + ring <= stack.top || box.top - ring >= stack.bottom) &&
+          (label.right <= stack.left || label.bottom <= stack.top || label.top >= stack.bottom) &&
+          [0.01, 0.25, 0.5, 0.75, 0.99].every(x => document.elementFromPoint(box.left + x * box.width, box.top + box.height / 2) === el);
+      })).toBe(true);
+    };
+    for (const count of [1, 6, 18]) {
+      await page.goto('/?tab=tab-settings&settings=timelapse-capture');
+      await expect(page.locator('#app-loading-splash')).toBeHidden();
+      await expect(hub.locator('.toast')).toHaveCount(0);
+      for (let left = count; left > 0; left -= 6) await reload(Math.min(6, left));
+      await page.evaluate(() => {
+        document.getElementById('timelapse-start-date').value = '2026-10-02';
+        document.getElementById('timelapse-end-date').value = '2026-10-01';
+        document.getElementById('btn-generate-timelapse').click();
+      });
+      await expect(hub.getByRole('status')).toHaveCount(count);
+      await expect(hub.getByRole('alert')).toHaveText('Check the highlighted range fields.');
+      await expect(start).toHaveAttribute('aria-invalid', 'true');
+      await expect(start.locator('..')).toContainText('Start date must be on or before the end date.');
+      await check(start);
+      if (count !== 6) continue;
+      await reload(1);
+      await check(start);
+      for (let i = 0; i < 5 && await start.evaluate(el => document.activeElement === el); i++) await page.keyboard.press('Tab');
+      await check(end);
+      await page.keyboard.press('Shift+Tab');
+      await check(start);
+    }
+  });
+}
+
 // Measure text and focus before any locator action can scroll the dialog on our behalf.
 async function visibleReviewContent(locator, line = null) {
   return locator.evaluate((node, line) => {
@@ -305,6 +496,143 @@ test.describe('touch disclosure', () => {
     }
   });
 });
+
+async function prepareStagedReview(page, width, height, scale, enabled = true) {
+  const { seedTrendsWorkspace } = require('./trends-loading-helpers');
+  seedTrendsWorkspace();
+  await page.setViewportSize({ width, height });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const job = { id: '40000000-0000-4000-8000-000000000001', sha256: 'a'.repeat(64), mode: 'overwrite' };
+  const path = `/api/backup/restore/jobs/${job.id}`;
+  const preview = { archive_scope: 'selective', checksum_verified: true, files: [],
+    selection: { terrariums: ['fern'], categories: ['core'] }, categories: [{ id: 'core', status: 'included' }],
+    terrariums: [{ id: 'fern', name: 'Synthetic enclosure', action: 'merge' }] };
+  const writes = [];
+  await page.route('https://**', route => route.abort());
+  await page.route('**/api/auth/status*', route => route.fulfill({ json: {
+    enabled: true, authenticated: true, user: { role: 'owner', id: 'synthetic-owner' }
+  } }));
+  await page.route('**/api/demo/status*', route => route.fulfill({ json: { provisioned: false } }));
+  await page.route('**/api/sensors/scan*', route => route.fulfill({ json: { channels: [] } }));
+  await page.route('**/api/keeper-ai/**', route => route.fulfill({ json: { enabled: false, configured: false } }));
+  await page.route('**/api/experimental-features*', route => route.fulfill({ json: { features: { blue_whale: enabled, keeper_ai: false } } }));
+  await page.addInitScript(record => localStorage.setItem('terrarium_selective_restore_job_v2', JSON.stringify(record)), job);
+  await page.route('**/api/backup/**', route => {
+    const request = route.request(), url = new URL(request.url()).pathname;
+    if (request.method() !== 'GET') writes.push(url);
+    if (url === path) return route.fulfill({ json: { ...job, status: 'uploaded' } });
+    if (url === `${path}/preview`) return route.fulfill({ json: { ...job, status: 'previewed', preview } });
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/?tab=tab-settings&settings=data-support&section=data-protection-section');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.evaluate(size => { document.documentElement.style.fontSize = `${size}%`; }, scale);
+  const review = page.locator('#btn-restore-dry-run');
+  await expect(review).toBeEnabled();
+  const apply = page.locator('#btn-restore-apply');
+  return { apply, writes, path, job, previewButton: review };
+}
+
+for (const [width, height, scale] of [[568, 240, 100], [390, 844, 200], [320, 760, 100], [1280, 900, 100]]) {
+  test(`staged restore keeps its review and actions readable at ${width}x${height} ${scale}%`, async ({ page }, info) => {
+    const { apply, writes, path, job, previewButton } = await prepareStagedReview(page, width, height, scale);
+    await previewButton.click();
+    await expect(apply).toBeEnabled();
+    await apply.press('Enter');
+    const review = page.getByRole('region', { name: 'Restore confirmation details' });
+    const text = review.locator('p');
+    const checkFocus = async (target, stage) => {
+      await expect(target).toBeFocused();
+      await expect(target).toHaveCSS('outline-style', 'solid');
+      await info.attach(stage, { body: await page.screenshot(), contentType: 'image/png' });
+      await expect.poll(() => visibleReviewContent(target)).toBe(true);
+    };
+    await checkFocus(review, 'Review');
+    await expect(text).toContainText(`Archive confirmation: ${job.sha256}`);
+    expect(await review.evaluate(el => el.clientHeight >= parseFloat(getComputedStyle(el.firstElementChild).lineHeight) &&
+      el.scrollTop === 0 && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect.poll(() => visibleReviewContent(text, 0)).toBe(true);
+    await page.keyboard.press('End');
+    await expect.poll(() => review.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    await expect.poll(() => visibleReviewContent(text, -1)).toBe(true);
+    await checkFocus(review, 'Last line');
+    for (const id of ['cancel', 'confirm']) {
+      await page.keyboard.press('Tab');
+      const button = page.locator(`#system-dialog-${id}`);
+      await checkFocus(button, id);
+      expect(await button.evaluate(el => el.offsetHeight >= 44 && el.offsetWidth >= 44)).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(apply).toBeFocused();
+    await expect(apply).toBeEnabled();
+    expect(writes).toEqual([`${path}/preview`]);
+  });
+}
+
+for (const [enabled, destination] of [[true, 'Overview'], [false, 'Overview'], [true, 'Setup'], [true, 'Setup with draft']]) {
+  test(`Forward retires staged restore consent on reaching ${destination}, backup enabled: ${enabled}`, async ({ page }) => {
+    const { apply, writes, path, job, previewButton } = await prepareStagedReview(page, enabled ? 1280 : 390, enabled ? 900 : 844, 100, enabled);
+    const overview = destination === 'Overview';
+    if (overview) {
+      await page.locator('.tab-btn[data-tab="tab-overview"]').click();
+      await page.waitForURL(/tab=tab-overview/);
+    } else {
+      await page.evaluate(() => {
+        const url = new URL(location.href);
+        url.searchParams.set('settings', 'setup-hardware');
+        url.searchParams.delete('section');
+        history.pushState(null, '', url);
+      });
+    }
+    await page.goBack();
+    await expect(page.locator('#tab-settings')).toHaveClass(/active/);
+    // Publish after Back so the notice is current at the start of Forward.
+    await previewButton.click();
+    await expect(apply).toBeEnabled();
+    const preview = page.locator('#toast-container .toast.success').filter({ hasText: 'Restore preview ready. Review it before applying.' });
+    await expect(preview).toBeVisible();
+    const dirty = destination === 'Setup with draft';
+    const field = page.locator('#enc-dim');
+    const draft = await field.inputValue() + 'A';
+    if (dirty) await field.evaluate((el, value) => {
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, draft);
+    await apply.press('Enter');
+    await expect(page.locator('#system-dialog-message')).toBeFocused();
+    const confirm = page.locator('#system-dialog-confirm');
+    if (dirty) await confirm.click();
+    await expect(confirm).toHaveText(dirty ? 'Discard changes' : 'Apply restore');
+    const old = await confirm.elementHandle();
+    await page.evaluate(async () => {
+      const { showToast } = await import('/app/core/ui-primitives.js');
+      showToast('Independent result', 'info');
+    });
+    const other = page.locator('#toast-container [role="status"]').filter({ hasText: 'Independent result' });
+    await expect(other).toBeVisible();
+    expect(await preview.isVisible()).toBe(true);
+    await page.goForward();
+    // A refused exit leaves Settings active. Require the destination before checking consent.
+    const target = overview ? '.tab-btn[data-tab="tab-overview"]' : '#settings-subpage-chip-setup-hardware';
+    await expect(page.locator(target)).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    // Sample immediately. Waiting for disappearance could just observe ordinary expiry.
+    expect(await preview.count()).toBe(0);
+    expect(await other.isVisible()).toBe(true);
+    await old.evaluate(el => el.click());
+    await page.goBack();
+    await expect(apply).toBeEnabled();
+    await expect(page.locator('#system-dialog-modal')).toBeHidden();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('terrarium_selective_restore_job_v2')))).toMatchObject(job);
+    await apply.press('Enter');
+    await expect(page.locator('#system-dialog-message')).toBeFocused();
+    await expect(confirm).toHaveText('Apply restore');
+    await page.keyboard.press('Escape');
+    await expect(apply).toBeFocused();
+    expect(writes).toEqual([`${path}/preview`]);
+    expect(await field.inputValue() === draft).toBe(dirty);
+  });
+}
 
 function historicalSummary(selection, selectionKey) {
   const [upper, lower] = selection.meanProbes;

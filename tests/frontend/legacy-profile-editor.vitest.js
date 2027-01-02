@@ -105,6 +105,7 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     initResidents({
+      state: {}, // The editor fixture has no protected export authority.
       deps: {
         document,
         window,

@@ -68,6 +68,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
     await expect(conflict).toContainText('Extra local entries after the backup · blocked');
     await expect(conflict).toContainText('2026-05-04-observations.jsonl');
     await expect(conflict.getByRole('button', { name: 'Apply Restore' })).toBeDisabled();
+    await expect(conflict.getByRole('button', { name: 'Apply Restore', exact: true })).toHaveClass('btn danger small');
     await expect(dataProtection.getByRole('status').filter({ hasText: 'Settings editing is paused' })).toContainText('Refresh restore status');
     await dataProtection.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
     expect(await dataProtection.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);

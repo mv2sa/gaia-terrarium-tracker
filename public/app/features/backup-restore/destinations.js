@@ -11,7 +11,6 @@ import {
   isDestinationConfigurationRefusal,
   isExpiredSourceRefusal,
   sourceReleaseFailureCopy,
-  sourceStatusCopy,
   validateDestinationAttempt,
   validateDestinationCatalog,
   validateDestinationSource
@@ -118,6 +117,12 @@ export function createBackupDestinationsController(ctx, capabilities) {
   const d = ports.document;
   const el = destinationElements(d);
   if (!el.root) return null;
+  // In the paired workflow export progress announces preparation and its
+  // result. Keep the destination summary readable without announcing it again.
+  if (ports.getSelectionFingerprint && el.sourceStatus) {
+    el.sourceStatus.removeAttribute('role');
+    el.sourceStatus.removeAttribute('aria-live');
+  }
   el.pollNote = el.root.querySelector('.backup-destination-poll-note');
 
   const model = {
@@ -328,6 +333,7 @@ export function createBackupDestinationsController(ctx, capabilities) {
     el.attemptRefresh.disabled = model.busy || model.cancelBusy;
     renderDestinationPanel(d, el, model, {
       allowed,
+      preparationAvailable: !prepState.blocked,
       currentReconciliationBinding,
       currentRisk,
       hasUnresolvedAttempt,
@@ -340,12 +346,6 @@ export function createBackupDestinationsController(ctx, capabilities) {
       canReconcileStoredAttempt,
       onStateChange: ports.onStateChange
     });
-    if (el.sourceStatus) {
-      el.sourceStatus.textContent = sourceStatusCopy(model.sourceState, model.source, {
-        preparationAvailable: !prepState.blocked,
-        sourceScope: model.sourceScope
-      });
-    }
     const reconciliationNeeded = Boolean(model.requestBinding) || attemptIsUnresolved(model.currentAttempt);
     if (el.copy && !model.busy && !reconciliationNeeded) {
       el.copy.textContent = formatDestinationCopyLabel(model.source, model.sourceScope);

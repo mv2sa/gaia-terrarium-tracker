@@ -416,7 +416,8 @@ test('MS-54 trusts Demo scope even with an ordinary ID and refuses real fleet da
 
 test('MS-54 a truncated image never counts as a live camera and stops after bounded retries', async ({ page }) => {
   await installFixture(page, { enabled: true });
-  await page.clock.install();
+  await page.clock.install({ time: new Date(stamp) });
+  await page.clock.pauseAt(Date.parse(stamp) + 1000);
   await page.route(url => url.pathname === '/api/overview', route => route.fulfill({ json: overviewPayload(1) }));
   let attempts = 0;
   await page.route('**/api/cameras/*/live?*', route => {
@@ -426,18 +427,33 @@ test('MS-54 a truncated image never counts as a live camera and stops after boun
   await page.goto('/?tab=tab-overview');
   const badge = page.locator('[data-overview-live-badge]');
   const status = page.locator('[data-overview-live-status]');
+  const monitor = page.locator('#overview-monitor-text');
   await expect(status).toContainText('unexpected response');
+  expect(attempts).toBe(1);
   await expect(badge).toBeHidden();
+  await expect(monitor).not.toContainText('1 live');
   for (const count of [2, 3]) {
-    await page.clock.fastForward(5001);
+    // Each failed decode replaces the status text node with the same message.
+    // Request arrival alone says nothing about when the next retry is armed.
+    const previous = await status.evaluateHandle(el => el.firstChild);
+    await page.clock.fastForward(4999);
+    expect(attempts).toBe(count - 1);
+    await page.clock.fastForward(1);
     await expect.poll(() => attempts).toBe(count);
-    await expect(page.locator('#overview-monitor-text')).not.toContainText('1 live');
+    await expect.poll(() => status.evaluate((el, old) => el.firstChild !== old &&
+      el.textContent.includes('unexpected response'), previous)).toBe(true);
+    await previous.dispose();
+    await expect(badge).toBeHidden();
+    await expect(monitor).not.toContainText('1 live');
   }
   await expect(page.locator('[data-overview-live-troubleshoot]')).toBeVisible();
   await expect(page.locator('[data-overview-snapshot-frame]')).toBeVisible();
+  await expect(monitor).toContainText('no live view available');
   await page.clock.fastForward(16000);
-  expect(attempts).toBe(3);
   await expect(badge).toBeHidden();
+  await expect(monitor).toContainText('no live view available');
+  await expect(page.locator('[data-overview-snapshot-frame]')).toBeVisible();
+  expect(attempts).toBe(3);
 });
 
 test('Overview live monitor mode starts the wall without a click', async ({ page }) => {

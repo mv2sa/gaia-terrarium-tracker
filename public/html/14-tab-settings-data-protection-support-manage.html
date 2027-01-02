@@ -29,9 +29,9 @@
                   </section>
                   <div id="backup-selective" class="backup-selective" data-draft-policy="ignore" aria-busy="false">
                     <div class="backup-selection-heading"><h4>In this backup <span class="experimental-badge" id="backup-selection-experiment">Experimental</span></h4><span class="backup-choice-tag">Portable · format 2</span></div>
-                    <p id="backup-options-status" class="section-desc" role="status" aria-live="polite">Loading backup choices…</p>
+                    <p id="backup-options-status" class="section-desc" role="status" aria-live="polite" tabindex="-1">Loading backup choices…</p>
                     <button type="button" id="backup-options-retry" class="btn secondary small" hidden>Retry backup choices</button>
-                    <fieldset id="backup-selection-fields" class="backup-selection-fields" disabled>
+                    <fieldset id="backup-selection-fields" class="backup-selection-fields" hidden disabled>
                       <legend class="visually-hidden">Backup selection</legend>
                       <div class="backup-selection-grid">
                         <fieldset class="backup-choice-group"><legend>Enclosures &amp; reference zones</legend><div id="backup-enclosures" class="backup-choice-list"></div></fieldset>
@@ -39,7 +39,7 @@
                       </div>
                     </fieldset>
                     <div class="backup-scope-review">
-                      <p id="backup-selection-summary" class="backup-selection-summary" role="status" aria-live="polite" aria-atomic="true">Backup choices are unavailable.</p>
+                      <p id="backup-selection-summary" class="backup-selection-summary" role="status" aria-live="polite" aria-atomic="true" tabindex="-1" hidden></p>
                       <details class="backup-coverage-details">
                       <summary>What stays outside this archive?</summary>
                       <p>Auth, accounts, credentials, setup tokens and local consent are never included. A plain ZIP is not encrypted; anyone with the file can read it. Managed encrypted ZIPs use only the explicitly selected active key. Keep that key’s separate plaintext recovery file available for restore.</p>
@@ -47,7 +47,7 @@
                       <p>Protected archived-resident profiles and keeper continuity are separate export scopes, not part of this backup. Use the protected export in <a id="backup-protected-profile-link" href="?tab=tab-settings&amp;settings=residents-care">Residents &amp; Care</a> for archived profiles. Keeper continuity requires its separate export.</p>
                       </details>
                     </div>
-                    <p id="backup-size-limits" class="section-desc backup-size-limits"></p>
+                    <p id="backup-size-limits" class="section-desc backup-size-limits" hidden></p>
                     <fieldset id="backup-encryption-choice" class="backup-encryption-choice" data-draft-policy="ignore">
                       <legend>Encryption</legend>
                       <label class="backup-encryption-option"><input type="radio" name="backup-encryption-mode" value="plain" data-dirty-ignore="true" checked><span><strong>Unencrypted ZIP</strong><small>Anyone with the ZIP can read it.</small></span></label>

@@ -1,4 +1,5 @@
 import { sanitizeBackupDisplayPath } from '../data-protection.js';
+import { summarizeRestoreConflicts } from './restore-session.js';
 
 const ledgerLabels = {
   identical: 'Identical log · keep local bytes',
@@ -22,7 +23,7 @@ function conflicts(preview) {
 export function restoreBlock(preview, mode, interrupted) {
   if (!preview || preview.archive_scope === 'keeper_continuity') return '';
   if (preview.authorization_changed) {
-    return 'Care records, a baseline or a day log changed since the first review. Cancel this staged restore and upload the ZIP again to start a new review.';
+    return 'Care records, a baseline or a day log changed since the first review. Cancel this staged restore.';
   }
   const replacements = conflicts(preview);
   if (preview.terrariums.some(zone => zone.role_conflict) ||
@@ -40,7 +41,7 @@ export function restoreBlock(preview, mode, interrupted) {
   return '';
 }
 
-export function replacementLines(preview) {
+function replacementLines(preview) {
   return conflicts(preview).map(file => {
     const path = scopedPath(file);
     if (!path || file.auth_protected) return 'Blocked · file unavailable for review';
@@ -50,6 +51,58 @@ export function replacementLines(preview) {
     const category = file.category || path.split('/').at(-2);
     return `${state} · ${category} · ${path}`;
   });
+}
+
+export function renderRestoreConflicts(doc, container, previewData, errorDetails) {
+  if (!container) return;
+  const summary = summarizeRestoreConflicts(previewData || {}, errorDetails || {});
+  if (!summary.hasConflicts) {
+    container.replaceChildren();
+    container.hidden = true;
+    return;
+  }
+  container.replaceChildren();
+  const heading = doc.createElement('strong');
+  heading.className = 'restore-conflicts-heading';
+  heading.textContent = 'Conflicts detected in this restore';
+  const list = doc.createElement('ul');
+  list.className = 'restore-conflicts-list';
+  const addRow = (label, detail) => {
+    const li = doc.createElement('li');
+    li.className = 'restore-conflict-row';
+    const badge = doc.createElement('span');
+    badge.className = 'setup-check-badge warning';
+    badge.textContent = label;
+    const text = doc.createElement('span');
+    text.textContent = detail;
+    li.append(badge, text);
+    list.appendChild(li);
+  };
+  if (summary.terrariumConflicts.length) {
+    addRow(`${summary.terrariumConflicts.length} enclosure conflict${summary.terrariumConflicts.length === 1 ? '' : 's'}`,
+      `Enclosure IDs to review: ${summary.terrariumConflicts.join(', ')}.`);
+  }
+  if (summary.fileConflictCount > 0) {
+    addRow(`${summary.fileConflictCount} file conflict${summary.fileConflictCount === 1 ? '' : 's'}`,
+      'Overwrite can remove records added after this backup. Review the affected dates and files before continuing.');
+    for (const line of replacementLines(previewData)) {
+      const li = doc.createElement('li');
+      li.className = 'restore-conflict-row';
+      li.textContent = line;
+      list.appendChild(li);
+    }
+  }
+  if (summary.roomReferenceConflicts.length) {
+    addRow('Room Reference conflict', `Existing ambient/reference zone: ${summary.roomReferenceConflicts.join(', ')}.`);
+  }
+  if (summary.hasRoleConflict || summary.roleConflicts.length) {
+    addRow('Enclosure role conflict', `Role mismatch cannot be silently overwritten: ${summary.roleConflicts.join(', ') || 'role mismatch'}.`);
+  }
+  if (summary.archiveScope === 'keeper_continuity' && summary.totalFiles === 0) {
+    addRow('Continuity conflict', 'Conflicting continuity record IDs were reported and cannot be overwritten.');
+  }
+  container.append(heading, list);
+  container.hidden = false;
 }
 
 export function restoreConsequences(preview, mode) {

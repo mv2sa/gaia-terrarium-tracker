@@ -1,4 +1,5 @@
 import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
+import { revokePhotoAccess } from '../../core/lightbox-recovery.js';
 import { humidityPeriod } from '../../domain/environment-targets.js';
 import { appendUnique, beginPage, pageState, pageDeadline } from '../evidence/paging.js';
 import { bindEvidenceMedia, factualTime, mediaMarkup, sourceLabel } from '../evidence/media.js';
@@ -65,6 +66,10 @@ function targetMarkup(ctx, targets = {}) {
   return `<details class="overview-targets" data-overview-detail="targets"><summary>Saved target ranges</summary><p class="evidence-meta">Keeper-saved context, not a welfare assessment. ${e(sourceLabel(targets.status))} · ${e(sourceLabel(targets.source))}</p>${rows.length ? `<dl>${rows.join('')}</dl>` : '<p class="evidence-meta">No saved ranges available.</p>'}</details>`;
 }
 
+function sourceReadFailed(item) {
+  return [item.sensors, item.camera, item.targets].some(source => ['error', 'unavailable', 'partial'].includes(source?.status));
+}
+
 export function overviewCard(ctx, item, timezone) {
   const enclosure = item.terrarium;
   const sensors = item.sensors || {};
@@ -74,7 +79,7 @@ export function overviewCard(ctx, item, timezone) {
   const reportQuery = new URLSearchParams({ tab: 'tab-reports', terrarium: enclosure.id, date: ctx.state.selectedDate });
   const cameraTime = factualTime(camera.source_time, camera.timestamp_basis, timezone);
   const theme = THEMES.has(enclosure.theme) ? enclosure.theme : 'tropical';
-  const failed = [sensors, camera, item.targets].some(source => ['error', 'unavailable', 'partial'].includes(source?.status));
+  const failed = sourceReadFailed(item);
   // IR-03 live view is offered only on enclosures with a stored live-camera configuration
   // (`has_live_camera`), never in Demo scope. The registry's FTP `has_camera` flag is a separate
   // file-ingestion capability, so a live-configured enclosure is offered the control even when
@@ -86,7 +91,7 @@ export function overviewCard(ctx, item, timezone) {
     <div class="overview-card-body">
     <section class="overview-camera" aria-label="${escapeAttr(title)} camera" tabindex="-1" data-overview-camera><div class="overview-camera-heading"><h4>Camera <span class="evidence-source-state" data-overview-camera-source="${escapeAttr(camera.status || '')}">${e(sourceLabel(camera.status))}</span></h4>${liveEnabled ? overviewLiveControlsMarkup(ctx, item) : ''}</div>
     <div class="overview-camera-media">
-      <div class="overview-camera-frame overview-camera-snapshot" data-overview-snapshot-frame>${camera.media ? mediaMarkup(camera.media, `${title} · ${cameraTime}`, `${title} camera preview`, { overview: true }) : '<div class="evidence-media evidence-missing">No camera preview available.</div>'}</div>
+      <div class="overview-camera-frame overview-camera-snapshot" data-overview-snapshot-frame>${camera.media ? mediaMarkup(camera.media, `${title} · ${cameraTime}`, `${title} camera preview`, { overview: true, photoEpoch: ctx.state.photoAccessEpoch }) : '<div class="evidence-media evidence-missing">No camera preview available.</div>'}</div>
       ${liveEnabled ? `<div class="overview-camera-frame overview-camera-live" data-overview-live-frame hidden><button type="button" class="evidence-media evidence-image-button" aria-label="${escapeAttr(title)} live camera frame"><img class="overview-live-image" data-overview-live-image alt="${escapeAttr(title)} live camera frame" decoding="async"><span class="evidence-thumbnail-error" hidden>Live frame unavailable · Open photo</span></button></div>` : ''}
       ${liveEnabled ? overviewLivePlayMarkup(ctx, item) : ''}
     </div>
@@ -151,6 +156,7 @@ async function readFleet(ctx, page, deadline, depth) {
     seen.add(cursor);
     const response = await deadline.wait(ctx.deps.fetch(`/api/overview?${query}`, { signal: page.signal }));
     if (deadline.expired() || !page.current()) return null;
+    if ([401, 403].includes(response.status)) revokePhotoAccess(ctx);
     if (response.status === 409) throw Object.assign(new Error('This overview has expired. Refresh to check the fleet again.'), { expired: true });
     if (!response.ok) throw new Error('Enclosures could not be checked. Retry to check their sources.');
     const data = await deadline.wait(response.json());
@@ -171,7 +177,7 @@ async function readFleet(ctx, page, deadline, depth) {
   return fleet;
 }
 
-export async function loadOverview(ctx, { append = false, background = false } = {}) {
+export async function loadOverview(ctx, { append = false, background = false, verifyRestore = false } = {}) {
   const doc = ctx.deps.document;
   const root = doc.getElementById('overview-grid');
   if (!root || ctx.state.experimentalFeatures?.scopeChanged) return;
@@ -186,6 +192,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
   if (retainCards && ctx.state.overviewSummaryPage?.current()) ctx.state.overviewSummaryPage.reacquiring = true;
   const depth = retainCards && !append ? existing.loadedPages || 1 : 1;
   const page = beginPage(ctx, 'overviewView', append || retainCards);
+  const access = ctx.state.photoAccessEpoch;
   if (retainCards) root.dataset.overviewGeneration = String(page.view.generation);
   page.append = append;
   page.background = background;
@@ -279,6 +286,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
     if (ctx.state.configSettledPromise) await deadline.wait(ctx.state.configSettledPromise);
     if (deadline.expired()) return;
     if (!current()) return;
+    if (access !== ctx.state.photoAccessEpoch) throw new Error('Photo access changed. Refresh Overview.');
     const next = { items: append ? [...view.items] : [] };
     const added = appendUnique(next, data.items);
     const markup = added.map(item => overviewCard(ctx, item, data.timezone)).join('');
@@ -318,6 +326,10 @@ export async function loadOverview(ctx, { append = false, background = false } =
     if (!background || doc.getElementById('overview-status')?.getAttribute('role') === 'alert') {
       evidenceStatus(doc, 'overview', 'Enclosures loaded.');
     }
+    // An unavailable probe selection alone can just mean no readings.
+    return !verifyRestore || view.items.every(item => [item.sensors, item.camera, item.targets].every(source =>
+      ['available', 'ok', 'empty', 'missing', 'not_configured'].includes(source?.status)) &&
+      item.sensors.overview?.error?.code !== 'OVERVIEW_CONFIG_UNAVAILABLE');
   } catch (error) {
     if (!current()) return;
     if (append && error.expired) view.cursor = null;
@@ -330,6 +342,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
     // An ordinary append failure does not cancel the independently resumed summary jobs/frames.
     if (retainCards && !append) settleOverviewSummaryRefresh(ctx, root);
     reportFailure(error.message);
+    if (verifyRestore) return false;
   } finally {
     deadline.finish();
     if (current()) {

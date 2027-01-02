@@ -24,7 +24,7 @@ function residentNoteMarkup(item, caption) {
 
 const SOURCE_NAMES = { camera: 'Camera', upload: 'Uploads', note: 'Notes' };
 
-export function timelineItem(item, timezone) {
+export function timelineItem(item, timezone, photoEpoch) {
   const source = SOURCE_NAMES[item.type];
   if (!source) return '';
   const undated = !item.date;
@@ -32,7 +32,7 @@ export function timelineItem(item, timezone) {
   const caption = timelineCaption(item, timezone);
   const body = item.type === 'note'
      ? item.kind === 'resident' ? residentNoteMarkup(item, caption) : `<div class="timeline-note"><h3>Caretaker note${item.revision?.current === false ? ' <span class="evidence-revision">Earlier revision</span>' : ''}</h3>${caption.html}<p class="raw-note-text">${escapeHtml(typeof item.note === 'string' ? item.note : '')}</p></div>`
-    : `${mediaMarkup(item.media, caption.accessible, `${source} photo · ${heading}`)}<div class="timeline-photo-copy">${caption.html}</div>`;
+    : `${mediaMarkup(item.media, caption.accessible, `${source} photo · ${heading}`, { photoEpoch })}<div class="timeline-photo-copy">${caption.html}</div>`;
   return `<article class="glass-card timeline-entry timeline-entry-${item.type}" data-event-id="${escapeAttr(item.id)}" tabindex="-1"><header class="timeline-entry-header"><span class="evidence-source-label">${source}</span><span>${escapeHtml(heading)}</span></header><div class="timeline-entry-body">${body}</div></article>`;
 }
 
@@ -59,7 +59,7 @@ export function bindTimeline(ctx) {
   });
 }
 
-export async function loadTimeline(ctx, { append = false, attempt = 0, refresh = false, editor = true, expectedScope = null, startedAt = Date.now() } = {}) {
+export async function loadTimeline(ctx, { append = false, attempt = 0, refresh = false, editor = true, expectedScope = null, startedAt = Date.now(), verifyRestore = false } = {}) {
   const doc = ctx.deps.document;
   const root = doc.getElementById('timeline-list');
   if (!root) return;
@@ -75,6 +75,7 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
   const existing = pageState(ctx, 'timelineView');
   if (append && (existing.busy || !existing.cursor)) return;
   const page = beginPage(ctx, 'timelineView', append);
+  const access = ctx.state.photoAccessEpoch;
   const { view, current, signal } = page;
   const types = [...ctx.state.timelineTypes];
   const status = doc.getElementById('timeline-status');
@@ -88,7 +89,8 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
   }
   const dateValid = isValidCivilDate(ctx.state.selectedDate);
   const editorBusy = Boolean(ctx.state.caretakerNoteSaving || ctx.state.caretakerResidentEditor?.view?.busy);
-  if (editor && dateValid && !editorBusy && !append && !attempt) loadCaretakerNote(ctx);
+  const note = editor && dateValid && !editorBusy && !append && !attempt ? loadCaretakerNote(ctx) : null;
+  const noteGeneration = ctx.state.caretakerNoteGeneration;
   const name = ctx.deps.getTerrariumName();
   doc.getElementById('timeline-context').textContent = dateValid ? `${name} · ${ctx.state.selectedDate}` : name;
   if (!types.length || !ctx.state.activeTerrarium || !dateValid) {
@@ -118,22 +120,30 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
   });
   let preparing = false;
   try {
-    if (deadline.expired()) return;
-    const response = await deadline.wait(ctx.deps.fetch(`/api/timeline?${query}`, { signal }));
-    if (deadline.expired() || !current()) return;
-    if (response.status === 401 || response.status === 403) {
-      if (ctx.actions?.invalidateEvidenceViews) ctx.actions.invalidateEvidenceViews({ accessLost: true });
-      else invalidateEvidenceViews(ctx, { accessLost: true });
-      more.hidden = true;
-      evidenceStatus(doc, 'timeline', 'Timeline access is no longer available. Reload this page to check access.', true);
-      return;
-    }
-    const data = await deadline.wait(response.json());
-    if (deadline.expired()) return;
-    if (!current()) return;
-    if (response.status === 202 && data.code === 'TIMELINE_PREPARING') {
+    let response, data;
+    for (;;) {
+      if (deadline.expired() || !current() || signal.aborted) return false;
+      response = await deadline.wait(ctx.deps.fetch(`/api/timeline?${query}`, { signal }));
+      if (deadline.expired() || !current()) return false;
+      if (response.status === 401 || response.status === 403) {
+        if (ctx.actions?.invalidateEvidenceViews) ctx.actions.invalidateEvidenceViews({ accessLost: true });
+        else invalidateEvidenceViews(ctx, { accessLost: true });
+        more.hidden = true;
+        evidenceStatus(doc, 'timeline', 'Timeline access is no longer available. Reload this page to check access.', true);
+        return false;
+      }
+      data = await deadline.wait(response.json());
+      if (deadline.expired() || !current()) return false;
+      if (access !== ctx.state.photoAccessEpoch) throw new Error('Photo access changed. Refresh Timeline.');
+      if (response.status !== 202 || data.code !== 'TIMELINE_PREPARING') break;
       const delay = retryDelay(response);
       if (attempt >= 15 || Date.now() - startedAt + delay > 30000) throw new Error('Timeline could not finish loading. Please retry.');
+      if (verifyRestore) {
+        attempt++;
+        query.delete('refresh');
+        await deadline.wait(new Promise(resolve => { view.timer = setTimeout(resolve, delay); }));
+        continue;
+      }
       preparing = true;
       view.timer = setTimeout(() => { if (!deadline.expired() && current()) loadTimeline(ctx, { append, attempt: attempt + 1, startedAt, expectedScope, editor }); }, delay);
       return;
@@ -144,13 +154,13 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
       more.hidden = true;
       throw new Error('This timeline has expired. Retry to load current records.');
     }
-    if (!response.ok) {
+    if (!response.ok || (verifyRestore && (response.status !== 200 || response.redirected))) {
       throw new Error('Timeline could not be loaded. Please retry.');
     }
     if (data.terrarium_id !== ctx.state.activeTerrarium || !Array.isArray(data.items)) throw new Error('The timeline response did not match this enclosure. Refresh to try again.');
     if (!append) root.replaceChildren();
     const added = appendUnique(view, data.items);
-    root.insertAdjacentHTML('beforeend', added.map(item => timelineItem(item, data.timezone)).join(''));
+    root.insertAdjacentHTML('beforeend', added.map(item => timelineItem(item, data.timezone, access)).join(''));
     const failedSources = types.filter(type => !['ok', 'available', 'empty', 'not_configured', 'disabled'].includes(data.sources?.[type]?.status));
     const incomplete = failedSources.length > 0;
     if (!view.items.length) root.innerHTML = incomplete
@@ -160,10 +170,17 @@ export async function loadTimeline(ctx, { append = false, attempt = 0, refresh =
     more.hidden = !view.cursor && doc.activeElement !== more;
     more.textContent = view.cursor ? 'Load more entries' : 'All entries loaded';
     evidenceStatus(doc, 'timeline', incomplete ? `${failedSources.map(type => SOURCE_NAMES[type]).join(', ')} could not be fully loaded. Other records remain available.` : 'Timeline loaded.', incomplete);
+    if (verifyRestore && editor) {
+      if (note === null) return false;
+      await deadline.wait(note);
+      if (!ctx.state.caretakerNoteReady || noteGeneration !== ctx.state.caretakerNoteGeneration || deadline.expired() || !current()) return false;
+    }
+    return !incomplete;
   } catch (error) {
-    if (!current()) return;
+    if (!current()) return false;
     evidenceStatus(doc, 'timeline', error.message, true);
     if (!append) root.replaceChildren();
+    return false;
   } finally {
     if (!preparing) deadline.finish();
     if (current()) {

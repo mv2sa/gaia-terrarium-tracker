@@ -251,7 +251,7 @@
 .toast-container {
   position: fixed;
   bottom: var(--space-5);
-  right: var(--space-5);
+  inset-inline-end: var(--space-5);
   max-inline-size: min(28rem, calc(100% - 2 * var(--space-5)));
   max-block-size: calc(100dvh - 2 * var(--space-5));
   overflow: auto;
@@ -285,10 +285,12 @@
   to { transform: translateX(0); }
 }
 
-.toast.success { border-left: 4px solid var(--accent-neon); }
-.toast.warning { border-left: 4px solid var(--accent-warning); }
-.toast.error { border-left: 4px solid var(--accent-danger); }
-.toast.info { border-left: 4px solid var(--accent-cyan); }
+.toast > :first-child { display: flex; flex: none; }
+.toast > :last-child { min-width: 0; }
+.toast.success { border-inline-start: 4px solid var(--accent-neon); }
+.toast.warning { border-inline-start: 4px solid var(--accent-warning); }
+.toast.error { border-inline-start: 4px solid var(--accent-danger); }
+.toast.info { border-inline-start: 4px solid var(--accent-cyan); }
 
 /* ─── Loading / Spinner ──────────────────────────────────────────────── */
 .loading-state {

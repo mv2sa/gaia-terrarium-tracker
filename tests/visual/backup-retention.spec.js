@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { expectVisualComparison } = require('../visual-comparison-helper');
+const { withLargeRetentionOrigin } = require('../helpers/retention-capture-origin');
 const { withOwner, fillCard } = require('../smoke/helpers/retention');
 
 for (const [width, height] of [[1280, 900], [768, 900], [390, 844], [320, 760]]) {
@@ -26,7 +27,9 @@ for (const [width, height] of [[1280, 900], [768, 900], [390, 844], [320, 760]])
         }
         expect(await locator.evaluate(el => [el, ...el.querySelectorAll('button, code, .system-dialog-message')]
           .every(node => node.scrollWidth <= node.clientWidth + 1 || node.tagName === 'CODE'))).toBe(true);
-        await expectVisualComparison(locator, 'visual:application:backup-retention', `retention-${name}-${width}.png`, { animations: 'disabled' });
+        const compare = () => expectVisualComparison(locator, 'visual:application:backup-retention', `retention-${name}-${width}.png`, { animations: 'disabled' });
+        if (width === 390 && (name === 'large' || name === 'partial')) await withLargeRetentionOrigin(locator, name, compare);
+        else await compare();
         if (!modal) await page.setViewportSize({ width, height });
       };
       await capture(root, 'initial');

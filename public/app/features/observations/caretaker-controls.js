@@ -74,7 +74,7 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
         if (document.activeElement === note) note.scrollIntoView?.({ block: 'nearest' });
       }, 0);
     } else {
-      closeCaretakerModal(ownsFocus(), ctx);
+      closeCaretakerModal(true, ctx);
     }
   };
 
@@ -145,7 +145,7 @@ export function bindCaretakerControls(ctx, ports, { signal } = {}) {
         showToast('Choose a valid date before saving the note.', 'error');
         return;
       }
-      if (!sameActor() || !recordWriteReady(ctx) || await state?.caretakerResidentEditor?.submit(() => closeCaretakerModal(ownsFocus(), ctx))) return;
+      if (!sameActor() || !recordWriteReady(ctx) || await state?.caretakerResidentEditor?.submit(() => closeCaretakerModal(true, ctx))) return;
       if (!noteScopeCurrent()) return;
       if (state?.caretakerNoteReady === false || state?.caretakerNoteSaving) return;
 

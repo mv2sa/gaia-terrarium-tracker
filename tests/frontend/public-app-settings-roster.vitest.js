@@ -318,7 +318,7 @@ describe('Settings resident roster', () => {
       expect(empty.textContent).toContain('No active residents');
       expect(empty.textContent).not.toContain('This enclosure currently has no active resident');
       expect(empty.textContent).not.toContain('Environment, sensors, schedules');
-      expect(document.getElementById('resident-roster-status').textContent).toBe('No active residents configured.');
+      expect(document.querySelector('#resident-roster-status .visually-hidden')?.textContent).toBe('0/5 active residents configured.');
       expect(document.getElementById('btn-add-resident').disabled).toBe(true);
     });
 

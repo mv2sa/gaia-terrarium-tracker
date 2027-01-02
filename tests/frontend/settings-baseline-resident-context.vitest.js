@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { appState } from '../../public/app/app-state.js';
 import { renderEmptyState, renderErrorState } from '../../public/components.js';
 import { captureRequestContext, requestContextIsCurrent } from '../../public/app/features/core/request-context.js';
@@ -16,7 +17,8 @@ import {
   loadBaseline,
   saveBaseline
 } from '../../public/app/features/settings/baseline.js';
-import { init as initSettingsState, invalidateSettingsForms, refreshSettingsFormsForTerrarium, isSettingsFormDirty, markSettingsFormClean } from '../../public/app/features/settings/state.js';
+import { init as initSettingsState, invalidateSettingsForms, refreshSettingsFormsForTerrarium, isSettingsFormDirty, markSettingsFormClean,
+  notifySettingsTabHidden, activateSettingsSubPage } from '../../public/app/features/settings/state.js';
 
 // EV-01A2: `GET`/`POST /api/baseline` speak one four-outcome authority envelope once the backend
 // cutover is active, but stay their exact legacy raw shape while it is off (today's production
@@ -29,7 +31,7 @@ function baselineFormFixture() {
       <button type="button" id="btn-add-resident">Add resident</button>
       <button type="button" id="btn-start-succession">Start succession</button>
       <div id="resident-roster"></div>
-      <p id="resident-roster-status"></p>
+      <p id="resident-roster-status" role="status"></p>
       <section id="resident-roster-archived-section"><div id="resident-roster-archived"></div></section>
       <input id="enc-dim"><input id="enc-door"><input id="enc-camera">
       <input id="soil-litter"><input id="soil-deep"><input id="soil-drainage">
@@ -210,12 +212,28 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
       expect(showToast).not.toHaveBeenCalled();
       const roster = document.getElementById('resident-roster');
       expect(roster.textContent).toContain('Baseline settings unavailable');
-      expect(roster.textContent).toContain('Failed to fetch');
+      expect(roster.querySelector('p').textContent).toBe('Check your connection and retry before editing.');
+      await vi.waitFor(() => expect(el('resident-roster-status').textContent).toContain('Baseline settings unavailable'));
       fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ enclosure: { door: 'Side' } }) });
       roster.querySelector('.error-state button').click();
       await vi.waitFor(() => expect(el('enc-door').value).toBe('Side'));
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(roster.querySelector('.error-state')).toBeNull();
+      expect(el('resident-roster-status').textContent).not.toContain('unavailable');
+    });
+
+    it('a retry before the polite update keeps the original clean roster free of stale errors', async () => {
+      const frames = [];
+      vi.stubGlobal('requestAnimationFrame', callback => frames.push(callback));
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ ok: true, json: async () => ({}) }));
+      await loadBaseline();
+      expect(el('resident-roster-status').textContent).toBe('');
+      expect(frames.length).toBeGreaterThan(0);
+      await loadBaseline();
+      frames.splice(0).forEach(frame => frame());
+      frames.splice(0).forEach(frame => frame());
+      expect(el('resident-roster-status').textContent).toBe('');
+      expect(el('resident-roster').querySelector('.error-state')).toBeNull();
     });
 
     it('renders an explicit error state (never the calm empty state) for an unavailable 503 envelope', async () => {
@@ -298,6 +316,335 @@ describe('Enclosure Settings baseline authority-envelope handling', () => {
       invalidateResidentNotes();
       invalidateResidentWeights();
       document.querySelector('[data-notes-close], [data-weight-close]')?.click();
+    });
+
+    it.each([0, 1])('settles Retry with %i active residents and retains the legacy roster restrictions', async count => {
+      const fragment = readFileSync('public/html/12-tab-settings-residents-hardware-camera-soil.html', 'utf8');
+      const template = document.createElement('template');
+      template.innerHTML = fragment;
+      const note = template.content.querySelector('#resident-roster-topology-note');
+      el('resident-roster').before(note);
+      const status = el('resident-roster-status');
+      const frames = [];
+      vi.stubGlobal('requestAnimationFrame', fn => frames.push(fn));
+      fetch.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) });
+      await loadBaseline();
+      const fault = el('resident-roster').querySelector('.error-state');
+      expect(fault.querySelectorAll('button')).toHaveLength(1);
+      expect(fault.querySelector('p').textContent).toBe('Retry before editing or saving changes.');
+      expect(note.hidden).toBe(true);
+      expect(status.textContent).toBe('');
+      const data = { residents: roster().residents.slice(0, count), primary_resident_id: count ? 'other' : null };
+      fetch.mockResolvedValueOnce({ ok: true, json: async () => data });
+      const retry = fault.querySelector('button');
+      retry.focus();
+      expect(document.activeElement).toBe(retry);
+      retry.click();
+      await vi.waitFor(() => expect(appState.currentBaseline).toBe(data));
+      frames.splice(0).forEach(fn => fn());
+      frames.splice(0).forEach(fn => fn());
+      expect(fault.isConnected).toBe(false);
+      expect(status.role).toBe('status');
+      expect(status.closest('[hidden], [inert], [aria-hidden=true]')).toBeNull();
+      expect(status.textContent).toBe(`${count}/5 active residents configured.`);
+      expect(Boolean(status.querySelector('.visually-hidden'))).toBe(!count);
+      expect(note.hidden).toBe(false);
+      expect(note.querySelector('[data-resident-editable]').hidden).toBe(!count);
+      expect(note.textContent).toContain('changing the primary resident');
+      expect(el('btn-add-resident').disabled).toBe(true);
+      expect(el('btn-add-resident').getAttribute('aria-describedby')).toBe(note.id);
+      expect(el('resident-roster').querySelectorAll('.resident-card')).toHaveLength(count);
+      expect(el('resident-roster').querySelectorAll('.empty-state')).toHaveLength(1 - count);
+    });
+
+    describe('focus after an inline roster Retry', () => {
+      const fault = { ok: false, status: 503, json: async () => ({}) };
+      const empty = { residents: [], primary_resident_id: null };
+      const frames = [];
+      const frame = () => frames.splice(0).forEach(fn => fn());
+      const result = () => el('resident-roster').querySelector('.empty-state h3, .resident-card-title > span, .error-state button');
+      const loading = () => el('baseline-load-status');
+      const rect = (top, bottom) => ({ top, bottom, height: bottom - top, left: 16, right: 280 });
+      let prior, request, retry, scroll, heading, originalStatus;
+      beforeEach(async () => {
+        prior = { activeSettingsSubPage: appState.activeSettingsSubPage, activeSettingsSection: appState.activeSettingsSection,
+          auth: appState.auth, currentConfigTerrarium: appState.currentConfigTerrarium };
+        appState.activeSettingsSubPage = 'residents-care';
+        appState.activeSettingsSection = null;
+        const form = el('baseline-form');
+        form.insertAdjacentHTML('beforebegin', `<div id="settings-subpage-panels"></div><button id="other">Other</button>
+          <div id="baseline-load-status" role="status" tabindex="-1" hidden><p></p><button hidden>Retry</button></div>`);
+        form.insertAdjacentHTML('afterbegin', '<h2 id="baseline-settings-title">Enclosure Care & Setup</h2>');
+        heading = vi.fn();
+        el('baseline-settings-title').addEventListener('focus', heading);
+        originalStatus = el('resident-roster-status');
+        scroll = vi.fn();
+        vi.stubGlobal('scrollBy', scroll);
+        vi.stubGlobal('requestAnimationFrame', fn => frames.push(fn));
+        fetch.mockResolvedValueOnce(fault);
+        await loadBaseline();
+        frame(); frame();
+        retry = result();
+        request = deferred();
+        fetch.mockReturnValueOnce(request.promise);
+      });
+      afterEach(() => {
+        notifySettingsTabHidden();
+        Object.assign(appState, prior);
+        frames.length = 0;
+      });
+      function start() {
+        retry.focus();
+        retry.click();
+        expect(document.activeElement).toBe(loading());
+        expect(el('baseline-form').hidden).toBe(true);
+      }
+      async function settle(data = empty) {
+        request.resolve({ ok: true, json: async () => data });
+        await vi.waitFor(() => expect(appState.currentBaseline).toBe(data));
+      }
+      function viewport(width, height, notify = true) {
+        vi.stubGlobal('innerWidth', width);
+        vi.stubGlobal('innerHeight', height);
+        if (notify) window.dispatchEvent(new Event('resize'));
+      }
+      function key(target, value, type = 'keydown') {
+        const event = new KeyboardEvent(type, { key: value, bubbles: true, cancelable: true });
+        target.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      function focusFault() {
+        viewport(1280, 900, false);
+        retry.getBoundingClientRect = () => rect(681.6875, 725.6875);
+        retry.focus();
+        expect(document.activeElement).toBe(retry);
+      }
+      it.each(['Enter', ' '])('reveals the whole focused fault before %j even ahead of resize delivery', async value => {
+        viewport(390, 844, false);
+        vi.stubGlobal('scrollY', 203);
+        scroll.mockImplementation(({ top }) => vi.stubGlobal('scrollY', window.scrollY + top));
+        retry.style.cssText = 'outline-width: 2px; outline-style: solid; outline-offset: 2px';
+        retry.getBoundingClientRect = () => rect(664.875, 708.875);
+        retry.focus();
+        retry.getBoundingClientRect = () => rect(1111.2, 1155.2);
+        viewport(1280, 900);
+        frame();
+        expect(scroll).not.toHaveBeenCalled();
+        vi.stubGlobal('scrollY', 0);
+        retry.getBoundingClientRect = () => rect(681.6875, 725.6875);
+        window.dispatchEvent(new Event('scroll'));
+        frame(); frame();
+        expect(scroll).not.toHaveBeenCalled();
+        viewport(390, 844, false);
+        retry.getBoundingClientRect = () => rect(847.875 - window.scrollY, 891.875 - window.scrollY);
+        const reads = fetch.mock.calls.length;
+        key(retry, value);
+        expect(scroll.mock.calls).toEqual([[{ top: 52, behavior: 'instant' }]]);
+        expect(retry.getBoundingClientRect().bottom + 4).toBeLessThanOrEqual(window.innerHeight);
+        expect(document.activeElement).toBe(retry);
+        expect(fetch).toHaveBeenCalledTimes(reads);
+        if (value === ' ') key(retry, value, 'keyup');
+        // jsdom has no native key activation. Supply only its separate click.
+        retry.click();
+        expect(fetch).toHaveBeenCalledTimes(reads + 1);
+        expect(document.activeElement).toBe(loading());
+        window.dispatchEvent(new Event('resize'));
+        frame(); frame();
+        expect(scroll).toHaveBeenCalledOnce();
+        await settle();
+        expect(document.activeElement).toBe(result());
+      });
+      it.each([
+        [568, 320, 580, 624, 314],
+        [390, 900, 1340, 1412, 522],
+        [1280, 720, 670.5, 714.5, 5],
+        [390, 844, 650, 694, 0]
+      ])('rechecks settled Retry and enlarged ring after resize to %i×%i', (width, height, top, bottom, delta) => {
+        focusFault();
+        retry.style.cssText = 'outline-width: 6px; outline-style: solid; outline-offset: 4px';
+        expect(getComputedStyle(retry).outlineWidth).toBe('6px');
+        expect(getComputedStyle(retry).outlineOffset).toBe('4px');
+        retry.getBoundingClientRect = () => rect(top, bottom);
+        viewport(width, height);
+        frame();
+        expect(scroll).not.toHaveBeenCalled();
+        frame();
+        expect(scroll.mock.calls).toEqual(delta ? [[{ top: delta, behavior: 'instant' }]] : []);
+        expect(document.activeElement).toBe(retry);
+      });
+      it('uses current sticky geometry on Space release during a pending resize', () => {
+        focusFault();
+        key(retry, ' ');
+        document.body.insertAdjacentHTML('afterbegin', '<header class="app-header" style="position:sticky"></header>');
+        document.querySelector('header').getBoundingClientRect = () => rect(0, 85.5);
+        retry.getBoundingClientRect = () => rect(31, 75);
+        viewport(568, 320);
+        key(retry, ' ', 'keyup');
+        expect(scroll.mock.calls).toEqual([[{ top: -59, behavior: 'instant' }]]);
+        expect(document.activeElement).toBe(retry);
+      });
+      it('tracks the replacement Retry after an unsuccessful read', async () => {
+        viewport(1280, 900, false);
+        start();
+        request.resolve(fault);
+        await vi.waitFor(() => expect(result()?.tagName).toBe('BUTTON'));
+        const replacement = result();
+        expect(replacement).not.toBe(retry);
+        replacement.getBoundingClientRect = () => rect(480, 524);
+        frame(); frame();
+        expect(scroll).not.toHaveBeenCalled();
+        viewport(568, 320, false);
+        key(replacement, 'Enter');
+        expect(scroll.mock.calls).toEqual([[{ top: 208, behavior: 'instant' }]]);
+        expect(document.activeElement).toBe(replacement);
+      });
+      it.each(['wheel', 'pointerdown', 'touchmove', 'PageDown', 'scroll', 'focus', 'tab', 'section',
+        'actor', 'terrarium', 'hidden', 'inert', 'disabled', 'removed', 'pagehide', 'splash'])(
+        'leaves the reflowed fault alone after %s', change => {
+          focusFault();
+          retry.getBoundingClientRect = () => rect(910, 954);
+          viewport(390, 844);
+          frame();
+          if (change === 'focus') el('other').focus();
+          else if (change === 'PageDown') key(retry, change);
+          else if (change === 'tab') notifySettingsTabHidden();
+          else if (change === 'section') activateSettingsSubPage('environmental-setup');
+          else if (change === 'actor') appState.auth = { userId: 'other' };
+          else if (change === 'terrarium') navigate('other');
+          else if (change === 'hidden' || change === 'inert') el('baseline-form').setAttribute(change, '');
+          else if (change === 'disabled') retry.disabled = true;
+          else if (change === 'removed') retry.remove();
+          else if (change === 'splash') document.body.insertAdjacentHTML('afterbegin', '<div id="app-loading-splash"></div>');
+          else {
+            if (change === 'scroll') vi.stubGlobal('scrollY', 75);
+            window.dispatchEvent(new Event(change));
+          }
+          key(retry, 'Enter');
+          frame(); frame();
+          expect(scroll).not.toHaveBeenCalled();
+          expect(document.activeElement === el('other')).toBe(change === 'focus');
+        });
+      it('does not scroll an unchanged viewport or follow pointer focus on resize', () => {
+        focusFault();
+        retry.getBoundingClientRect = () => rect(940, 984);
+        key(retry, 'Enter');
+        const matches = retry.matches.bind(retry);
+        retry.matches = selector => selector !== ':focus-visible' && matches(selector);
+        viewport(390, 844);
+        frame(); frame();
+        expect(scroll).not.toHaveBeenCalled();
+      });
+      it.each([
+        [390, 844, 936.875, 954.875, 115],
+        [568, 320, 586.69, 604.69, 289],
+        [390, 844, 1659.19, 1733.19, 894],
+        [1280, 900, 714.69, 732.69, 0],
+        [390, 844, 820, 844.33, 5]
+      ])('reveals the empty heading and outline at %i×%i, y=%f', async (width, height, top, bottom, delta) => {
+        vi.stubGlobal('innerWidth', width);
+        vi.stubGlobal('innerHeight', height);
+        start();
+        await settle();
+        const label = result();
+        label.style.cssText = 'outline: 2px solid; outline-offset: 2px';
+        label.getBoundingClientRect = () => rect(top, bottom);
+        frame(); frame();
+        expect(scroll.mock.calls).toEqual(delta ? [[{ top: delta, behavior: 'instant' }]] : []);
+        expect(document.activeElement).toBe(label);
+        expect(label.textContent).toBe('No active residents');
+        expect(heading).not.toHaveBeenCalled();
+        expect(originalStatus).toBe(el('resident-roster-status'));
+        expect(originalStatus.textContent).toBe('0/5 active residents configured.');
+        expect(label.closest('[role="status"]')).toBeNull();
+        expect(isSettingsFormDirty('enclosureBaseline')).toBe(false);
+      });
+      it.each([44, 400])('settles reflow against sticky chrome for a %i px result', async height => {
+        vi.stubGlobal('innerHeight', 320);
+        document.body.insertAdjacentHTML('afterbegin', '<header class="app-header" style="position:sticky"></header>');
+        document.querySelector('header').getBoundingClientRect = () => rect(0, 85.5);
+        start();
+        await settle({ residents: roster().residents.slice(0, 1), primary_resident_id: 'other' });
+        const title = result();
+        title.style.cssText = 'outline: 2px solid; outline-offset: 2px';
+        const top = height > 320 ? 164 : 24;
+        title.getBoundingClientRect = vi.fn(() => rect(top, top + height)).mockReturnValueOnce(rect(300, 300 + height));
+        frame(); frame();
+        expect(scroll).not.toHaveBeenCalled();
+        frame();
+        expect(document.activeElement).toBe(title);
+        expect(title.closest('.resident-card')).not.toBeNull();
+        expect(originalStatus.textContent).toBe('1/5 active residents configured.');
+        expect(scroll.mock.calls).toEqual([[{ top: height > 320 ? 74 : -66, behavior: 'instant' }]]);
+        expect(el('btn-add-resident').disabled).toBe(true);
+      });
+      it('returns to the only Retry on repeat failure and reveals it', async () => {
+        start();
+        request.resolve(fault);
+        await vi.waitFor(() => expect(result()?.tagName).toBe('BUTTON'));
+        result().getBoundingClientRect = () => rect(900, 944);
+        frame(); frame();
+        expect(document.activeElement).toBe(result());
+        expect(el('resident-roster').querySelectorAll('button')).toHaveLength(1);
+        expect(originalStatus.textContent).toContain('Baseline settings unavailable');
+        expect(scroll).toHaveBeenCalledOnce();
+      });
+      it.each(['focus', 'wheel', 'scroll', 'section', 'tab', 'pagehide', 'locked', 'splash'])(
+        'does not take back focus or scroll after %s during the read', async change => {
+          start();
+          if (change === 'focus') el('other').focus();
+          if (change === 'scroll') vi.stubGlobal('scrollY', 91);
+          if (change === 'section') activateSettingsSubPage('environmental-setup');
+          if (change === 'tab') notifySettingsTabHidden();
+          if (change === 'locked') el('baseline-form').setAttribute('inert', '');
+          if (change === 'splash') document.body.insertAdjacentHTML('afterbegin', '<div id="app-loading-splash"></div>');
+          if (['wheel', 'pagehide'].includes(change)) window.dispatchEvent(new Event(change));
+          await settle();
+          result().getBoundingClientRect = () => rect(970, 990);
+          frame(); frame();
+          expect(document.activeElement).not.toBe(result());
+          expect(document.activeElement === el('other')).toBe(change === 'focus');
+          expect(heading).not.toHaveBeenCalled();
+          expect(scroll).not.toHaveBeenCalled();
+          expect(el('baseline-form').hasAttribute('inert')).toBe(change === 'locked');
+        });
+      it.each(['pointerdown', 'keydown', 'touchmove', 'focus', 'actor', 'terrarium', 'removed'])(
+        'retires delayed reveal on %s', async change => {
+          start();
+          await settle();
+          const target = result();
+          target.getBoundingClientRect = () => rect(1000, 1020);
+          frame();
+          if (change === 'focus') el('other').focus();
+          else if (change === 'actor') appState.auth = { userId: 'other' };
+          else if (change === 'terrarium') navigate('other');
+          else if (change === 'removed') target.remove();
+          else window.dispatchEvent(new Event(change));
+          frame();
+          expect(scroll).not.toHaveBeenCalled();
+          expect(document.activeElement === el('other')).toBe(change === 'focus');
+        });
+      it('does not transfer Retry ownership to a newer background read', async () => {
+        start();
+        const data = { residents: [] };
+        fetch.mockResolvedValueOnce({ ok: true, json: async () => data });
+        await loadBaseline();
+        request.resolve(fault);
+        await request.promise;
+        frame(); frame();
+        expect(appState.currentBaseline).toBe(data);
+        expect(document.activeElement).not.toBe(result());
+        expect(heading).not.toHaveBeenCalled();
+        expect(scroll).not.toHaveBeenCalled();
+      });
+      it('retains ordinary loading-status focus return outside inline Retry', async () => {
+        const read = loadBaseline();
+        loading().focus();
+        await settle();
+        await read;
+        expect(heading).toHaveBeenCalledOnce();
+        expect(document.activeElement).toBe(el('baseline-settings-title'));
+        expect(scroll).not.toHaveBeenCalled();
+      });
     });
 
     it.each(['cancel', 'switch', 'confirm'])('preserves dirty fields while confirming an in-place Settings reload: %s', async outcome => {

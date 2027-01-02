@@ -35,8 +35,8 @@ async function stabilizeCaptureOrigin(subject, phase, surface) {
         }) };
     };
     const restore = () => {
-      if (originalStyle === null) preceding.removeAttribute('style');
-      else preceding.setAttribute('style', originalStyle);
+      if (originalStyle !== null) preceding.setAttribute('style', originalStyle);
+      else if (preceding.hasAttribute('style')) preceding.removeAttribute('style');
     };
     try {
       const before = measure();
@@ -58,8 +58,9 @@ async function stabilizeCaptureOrigin(subject, phase, surface) {
   }, { phase, surface });
   return { evidence, restore: () => subject.evaluate((root, { surface, original }) => {
     const preceding = surface === 'mobile-roster' ? root.closest('#baseline-form').querySelector(':scope > .settings-header') : root.previousElementSibling;
-    if (original === null) preceding.removeAttribute('style');
-    else preceding.setAttribute('style', original);
+    // Chromium can leave style="" unless the CSSOM write is reflected before removal.
+    if (original !== null) preceding.setAttribute('style', original);
+    else if (preceding.hasAttribute('style')) preceding.removeAttribute('style');
   }, { surface, original: evidence.originalStyle }) };
 }
 

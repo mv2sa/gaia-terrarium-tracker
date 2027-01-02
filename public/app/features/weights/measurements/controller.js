@@ -1,4 +1,5 @@
 import { registerUnloadGuard } from '../../../core/unload-guard.js';
+import { deferPhotoReturn } from '../../../core/ui-primitives.js';
 import { captureRecordActor } from '../../evidence/record-actor.js';
 import { recoverResidentFocus, syncResidentScrollStop } from '../../residents/history-focus.js';
 import { weightDefinition, lengthDefinition } from './definitions.js';
@@ -99,7 +100,7 @@ export function openMeasurements(ctx, scope) {
     disposed = true; generation++; scrub(); ctx.state.reloadBlockers.delete(blocker);
     doc.removeEventListener('keydown', keyboard, true);
     ctx.deps.closeModal(modal); ctx.deps.unlockBodyScroll('resident-weights'); modal.remove();
-    if (modal.inert) return;
+    if (deferPhotoReturn(modal, trigger, ctx) || modal.inert) return;
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     else doc.querySelector('.tab-btn.active')?.focus({ preventScroll: true });
   }
